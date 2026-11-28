@@ -22,6 +22,7 @@ struct RefreshGitEvent;
 #[derive(Clone)]
 struct InspectGitJob {
     root: PathBuf,
+    sequence: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,37 +35,47 @@ struct GitSnapshot {
     status: String,
 }
 
+struct InspectGitOutcome {
+    sequence: u64,
+    snapshot: std::result::Result<GitSnapshot, String>,
+}
+
 impl Job for InspectGitJob {
-    type Output = GitSnapshot;
+    type Output = InspectGitOutcome;
 
     fn run(self) -> Self::Output {
-        let Ok(checkout) = CheckoutInfo::try_from(self.root.as_path()) else {
-            return GitSnapshot {
-                status: format!("Not a git repository: {}", self.root.display()),
-                ..Default::default()
-            };
-        };
-        let repo = GitRepository::at(self.root.clone());
-        let repo_name = RepoInfo::name_at(&self.root);
-        let head_ref = checkout.head_ref().unwrap_or_else(|_| String::from("HEAD"));
-        let mut branches = checkout.local_branches().unwrap_or_default();
-        branches.sort();
-        let mut dirty_paths: Vec<String> =
-            repo.dirty_paths().unwrap_or_default().into_iter().collect();
-        dirty_paths.sort();
-        let worktrees: Vec<String> = checkout
-            .worktrees()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|path| path.display().to_string())
-            .collect();
-        GitSnapshot {
-            repo_name,
-            head_ref,
-            branches,
-            dirty_paths,
-            worktrees,
-            status: String::from("Snapshot refreshed via JobPlugin"),
+        let snapshot = (|| -> std::result::Result<GitSnapshot, String> {
+            let checkout = CheckoutInfo::try_from(self.root.as_path())
+                .map_err(|error| format!("Not a git repository: {}", error.0))?;
+            let repo = GitRepository::at(self.root.clone());
+            let repo_name = RepoInfo::name_at(&self.root);
+            let head_ref = checkout.head_ref().map_err(|error| error.0)?;
+            let mut branches = checkout.local_branches().map_err(|error| error.0)?;
+            branches.sort();
+            let mut dirty_paths: Vec<String> = repo
+                .dirty_paths()
+                .map_err(|error| error.0)?
+                .into_iter()
+                .collect();
+            dirty_paths.sort();
+            let worktrees: Vec<String> = checkout
+                .worktrees()
+                .map_err(|error| error.0)?
+                .into_iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            Ok(GitSnapshot {
+                repo_name,
+                head_ref,
+                branches,
+                dirty_paths,
+                worktrees,
+                status: String::from("Snapshot refreshed via JobPlugin"),
+            })
+        })();
+        InspectGitOutcome {
+            sequence: self.sequence,
+            snapshot,
         }
     }
 }
@@ -74,6 +85,8 @@ struct GitDemoRepo {
     _temp: tempfile::TempDir,
     root: PathBuf,
     snapshot: GitSnapshot,
+    next_sequence: u64,
+    applied_sequence: u64,
 }
 
 struct GitDemoPlugin;
@@ -95,24 +108,30 @@ impl Plugin for GitDemoPlugin {
     }
 }
 
-fn request_initial_refresh(repo: Res<GitDemoRepo>, mut commands: Commands) {
+fn request_initial_refresh(mut repo: ResMut<GitDemoRepo>, mut commands: Commands) {
+    repo.next_sequence += 1;
+    let sequence = repo.next_sequence;
     commands.spawn((
         Operation::bundle("git.inspect").expect("valid operation kind"),
         JobRequest(InspectGitJob {
             root: repo.root.clone(),
+            sequence,
         }),
     ));
 }
 
 fn handle_refresh(
     _trigger: On<UiIpcInput<RefreshGitEvent>>,
-    repo: Res<GitDemoRepo>,
+    mut repo: ResMut<GitDemoRepo>,
     mut commands: Commands,
 ) {
+    repo.next_sequence += 1;
+    let sequence = repo.next_sequence;
     commands.spawn((
         Operation::bundle("git.inspect").expect("valid operation kind"),
         JobRequest(InspectGitJob {
             root: repo.root.clone(),
+            sequence,
         }),
     ));
 }
@@ -123,8 +142,16 @@ fn apply_snapshot(
     mut commands: Commands,
 ) {
     for (entity, result) in &finished {
-        if let Ok(snapshot) = &result.0 {
-            repo.snapshot = snapshot.clone();
+        if let Ok(outcome) = &result.0
+            && outcome.sequence > repo.applied_sequence
+        {
+            repo.applied_sequence = outcome.sequence;
+            match &outcome.snapshot {
+                Ok(snapshot) => repo.snapshot = snapshot.clone(),
+                Err(error) => {
+                    repo.snapshot.status = format!("Inspection error: {error}");
+                }
+            }
         }
         commands.entity(entity).despawn();
     }
@@ -243,6 +270,8 @@ fn main() {
                 status: String::from("Loading repository snapshot..."),
                 ..Default::default()
             },
+            next_sequence: 0,
+            applied_sequence: 0,
         })
         .add_plugins((
             DefaultPlugins.set(WindowHostPlugin::new(config)),
