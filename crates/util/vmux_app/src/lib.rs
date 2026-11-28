@@ -27,6 +27,8 @@ pub use vmux_extension as extension;
 pub use vmux_feature::manifest;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
+#[cfg(any(feature = "git", feature = "git-core"))]
+pub use vmux_git as git;
 #[cfg(any(feature = "history", feature = "history-core"))]
 pub use vmux_history as history;
 #[cfg(feature = "http-server")]

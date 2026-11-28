@@ -1,3 +1,4 @@
+pub(crate) use crate::core::{git_io, repository, worktree};
 use crate::event::{
     GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
     GitBranchSubmitRequest, GitCommitDraftRequest, GitCommitSubmitRequest, GitConfigEditRequest,
@@ -36,7 +37,6 @@ mod changes;
 mod controller;
 mod diff;
 mod directory;
-mod git_io;
 mod job;
 mod job_runner;
 mod read;
@@ -45,13 +45,9 @@ mod repository_provision;
 mod runtime;
 mod state;
 mod status;
-mod watch;
+pub(crate) mod watch;
 
-mod highlight;
-mod parse;
-mod repository;
 mod repository_summary;
-pub mod worktree;
 
 #[vmux_page::page]
 pub struct GitPlugin;

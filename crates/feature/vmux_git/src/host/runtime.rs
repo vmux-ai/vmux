@@ -1,6 +1,8 @@
 use bevy::prelude::Resource;
 use bevy::winit::{EventLoopProxy, WinitUserEvent};
-use vmux_job::blocking::{BlockingCancellation, BlockingPool};
+#[cfg(test)]
+use vmux_job::blocking::BlockingCancellation;
+use vmux_job::blocking::BlockingPool;
 
 pub use vmux_job::blocking::BlockingTask as GitTask;
 #[cfg(test)]
@@ -67,14 +69,6 @@ impl GitRuntime {
     ) -> Option<GitTask<T>> {
         self.background
             .spawn(vmux_runner::WinitWake::optional_waker(wake), run)
-    }
-
-    pub(super) fn canceled() -> bool {
-        BlockingCancellation::canceled()
-    }
-
-    pub(super) fn without_cancellation<T>(run: impl FnOnce() -> T) -> T {
-        BlockingCancellation::without(run)
     }
 }
 
@@ -167,7 +161,7 @@ mod tests {
                 let leader = leader_group.join();
                 leader.run(|| {
                     leader_started.send(()).unwrap();
-                    while !GitRuntime::canceled() {
+                    while !BlockingCancellation::canceled() {
                         std::thread::yield_now();
                     }
                     leader_stopped.send(()).unwrap();
@@ -180,7 +174,7 @@ mod tests {
                 let follower = follower_group.join();
                 follower.run(|| {
                     started_tx.send(()).unwrap();
-                    while !GitRuntime::canceled() {
+                    while !BlockingCancellation::canceled() {
                         std::thread::yield_now();
                     }
                     stopped_tx.send(()).unwrap();

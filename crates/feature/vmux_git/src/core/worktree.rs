@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::host::repository::{GitCommand, GitError};
+use crate::core::repository::{GitCommand, GitError};
 
 #[derive(Clone)]
 pub struct WorktreeCommand {
@@ -634,7 +634,7 @@ impl CheckoutInfo {
         let Err(error) = self.record_base(branch, base) else {
             return Ok(());
         };
-        if let Err(rollback) = super::runtime::GitRuntime::without_cancellation(|| {
+        if let Err(rollback) = vmux_job::blocking::BlockingCancellation::without(|| {
             self.rollback_worktree(path, branch, delete_branch)
         }) {
             return Err(GitError(format!(
@@ -720,7 +720,7 @@ impl CheckoutInfo {
         delete_branch: bool,
     ) -> Result<(), GitError> {
         let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        super::runtime::GitRuntime::without_cancellation(|| {
+        vmux_job::blocking::BlockingCancellation::without(|| {
             self.rollback_worktree(path, branch, delete_branch)
         })
     }
@@ -1165,7 +1165,7 @@ impl ValidatedLinkedWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::repository::test_repo;
+    use crate::core::repository::test_repo;
     use std::fs::OpenOptions;
 
     fn commit_initial(repo: &Path) {

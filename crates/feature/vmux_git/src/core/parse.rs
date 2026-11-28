@@ -233,7 +233,7 @@ impl DiffParser {
                 > 1;
 
         for (index, raw) in diff.lines().enumerate() {
-            if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 break;
             }
             if raw.starts_with("\\ No newline") {

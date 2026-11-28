@@ -53,6 +53,7 @@ Each feature example boots its own interactive CEF-free desktop app with `Defaul
 | Sessions & Queue | [`features/session.rs`](features/session.rs) | `DefaultPlugins` + `SessionDomainPlugin` + `QueuePlugin`: interactive session creation, stage transitions, and FIFO prompt queue. | `cargo run -p vmux_examples --features feature-session --example feature_session` |
 | Knowledge Graph | [`features/knowledge.rs`](features/knowledge.rs) | `DefaultPlugins` + `KnowledgeGraphPlugin`: interactive Markdown vault search, wikilink resolution, backlinks, and broken links (zero CEF). | `cargo run -p vmux_examples --features feature-knowledge --example feature_knowledge` |
 | History Browser | [`features/history.rs`](features/history.rs) | `DefaultPlugins` + `HistoryCorePlugin`: interactive visit recording, visit-count aggregation, and live filtering (zero CEF). | `cargo run -p vmux_examples --features feature-history --example feature_history` |
+| Git Inspector | [`features/git.rs`](features/git.rs) | `DefaultPlugins` + `JobsPlugin` + `vmux_git`: interactive repository, branch, dirty-file, and worktree inspector (zero CEF). | `cargo run -p vmux_examples --features feature-git --example feature_git` |
 
 ---
 

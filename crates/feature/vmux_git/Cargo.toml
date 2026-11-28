@@ -7,36 +7,46 @@ edition.workspace = true
 publish = false
 
 [features]
-default = []
+default = ["host"]
+host = [
+    "vmux_feature/page-binding",
+    "vmux_ecs/host",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:bevy_cef_core",
+    "dep:rfd",
+    "dep:vmux_page",
+    "dep:vmux_runner",
+]
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs", "page-binding"] }
+vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
 percent-encoding = "2"
 rkyv = { workspace = true }
 serde = { workspace = true }
 sha2 = "0.10"
 url = { workspace = true }
 bevy_ecs = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
+vmux_ecs = { path = "../../util/vmux_ecs", features = ["contracts"] }
 vmux_job = { path = "../../util/vmux_job" }
 vmux_path = { path = "../../util/vmux_path" }
 vmux_api = { path = "../../util/vmux_api" }
-vmux_page = { path = "../../util/vmux_page" }
+vmux_page = { path = "../../util/vmux_page", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true }
-bevy_cef = { workspace = true }
-bevy_cef_core = { workspace = true }
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_cef_core = { workspace = true, optional = true }
 libc = "0.2"
-rfd = { workspace = true }
+rfd = { workspace = true, optional = true }
 syntect = { workspace = true }
 similar = "2"
 tempfile = "3"
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
-vmux_runner = { path = "../../util/vmux_runner", features = ["winit"] }
+vmux_runner = { path = "../../util/vmux_runner", features = ["winit"], optional = true }
 vmux_syntax = { path = "../../util/vmux_syntax" }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
