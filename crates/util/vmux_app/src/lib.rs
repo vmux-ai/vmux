@@ -19,6 +19,8 @@ pub use tool::VmuxToolPlugin;
 pub use vmux_account as account;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
+#[cfg(any(feature = "command", feature = "command-core"))]
+pub use vmux_command as command;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
 #[cfg(any(feature = "extension-core", feature = "extension"))]

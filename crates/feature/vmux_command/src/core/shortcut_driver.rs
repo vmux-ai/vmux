@@ -1,5 +1,5 @@
-use bevy::ecs::component::Component;
-use bevy::input::keyboard::KeyCode;
+use bevy_ecs::component::Component;
+use bevy_input::keyboard::KeyCode;
 use vmux_api::input::{ClaimedKey, KeyClaimsUiState, KeyModifiers};
 
 #[derive(Component, Debug, Clone, Default)]
@@ -34,9 +34,9 @@ impl Keymap {
         }
     }
 
-    pub fn defaults_with(definitions: &[crate::host::definition::CommandDefinition]) -> Self {
+    pub fn defaults_with(definitions: &[super::definition::CommandDefinition]) -> Self {
         let mut keymap = Self::defaults();
-        crate::host::definition::CommandDefinition::extend_keymap(definitions, &mut keymap);
+        super::definition::CommandDefinition::extend_keymap(definitions, &mut keymap);
         keymap
     }
 

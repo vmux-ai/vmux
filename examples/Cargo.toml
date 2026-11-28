@@ -71,6 +71,10 @@ feature-vault = [
     "window",
     "vmux_app/vault-core",
 ]
+feature-command = [
+    "window",
+    "vmux_app/command-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -236,3 +240,8 @@ required-features = ["feature-git"]
 name = "feature_vault"
 path = "features/vault.rs"
 required-features = ["feature-vault"]
+
+[[example]]
+name = "feature_command"
+path = "features/command.rs"
+required-features = ["feature-command"]

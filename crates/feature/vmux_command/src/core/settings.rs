@@ -1,4 +1,4 @@
-use bevy::prelude::Resource;
+use bevy_ecs::prelude::Resource;
 use vmux_ui::i18n::Locale;
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]

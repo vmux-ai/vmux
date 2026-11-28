@@ -7,7 +7,17 @@ publish = false
 build = "../../build_cfg_git.rs"
 
 [features]
-default = []
+default = ["host"]
+host = [
+    "vmux_ecs/host",
+    "dep:async-io",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:ignore",
+    "dep:vmux_flex",
+    "dep:vmux_runner",
+    "dep:vmux_tool",
+]
 debug = []
 
 [lib]
@@ -20,20 +30,23 @@ rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
+vmux_ecs = { path = "../../util/vmux_ecs", default-features = false }
 vmux_api = { path = "../../util/vmux_api" }
 vmux_macro = { path = "../../util/vmux_macro" }
 vmux_path = { path = "../../util/vmux_path" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-async-io = "2"
-bevy = { workspace = true }
-bevy_cef = { workspace = true }
+async-io = { version = "2", optional = true }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true }
+bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
-ignore = "0.4"
-vmux_flex = { path = "../../util/vmux_flex" }
-vmux_runner = { path = "../../util/vmux_runner", features = ["winit"] }
-vmux_tool = { path = "../vmux_tool" }
+bevy_input = { version = "0.19.0", default-features = false, features = ["std", "keyboard"] }
+ignore = { version = "0.4", optional = true }
+tracing = "0.1"
+vmux_flex = { path = "../../util/vmux_flex", optional = true }
+vmux_runner = { path = "../../util/vmux_runner", features = ["winit"], optional = true }
+vmux_tool = { path = "../vmux_tool", optional = true }
 vmux_ui = { path = "../../util/vmux_ui", default-features = false, features = ["product"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
