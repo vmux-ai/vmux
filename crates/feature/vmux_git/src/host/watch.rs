@@ -243,7 +243,7 @@ struct GitSubscription {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct GitWatchSubscription {
+pub(crate) struct GitWatchSubscription {
     repo_root: PathBuf,
     targets: Vec<GitWatchTarget>,
 }
@@ -951,7 +951,7 @@ impl GitWatchTarget {
 }
 
 impl GitWatchSubscription {
-    pub(super) fn read(root: &Path) -> Result<Self, super::repository::GitError> {
+    pub(crate) fn read(root: &Path) -> Result<Self, super::repository::GitError> {
         let git_dir = Self::read_path(root, "--absolute-git-dir")?;
         let common_dir = Self::read_path(root, "--git-common-dir")?;
         let mut targets = vec![

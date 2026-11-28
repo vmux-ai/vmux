@@ -45,7 +45,7 @@ impl Highlighter {
         let mut dark = HighlightLines::new(assets.syntax(path), &assets.dark);
         let mut lines = Vec::new();
         for (index, line) in LinesWithEndings::from(content).enumerate() {
-            if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 break;
             }
             let light = light
@@ -154,7 +154,7 @@ impl FileHighlight {
             .as_mut()
             .expect("the file syntax state is initialized");
         while self.lines.len() < number as usize && self.offset < self.content.len() {
-            if super::runtime::GitRuntime::canceled() {
+            if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(super::repository::GitError(
                     "git command canceled".to_string(),
                 ));
@@ -222,9 +222,10 @@ mod tests {
         assert_eq!(highlight.take_highlighted_lines(), 0);
     }
 
+    #[cfg(feature = "host")]
     #[test]
     fn canceled_file_highlighting_stops_before_the_next_requested_line() {
-        let runtime = super::super::runtime::GitRuntime::default();
+        let runtime = crate::GitRuntime::default();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);

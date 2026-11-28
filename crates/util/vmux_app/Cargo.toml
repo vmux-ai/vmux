@@ -129,7 +129,8 @@ project = ["ecs", "dep:vmux_project"]
 project-filesystem = ["project", "vmux_project/filesystem"]
 lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "project", "lsp", "dep:vmux_editor"]
-git = ["layout-runtime", "dep:vmux_git"]
+git-core = ["ecs", "dep:vmux_git"]
+git = ["git-core", "layout-runtime", "vmux_git/host"]
 acp = [
     "command",
     "editor",
@@ -172,7 +173,7 @@ vmux_ecs = { path = "../vmux_ecs", optional = true }
 vmux_editor = { path = "../../feature/vmux_editor", optional = true }
 vmux_extension = { path = "../../feature/vmux_extension", optional = true }
 vmux_flex = { path = "../vmux_flex", optional = true }
-vmux_git = { path = "../../feature/vmux_git", optional = true }
+vmux_git = { path = "../../feature/vmux_git", default-features = false, optional = true }
 vmux_gallery = { path = "../../feature/vmux_gallery", optional = true }
 vmux_history = { path = "../../feature/vmux_history", default-features = false, optional = true }
 vmux_http = { path = "../vmux_http", optional = true }

@@ -1,14 +1,20 @@
+#![cfg_attr(not(feature = "host"), allow(dead_code))]
+
 use sha2::Digest;
 
 #[cfg(host)]
+pub use core::{GitError, GitRepository, worktree};
+#[cfg(all(host, feature = "host"))]
 pub use host::{
-    FileGit, GitCheckForUpdatesRequest, GitDiffSource, GitError, GitPlugin, GitRepository,
-    GitRuntime, GitTask, RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
-    RepositoryProvisionRequest, RepositorySource, worktree,
+    FileGit, GitCheckForUpdatesRequest, GitDiffSource, GitPlugin, GitRuntime, GitTask,
+    RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
+    RepositoryProvisionRequest, RepositorySource,
 };
 
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
@@ -210,10 +216,12 @@ impl GitUrl {
     }
 }
 
-#[cfg(ui)]
+#[cfg(all(ui, feature = "host"))]
 pub mod ui;
 
 #[cfg(host)]
+mod core;
+#[cfg(all(host, feature = "host"))]
 mod host;
 
 #[cfg(test)]

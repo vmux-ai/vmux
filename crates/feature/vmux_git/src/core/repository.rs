@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use similar::{ChangeTag, TextDiff};
 
+use crate::core::parse;
 use crate::event::*;
-use crate::host::parse;
 
 #[derive(Debug, Clone)]
 pub struct GitError(pub String);
@@ -71,7 +71,7 @@ impl DiffFileContent {
             old_no: None,
             new_no: None,
             hunk: None,
-            spans: crate::host::highlight::Highlighter::line(&text, file),
+            spans: crate::core::highlight::Highlighter::line(&text, file),
         })
     }
 }
@@ -79,7 +79,8 @@ impl DiffFileContent {
 #[derive(Clone)]
 pub(crate) struct RepositorySummary {
     pub(crate) snapshot: GitRepositorySnapshot,
-    pub(super) watch: super::watch::GitWatchSubscription,
+    #[cfg(feature = "host")]
+    pub(crate) watch: crate::host::watch::GitWatchSubscription,
 }
 
 pub(crate) enum GitCatalogPage {
@@ -251,7 +252,7 @@ impl ReviewDiffDocument {
         let mut offset = 0u64;
         let mut state = (0u32, 0u32, 0u32, false);
         loop {
-            if super::runtime::GitRuntime::canceled() {
+            if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
             buffer.clear();
@@ -327,7 +328,7 @@ impl ReviewDiffDocument {
             None => None,
         };
         for entry in &self.entries[start..end] {
-            if super::runtime::GitRuntime::canceled() {
+            if vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
             let path = self
@@ -365,7 +366,7 @@ impl ReviewDiffDocument {
             } else if let Some(spans) = highlighted {
                 spans
             } else {
-                crate::host::highlight::Highlighter::line(&text, &repository.join(path))
+                crate::core::highlight::Highlighter::line(&text, &repository.join(path))
             };
             lines.push(DiffLine {
                 kind,
@@ -645,7 +646,7 @@ impl GitRepository {
     }
 
     pub(crate) fn file_branches(&self) -> Result<Vec<crate::event::FileGitBranch>, GitError> {
-        Ok(crate::host::worktree::CheckoutInfo::try_from(self.path())?
+        Ok(crate::core::worktree::CheckoutInfo::try_from(self.path())?
             .branch_holders()?
             .into_iter()
             .map(|branch| {
@@ -822,7 +823,7 @@ impl GitRepository {
             .iter_all_changes()
             .enumerate()
         {
-            if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
             let prefix = match change.tag() {
@@ -1101,7 +1102,7 @@ impl GitRepository {
 
     fn branch_base(&self, reference: &str) -> Result<BranchBase, GitError> {
         let reference = self.revision(reference)?;
-        let base = crate::host::worktree::BaseRef::resolve_for(&self.0, reference)
+        let base = crate::core::worktree::BaseRef::resolve_for(&self.0, reference)
             .ok_or_else(|| GitError("no base branch found".to_string()))?;
         let (merge_base, stderr, ok) =
             GitCommand::read(&self.0, &["merge-base", reference, base.as_str()])?;
@@ -1360,7 +1361,7 @@ impl GitRepository {
             .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
         if let Some(content) = content.text {
             for (index, line) in content.lines().enumerate() {
-                if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                     return Err(GitError("git command canceled".to_string()));
                 }
                 writeln!(output, "+{line}")
@@ -1444,7 +1445,7 @@ impl GitRepository {
     }
 
     fn branch_submodules(&self) -> Vec<(PathBuf, Self, String)> {
-        crate::host::worktree::SubmoduleCheckout::list(&self.0)
+        crate::core::worktree::SubmoduleCheckout::list(&self.0)
             .into_iter()
             .map(|submodule| {
                 (
@@ -1457,7 +1458,7 @@ impl GitRepository {
     }
 
     fn branch_checkout(&self, reference: &str) -> Option<Self> {
-        let checkout = crate::host::worktree::CheckoutInfo::try_from(self.0.as_path()).ok()?;
+        let checkout = crate::core::worktree::CheckoutInfo::try_from(self.0.as_path()).ok()?;
         let root = self.0.canonicalize().ok()?;
         let holder = checkout
             .branch_holders()
@@ -1516,7 +1517,7 @@ impl GitRepository {
 
     fn highlight_diff_slice(&self, lines: &mut [DiffLine], path: &mut PathBuf) {
         for (index, line) in lines.iter_mut().enumerate() {
-            if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 break;
             }
             let text = line
@@ -1530,7 +1531,7 @@ impl GitRepository {
                 }
                 continue;
             }
-            line.spans = crate::host::highlight::Highlighter::line(&text, path);
+            line.spans = crate::core::highlight::Highlighter::line(&text, path);
         }
     }
 
@@ -1608,7 +1609,7 @@ impl GitRepository {
         branch: &str,
         start_point: &str,
     ) -> Result<String, GitError> {
-        crate::host::worktree::CheckoutInfo::try_from(self.0.as_path())?
+        crate::core::worktree::CheckoutInfo::try_from(self.0.as_path())?
             .validate_branch_name(branch)?;
         let start_point = self.revision(start_point)?;
         self.operation(&["branch", "--", branch, start_point])
@@ -1758,7 +1759,7 @@ impl GitRepository {
         );
         let mut ranges = Vec::new();
         for (index, line) in reader.lines().enumerate() {
-            if index % 256 == 0 && super::runtime::GitRuntime::canceled() {
+            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
             let line =
@@ -1991,7 +1992,7 @@ impl GitCommand {
         Self::run_with_timeout(root, args, GitCommand::TIMEOUT)
     }
 
-    pub(super) fn run_with_timeout(
+    pub(crate) fn run_with_timeout(
         root: &Path,
         args: &[&str],
         timeout: Duration,
@@ -2046,7 +2047,7 @@ impl GitCommand {
     }
 
     fn spool_into(command: &mut Command, file: &mut std::fs::File) -> Result<(), GitError> {
-        if super::runtime::GitRuntime::canceled() {
+        if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(GitError("git command canceled".to_string()));
         }
         let mut child = GitChild::new(super::git_io::GitFsIo::clone_and_spawn(command, file)?);
@@ -2076,7 +2077,7 @@ impl GitCommand {
                     .stop()
                     .map_err(|error| GitError(format!("failed to wait for git: {error}")))?;
             }
-            if super::runtime::GitRuntime::canceled() {
+            if vmux_job::blocking::BlockingCancellation::canceled() {
                 interrupted = Some("git command canceled");
                 break child
                     .stop()
@@ -2139,7 +2140,7 @@ impl GitCommand {
         loop {
             let reason = if overflow.load(Ordering::Acquire) {
                 Some("git command output exceeded 32 MiB")
-            } else if super::runtime::GitRuntime::canceled() {
+            } else if vmux_job::blocking::BlockingCancellation::canceled() {
                 Some("git command canceled")
             } else if Instant::now() >= deadline {
                 Some("git command timed out")
@@ -2182,7 +2183,7 @@ impl GitCommand {
         input: Option<&[u8]>,
         timeout: Duration,
     ) -> Result<Output, GitError> {
-        if super::runtime::GitRuntime::canceled() {
+        if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(GitError("git command canceled".to_string()));
         }
         command
@@ -2457,13 +2458,13 @@ impl GitCommitEntry {
 
 impl GitBranchEntry {
     fn local(root: &Path, current: &str) -> Result<Vec<Self>, GitError> {
-        let checkout = crate::host::worktree::CheckoutInfo::try_from(root)?;
+        let checkout = crate::core::worktree::CheckoutInfo::try_from(root)?;
         let mut holders = checkout.branch_holders()?;
         if let Some(holder) = holders.iter_mut().find(|holder| holder.branch == current)
             && let Some(path) = holder.checkout.as_ref()
         {
             holder.change =
-                crate::host::worktree::BranchChange::for_branch(root, path, holder.branch.as_str());
+                crate::core::worktree::BranchChange::for_branch(root, path, holder.branch.as_str());
         }
         let holders = holders
             .into_iter()
@@ -2694,11 +2695,12 @@ impl GitRepositorySnapshot {
         let behind = parsed.behind;
         let mut files = parsed.into_file_entries();
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
-        let repo_name = crate::host::worktree::RepoInfo::name_at(repo_root);
-        let base_ref = crate::host::worktree::BaseRef::resolve(repo_root)
+        let repo_name = crate::core::worktree::RepoInfo::name_at(repo_root);
+        let base_ref = crate::core::worktree::BaseRef::resolve(repo_root)
             .map(|reference| reference.branch().to_string())
             .unwrap_or_default();
-        let watch = super::watch::GitWatchSubscription::read(repo_root)?;
+        #[cfg(feature = "host")]
+        let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
             snapshot: Self {
                 path: requested_path.to_string_lossy().into_owned(),
@@ -2717,6 +2719,7 @@ impl GitRepositorySnapshot {
                 tags: Vec::new(),
                 stashes: Vec::new(),
             },
+            #[cfg(feature = "host")]
             watch,
         })
     }
@@ -2964,7 +2967,7 @@ mod tests {
             &["remote", "add", "origin", origin.path().to_str().unwrap()],
         );
         let worktree = repo.path().join(".worktrees/feature");
-        crate::host::worktree::CheckoutInfo::try_from(repo.path())
+        crate::core::worktree::CheckoutInfo::try_from(repo.path())
             .unwrap()
             .add_worktree(&worktree, "feature", "main")
             .unwrap();
@@ -3297,12 +3300,12 @@ mod tests {
         test_repo::run(parent.path(), &["commit", "-qam", "submodule"]);
         let linked = tempfile::tempdir().unwrap();
         let checkout = linked.path().join("feature");
-        crate::host::worktree::CheckoutInfo::try_from(parent.path())
+        crate::core::worktree::CheckoutInfo::try_from(parent.path())
             .unwrap()
             .add_worktree(&checkout, "feature", "main")
             .unwrap();
         assert!(checkout.join("client").is_dir());
-        assert!(crate::host::worktree::SubmoduleCheckout::list(&checkout).is_empty());
+        assert!(crate::core::worktree::SubmoduleCheckout::list(&checkout).is_empty());
         test_repo::write(&checkout, "root.txt", "working change\n");
         let catalog = GitRepository::at(&checkout)
             .branch_files_catalog("feature")
@@ -3507,7 +3510,7 @@ mod tests {
         test_repo::write(repo.path(), "a.txt", "one\n");
         test_repo::run(repo.path(), &["add", "."]);
         test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
-        let checkout = crate::host::worktree::CheckoutInfo::try_from(repo.path()).unwrap();
+        let checkout = crate::core::worktree::CheckoutInfo::try_from(repo.path()).unwrap();
         checkout
             .add_worktree(&repo.path().join(".worktrees/held"), "held", "main")
             .unwrap();

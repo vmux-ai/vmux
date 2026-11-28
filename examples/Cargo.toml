@@ -63,6 +63,10 @@ feature-history = [
     "window",
     "vmux_app/history-core",
 ]
+feature-git = [
+    "window",
+    "vmux_app/git-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -218,3 +222,8 @@ required-features = ["feature-knowledge"]
 name = "feature_history"
 path = "features/history.rs"
 required-features = ["feature-history"]
+
+[[example]]
+name = "feature_git"
+path = "features/git.rs"
+required-features = ["feature-git"]
