@@ -828,6 +828,7 @@ mod tests {
         }
 
         #[cfg(host)]
+        #[cfg(all(host, feature = "host"))]
         fn receive(&mut self, bytes: &[u8]) {
             let _scope = HostScope::enter(self.host.clone());
             self.host.receive(bytes);
@@ -856,7 +857,7 @@ mod tests {
         );
     }
 
-    #[cfg(host)]
+    #[cfg(all(host, feature = "host"))]
     mod replay {
         use super::*;
         use bevy::prelude::*;

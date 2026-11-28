@@ -10493,8 +10493,10 @@ version = "0.0.35"
 dependencies = [
  "async-io",
  "bevy",
+ "bevy_app",
  "bevy_cef",
  "bevy_ecs",
+ "bevy_input",
  "dioxus",
  "ignore",
  "inventory",
@@ -10502,6 +10504,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "url",
  "vmux_api",
  "vmux_ecs",

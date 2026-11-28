@@ -115,7 +115,8 @@ flex = ["ecs", "dep:vmux_flex"]
 menu = ["ecs", "dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 runtime = ["flex", "runner", "vmux_flex/window", "vmux_ecs/host", "vmux_runner/winit"]
-command = ["runtime", "dep:vmux_command"]
+command-core = ["ecs", "dep:vmux_command"]
+command = ["command-core", "runtime", "vmux_command/host"]
 setting = ["runtime", "dep:vmux_setting"]
 session-core = ["ecs", "dep:vmux_session"]
 session = ["session-core", "vmux_session/app"]
@@ -169,7 +170,7 @@ vmux_account = { path = "../../feature/vmux_account", optional = true }
 vmux_acp = { path = "../../feature/vmux_acp", default-features = false, optional = true }
 vmux_bookmark = { path = "../../feature/vmux_bookmark", optional = true }
 vmux_browser = { path = "../vmux_browser", optional = true }
-vmux_command = { path = "../../feature/vmux_command", optional = true }
+vmux_command = { path = "../../feature/vmux_command", default-features = false, optional = true }
 vmux_ecs = { path = "../vmux_ecs", optional = true }
 vmux_editor = { path = "../../feature/vmux_editor", optional = true }
 vmux_extension = { path = "../../feature/vmux_extension", optional = true }

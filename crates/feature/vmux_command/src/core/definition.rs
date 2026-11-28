@@ -1,13 +1,17 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
-use bevy::prelude::{Added, Commands};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use tracing::warn;
 use vmux_api::JsonSchema;
 use vmux_ecs::JsonArguments;
 use vmux_feature::manifest::{self, FeatureId, FeatureManifest};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WriteCommandRequests;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WriteCommandBarSnapshots;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReadCommandRequests;
@@ -35,7 +39,7 @@ impl Plugin for CommandRuntimePlugin {
                 (
                     WriteCommandRequests,
                     DispatchCommandInvocations,
-                    crate::host::snapshot::WriteCommandBarSnapshots,
+                    WriteCommandBarSnapshots,
                     ReadCommandRequests,
                 )
                     .chain(),
@@ -43,7 +47,7 @@ impl Plugin for CommandRuntimePlugin {
             .add_systems(Startup, (bind, bind_message).in_set(BindCommands))
             .add_systems(
                 Update,
-                (validate, dispatch, bevy::ecs::schedule::ApplyDeferred)
+                (validate, dispatch, ApplyDeferred)
                     .chain()
                     .in_set(DispatchCommandInvocations),
             );
@@ -227,7 +231,7 @@ struct FlushManifests;
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Name::new("Command keymap"),
-        crate::host::shortcut_driver::Keymap::default(),
+        super::shortcut_driver::Keymap::default(),
     ));
 }
 
@@ -420,7 +424,7 @@ mod tests {
     impl CommandTestApp {
         fn empty() -> App {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, CommandRuntimePlugin));
+            app.add_plugins(CommandRuntimePlugin);
             app
         }
 

@@ -55,6 +55,7 @@ Each feature example boots its own interactive CEF-free desktop app with `Defaul
 | History Browser | [`features/history.rs`](features/history.rs) | `DefaultPlugins` + `HistoryCorePlugin`: interactive visit recording, visit-count aggregation, and live filtering (zero CEF). | `cargo run -p vmux_examples --features feature-history --example feature_history` |
 | Git Inspector | [`features/git.rs`](features/git.rs) | `DefaultPlugins` + `JobsPlugin` + `vmux_git`: interactive repository, branch, dirty-file, and worktree inspector (zero CEF). | `cargo run -p vmux_examples --features feature-git --example feature_git` |
 | Vault Studio | [`features/vault.rs`](features/vault.rs) | `DefaultPlugins` + `vmux_vault::storage`: interactive encrypted vault status, managed-path inspection, and recovery-key generation (zero CEF). | `cargo run -p vmux_examples --features feature-vault --example feature_vault` |
+| Command Registry | [`features/command.rs`](features/command.rs) | `DefaultPlugins` + `CommandRuntimePlugin` + `Keymap`: interactive command filtering, context-scoped shortcut resolution, and `CommandDispatch` log (zero CEF). | `cargo run -p vmux_examples --features feature-command --example feature_command` |
 
 ---
 

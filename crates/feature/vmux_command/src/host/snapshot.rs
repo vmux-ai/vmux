@@ -1,3 +1,4 @@
+pub use crate::core::WriteCommandBarSnapshots;
 use bevy::prelude::Commands;
 use bevy::prelude::*;
 use vmux_api::command_bar::{
@@ -28,9 +29,6 @@ fn spawn(mut commands: Commands) {
         CommandBarPagesSnapshot::default(),
     ));
 }
-
-#[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
-pub struct WriteCommandBarSnapshots;
 
 #[derive(Component, Default, Clone, Debug, PartialEq)]
 pub struct CommandBarWorkspaceSnapshot {
