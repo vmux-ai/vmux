@@ -95,12 +95,43 @@ fn handle_filter(trigger: On<UiIpcInput<FilterHistoryEvent>>, mut filter: ResMut
     filter.0 = trigger.event().query.clone();
 }
 
+type ChangedUrls<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    (
+        With<Url>,
+        Or<(Added<Url>, Changed<VisitCount>, Changed<LastVisitedAt>)>,
+    ),
+>;
+
+type ReadyOrUpdatedPages<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    (
+        With<HostedPage>,
+        With<UiIpcReady>,
+        Or<(
+            Added<UiIpcReady>,
+            Changed<UiIpcGeneration>,
+            Changed<UiIpcNavigationRevision>,
+            Changed<UiIpcEpoch>,
+        )>,
+    ),
+>;
+
 fn publish_history(
     urls: Query<(&PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
+    changed_urls: ChangedUrls,
     filter: Res<HistoryFilter>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
+    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<HistoryDemoUiState>,
 ) {
+    if changed_urls.is_empty() && !filter.is_changed() && updated_pages.is_empty() {
+        return;
+    }
     let needle = filter.0.trim().to_lowercase();
     let mut entries: Vec<HistoryRow> = urls
         .iter()

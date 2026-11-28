@@ -1,6 +1,4 @@
-#[cfg(feature = "host")]
-use bevy_app::Update;
-use bevy_app::{App, Plugin, Startup};
+use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, LastVisitedAt, UnixMillis, Url, Visit, VisitedUrl};
 
@@ -8,19 +6,36 @@ pub struct HistoryPrunePlugin;
 
 impl HistoryPrunePlugin {
     pub const RETENTION_MS: i64 = 90 * 86_400_000;
+    pub const INTERVAL_MS: i64 = 3_600_000;
 }
+
+#[derive(Resource, Default)]
+struct NextPruneAt(i64);
 
 impl Plugin for HistoryPrunePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, prune);
-        #[cfg(feature = "host")]
-        app.add_systems(
-            Update,
-            prune.run_if(bevy::time::common_conditions::on_timer(
-                std::time::Duration::from_secs(3600),
-            )),
-        );
+        app.init_resource::<NextPruneAt>()
+            .add_systems(Startup, prune)
+            .add_systems(Update, sweep);
     }
+}
+
+fn sweep(
+    mut next_prune: ResMut<NextPruneAt>,
+    commands: Commands,
+    visits: Query<(Entity, &CreatedAt, &VisitedUrl), With<Visit>>,
+    urls: Query<(Entity, &LastVisitedAt), With<Url>>,
+) {
+    let now = UnixMillis::now().0;
+    if next_prune.0 == 0 {
+        next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);
+        return;
+    }
+    if now < next_prune.0 {
+        return;
+    }
+    next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);
+    prune(commands, visits, urls);
 }
 
 fn prune(
@@ -53,7 +68,6 @@ fn prune(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_app::Update;
     use vmux_ecs::{PageMetadata, PrimitivesPlugin, VisitCount};
 
     fn app() -> App {
