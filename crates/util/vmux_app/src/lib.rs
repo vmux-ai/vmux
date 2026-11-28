@@ -59,6 +59,8 @@ pub use vmux_store as store;
 pub use vmux_test as testing;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
+#[cfg(any(feature = "vault", feature = "vault-core"))]
+pub use vmux_vault as vault;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 

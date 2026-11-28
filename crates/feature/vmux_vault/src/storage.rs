@@ -1,14 +1,19 @@
 pub use connect::RepositoryVisibility;
+#[cfg(feature = "host")]
 pub(crate) use files::FileAttributes;
 pub use recovery::{GeneratedRecoveryKey, VaultRecovery};
+#[cfg(feature = "host")]
 pub(crate) use recovery::{RECOVERY_DIR, RECOVERY_FILE, RecoveryEnvelope};
+#[cfg(feature = "host")]
 pub(crate) use repository::VaultRepositoryPath;
+#[cfg(feature = "host")]
 pub(crate) use snapshot::{
     EntryKind, FileTimestamp, Hex, INDEX_FILE, LocalEntry, LocalFingerprint, MANIFEST_FILE,
     OBJECTS_DIR, RemoteManifest, SnapshotPath,
 };
 pub use status::VaultStatus;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "host")]
 pub(crate) use sync::{LocalPath, RonMap, VaultLocalState, VaultSync};
 
 mod connect;
@@ -29,6 +34,13 @@ pub struct VaultStorage {
 }
 
 impl VaultStorage {
+    pub fn at(root: impl Into<PathBuf>, repository: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            repository: repository.into(),
+        }
+    }
+
     pub fn current() -> Self {
         let profile = vmux_profile::ProfilePaths::current();
         Self {
