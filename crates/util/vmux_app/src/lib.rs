@@ -27,6 +27,8 @@ pub use vmux_extension as extension;
 pub use vmux_feature::manifest;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
+#[cfg(any(feature = "history", feature = "history-core"))]
+pub use vmux_history as history;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
 #[cfg(feature = "jobs")]

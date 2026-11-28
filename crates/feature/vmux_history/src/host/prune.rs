@@ -1,4 +1,7 @@
-use bevy::prelude::*;
+#[cfg(feature = "host")]
+use bevy_app::Update;
+use bevy_app::{App, Plugin, Startup};
+use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, LastVisitedAt, UnixMillis, Url, Visit, VisitedUrl};
 
 pub struct HistoryPrunePlugin;
@@ -9,7 +12,9 @@ impl HistoryPrunePlugin {
 
 impl Plugin for HistoryPrunePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, prune).add_systems(
+        app.add_systems(Startup, prune);
+        #[cfg(feature = "host")]
+        app.add_systems(
             Update,
             prune.run_if(bevy::time::common_conditions::on_timer(
                 std::time::Duration::from_secs(3600),
@@ -48,11 +53,11 @@ fn prune(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::Update;
     use vmux_ecs::{PageMetadata, PrimitivesPlugin, VisitCount};
 
     fn app() -> App {
         let mut a = App::new();
-        a.add_plugins(MinimalPlugins);
         a.add_plugins(PrimitivesPlugin);
         a.add_systems(Update, prune);
         a
@@ -68,7 +73,7 @@ mod tests {
                 Url,
                 PageMetadata {
                     url: "old".into(),
-                    ..default()
+                    ..Default::default()
                 },
                 VisitCount(1),
                 LastVisitedAt(old),
@@ -92,7 +97,7 @@ mod tests {
                 Url,
                 PageMetadata {
                     url: "recent".into(),
-                    ..default()
+                    ..Default::default()
                 },
                 VisitCount(1),
                 LastVisitedAt(now),
@@ -117,7 +122,7 @@ mod tests {
                 Url,
                 PageMetadata {
                     url: "u".into(),
-                    ..default()
+                    ..Default::default()
                 },
                 VisitCount(2),
                 LastVisitedAt(now),
