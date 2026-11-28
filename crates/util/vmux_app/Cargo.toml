@@ -155,7 +155,8 @@ space = ["layout-runtime", "dep:vmux_space"]
 service = ["runtime", "dep:vmux_service"]
 remote = ["layout-runtime", "service", "dep:vmux_remote", "vmux_remote/host"]
 start = ["runtime", "dep:vmux_start"]
-vault = ["layout-runtime", "dep:vmux_vault"]
+vault-core = ["ecs", "dep:vmux_vault"]
+vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 
 [dependencies]
 vmux_api = { path = "../vmux_api", features = ["bevy"], optional = true }
@@ -203,7 +204,7 @@ vmux_window = { path = "../vmux_window", optional = true }
 vmux_team = { path = "../../feature/vmux_team", optional = true }
 vmux_terminal = { path = "../../feature/vmux_terminal", optional = true }
 vmux_tool = { path = "../../feature/vmux_tool", optional = true }
-vmux_vault = { path = "../../feature/vmux_vault", optional = true }
+vmux_vault = { path = "../../feature/vmux_vault", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-appender = { version = "0.2", optional = true }

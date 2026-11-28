@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use super::VaultStorage;
-use super::connect::{GitHubAuthorization, VaultRepository};
+#[cfg(feature = "host")]
+use super::connect::GitHubAuthorization;
+use super::connect::VaultRepository;
 use super::keys::KeyStore;
 use super::recovery::RecoveryEnvelope;
 use super::repository::VaultRepositoryPath;
@@ -29,12 +31,29 @@ pub struct VaultStatus {
     pub error: String,
 }
 
+struct LockedKeyStore;
+
+impl KeyStore for LockedKeyStore {
+    fn load(&self, _vault_id: &str) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+        Err(super::keys::LOCKED.into())
+    }
+}
+
 impl VaultStatus {
-    pub fn current(storage: &VaultStorage, keys: &super::keys::port::KeyObservation<'_>) -> Self {
+    pub fn inspect(storage: &VaultStorage) -> Self {
+        Self::at(storage.root(), storage.repository(), &LockedKeyStore)
+    }
+
+    #[cfg(feature = "host")]
+    pub(crate) fn current(
+        storage: &VaultStorage,
+        keys: &super::keys::port::KeyObservation<'_>,
+    ) -> Self {
         Self::at(storage.root(), storage.repository(), keys)
     }
 
-    pub fn current_with_repositories(
+    #[cfg(feature = "host")]
+    pub(crate) fn current_with_repositories(
         storage: &VaultStorage,
         keys: &super::keys::port::KeyObservation<'_>,
     ) -> Self {

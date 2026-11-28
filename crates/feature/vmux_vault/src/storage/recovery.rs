@@ -100,7 +100,8 @@ impl VaultRecovery {
         }
     }
 
-    pub fn create(
+    #[cfg(feature = "host")]
+    pub(crate) fn create(
         &self,
         recovery_key: GeneratedRecoveryKey,
         keys: &crate::host::key::KeyPort,

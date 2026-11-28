@@ -34,4 +34,5 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("feature-knowledge", "feature_knowledge"),
     ("feature-history", "feature_history"),
     ("feature-git", "feature_git"),
+    ("feature-vault", "feature_vault"),
 ];

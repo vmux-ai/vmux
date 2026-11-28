@@ -2,6 +2,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "host")]
 pub(crate) mod port;
 
 #[cfg(target_os = "macos")]
