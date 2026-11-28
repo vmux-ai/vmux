@@ -1,7 +1,9 @@
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Entity, MessageReader, Plugin, Query, With};
+use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "host")]
 use bevy_cef_core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent};
+use bevy_ecs::prelude::*;
 use vmux_api::VmuxRoute;
+#[cfg(feature = "host")]
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     CreatedAt, LastVisitedAt, Operation, OperationState, Order, PageMetadata, TransitionType,
@@ -13,13 +15,16 @@ pub struct HistorySpawnPlugin;
 impl Plugin for HistorySpawnPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<vmux_ecs::event::RecordVisitRequest>()
-            .add_systems(
-                Update,
-                (committed, requested, ready, record)
-                    .chain()
-                    .in_set(HistoryWriteSet),
-            )
             .add_observer(apply);
+        #[cfg(feature = "host")]
+        app.add_systems(
+            Update,
+            (committed, requested, ready, record)
+                .chain()
+                .in_set(HistoryWriteSet),
+        );
+        #[cfg(not(feature = "host"))]
+        app.add_systems(Update, (requested, record).chain().in_set(HistoryWriteSet));
     }
 }
 
@@ -29,6 +34,7 @@ pub(super) struct HistoryWriteSet;
 #[derive(Component)]
 struct Recording;
 
+#[cfg(feature = "host")]
 fn committed(
     mut events: MessageReader<WebviewCommittedNavigationEvent>,
     orders: Query<&Order, With<Recording>>,
@@ -66,7 +72,7 @@ fn committed(
             CreatedAt(UnixMillis::now().0),
             PageMetadata {
                 url: event.url.clone(),
-                ..default()
+                ..Default::default()
             },
             transition,
             Recording,
@@ -97,7 +103,7 @@ fn requested(
             PageMetadata {
                 url: event.url.clone(),
                 title: event.title.clone(),
-                ..default()
+                ..Default::default()
             },
             TransitionType::Typed,
             Recording,
@@ -106,8 +112,10 @@ fn requested(
     }
 }
 
+#[cfg(feature = "host")]
 type ReadyPages = (Added<PageReady>, Without<Url>, Without<Recording>);
 
+#[cfg(feature = "host")]
 fn ready(
     pages: Query<&PageMetadata, ReadyPages>,
     orders: Query<&Order, With<Recording>>,
@@ -133,7 +141,7 @@ fn ready(
             PageMetadata {
                 url: page.url.clone(),
                 title: page.title.clone(),
-                ..default()
+                ..Default::default()
             },
             TransitionType::Typed,
             Recording,
@@ -225,10 +233,11 @@ fn apply(
     commands.entity(operation).despawn();
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod system_tests {
     use super::*;
     use bevy::ecs::message::Messages;
+    use bevy::prelude::{MinimalPlugins, default};
     use bevy_cef_core::prelude::{
         CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
     };

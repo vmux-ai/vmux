@@ -59,6 +59,10 @@ feature-knowledge = [
     "window",
     "vmux_app/knowledge-core",
 ]
+feature-history = [
+    "window",
+    "vmux_app/history-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -209,3 +213,8 @@ required-features = ["feature-session"]
 name = "feature_knowledge"
 path = "features/knowledge.rs"
 required-features = ["feature-knowledge"]
+
+[[example]]
+name = "feature_history"
+path = "features/history.rs"
+required-features = ["feature-history"]

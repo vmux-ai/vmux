@@ -144,7 +144,8 @@ acp = [
 ]
 knowledge-core = ["ecs", "dep:vmux_knowledge"]
 knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host"]
-history = ["runtime", "dep:vmux_history"]
+history-core = ["ecs", "dep:vmux_history"]
+history = ["history-core", "runtime", "vmux_history/host"]
 simulator = ["layout-runtime", "dep:vmux_simulator"]
 gallery = ["layout-runtime", "dep:vmux_gallery"]
 shortcut = ["runtime", "dep:vmux_shortcut"]
@@ -173,7 +174,7 @@ vmux_extension = { path = "../../feature/vmux_extension", optional = true }
 vmux_flex = { path = "../vmux_flex", optional = true }
 vmux_git = { path = "../../feature/vmux_git", optional = true }
 vmux_gallery = { path = "../../feature/vmux_gallery", optional = true }
-vmux_history = { path = "../../feature/vmux_history", optional = true }
+vmux_history = { path = "../../feature/vmux_history", default-features = false, optional = true }
 vmux_http = { path = "../vmux_http", optional = true }
 vmux_input = { path = "../../feature/vmux_input", optional = true }
 vmux_job = { path = "../vmux_job", optional = true }
