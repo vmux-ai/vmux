@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Id, Scope};
+use super::Id;
 
 #[derive(Component)]
 pub struct Deleted;
