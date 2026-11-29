@@ -26,6 +26,10 @@ pub(crate) mod storage;
 #[cfg(feature = "development")]
 pub(crate) mod tooling;
 #[cfg(feature = "development")]
+pub(crate) mod tui;
+#[cfg(feature = "development")]
+pub(crate) mod tui_render;
+#[cfg(feature = "development")]
 pub(crate) mod update;
 #[cfg(feature = "development")]
 pub(crate) mod workspace;

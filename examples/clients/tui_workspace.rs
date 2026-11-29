@@ -1,60 +1,73 @@
-use std::io::{self, BufRead, IsTerminal};
-
+use bevy_app::Last;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_app::flex::{FlexDirection, Val};
 use vmux_app::prelude::*;
+use vmux_tui::prelude::*;
 
 #[derive(Component)]
 struct TuiWorkspace {
     layout_root: Entity,
+    viewport: Entity,
     flex_row: Entity,
     active_pane: Option<Entity>,
+    next_id: usize,
 }
 
 #[derive(Component)]
 struct TuiPane {
     title: String,
-    body: String,
+    lines: Vec<String>,
     flex_node: Entity,
+    rect: TuiRect,
 }
 
-#[derive(Message)]
-enum TuiCommand {
-    FocusNext,
-    FocusPrev,
-    Split { title: String },
+impl TuiPane {
+    fn new(title: impl Into<String>, lines: Vec<String>, flex_node: Entity) -> Self {
+        Self {
+            title: title.into(),
+            lines,
+            flex_node,
+            rect: TuiRect::default(),
+        }
+    }
+
+    fn flex_node() -> Node {
+        Node {
+            flex_grow: 1.0,
+            height: Val::Percent(100.0),
+            ..Default::default()
+        }
+    }
 }
 
-#[derive(Resource, Default)]
-struct RenderedFrame(String);
+struct WorkspacePlugin;
 
-struct TuiWorkspacePlugin;
-
-impl Plugin for TuiWorkspacePlugin {
+impl Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MinimalPlugins, FlexPlugin, LayoutPlugin))
-            .init_resource::<RenderedFrame>()
-            .add_message::<TuiCommand>()
-            .add_systems(Startup, setup_workspace)
+        app.add_systems(Startup, setup_workspace)
             .add_systems(
                 Update,
                 (
-                    handle_commands.before(PaneSet::Select),
+                    sync_viewport,
+                    handle_input.before(PaneSet::Select),
                     track_selection.in_set(PaneSet::AfterSelect),
                 ),
             )
             .add_systems(
-                PostUpdate,
-                render_frame.after(vmux_app::flex::LayoutSystems::Layout),
+                Last,
+                (render_workspace, print_headless_snapshot)
+                    .chain()
+                    .in_set(TuiFrameSet::Render),
             );
     }
 }
 
-fn setup_workspace(mut commands: Commands) {
+fn setup_workspace(config: Res<TuiHostConfig>, mut commands: Commands) {
+    let body_h = config.rows.saturating_sub(2).max(4);
     let viewport = commands
         .spawn(LayoutContext {
-            physical_size: Vec2::new(72.0, 14.0),
+            physical_size: Vec2::new(f32::from(config.cols), f32::from(body_h)),
             scale_factor: 1.0,
         })
         .id();
@@ -89,12 +102,22 @@ fn setup_workspace(mut commands: Commands) {
             PaneId("editor".into()),
             TuiPane::new(
                 "Editor",
-                "fn main() {\n  App::new()\n    .add_plugins(MinimalPlugins)\n    .run();\n}",
+                vec![
+                    "App::new()".into(),
+                    "  .add_plugins((".into(),
+                    "    MinimalPlugins,".into(),
+                    "    FlexPlugin,".into(),
+                    "    LayoutPlugin,".into(),
+                    "    TuiFrameworkPlugin::default(),".into(),
+                    "  ))".into(),
+                    "  .run();".into(),
+                ],
                 editor_node,
             ),
             ChildOf(split),
         ))
         .id();
+
     let terminal_node = commands
         .spawn((TuiPane::flex_node(), ChildOf(flex_row)))
         .id();
@@ -103,7 +126,11 @@ fn setup_workspace(mut commands: Commands) {
         PaneId("terminal".into()),
         TuiPane::new(
             "Terminal",
-            "$ cargo run -p vmux_examples --example client_tui\nready",
+            vec![
+                "$ cargo run -p vmux_examples --example client_tui".into(),
+                "ECS TUI framework ready".into(),
+                "Press s to split, t for theme, click to focus".into(),
+            ],
             terminal_node,
         ),
         ChildOf(split),
@@ -111,8 +138,10 @@ fn setup_workspace(mut commands: Commands) {
 
     commands.spawn(TuiWorkspace {
         layout_root,
+        viewport,
         flex_row,
         active_pane: Some(editor),
+        next_id: 1,
     });
     commands.write_message(PaneSelectRequest {
         root: layout_root,
@@ -120,33 +149,36 @@ fn setup_workspace(mut commands: Commands) {
     });
 }
 
-impl TuiPane {
-    fn new(title: &str, body: &str, flex_node: Entity) -> Self {
-        Self {
-            title: title.to_string(),
-            body: body.to_string(),
-            flex_node,
-        }
-    }
-
-    fn flex_node() -> Node {
-        Node {
-            flex_grow: 1.0,
-            height: Val::Percent(100.0),
-            ..Default::default()
-        }
+fn sync_viewport(
+    mut resizes: MessageReader<TuiResizeEvent>,
+    workspaces: Query<&TuiWorkspace>,
+    mut contexts: Query<&mut LayoutContext>,
+) {
+    let Some(last) = resizes.read().last().copied() else {
+        return;
+    };
+    let Ok(workspace) = workspaces.single() else {
+        return;
+    };
+    if let Ok(mut ctx) = contexts.get_mut(workspace.viewport) {
+        let body_h = last.rows.saturating_sub(2).max(4);
+        ctx.physical_size = Vec2::new(f32::from(last.cols), f32::from(body_h));
     }
 }
 
-fn handle_commands(
-    mut incoming: MessageReader<TuiCommand>,
-    workspaces: Query<&TuiWorkspace>,
+#[allow(clippy::too_many_arguments)]
+fn handle_input(
+    mut keys: MessageReader<TuiKeyEvent>,
+    mut mice: MessageReader<TuiMouseEvent>,
+    mut screens: Query<&mut TuiScreen>,
+    mut workspaces: Query<&mut TuiWorkspace>,
     splits: Query<(Entity, &Children), With<PaneSplit>>,
-    panes: Query<(), With<TuiPane>>,
+    panes: Query<(Entity, &TuiPane)>,
     mut select: MessageWriter<PaneSelectRequest>,
+    mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
-    let Ok(workspace) = workspaces.single() else {
+    let Ok(mut workspace) = workspaces.single_mut() else {
         return;
     };
     let Ok((split, children)) = splits.single() else {
@@ -163,39 +195,78 @@ fn handle_commands(
         .active_pane
         .and_then(|active| ordered.iter().position(|entity| *entity == active))
         .unwrap_or(0);
-    for command in incoming.read() {
-        match command {
-            TuiCommand::FocusNext => {
-                let next = (current + 1) % ordered.len();
+
+    for mouse in mice.read() {
+        if !mouse.is_left_click() {
+            continue;
+        }
+        for (entity, pane) in &panes {
+            if pane.rect.contains(mouse.col, mouse.row) {
                 select.write(PaneSelectRequest {
                     root: workspace.layout_root,
-                    pane: ordered[next],
+                    pane: entity,
                 });
             }
-            TuiCommand::FocusPrev => {
-                let prev = (current + ordered.len() - 1) % ordered.len();
-                select.write(PaneSelectRequest {
-                    root: workspace.layout_root,
-                    pane: ordered[prev],
-                });
+        }
+    }
+
+    for key in keys.read() {
+        if key.is_char('q') || key.is_key(TuiKeyCode::Esc) || key.is_ctrl('c') {
+            exits.write(AppExit::Success);
+            return;
+        }
+        if key.is_char('l') || key.is_key(TuiKeyCode::Right) || key.is_key(TuiKeyCode::Tab) {
+            let next = (current + 1) % ordered.len();
+            select.write(PaneSelectRequest {
+                root: workspace.layout_root,
+                pane: ordered[next],
+            });
+        } else if key.is_char('h') || key.is_key(TuiKeyCode::Left) {
+            let prev = (current + ordered.len() - 1) % ordered.len();
+            select.write(PaneSelectRequest {
+                root: workspace.layout_root,
+                pane: ordered[prev],
+            });
+        } else if key.is_char('t') {
+            for mut screen in &mut screens {
+                screen.next_theme();
             }
-            TuiCommand::Split { title } => {
-                let flex_node = commands
-                    .spawn((TuiPane::flex_node(), ChildOf(workspace.flex_row)))
-                    .id();
-                let created = commands
-                    .spawn((
-                        Pane,
-                        PaneId(title.to_lowercase()),
-                        TuiPane::new(title, "live ECS pane", flex_node),
-                        ChildOf(split),
-                    ))
-                    .id();
-                select.write(PaneSelectRequest {
-                    root: workspace.layout_root,
-                    pane: created,
-                });
+        } else if key.is_char('s') {
+            let id = workspace.next_id;
+            workspace.next_id += 1;
+            let flex_node = commands
+                .spawn((TuiPane::flex_node(), ChildOf(workspace.flex_row)))
+                .id();
+            let created = commands
+                .spawn((
+                    Pane,
+                    PaneId(format!("pane-{id}")),
+                    TuiPane::new(
+                        format!("Pane {id}"),
+                        vec![
+                            "Live ECS pane".into(),
+                            "Managed by LayoutPlugin + FlexPlugin".into(),
+                        ],
+                        flex_node,
+                    ),
+                    ChildOf(split),
+                ))
+                .id();
+            select.write(PaneSelectRequest {
+                root: workspace.layout_root,
+                pane: created,
+            });
+        } else if key.is_char('x') && ordered.len() > 1 {
+            let target = ordered[current];
+            if let Ok((_, pane)) = panes.get(target) {
+                commands.entity(pane.flex_node).despawn();
             }
+            commands.entity(target).despawn();
+            let next = if current == 0 { 1 } else { current - 1 };
+            select.write(PaneSelectRequest {
+                root: workspace.layout_root,
+                pane: ordered[next],
+            });
         }
     }
 }
@@ -214,142 +285,104 @@ fn track_selection(
     }
 }
 
-fn render_frame(
+fn render_workspace(
     workspaces: Query<&TuiWorkspace>,
-    panes: Query<(Entity, &TuiPane)>,
+    mut screens: Query<(&TuiScreen, &mut TuiFrame)>,
+    mut panes: Query<(Entity, &mut TuiPane)>,
     computed: Query<&ComputedNode>,
-    mut frame: ResMut<RenderedFrame>,
 ) {
-    let active_entity = workspaces
-        .single()
-        .ok()
-        .and_then(|workspace| workspace.active_pane);
-    let cols = 72usize;
-    let rows = 14usize;
-    let mut grid = vec![vec![' '; cols]; rows];
-    let mut active_title = String::from("none");
+    let Ok(workspace) = workspaces.single() else {
+        return;
+    };
+    let Ok((screen, mut frame)) = screens.single_mut() else {
+        return;
+    };
+    let theme = screen.theme();
+    let full = screen.rect();
+    let (header_rect, rest) = full.split_horizontal(1);
+    let body_h = rest.h.saturating_sub(1);
+    let (body_rect, footer_rect) = rest.split_horizontal(body_h);
 
-    for (entity, pane) in &panes {
+    frame.begin();
+    let mut active_title = String::from("none");
+    let mut count = 0usize;
+    for (idx, (entity, mut pane)) in panes.iter_mut().enumerate() {
+        count += 1;
         let Ok(node) = computed.get(pane.flex_node) else {
             continue;
         };
         let logical = node.to_logical();
-        let x0 = (logical.center.x - logical.size.x / 2.0).round().max(0.0) as usize;
-        let y0 = (logical.center.y - logical.size.y / 2.0).round().max(0.0) as usize;
-        let w = (logical.size.x.round().max(4.0) as usize).min(cols.saturating_sub(x0));
-        let h = (logical.size.y.round().max(3.0) as usize).min(rows.saturating_sub(y0));
-        if w < 4 || h < 3 {
-            continue;
+        let x0 = body_rect
+            .x
+            .saturating_add((logical.center.x - logical.size.x / 2.0).round().max(0.0) as u16);
+        let y0 = body_rect
+            .y
+            .saturating_add((logical.center.y - logical.size.y / 2.0).round().max(0.0) as u16);
+        let max_w = body_rect.x.saturating_add(body_rect.w).saturating_sub(x0);
+        let max_h = body_rect.y.saturating_add(body_rect.h).saturating_sub(y0);
+        let w = (logical.size.x.round().max(4.0) as u16).min(max_w);
+        let h = (logical.size.y.round().max(3.0) as u16).min(max_h);
+        pane.rect = TuiRect::new(x0, y0, w, h);
+        let focused = workspace.active_pane == Some(entity);
+        if focused {
+            active_title.clone_from(&pane.title);
         }
-        let is_selected = active_entity == Some(entity);
-        if is_selected {
-            active_title = pane.title.clone();
-        }
-        RenderedFrame::draw_box(
-            &mut grid,
-            (x0, y0, w, h),
+        frame.draw_box(
+            pane.rect,
             &pane.title,
-            &pane.body,
-            is_selected,
+            &(idx + 1).to_string(),
+            focused,
+            &pane.lines,
+            theme,
         );
     }
 
-    let mut out = String::new();
-    for row in grid {
-        let line: String = row.into_iter().collect();
-        out.push_str(&line);
-        out.push('\n');
+    frame.draw_bar(
+        header_rect,
+        &format!(" {} · Vmux TUI Framework", theme.primary("●")),
+        &format!("theme: {} ", screen.theme.id()),
+        theme,
+    );
+    frame.draw_bar(
+        footer_rect,
+        &format!(" active: {active_title} · h/l focus · s split · x close · t theme · q quit"),
+        &format!(" {count} panes "),
+        theme,
+    );
+    frame.finish();
+}
+
+#[derive(Component)]
+struct SnapshotPrinted;
+
+fn print_headless_snapshot(
+    config: Res<TuiHostConfig>,
+    screens: Query<(Entity, &TuiScreen, &TuiFrame), Without<SnapshotPrinted>>,
+    mut commands: Commands,
+) {
+    if !config.headless {
+        return;
     }
-    out.push_str(&format!(
-        "[Vmux TUI] active={active_title} | commands: h (prev), l (next), s (split), q (quit)"
-    ));
-    frame.0 = out;
-}
-
-impl RenderedFrame {
-    fn draw_box(
-        grid: &mut [Vec<char>],
-        (x0, y0, w, h): (usize, usize, usize, usize),
-        title: &str,
-        body: &str,
-        active: bool,
-    ) {
-        let (tl, tr, bl, br, hz, vt) = if active {
-            ('╔', '╗', '╚', '╝', '═', '║')
-        } else {
-            ('┌', '┐', '└', '┘', '─', '│')
-        };
-        let x1 = x0 + w - 1;
-        let y1 = y0 + h - 1;
-        grid[y0][x0] = tl;
-        grid[y0][x1] = tr;
-        grid[y1][x0] = bl;
-        grid[y1][x1] = br;
-        grid[y0][(x0 + 1)..x1].fill(hz);
-        grid[y1][(x0 + 1)..x1].fill(hz);
-        for row in grid.iter_mut().take(y1).skip(y0 + 1) {
-            row[x0] = vt;
-            row[x1] = vt;
+    for (entity, screen, frame) in &screens {
+        if frame.dirty {
+            println!("{}", frame.draw_plain_snapshot(screen.cols, screen.rows));
+            commands.entity(entity).insert(SnapshotPrinted);
         }
-        let header = if active {
-            format!(" {title}* ")
-        } else {
-            format!(" {title} ")
-        };
-        for (offset, ch) in header.chars().take(w.saturating_sub(4)).enumerate() {
-            grid[y0][x0 + 2 + offset] = ch;
-        }
-        for (line_idx, line) in body.lines().take(h.saturating_sub(2)).enumerate() {
-            for (col_idx, ch) in line.chars().take(w.saturating_sub(4)).enumerate() {
-                grid[y0 + 1 + line_idx][x0 + 2 + col_idx] = ch;
-            }
-        }
-    }
-}
-
-struct TuiRunnerPlugin {
-    interactive: bool,
-}
-
-impl Plugin for TuiRunnerPlugin {
-    fn build(&self, app: &mut App) {
-        let interactive = self.interactive;
-        app.set_runner(move |mut app: App| {
-            app.finish();
-            app.cleanup();
-            app.update();
-            app.update();
-            println!("{}", app.world().resource::<RenderedFrame>().0);
-            if !interactive {
-                return AppExit::Success;
-            }
-            let mut split_count = 1usize;
-            for line in io::stdin().lock().lines().map_while(Result::ok) {
-                let command = match line.trim() {
-                    "h" => TuiCommand::FocusPrev,
-                    "l" => TuiCommand::FocusNext,
-                    "s" => {
-                        let title = format!("Pane-{split_count}");
-                        split_count += 1;
-                        TuiCommand::Split { title }
-                    }
-                    "q" => break,
-                    _ => continue,
-                };
-                app.world_mut().write_message(command);
-                app.update();
-                app.update();
-                println!("{}", app.world().resource::<RenderedFrame>().0);
-            }
-            AppExit::Success
-        });
     }
 }
 
 fn main() {
-    let interactive =
-        std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_none() && io::stdin().is_terminal();
+    let mut config = TuiHostConfig::new("Vmux TUI Workspace").size(80, 18);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless().color(false);
+    }
     App::new()
-        .add_plugins((TuiWorkspacePlugin, TuiRunnerPlugin { interactive }))
+        .add_plugins((
+            MinimalPlugins,
+            FlexPlugin,
+            LayoutPlugin,
+            TuiFrameworkPlugin::new(config),
+            WorkspacePlugin,
+        ))
         .run();
 }

@@ -1,0 +1,452 @@
+use std::path::PathBuf;
+
+use bevy::asset::AssetPlugin;
+use bevy::input::InputPlugin as BevyInputPlugin;
+use bevy::prelude::*;
+use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
+use bevy_cef::prelude::{
+    Browsers, UiInput, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent,
+};
+use vmux_api::{BinEvent, UiEventPermissions};
+use vmux_app::VmuxPlugin;
+use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
+use vmux_ecs::event::TerminalUiState;
+use vmux_ecs::page::PageReady;
+use vmux_ecs::profile::{Profile, ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
+use vmux_ecs::terminal::TerminalLaunch;
+use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
+use vmux_ecs::{
+    Active, Order, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
+    PageOpenSet, PageOpenTarget, PageOpenTask,
+};
+use vmux_history::LastActivatedAt;
+use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
+use vmux_layout::presentation::Retiring;
+use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings};
+use vmux_layout::space::{FocusedSpace, Space, SpaceId};
+use vmux_layout::stack::{ActiveTabParam, CloseRequest as StackCloseRequest, LayoutFocus, Stack};
+use vmux_layout::state::LayoutUiState;
+use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
+use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
+use vmux_setting::state::SettingsUiState;
+use vmux_setting::{AppSettings, ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
+use vmux_space::Spaces;
+use vmux_space::model::BOOTSTRAP_SPACE_ID;
+use vmux_terminal::{Terminal, TerminalPlugin};
+
+use crate::driver::io::TuiFs;
+use crate::service::ServiceBridgePlugin;
+
+pub(crate) use projection::LayoutProjection;
+use types::SurfaceReadySent;
+pub(crate) use types::{BootConfig, CommandTracker, PaneRect, TerminalPtySize, TerminalScrollTop};
+pub use types::{DesktopConfig, Divider, PaneView, Rect, SeedSpace, SplitAxis};
+
+mod projection;
+#[cfg(test)]
+mod tests;
+mod types;
+
+pub(crate) struct TuiRuntimePlugin {
+    pub cols: u16,
+    pub rows: u16,
+    pub store_root: PathBuf,
+    pub config: DesktopConfig,
+    pub prefer_daemon: bool,
+}
+
+impl Plugin for TuiRuntimePlugin {
+    fn build(&self, app: &mut App) {
+        let boot = BootConfig {
+            settings: self.config.settings.clone(),
+            shell_override: self.config.shell_override.clone(),
+            cwd: self.config.cwd.clone(),
+            isolated_config: self.config.isolated_config,
+            cols: self.cols,
+            rows: self.rows,
+            store_root: self.store_root.clone(),
+            profile: self.config.profile.clone(),
+            spaces: self
+                .config
+                .spaces
+                .iter()
+                .map(|s| (s.id.clone(), s.name.clone(), s.order, s.last_activated))
+                .collect(),
+        };
+        app.insert_resource(boot)
+            .init_resource::<CommandTracker>()
+            .add_plugins((
+                MinimalPlugins,
+                AssetPlugin::default(),
+                BevyInputPlugin,
+                WindowPlugin {
+                    primary_window: None,
+                    close_when_requested: false,
+                    exit_condition: ExitCondition::DontExit,
+                    ..default()
+                },
+                VmuxPlugin::builder()
+                    .ecs(true)
+                    .jobs(true)
+                    .flex(true)
+                    .runtime(true)
+                    .setting(true)
+                    .command(true)
+                    .history(true)
+                    .layout(true)
+                    .layout_runtime(true)
+                    .space(true)
+                    .shortcut(true)
+                    .build(),
+                ServiceBridgePlugin {
+                    prefer_daemon: self.prefer_daemon,
+                },
+                vmux_project::filesystem::FilesystemPlugin,
+                TerminalPlugin,
+                vmux_input::InputPlugin,
+            ))
+            .insert_non_send(Browsers::default())
+            .add_message::<WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewLoadingStateEvent>()
+            .add_message::<PageOpenRequest>()
+            .insert_resource(self.config.settings.clone().unwrap_or_default())
+            .configure_sets(
+                Update,
+                (
+                    PageOpenSet::ResolveTarget,
+                    PageOpenSet::HandleKnownPages,
+                    PageOpenSet::Fallback,
+                    PageOpenSet::Respond,
+                )
+                    .chain()
+                    .after(ReadCommandRequests),
+            )
+            .add_systems(PreStartup, spawn_bootstrap)
+            .add_systems(
+                Startup,
+                (
+                    ensure_headless_permissions,
+                    apply_config
+                        .after(SettingsLoadSet)
+                        .before(LayoutStartupSet::DefaultTab),
+                ),
+            )
+            .add_observer(apply_login_shell)
+            .add_observer(accept_surface_emit)
+            .add_systems(PreUpdate, mark_ready)
+            .add_systems(
+                Update,
+                (
+                    mark_ready,
+                    bind_projects_root.before(vmux_project::StoreSet::Load),
+                    keep_confirm_disabled,
+                    watch_last_pane_exit,
+                    track_commands.in_set(ReadCommandRequests),
+                    track_command_bar.after(ReadCommandRequests),
+                    resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
+                    finish_page_opens.in_set(PageOpenSet::Respond),
+                ),
+            );
+    }
+}
+
+fn spawn_bootstrap(boot: Res<BootConfig>, mut commands: Commands) {
+    let profile_label = boot.profile.id().to_owned();
+    let projects_root = if boot.isolated_config {
+        boot.store_root.join("projects")
+    } else {
+        ProfilePaths::current().projects()
+    };
+    let paths = ProfilePaths::at(boot.profile.clone(), boot.store_root.clone());
+    commands.spawn(ProfileBootstrapSpec {
+        profile: boot.profile.clone(),
+        paths,
+        test: boot.isolated_config,
+        projects_root,
+    });
+    for (id, name, order, last_activated) in &boot.spaces {
+        commands.spawn((
+            Space,
+            SpaceId(id.clone()),
+            Name::new(name.clone()),
+            Order(*order),
+            LastActivatedAt(*last_activated),
+            vmux_layout::profile::Profile {
+                name: profile_label.clone(),
+            },
+        ));
+    }
+    commands.spawn((
+        Window {
+            resolution: WindowResolution::new(u32::from(boot.cols) * 8, u32::from(boot.rows) * 16),
+            ..default()
+        },
+        PrimaryWindow,
+        Active,
+    ));
+}
+
+fn bind_projects_root(
+    profiles: Query<(Entity, &ProjectsRoot, Option<&vmux_project::Root>)>,
+    mut commands: Commands,
+) {
+    for (entity, directory, current) in &profiles {
+        if current.is_none_or(|root| root.0 != directory.0.path()) {
+            commands
+                .entity(entity)
+                .insert(vmux_project::Root(directory.0.path().to_path_buf()));
+        }
+    }
+}
+
+fn keep_confirm_disabled(mut confirm: ResMut<ConfirmCloseSettings>) {
+    if confirm.enabled {
+        confirm.enabled = false;
+    }
+}
+
+type ActiveTabFilter = (With<Tab>, Without<Retiring>);
+type ActiveStackFilter = (With<Stack>, Without<Retiring>);
+
+#[allow(clippy::too_many_arguments)]
+fn watch_last_pane_exit(
+    focused_space: FocusedSpace,
+    tabs: Query<(Entity, &ChildOf), ActiveTabFilter>,
+    focus: LayoutFocus,
+    pane_children: Query<&Children, With<Pane>>,
+    stacks: Query<(), ActiveStackFilter>,
+    mut stack_closes: MessageReader<StackCloseRequest>,
+    mut pane_closes: MessageReader<PaneCloseRequest>,
+    mut tab_closes: MessageReader<TabCloseRequest>,
+    mut tracker: ResMut<CommandTracker>,
+) {
+    let has_stack_close = stack_closes.read().count() > 0;
+    let has_pane_close = pane_closes.read().count() > 0;
+    let has_tab_close = tab_closes.read().count() > 0;
+    let close_requested = has_stack_close || has_pane_close || has_tab_close;
+    let space = focused_space.entity();
+    let mut active_pages = 0usize;
+    for (tab, parent) in &tabs {
+        if space.is_some_and(|space| parent.parent() != space) {
+            continue;
+        }
+        for leaf in focus.leaves(tab) {
+            if let Ok(children) = pane_children.get(leaf) {
+                active_pages += children
+                    .iter()
+                    .filter(|&child| stacks.contains(child))
+                    .count();
+            }
+        }
+    }
+    if close_requested && active_pages == 1 && tracker.prev_pages == 1 {
+        tracker.exit_requested = true;
+    }
+    tracker.prev_pages = active_pages;
+}
+
+fn apply_login_shell(
+    trigger: On<Add, TerminalLaunch>,
+    config: Res<BootConfig>,
+    mut launches: Query<&mut TerminalLaunch>,
+) {
+    let Some(shell) = config.shell_override.as_deref() else {
+        return;
+    };
+    if let Ok(mut launch) = launches.get_mut(trigger.entity)
+        && launch.args.is_empty()
+    {
+        launch.command = shell.to_owned();
+    }
+}
+
+fn resolve_page_opens(
+    mut requests: MessageReader<PageOpenRequest>,
+    active_tab: ActiveTabParam,
+    focus: LayoutFocus,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let stack = match request.target {
+            PageOpenTarget::Stack(stack) => Some(stack),
+            PageOpenTarget::NewStackInPane(pane) => Some(
+                commands
+                    .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                    .id(),
+            ),
+            PageOpenTarget::ActiveStackInPane(pane) => focus.stack(pane),
+            PageOpenTarget::ActiveStack => active_tab
+                .get()
+                .and_then(|tab| focus.pane(tab))
+                .and_then(|pane| focus.stack(pane)),
+            PageOpenTarget::NewStack => {
+                active_tab
+                    .get()
+                    .and_then(|tab| focus.pane(tab))
+                    .map(|pane| {
+                        commands
+                            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                            .id()
+                    })
+            }
+            PageOpenTarget::ContainingStack(_) => None,
+        };
+        let Some(stack) = stack else {
+            continue;
+        };
+        let id = PageOpenId::new();
+        let url = if request.url.starts_with(TerminalPlugin::url()) {
+            request.url.clone()
+        } else {
+            TerminalPlugin::url().to_string()
+        };
+        commands.entity(stack).insert(PageNavigation::new(id));
+        commands.spawn(PageOpenTask {
+            id,
+            stack,
+            url,
+            request_id: request.request_id,
+        });
+    }
+}
+
+type FinishedPageOpens = (
+    With<PageOpenTask>,
+    Or<(With<PageOpenHandled>, With<PageOpenError>)>,
+);
+
+type PendingHeadlessSurfaces = (
+    Without<SurfaceReadySent>,
+    Or<(
+        With<LayoutCef>,
+        With<Terminal>,
+        With<Spaces>,
+        With<Settings>,
+    )>,
+);
+
+fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Commands) {
+    for entity in &done {
+        commands.entity(entity).despawn();
+    }
+}
+
+fn apply_config(
+    mut config: ResMut<BootConfig>,
+    mut settings: ResMut<AppSettings>,
+    mut layout_settings: ResMut<LayoutSettings>,
+    mut confirm: ResMut<ConfirmCloseSettings>,
+    mut appearance: Query<&mut SystemAppearance>,
+    existing_spaces: Query<&SpaceId, With<Space>>,
+    mut commands: Commands,
+) {
+    if config.isolated_config
+        && let Some(test_settings) = &config.settings
+    {
+        *settings = test_settings.clone();
+        *layout_settings = test_settings.layout.clone();
+    }
+    if config.shell_override.is_none() {
+        config.shell_override = DesktopConfig::resolve_shell_override(&settings);
+    }
+    if !config.isolated_config {
+        let known: Vec<String> = existing_spaces.iter().map(|id| id.0.clone()).collect();
+        let mut next_order = known.len() as u32;
+        for space_id in settings.spaces.keys() {
+            if !known.iter().any(|existing| existing == space_id) {
+                commands.spawn((
+                    Space,
+                    SpaceId(space_id.clone()),
+                    Name::new(space_id.clone()),
+                    Order(next_order),
+                    LastActivatedAt(0),
+                    vmux_layout::profile::Profile {
+                        name: Profile::current().id().to_owned(),
+                    },
+                ));
+                next_order += 1;
+            }
+        }
+        let primary = known
+            .first()
+            .map(String::as_str)
+            .unwrap_or(BOOTSTRAP_SPACE_ID);
+        let has_project = settings
+            .space(primary)
+            .is_some_and(|space| space.active_dir().is_some());
+        if !has_project && !config.cwd.as_os_str().is_empty() {
+            settings.activate_space_project(primary, &config.cwd.to_string_lossy());
+        }
+    }
+    confirm.enabled = false;
+    let detected = if TuiFs::is_macos_dark_mode() {
+        ResolvedScheme::Dark
+    } else {
+        ResolvedScheme::Light
+    };
+    for mut system in &mut appearance {
+        system.0 = Some(detected);
+    }
+    commands.write_message(LayoutRestoreRequest);
+}
+
+fn accept_surface_emit(event: On<UiEmitEvent>) {
+    event.receipt.mark_delivered();
+}
+
+fn ensure_headless_permissions(existing: Query<&UiEventPermissions>, mut commands: Commands) {
+    let entries: [(&'static str, bool, &'static [&'static str]); 3] = [
+        ("vmux://layout/", false, &[LayoutUiState::PERMISSION]),
+        ("vmux://settings/", false, &[SettingsUiState::PERMISSION]),
+        ("vmux://terminal/", true, &[TerminalUiState::PERMISSION]),
+    ];
+    for (url, owns_subtree, permissions) in entries {
+        if !existing.iter().any(|entry| entry.url == url) {
+            commands.spawn(UiEventPermissions {
+                url,
+                owns_subtree,
+                permissions,
+            });
+        }
+    }
+}
+
+fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Commands) {
+    for entity in &surfaces {
+        commands.entity(entity).insert((
+            SurfaceReadySent,
+            PageReady {},
+            UiIpcReady,
+            UiIpcGeneration(1),
+            UiIpcNavigationRevision(1),
+            UiIpcEpoch(1),
+        ));
+        commands.trigger(UiInput {
+            webview: entity,
+            payload: PageReady {},
+        });
+    }
+}
+
+fn track_commands(
+    mut invocations: MessageReader<CommandInvocation>,
+    mut tracker: ResMut<CommandTracker>,
+) {
+    for invocation in invocations.read() {
+        tracker.dispatched = true;
+        if invocation.id == "quit" {
+            tracker.exit_requested = true;
+        } else if invocation.id == "open_settings" {
+            tracker.settings_requested = true;
+        }
+    }
+}
+
+fn track_command_bar(
+    mut requests: MessageReader<CommandBarOpenRequest>,
+    mut tracker: ResMut<CommandTracker>,
+) {
+    for _ in requests.read() {
+        tracker.space_picker_requested = true;
+    }
+}

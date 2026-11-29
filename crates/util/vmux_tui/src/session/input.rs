@@ -1,0 +1,287 @@
+use bevy::ecs::system::SystemParam;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use vmux_api::protocol::ClientMessage;
+use vmux_command::{CommandInvocation, ReadCommandRequests};
+use vmux_ecs::service::{ServiceRequest, ServiceUnavailable};
+use vmux_layout::SelectRequest;
+use vmux_layout::settings::LayoutSettings;
+use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
+use vmux_shortcut::PendingPrefix;
+
+use crate::driver::input::{DecodedKey, MouseEvent};
+use crate::driver::terminal::TerminalDriver;
+use crate::navigator::NavigatorMode;
+use crate::render::HitMap;
+use crate::theme::ThemeStore;
+use crate::world::{BootConfig, CommandTracker, LayoutProjection};
+
+use super::SessionSet;
+use super::types::{
+    PaneResizeDrag, PaneWeightResize, PendingKey, SidebarResizeDrag, TuiDisplay, TuiInputQueue,
+    TuiModals, TuiPendingKey,
+};
+
+pub(super) struct TuiSessionInputPlugin;
+
+impl Plugin for TuiSessionInputPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreUpdate, process_queued.in_set(SessionSet::Input))
+            .add_systems(
+                Update,
+                (
+                    evaluate_pending_key.after(ReadCommandRequests),
+                    sync_events.after(evaluate_pending_key),
+                ),
+            );
+    }
+}
+
+#[derive(SystemParam)]
+struct TuiInputWriters<'w> {
+    keyboard: ResMut<'w, Messages<KeyboardInput>>,
+    service_requests: MessageWriter<'w, ServiceRequest>,
+    select_requests: MessageWriter<'w, SelectRequest>,
+    pane_resizes: MessageWriter<'w, PaneWeightResize>,
+}
+
+type InputWindow<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut TuiDisplay,
+        &'static mut TuiInputQueue,
+        &'static mut TuiPendingKey,
+        &'static HitMap,
+        &'static mut SidebarResizeDrag,
+        &'static mut PaneResizeDrag,
+    ),
+    With<PrimaryWindow>,
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn process_queued(
+    mut windows: InputWindow,
+    mut driver: Option<ResMut<TerminalDriver>>,
+    boot: Res<BootConfig>,
+    app_settings: Res<AppSettings>,
+    projection: LayoutProjection,
+    mut tracker: ResMut<CommandTracker>,
+    prefixes: Query<&PendingPrefix>,
+    mut writers: TuiInputWriters,
+    mut modals: TuiModals,
+) {
+    let Ok((window, mut display, mut queue, mut pending, hits, mut sidebar_drag, mut pane_drag)) =
+        windows.single_mut()
+    else {
+        return;
+    };
+    if pending.0.is_some() {
+        return;
+    }
+    let Some((bytes, flush)) = queue.chunks.pop_front() else {
+        return;
+    };
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        if !flush && TerminalDriver::incomplete_escape_tail(&bytes[idx..]).is_some() {
+            if let Some(driver) = driver.as_mut() {
+                driver.retain_tail(&bytes[idx..]);
+            }
+            break;
+        }
+        if let Some(mouse) = MouseEvent::parse(&bytes[idx..]) {
+            modals.handle_mouse(
+                &mouse,
+                &mut display,
+                hits,
+                &mut sidebar_drag,
+                &mut pane_drag,
+                &boot,
+                &app_settings,
+                &projection,
+                &mut writers.select_requests,
+                &mut writers.service_requests,
+                &mut writers.pane_resizes,
+            );
+            idx += mouse.consumed;
+            continue;
+        }
+        if let Some(consumed) = modals.handle_modal_key(
+            &bytes[idx..],
+            &mut display,
+            &boot,
+            &projection,
+            &mut writers.service_requests,
+        ) {
+            idx += consumed;
+            continue;
+        }
+        if let Some(decoded) = DecodedKey::parse(&bytes[idx..]) {
+            let slice = bytes[idx..idx + decoded.consumed].to_vec();
+            let was_pending = prefixes.iter().any(PendingPrefix::is_active);
+            tracker.dispatched = false;
+            writers
+                .keyboard
+                .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
+            pending.0 = Some(PendingKey {
+                decoded,
+                slice,
+                was_pending,
+                released: false,
+            });
+            idx += decoded.consumed;
+            if idx < bytes.len() {
+                queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+            }
+            break;
+        }
+        if let Some((terminal, pid)) = projection.focused_terminal() {
+            modals.clear_terminal_scroll(terminal, &projection);
+            writers
+                .service_requests
+                .write(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: pid,
+                    data: bytes[idx..idx + 1].to_vec(),
+                }));
+        }
+        idx += 1;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_pending_key(
+    mut windows: Query<(Entity, &mut TuiDisplay, &mut TuiPendingKey), With<PrimaryWindow>>,
+    tracker: Res<CommandTracker>,
+    prefixes: Query<&PendingPrefix>,
+    mut keyboard: ResMut<Messages<KeyboardInput>>,
+    boot: Res<BootConfig>,
+    mut app_settings: ResMut<AppSettings>,
+    mut layout_settings: ResMut<LayoutSettings>,
+    projection: LayoutProjection,
+    mut modals: TuiModals,
+    mut command_invocations: MessageWriter<CommandInvocation>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    let Ok((window, mut display, mut pending)) = windows.single_mut() else {
+        return;
+    };
+    let Some(state) = pending.0.as_mut() else {
+        return;
+    };
+    if !state.released {
+        keyboard.write_batch(state.decoded.keyboard_events(ButtonState::Released, window));
+        state.released = true;
+        return;
+    }
+    let state = pending.0.take().unwrap();
+    let now_pending = prefixes.iter().any(PendingPrefix::is_active);
+    if tracker.dispatched || now_pending {
+        display.full_clear = true;
+    } else if state.was_pending {
+        match state.slice.as_slice() {
+            [b'd'] | [b'q'] => display.exit = Some(Ok(())),
+            [b','] => modals.open_settings(&mut display),
+            [b'e'] => {
+                let dir = projection.active_project_dir(&boot.cwd);
+                modals.open_navigator(dir, NavigatorMode::Explore, &mut display);
+            }
+            [b'b'] => {
+                command_invocations
+                    .write(CommandInvocation::new(Entity::PLACEHOLDER, "toggle_layout"));
+                display.full_clear = true;
+            }
+            [b'u'] => {
+                display.bar_position = display.bar_position.toggle();
+                let _ = ThemeStore::save_bar_position(display.bar_position);
+                display.full_clear = true;
+            }
+            [b'g'] => {
+                let next = if app_settings.layout.pane.gap > 0.0 {
+                    0.0
+                } else {
+                    8.0
+                };
+                app_settings.layout.pane.gap = next;
+                layout_settings.pane.gap = next;
+                display.full_clear = true;
+            }
+            [b't'] => {
+                display.theme = display.theme.next();
+                display.explicit_theme = true;
+                let _ = ThemeStore::save(display.theme);
+                display.full_clear = true;
+            }
+            _ => {}
+        }
+    } else {
+        let pty = state.decoded.pty_bytes(&state.slice);
+        if !pty.is_empty()
+            && let Some((terminal, pid)) = projection.focused_terminal()
+        {
+            modals.clear_terminal_scroll(terminal, &projection);
+            service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                process_id: pid,
+                data: pty,
+            }));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sync_events(
+    mut tracker: ResMut<CommandTracker>,
+    mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
+    unavailable: Query<&ServiceUnavailable>,
+    projection: LayoutProjection,
+    app_settings: Res<AppSettings>,
+    mut layout_settings: ResMut<LayoutSettings>,
+    schemes: Query<&ResolvedColorScheme>,
+    mut modals: TuiModals,
+) {
+    let Ok(mut display) = windows.single_mut() else {
+        return;
+    };
+    if app_settings.is_changed() {
+        *layout_settings = app_settings.layout.clone();
+        display.focus_follows_mouse = app_settings.layout.pane.focus_follows_mouse;
+        if let Some(scheme) = schemes.iter().next() {
+            let is_light = scheme.0 == ResolvedScheme::Light;
+            if display.theme.is_light() != is_light && !display.explicit_theme {
+                display.theme = display.theme.for_scheme(is_light);
+            }
+        }
+    }
+    if let Some(reason) = unavailable.iter().next() {
+        display.exit = Some(Err(reason.0.clone()));
+        return;
+    }
+    if tracker.space_picker_requested {
+        tracker.space_picker_requested = false;
+        let ui = projection.layout_ui().unwrap_or_default();
+        let active = ui
+            .spaces
+            .spaces
+            .iter()
+            .position(|space| space.is_active)
+            .unwrap_or(0);
+        modals.open_space_picker(active, &mut display);
+    }
+    if tracker.settings_requested {
+        tracker.settings_requested = false;
+        modals.open_settings(&mut display);
+    }
+    if tracker.exit_requested {
+        display.exit = Some(Ok(()));
+        return;
+    }
+    let panes = projection.pane_count();
+    if panes > 0 {
+        display.seen_pane = true;
+    } else if display.seen_pane {
+        display.exit = Some(Ok(()));
+    }
+}

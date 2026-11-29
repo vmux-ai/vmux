@@ -21,7 +21,7 @@ impl ShortcutFixture {
             CommandPlugin,
             PaneCommandPlugin,
             TabCommandPlugin,
-            InputPlugin,
+            ShortcutInputPlugin,
         ))
         .insert_resource(ButtonInput::<KeyCode>::default());
         for source in [

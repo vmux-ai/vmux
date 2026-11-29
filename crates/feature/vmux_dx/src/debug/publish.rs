@@ -18,8 +18,8 @@ use crate::steps::ProducedArtifacts;
 
 use super::readiness::ReadinessTarget;
 use super::{
-    CommitSlot, Complete, DecideStage, Facts, Failed, File, ForInput, ForLibrary, Io, IoWriter,
-    PathSlot, Request, Root, Sequence,
+    Captured, CommitSlot, Complete, DecideStage, Facts, Failed, File, ForInput, ForLibrary, Io,
+    IoWriter, PathSlot, Request, Root, Sequence,
 };
 
 pub(super) struct PublishPlugin;
@@ -296,28 +296,37 @@ fn done(
     mut requests: PublishRequests,
     facts: Facts,
     targets: Query<&ReadinessTarget>,
+    captured: Query<&Captured>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
     for (entity, _, checkout, _, phase, _) in &mut requests {
-        if !matches!(*phase, PublishPhase::Done) {
-            continue;
-        }
-        if facts.pending(entity) {
+        if !matches!(*phase, PublishPhase::Done) || facts.pending(entity) {
             continue;
         }
         let previous_phase = *phase;
         let debug = checkout.directory("debug");
-        println!("Debug build ready: {}\nRun: vmux run", debug.display());
+        let root = captured.get(entity).ok().map(|value| value.root);
+        io.commands.write_message(crate::tui::Notice::stdout(
+            root,
+            format!("Debug build ready: {}", debug.display()),
+        ));
+        io.commands
+            .write_message(crate::tui::Notice::stdout(root, "Run: vmux run"));
         let Ok(target) = targets.get(entity) else {
             io.commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Incomplete readiness stamp")));
             continue;
         };
+        let path = target.launch_path();
+        if let Some(root) = root {
+            io.commands
+                .write_message(crate::tui::ArtifactObserved::new(root, path.clone(), None));
+        }
         io.commands
             .entity(entity)
-            .insert((Complete, ProducedArtifacts(vec![target.launch_path()])));
+            .insert((Complete, ProducedArtifacts(vec![path])));
         if *phase != previous_phase {
             wake.0.wake_by_ref();
         }

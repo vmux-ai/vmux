@@ -10485,6 +10485,7 @@ dependencies = [
  "vmux_path",
  "vmux_tool",
  "vmux_transport",
+ "vmux_tui",
 ]
 
 [[package]]
@@ -10657,6 +10658,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
+ "vmux_tui",
  "yaml-rust",
 ]
 
@@ -10781,6 +10783,7 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_ecs",
+ "vmux_tui",
 ]
 
 [[package]]
@@ -11746,6 +11749,37 @@ dependencies = [
  "vmux_profile",
  "webpki-roots",
  "zeroize",
+]
+
+[[package]]
+name = "vmux_tui"
+version = "0.0.35"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_cef",
+ "bevy_ecs",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "vmux_api",
+ "vmux_app",
+ "vmux_command",
+ "vmux_ecs",
+ "vmux_flex",
+ "vmux_history",
+ "vmux_input",
+ "vmux_layout",
+ "vmux_process",
+ "vmux_profile",
+ "vmux_project",
+ "vmux_setting",
+ "vmux_shortcut",
+ "vmux_space",
+ "vmux_terminal",
+ "vmux_transport",
 ]
 
 [[package]]

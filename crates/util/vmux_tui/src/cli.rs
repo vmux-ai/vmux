@@ -1,0 +1,133 @@
+use std::env;
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use vmux_ecs::cli::{CliInvocation, CliResult};
+
+use crate::driver::io::TuiFs;
+use crate::driver::terminal::TerminalDriver;
+use crate::session::{TuiDisplay, TuiSessionPlugin};
+use crate::theme::{Theme, ThemePreset, ThemeStore};
+use crate::world::{DesktopConfig, TuiRuntimePlugin};
+
+pub struct TuiPlugin;
+
+impl Plugin for TuiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, handle);
+    }
+}
+
+fn handle(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        if !invocation.is("dx.tui") {
+            continue;
+        }
+        let result = execute_tui_cli(invocation);
+        commands.entity(entity).insert(result);
+    }
+}
+
+fn execute_tui_cli(invocation: &CliInvocation) -> CliResult {
+    let cwd = match invocation.value_os("root") {
+        Some(path) => PathBuf::from(path),
+        None => match env::current_dir() {
+            Ok(path) => path,
+            Err(error) => return CliResult(Err(error.to_string())),
+        },
+    };
+    let config = DesktopConfig::load(&cwd);
+    let saved_theme = ThemeStore::load_explicit();
+    let mut explicit_theme = saved_theme.is_some();
+    let mut theme = saved_theme.unwrap_or_default();
+    let color = TerminalDriver::supports_color();
+    if invocation.flag("list-themes") {
+        let output = Theme::new(theme, color).theme_list(theme);
+        TerminalDriver::write_stdout(&output);
+        return CliResult::default();
+    }
+    if let Some(name) = invocation.value("theme") {
+        let Some(preset) = ThemePreset::parse(name) else {
+            return CliResult(Err(format!("Unknown TUI theme: {name}")));
+        };
+        if let Err(error) = ThemeStore::save(preset) {
+            return CliResult(Err(format!("Failed to save TUI theme: {error}")));
+        }
+        theme = preset;
+        explicit_theme = true;
+        if !TerminalDriver::is_tty() {
+            TerminalDriver::write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+            return CliResult::default();
+        }
+    }
+    if !TerminalDriver::is_tty() {
+        return CliResult(Err(
+                "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
+            ));
+    }
+    match run_tui_session(theme, explicit_theme, color, config) {
+        Ok(()) => CliResult::default(),
+        Err(error) => CliResult(Err(error)),
+    }
+}
+
+fn run_tui_session(
+    theme: ThemePreset,
+    explicit_theme: bool,
+    color: bool,
+    config: DesktopConfig,
+) -> Result<(), String> {
+    let (cols, rows) = TerminalDriver::size();
+    let store_dir = env::temp_dir().join(format!("vmux-tui-{}", std::process::id()));
+    TuiFs::ensure_dir(&store_dir);
+    let bar_position = ThemeStore::load_bar_position();
+    let sidebar_width = ThemeStore::load_sidebar_width();
+    let mut app = App::new();
+    app.add_plugins((
+        TuiRuntimePlugin {
+            cols,
+            rows,
+            store_root: store_dir.clone(),
+            config,
+            prefer_daemon: true,
+        },
+        TuiSessionPlugin {
+            cols,
+            rows,
+            bar_position,
+            sidebar_width,
+            theme,
+            explicit_theme,
+            color,
+        },
+    ));
+    app.finish();
+    app.cleanup();
+    app.update();
+    let focus_follows_mouse = app
+        .world_mut()
+        .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+        .iter(app.world())
+        .next()
+        .is_some_and(|d| d.focus_follows_mouse);
+    let driver = TerminalDriver::enter(focus_follows_mouse).map_err(|error| error.to_string())?;
+    app.insert_resource(driver);
+    loop {
+        app.update();
+        let outcome = app
+            .world_mut()
+            .query_filtered::<&mut TuiDisplay, With<PrimaryWindow>>()
+            .iter_mut(app.world_mut())
+            .next()
+            .and_then(|mut display| display.exit.take());
+        if let Some(outcome) = outcome {
+            drop(app);
+            TuiFs::remove_dir(&store_dir);
+            return outcome;
+        }
+    }
+}

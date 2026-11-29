@@ -21,11 +21,11 @@ Run any example from the repository root (`cargo run -p vmux_examples ...`) or f
 |---|---|---|---|
 | Web Client | [`clients/web_app.rs`](clients/web_app.rs) | Interactive server-rendered Dioxus web app + JSON API backed by canonical ECS state via `ServerPlugins` (managed `TokioRuntime` + `HeadlessRunnerPlugin`, zero manual Tokio setup). | `cargo run -p vmux_examples --features web --example client_web` |
 
-### TUI (`MinimalPlugins` + `LayoutPlugin` + `FlexPlugin`)
+### TUI (`MinimalPlugins` + `TuiFrameworkPlugin` + `LayoutPlugin` + `FlexPlugin`)
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| TUI Workspace | [`clients/tui_workspace.rs`](clients/tui_workspace.rs) | Multi-pane terminal UI computing terminal cell bounds with `FlexPlugin` and handling focus/split commands via `LayoutPlugin`. | `cargo run -p vmux_examples --example client_tui` |
+| TUI Workspace | [`clients/tui_workspace.rs`](clients/tui_workspace.rs) | Interactive multi-pane terminal UI built on `TuiFrameworkPlugin` (`TuiScreen`, `TuiFrame`, `TuiKeyEvent`, `TuiMouseEvent`, 15 themes) with `FlexPlugin` geometry and `LayoutPlugin` pane selection. | `cargo run -p vmux_examples --example client_tui` |
 
 ### Mobile (`MinimalPlugins` + `UiStatePlugin` + Dioxus, zero desktop deps)
 
