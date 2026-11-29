@@ -34,7 +34,7 @@ impl PanicHook {
     }
 
     fn write_crash(record: &str) {
-        crate::fs_io::DesktopFsIo::append_crash(
+        crate::driver::fs::DesktopFsIo::append_crash(
             &ServicePaths::log_dir(),
             &ServicePaths::current().current_log(),
             record,

@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+pub(crate) mod appearance;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "macos", test))]

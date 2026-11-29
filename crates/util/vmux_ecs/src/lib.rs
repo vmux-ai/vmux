@@ -122,6 +122,7 @@ mod cef_bridge;
 pub mod cli;
 mod component;
 mod dirty;
+mod driver;
 #[cfg(feature = "contracts")]
 pub mod event;
 mod external_identity;
@@ -144,8 +145,6 @@ pub mod overlay;
 #[cfg(all(host, feature = "cef"))]
 pub mod page;
 #[cfg(all(host, feature = "cef"))]
-mod page_driver;
-#[cfg(all(host, feature = "cef"))]
 pub mod page_location;
 #[cfg(feature = "contracts")]
 pub mod page_metadata;
@@ -161,7 +160,6 @@ mod profile_identity;
 pub mod record;
 mod rename;
 mod resource_path;
-mod resource_path_io;
 pub mod revision;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host"))]

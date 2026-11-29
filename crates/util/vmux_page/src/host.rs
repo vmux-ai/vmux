@@ -89,7 +89,7 @@ impl Plugin for PageHostPlugin {
             .add_observer(block_interaction)
             .add_observer(restore_interaction);
         #[cfg(all(feature = "native", target_os = "macos"))]
-        app.init_non_send::<crate::host_native::NativeRenderer>();
+        app.init_non_send::<crate::driver::NativeRenderer>();
     }
 }
 
@@ -289,7 +289,7 @@ fn mount(
         Res<bevy_winit::EventLoopProxyWrapper>,
     >,
     #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
     mut commands: Commands,
 ) {
@@ -381,7 +381,7 @@ fn unmount_retired(
     live: Query<(Option<&ChildOf>, Has<PageRoot>), With<HostedPage>>,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    mut renderer: NonSendMut<crate::host_native::NativeRenderer>,
+    mut renderer: NonSendMut<crate::driver::NativeRenderer>,
     mut commands: Commands,
 ) {
     if !mode.0 {
@@ -428,7 +428,7 @@ fn sync_bounds(
     windows: TargetWindows,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
@@ -465,7 +465,7 @@ fn sync_appearance(
     pages: ChangedAppearanceQuery,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     for (entity, appearance) in &pages {
@@ -481,7 +481,7 @@ fn render(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     #[cfg(all(feature = "native", target_os = "macos"))]
@@ -497,7 +497,7 @@ fn render(
 #[cfg(all(feature = "native", target_os = "macos"))]
 fn drain_events(
     mode: Res<BackendMode>,
-    renderer: NonSendMut<crate::host_native::NativeRenderer>,
+    renderer: NonSendMut<crate::driver::NativeRenderer>,
     mut lifecycles: Query<(&mut PageLifecycle, &mut UiIpcNavigationRevision)>,
     mut raw_events: MessageWriter<UiReceiveRaw>,
     mut commands: Commands,
@@ -507,7 +507,7 @@ fn drain_events(
     }
     for event in renderer.drain() {
         match event.update {
-            crate::host_native::NativeUpdate::UiEvent(raw) => {
+            crate::driver::NativeUpdate::UiEvent(raw) => {
                 if renderer.generation_of(event.page) != Some(raw.generation) {
                     continue;
                 }
@@ -516,7 +516,7 @@ fn drain_events(
                 }
                 raw_events.write(raw);
             }
-            crate::host_native::NativeUpdate::Lifecycle(update) => {
+            crate::driver::NativeUpdate::Lifecycle(update) => {
                 let Ok((mut lifecycle, mut revision)) = lifecycles.get_mut(event.page) else {
                     continue;
                 };
@@ -568,7 +568,7 @@ fn deliver(
     permissions: Query<&UiEventPermissions>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     let event = trigger.event();
@@ -609,7 +609,7 @@ fn evaluate_script(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     let request = trigger.event();
@@ -639,7 +639,7 @@ fn focus(
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     let entity = trigger.event().page;
@@ -658,7 +658,7 @@ fn block_interaction(
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     let entity = trigger.event_target();
@@ -681,7 +681,7 @@ fn restore_interaction(
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
     #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::host_native::NativeRenderer,
+        crate::driver::NativeRenderer,
     >,
 ) {
     let entity = trigger.event_target();

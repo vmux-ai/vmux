@@ -189,7 +189,7 @@ impl ContentDigest {
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        crate::resource_path_io::ContentDigestIo::from_file(path)
+        crate::driver::resource_path::ContentDigestIo::from_file(path)
     }
 
     pub fn parse(raw: &str) -> Result<Self, String> {

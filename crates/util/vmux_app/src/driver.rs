@@ -6,8 +6,8 @@ use vmux_job::Job;
 
 #[derive(Clone, bevy_ecs::prelude::Component)]
 #[component(immutable)]
-pub(super) struct Read {
-    pub(super) path: PathBuf,
+pub(crate) struct Read {
+    pub(crate) path: PathBuf,
 }
 
 impl Job for Read {
@@ -52,9 +52,9 @@ impl Read {
 
 #[derive(Clone, bevy_ecs::prelude::Component)]
 #[component(immutable)]
-pub(super) struct Create {
-    pub(super) path: PathBuf,
-    pub(super) identity: String,
+pub(crate) struct Create {
+    pub(crate) path: PathBuf,
+    pub(crate) identity: String,
 }
 
 impl Job for Create {

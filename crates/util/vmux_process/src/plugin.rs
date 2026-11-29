@@ -8,10 +8,10 @@ use tokio::sync::broadcast;
 use vmux_api::ProcessId;
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, ProcessInfo};
 
+use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
-use crate::runtime_driver::{self as runtime, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
 use crate::shell_integration::ShellIntegration;

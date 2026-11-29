@@ -4,8 +4,7 @@ use std::sync::Arc;
 pub(crate) use lifecycle::RecordingPlugin;
 pub(crate) mod lifecycle;
 #[cfg(target_os = "macos")]
-mod macos;
-mod native;
+pub(crate) mod macos;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_FPS: u32 = 12;

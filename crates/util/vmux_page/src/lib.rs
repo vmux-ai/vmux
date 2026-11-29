@@ -19,14 +19,14 @@ pub use webview::{
     SiblingOrder, Wake, WebView,
 };
 
+#[cfg(all(feature = "native", target_os = "macos"))]
+mod driver;
 mod event_request;
 mod history_swipe;
 #[cfg(feature = "host")]
 pub mod host;
 #[cfg(feature = "hot-reload")]
 mod host_hot_reload;
-#[cfg(all(feature = "native", target_os = "macos"))]
-mod host_native;
 mod instance;
 mod page;
 mod page_dom;

@@ -3,11 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_feature::http::{Endpoint, HttpPlugin};
 use vmux_feature::{FeaturePlugin, InstallationScope, Provider, ReleaseProvider};
 
-mod identity;
-mod identity_io;
-
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-struct Configured;
+pub(crate) struct Configured;
 
 pub(crate) struct ReleaseFlagsPlugin;
 
@@ -55,7 +52,7 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                 FeaturePlugin,
                 HttpPlugin,
                 vmux_feature::cache::CachePlugin,
-                identity::IdentityPlugin,
+                crate::feature_flag_identity::IdentityPlugin,
             ))
             .add_systems(Startup, configure_release.in_set(Configured))
             .add_systems(
@@ -393,7 +390,7 @@ mod cache_context_tests {
             .single(world)
             .unwrap();
         world.entity_mut(scope).insert((
-            identity::Location(directory.path().join("installation-id")),
+            crate::feature_flag_identity::Location(directory.path().join("installation-id")),
             Context::installation("10000000-0000-0000-0000-000000000001"),
         ));
         world

@@ -8,14 +8,15 @@ use vmux_feature::flag::{Attribute, Context, ContextFailure as Failure, Value};
 use vmux_feature::{InstallationScope, Set};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use super::identity_io::{Create, Read};
+use crate::driver::{Create, Read};
+use crate::feature_flags::Configured;
 
-pub(super) struct IdentityPlugin;
+pub(crate) struct IdentityPlugin;
 
 impl bevy_app::Plugin for IdentityPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((JobPlugin::<Read>::default(), JobPlugin::<Create>::default()))
-            .add_systems(Startup, start.after(super::Configured))
+            .add_systems(Startup, start.after(Configured))
             .add_systems(
                 Update,
                 (read, created)
@@ -27,7 +28,7 @@ impl bevy_app::Plugin for IdentityPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct Location(pub(super) PathBuf);
+pub(crate) struct Location(pub(crate) PathBuf);
 
 #[derive(Component)]
 struct Candidate(String);

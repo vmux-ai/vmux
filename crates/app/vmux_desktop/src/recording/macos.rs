@@ -1,9 +1,9 @@
 use super::lifecycle::Source;
-use super::native::{
-    CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
-};
 use super::{BgraFrame, GifSampling, PERMISSION_MSG};
 use crate::capture_output::CaptureSize;
+use crate::driver::recording::{
+    CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
+};
 use bevy::prelude::Entity;
 use block2::RcBlock;
 use crossbeam_channel::Sender;
@@ -78,7 +78,7 @@ struct RecordingState {
     finalizing: Mutex<bool>,
 }
 
-pub(super) struct Backend;
+pub(crate) struct Backend;
 
 define_class!(
     #[unsafe(super(NSObject))]

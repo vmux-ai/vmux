@@ -1,21 +1,20 @@
+pub use driver::runtime::{ProcessCreated, ProcessLaunch, ProcessRuntime};
+pub use driver::service::ProcessService;
 pub use login_shell::LoginShellEnvironment;
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
-pub use runtime_driver::{ProcessCreated, ProcessLaunch, ProcessRuntime};
 pub use service::ProcessServicePlugin;
-pub use service_driver::ProcessService;
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
+mod driver;
 mod emulator;
 mod login_shell;
 mod plugin;
 mod pty;
 mod render;
 mod run_marker;
-mod runtime_driver;
 mod selection;
 mod service;
-mod service_driver;
 mod shell_events;
 mod shell_integration;
 mod viewport;
