@@ -1,0 +1,231 @@
+use super::*;
+use bevy_cef::prelude::UiInput;
+use vmux_api::remote::{Live, RemoteRequest, UiRemote};
+use vmux_ecs::service::ServiceInbound;
+use vmux_ecs::{Active, Ready};
+use vmux_feature::flag::Decision;
+
+struct Fixture {
+    app: App,
+    runtime: Entity,
+}
+
+impl Fixture {
+    fn new(requested: bool) -> Self {
+        let mut app = App::new();
+        app.add_plugins(RemotePlugin);
+        let runtime = app
+            .world_mut()
+            .spawn((
+                Name::new("Remote host"),
+                RemoteState {
+                    enabled: requested,
+                    phase: RemotePhase::Enabled,
+                    error: String::new(),
+                    operation_generation: 1,
+                    authorization_checked_at: Instant::now(),
+                    reconcile_on_startup: false,
+                },
+                ObservedAvailability(false),
+                PairingVisibility(Some(Instant::now() - Duration::from_millis(1))),
+            ))
+            .id();
+        Self { app, runtime }
+    }
+
+    fn project(&mut self) -> UiRemote {
+        self.app.world_mut().run_schedule(Update);
+        self.app.world_mut().run_schedule(PostUpdate);
+        self.app
+            .world()
+            .get::<UiRemote>(self.runtime)
+            .unwrap()
+            .clone()
+    }
+}
+
+#[test]
+fn unavailable_enable_intent_preserves_the_preference_and_queues_no_native_work() {
+    let mut fixture = Fixture::new(false);
+    let webview = fixture.app.world_mut().spawn_empty().id();
+    fixture.app.world_mut().trigger(UiInput {
+        webview,
+        payload: RemoteRequest { enabled: true },
+    });
+    let view = fixture.project();
+    assert!(!view.available);
+    assert!(!view.requested);
+    assert!(!view.error.is_empty());
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<EnableRequest>>()
+            .is_empty()
+    );
+}
+
+#[test]
+fn hiding_expired_pairing_details_does_not_change_the_requested_preference() {
+    let mut fixture = Fixture::new(true);
+    let view = fixture.project();
+    assert!(view.requested);
+    assert!(!view.pairing_visible);
+}
+
+#[test]
+fn observed_shutdown_preserves_preference_and_refuses_stale_or_foreign_runtime_phases() {
+    let mut fixture = Fixture::new(true);
+    let epoch = uuid::Uuid::new_v4();
+    fixture.app.world_mut().write_message(ServiceInbound(
+        vmux_api::protocol::ServiceMessage::RemoteObserved(vmux_api::remote::Observation {
+            epoch,
+            revision: 1,
+            phase: RemotePhase::Stopping,
+        }),
+    ));
+    assert_eq!(fixture.project().phase, RemotePhase::Stopping);
+    fixture.app.world_mut().write_message(ServiceInbound(
+        vmux_api::protocol::ServiceMessage::RemoteObserved(vmux_api::remote::Observation {
+            epoch,
+            revision: 2,
+            phase: RemotePhase::Disabled,
+        }),
+    ));
+    let stopped = fixture.project();
+    assert_eq!(stopped.phase, RemotePhase::Disabled);
+    assert!(stopped.requested);
+    for (epoch, revision) in [(epoch, 1), (epoch, 2), (uuid::Uuid::new_v4(), 100)] {
+        fixture.app.world_mut().write_message(ServiceInbound(
+            vmux_api::protocol::ServiceMessage::RemoteObserved(vmux_api::remote::Observation {
+                epoch,
+                revision,
+                phase: RemotePhase::Enabled,
+            }),
+        ));
+    }
+    assert_eq!(fixture.project().phase, RemotePhase::Disabled);
+}
+
+#[test]
+fn signed_out_enable_intent_is_refused_and_marks_account_required() {
+    let mut fixture = Fixture::new(false);
+    fixture.app.world_mut().spawn((
+        Live,
+        Decision {
+            value: vmux_feature::flag::Value::Boolean(true),
+            details: vmux_feature::flag::Details {
+                variant: None,
+                reason: vmux_feature::flag::Reason::Default,
+                source: vmux_feature::flag::Source::Default,
+                snapshot: None,
+                context_generation: 0,
+                declaration_expiry: None,
+                retained_revision: None,
+            },
+        },
+    ));
+    fixture.app.world_mut().run_schedule(Update);
+    let webview = fixture.app.world_mut().spawn_empty().id();
+    fixture.app.world_mut().trigger(UiInput {
+        webview,
+        payload: RemoteRequest { enabled: true },
+    });
+    let view = fixture.project();
+    assert!(!view.available);
+    assert!(view.account_required);
+    assert!(!view.requested);
+    assert!(!view.error.is_empty());
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<EnableRequest>>()
+            .is_empty()
+    );
+}
+
+#[test]
+fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
+    let mut fixture = Fixture::new(true);
+    fixture.app.world_mut().spawn((
+        Live,
+        Decision {
+            value: vmux_feature::flag::Value::Boolean(true),
+            details: vmux_feature::flag::Details {
+                variant: None,
+                reason: vmux_feature::flag::Reason::Default,
+                source: vmux_feature::flag::Source::Default,
+                snapshot: None,
+                context_generation: 0,
+                declaration_expiry: None,
+                retained_revision: None,
+            },
+        },
+    ));
+    let root = fixture
+        .app
+        .world_mut()
+        .spawn((vmux_account::Root, Active, Ready))
+        .id();
+    let account = fixture
+        .app
+        .world_mut()
+        .spawn((
+            vmux_account::Account,
+            vmux_account::Binding {
+                server: "accounts.vmux.ai:443".into(),
+                account_id: Some(uuid::Uuid::new_v4().to_string()),
+                credential_generation: 1,
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let view = fixture.project();
+    assert!(view.available);
+    assert!(!view.account_required);
+
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(account)
+        .remove::<vmux_account::Binding>();
+    let after_sign_out = fixture.project();
+    assert!(!after_sign_out.available);
+    assert!(after_sign_out.account_required);
+    assert!(!after_sign_out.requested);
+}
+
+#[test]
+fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
+    let mut fixture = Fixture::new(true);
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.runtime)
+        .insert(RemotePairingRegistration {
+            relay: vmux_service::pairing::Relay::from_env(),
+            relay_token: String::new(),
+            pairing_token: "pairing".into(),
+            deadline: Instant::now() + Duration::from_secs(20),
+            next_check: Instant::now() + Duration::from_secs(20),
+        });
+    let epoch = uuid::Uuid::new_v4();
+    fixture.app.world_mut().write_message(ServiceInbound(
+        vmux_api::protocol::ServiceMessage::RemoteObserved(vmux_api::remote::Observation {
+            epoch,
+            revision: 1,
+            phase: RemotePhase::Unentitled,
+        }),
+    ));
+    let view = fixture.project();
+    assert_eq!(view.phase, RemotePhase::Unentitled);
+    assert!(view.error.is_empty());
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<RemotePairingRegistration>(fixture.runtime)
+            .is_none()
+    );
+}

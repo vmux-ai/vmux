@@ -1,0 +1,483 @@
+use super::{
+    AccountBinding, AgentRenameProfile, ProfileFormState, ProfileSwitchRequested, TeamPlugin,
+};
+use bevy::prelude::*;
+use bevy_app::Plugin;
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use uuid::Uuid;
+use vmux_account::{CreateRequest, MutationCompleted, RenameRequest};
+use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::agent::{
+    AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRouteSet,
+};
+use vmux_ecs::event::team::{
+    TeamMemberFocusRequest, TeamOpenRequest, TeamProfileCreateRequest, TeamProfileError,
+    TeamProfileForm, TeamProfileFormCloseRequest, TeamProfileFormInputRequest,
+    TeamProfileFormOpenRequest, TeamProfileSwitchRequest, TeamProfileUpdateRequest,
+    TeamProfilesRetryRequest,
+};
+use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
+use vmux_ecs::team::Agent;
+use vmux_ecs::{ActivateRequest, Active, PageMetadata};
+use vmux_layout::space::{CurrentSpace, SpaceHierarchy};
+use vmux_layout::stack::{OpenRequest, Stack};
+
+pub(super) struct IntentPlugin;
+
+impl Plugin for IntentPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<ProfileSwitchRequested>()
+            .add_plugins(UiEventPlugin::<(
+                TeamOpenRequest,
+                TeamMemberFocusRequest,
+                TeamProfileCreateRequest,
+                TeamProfileSwitchRequest,
+                TeamProfileUpdateRequest,
+                TeamProfileFormOpenRequest,
+                TeamProfileFormInputRequest,
+                TeamProfileFormCloseRequest,
+                TeamProfilesRetryRequest,
+            )>::default())
+            .add_observer(open_request)
+            .add_observer(member_focus_request)
+            .add_observer(profile_create_request)
+            .add_observer(profile_switch_request)
+            .add_observer(profile_update_request)
+            .add_observer(open_form)
+            .add_observer(edit_form)
+            .add_observer(close_form)
+            .add_observer(retry_profiles)
+            .add_systems(Update, rename_from_agent.after(AgentRequestRouteSet))
+            .add_systems(
+                Update,
+                (complete_profile, complete_agent).after(vmux_account::Set::Reply),
+            );
+    }
+}
+
+#[derive(Component)]
+struct PendingProfile {
+    root: Entity,
+    id: Uuid,
+    submitted: String,
+}
+
+#[derive(Component)]
+struct PendingAgent {
+    root: Entity,
+    id: Uuid,
+    reply: AgentReply,
+}
+
+fn open_team_stack_in_space(
+    space: Entity,
+    stacks: &Query<(Entity, &PageMetadata), With<Stack>>,
+    hierarchy: &SpaceHierarchy,
+) -> Option<Entity> {
+    stacks.iter().find_map(|(stack, meta)| {
+        (meta.url == TeamPlugin::url() && hierarchy.get(stack) == Some(space)).then_some(stack)
+    })
+}
+
+fn parse_member_entity(member_id: &str) -> Option<Entity> {
+    let bits = member_id.parse::<u64>().ok()?;
+    Entity::try_from_bits(bits)
+}
+
+fn open_request(
+    _trigger: On<UiInput<TeamOpenRequest>>,
+    mut stack_requests: MessageWriter<OpenRequest>,
+    current_space: Query<Entity, With<CurrentSpace>>,
+    stacks: Query<(Entity, &PageMetadata), With<Stack>>,
+    hierarchy: SpaceHierarchy,
+    mut commands: Commands,
+) {
+    if let Some(space) = current_space.iter().next()
+        && let Some(stack) = open_team_stack_in_space(space, &stacks, &hierarchy)
+    {
+        commands.trigger(ActivateRequest { entity: stack });
+        return;
+    }
+
+    stack_requests.write(OpenRequest {
+        url: Some(TeamPlugin::url().to_string()),
+        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+    });
+}
+
+fn member_focus_request(
+    trigger: On<UiInput<TeamMemberFocusRequest>>,
+    agents: Query<Entity, With<Agent>>,
+    mut commands: Commands,
+) {
+    let Some(entity) = parse_member_entity(&trigger.event().payload.member_id) else {
+        return;
+    };
+    if agents.get(entity).is_ok() {
+        commands.trigger(ActivateRequest { entity });
+    }
+}
+
+fn profile_create_request(
+    trigger: On<UiInput<TeamProfileCreateRequest>>,
+    binding: AccountBinding,
+    mut forms: Query<&mut ProfileFormState>,
+    pending: Query<(), With<PendingProfile>>,
+    mut requests: MessageWriter<CreateRequest>,
+    mut commands: Commands,
+) {
+    let view = trigger.event().webview;
+    if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
+        return;
+    }
+    let Some(root) = binding.root() else {
+        if let Ok(mut form) = forms.get_mut(view) {
+            form.0.error = Some(TeamProfileError::Unavailable);
+        }
+        return;
+    };
+    let id = Uuid::new_v4();
+    let name = trigger.event().payload.name.trim().to_string();
+    if let Ok(mut form) = forms.get_mut(view) {
+        form.0.pending = true;
+        form.0.error = None;
+    }
+    commands.entity(view).insert(PendingProfile {
+        root,
+        id,
+        submitted: name.clone(),
+    });
+    requests.write(CreateRequest {
+        root,
+        operation_id: id,
+        name,
+    });
+}
+
+fn profile_switch_request(
+    trigger: On<UiInput<TeamProfileSwitchRequest>>,
+    active: Query<&ActiveProfile>,
+    profile_labels: Query<&ProfileId, With<ProfileLabel>>,
+    mut profile_switches: MessageWriter<ProfileSwitchRequested>,
+) {
+    let profile_id = StoredProfile::named(&trigger.event().payload.profile_id).into_id();
+    let Ok(active) = active.single() else {
+        return;
+    };
+    if profile_id == active.0.id() {
+        return;
+    }
+    if profile_labels.iter().any(|id| id.0 == profile_id) {
+        profile_switches.write(ProfileSwitchRequested { profile_id });
+    }
+}
+
+fn profile_update_request(
+    trigger: On<UiInput<TeamProfileUpdateRequest>>,
+    binding: AccountBinding,
+    mut forms: Query<&mut ProfileFormState>,
+    pending: Query<(), With<PendingProfile>>,
+    mut requests: MessageWriter<RenameRequest>,
+    mut commands: Commands,
+) {
+    let view = trigger.event().webview;
+    if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
+        return;
+    }
+    let Some((root, profile_id)) = binding.profile(&trigger.event().payload.profile_id) else {
+        if let Ok(mut form) = forms.get_mut(view) {
+            form.0.error = Some(TeamProfileError::Unavailable);
+        }
+        return;
+    };
+    let id = Uuid::new_v4();
+    let name = trigger.event().payload.name.trim().to_string();
+    if let Ok(mut form) = forms.get_mut(view) {
+        form.0.pending = true;
+        form.0.error = None;
+    }
+    commands.entity(view).insert(PendingProfile {
+        root,
+        id,
+        submitted: name.clone(),
+    });
+    requests.write(RenameRequest {
+        root,
+        operation_id: id,
+        profile_id,
+        name,
+    });
+}
+
+fn open_form(trigger: On<UiInput<TeamProfileFormOpenRequest>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event().webview)
+        .insert(ProfileFormState(TeamProfileForm {
+            profile_id: trigger.event().payload.profile_id.clone(),
+            draft: trigger.event().payload.draft.clone(),
+            pending: false,
+            error: None,
+        }))
+        .remove::<PendingProfile>();
+}
+
+fn edit_form(
+    trigger: On<UiInput<TeamProfileFormInputRequest>>,
+    mut forms: Query<&mut ProfileFormState>,
+) {
+    let Ok(mut form) = forms.get_mut(trigger.event().webview) else {
+        return;
+    };
+    form.0.draft.clone_from(&trigger.event().payload.draft);
+    form.0.error = None;
+}
+
+fn close_form(trigger: On<UiInput<TeamProfileFormCloseRequest>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event().webview)
+        .remove::<ProfileFormState>()
+        .remove::<PendingProfile>();
+}
+
+fn retry_profiles(
+    _trigger: On<UiInput<TeamProfilesRetryRequest>>,
+    roots: Query<Entity, (With<vmux_account::Root>, With<Active>)>,
+    mut requests: MessageWriter<vmux_account::RetryRequest>,
+) {
+    if let Ok(root) = roots.single() {
+        requests.write(vmux_account::RetryRequest(root));
+    }
+}
+
+fn rename_from_agent(
+    mut requests: MessageReader<AgentRequestMessage<AgentRenameProfile>>,
+    active: Query<&ActiveProfile>,
+    binding: AccountBinding,
+    mut renames: MessageWriter<RenameRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    let Ok(active) = active.single() else { return };
+    for request in requests.read() {
+        let Some((root, profile_id)) = binding.profile(active.0.id()) else {
+            responses.write(
+                request
+                    .reply
+                    .response(AgentCommandResult::Error("Profiles are unavailable".into())),
+            );
+            continue;
+        };
+        let id = Uuid::new_v4();
+        commands.spawn((
+            PendingAgent {
+                root,
+                id,
+                reply: request.reply,
+            },
+            ChildOf(root),
+        ));
+        renames.write(RenameRequest {
+            root,
+            operation_id: id,
+            profile_id,
+            name: request.payload.name.clone(),
+        });
+    }
+}
+
+fn complete_profile(
+    mut events: MessageReader<MutationCompleted>,
+    mut views: Query<(Entity, &PendingProfile, Option<&mut ProfileFormState>)>,
+    binding: AccountBinding,
+    mut switches: MessageWriter<ProfileSwitchRequested>,
+    mut commands: Commands,
+) {
+    for event in events.read() {
+        for (entity, pending, form) in &mut views {
+            if pending.id != event.operation_id || pending.root != event.root {
+                continue;
+            }
+            commands.entity(entity).remove::<PendingProfile>();
+            if let Some(mut form) = form {
+                form.0.pending = false;
+                match &event.result {
+                    Ok(_) if form.0.draft.trim() == pending.submitted => {
+                        commands.entity(entity).remove::<ProfileFormState>();
+                    }
+                    Ok(_) => {
+                        form.0.error = None;
+                    }
+                    Err(failure) => {
+                        form.0.error = Some(match failure.kind() {
+                            vmux_account::FailureKind::InvalidName => TeamProfileError::InvalidName,
+                            vmux_account::FailureKind::Conflict => TeamProfileError::Conflict,
+                            vmux_account::FailureKind::UnknownProfile
+                            | vmux_account::FailureKind::NotReady => TeamProfileError::Unavailable,
+                            _ => TeamProfileError::SaveFailed,
+                        });
+                    }
+                }
+            }
+            if event.created
+                && event.result.is_ok()
+                && binding.root() == Some(event.root)
+                && let Some(directory) = &event.directory_id
+            {
+                switches.write(ProfileSwitchRequested {
+                    profile_id: directory.clone(),
+                });
+            }
+        }
+    }
+}
+
+fn complete_agent(
+    mut events: MessageReader<MutationCompleted>,
+    agents: Query<(Entity, &PendingAgent)>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    for event in events.read() {
+        for (entity, pending) in &agents {
+            if pending.id != event.operation_id || pending.root != event.root {
+                continue;
+            }
+            let result = match &event.result {
+                Ok(_) => AgentCommandResult::Ok,
+                Err(error) => {
+                    AgentCommandResult::Error(format!("Profile update failed: {error:?}"))
+                }
+            };
+            responses.write(pending.reply.response(result));
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use vmux_ecs::LastActivatedAt;
+    use vmux_layout::space::Space;
+
+    struct TeamStackFixture(Entity);
+
+    impl TeamStackFixture {
+        fn new(world: &mut World, space: Entity) -> Self {
+            Self(
+                world
+                    .spawn((
+                        Stack::default(),
+                        PageMetadata {
+                            url: TeamPlugin::url().to_string(),
+                            ..default()
+                        },
+                        ChildOf(space),
+                    ))
+                    .id(),
+            )
+        }
+
+        fn lookup(app: &mut App, space: Entity) -> Option<Entity> {
+            app.world_mut()
+                .run_system_once(
+                    move |stacks: Query<(Entity, &PageMetadata), With<Stack>>,
+                          hierarchy: SpaceHierarchy| {
+                        open_team_stack_in_space(space, &stacks, &hierarchy)
+                    },
+                )
+                .unwrap()
+        }
+    }
+
+    fn command_app() -> App {
+        let mut app = App::new();
+        app.add_message::<OpenRequest>().add_plugins(IntentPlugin);
+        app
+    }
+
+    #[test]
+    fn finds_open_team_stack_in_active_space() {
+        let mut app = App::new();
+        let space = app.world_mut().spawn(Space).id();
+        let stack = TeamStackFixture::new(app.world_mut(), space).0;
+        assert_eq!(TeamStackFixture::lookup(&mut app, space), Some(stack));
+    }
+
+    #[test]
+    fn ignores_team_stack_in_other_space() {
+        let mut app = App::new();
+        let active = app.world_mut().spawn(Space).id();
+        let other = app.world_mut().spawn(Space).id();
+        TeamStackFixture::new(app.world_mut(), other);
+        assert_eq!(TeamStackFixture::lookup(&mut app, active), None);
+    }
+
+    #[test]
+    fn ignores_non_team_stack_in_active_space() {
+        let mut app = App::new();
+        let space = app.world_mut().spawn(Space).id();
+        app.world_mut().spawn((
+            Stack::default(),
+            PageMetadata {
+                url: "https://example.com".to_string(),
+                ..default()
+            },
+            ChildOf(space),
+        ));
+        assert_eq!(TeamStackFixture::lookup(&mut app, space), None);
+    }
+
+    #[test]
+    fn parse_member_entity_roundtrips_and_rejects_garbage() {
+        let mut app = App::new();
+        let entity = app.world_mut().spawn_empty().id();
+        let bits = entity.to_bits().to_string();
+        assert_eq!(parse_member_entity(&bits), Some(entity));
+        assert_eq!(parse_member_entity("not-a-number"), None);
+        assert_eq!(parse_member_entity(""), None);
+    }
+
+    #[test]
+    fn agent_avatar_click_focuses_agent_stack() {
+        let mut app = command_app();
+        let space = app.world_mut().spawn((Space, CurrentSpace)).id();
+        let stack = app
+            .world_mut()
+            .spawn((
+                Stack::default(),
+                Agent {
+                    sid: "s".to_string(),
+                },
+                ChildOf(space),
+            ))
+            .id();
+
+        app.world_mut().trigger(UiInput::<TeamMemberFocusRequest> {
+            webview: Entity::PLACEHOLDER,
+            payload: TeamMemberFocusRequest {
+                member_id: stack.to_bits().to_string(),
+            },
+        });
+        app.world_mut().flush();
+
+        assert!(app.world().get::<LastActivatedAt>(stack).is_some());
+        assert_eq!(TeamStackFixture::lookup(&mut app, space), None);
+    }
+
+    #[test]
+    fn user_click_reuses_open_team_stack() {
+        let mut app = command_app();
+        let space = app.world_mut().spawn((Space, CurrentSpace)).id();
+        let team = TeamStackFixture::new(app.world_mut(), space).0;
+
+        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
+            webview: Entity::PLACEHOLDER,
+            payload: TeamOpenRequest,
+        });
+        app.world_mut().flush();
+
+        assert!(app.world().get::<LastActivatedAt>(team).is_some());
+    }
+}

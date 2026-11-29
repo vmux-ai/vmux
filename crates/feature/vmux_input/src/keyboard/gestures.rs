@@ -1,0 +1,148 @@
+use crate::{
+    ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
+    KeyboardContextSet, NativeKey, NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet,
+};
+use bevy::input::keyboard::KeyCode;
+use bevy::prelude::*;
+use vmux_api::input::KeyModifiers;
+use vmux_ecs::{Active, WindowFullscreen, WindowFullscreenSet};
+
+pub(super) struct KeyboardGesturesPlugin;
+
+impl Plugin for KeyboardGesturesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<ExitFullscreenShortcut>()
+            .add_message::<HideWindowsShortcut>()
+            .add_systems(Startup, spawn_application_key_bindings)
+            .add_systems(
+                Update,
+                (sync_application_key_bindings, ApplyDeferred)
+                    .chain()
+                    .in_set(NativeKeyClaimSet)
+                    .after(KeyboardContextSet)
+                    .after(WindowFullscreenSet),
+            )
+            .add_systems(Update, publish_shortcuts.after(NativeKeyInputSet));
+    }
+}
+
+#[derive(Component)]
+struct ExitFullscreenKey;
+
+#[derive(Component)]
+struct HideWindowsKey;
+
+#[derive(Component, Default)]
+struct HideWindowsGesture {
+    started_at_ms: Option<i64>,
+    triggered: bool,
+}
+
+impl HideWindowsGesture {
+    const DOUBLE_TAP_MS: i64 = 450;
+    const HOLD_MS: i64 = 900;
+
+    fn register(&mut self, input: &NativeKeyInput) -> bool {
+        if input.repeat {
+            let Some(started_at_ms) = self.started_at_ms else {
+                return false;
+            };
+            if self.triggered || input.pressed_at_ms - started_at_ms < Self::HOLD_MS {
+                return false;
+            }
+            self.triggered = true;
+            return true;
+        }
+
+        let double_tap = !self.triggered
+            && self.started_at_ms.is_some_and(|started_at_ms| {
+                input.pressed_at_ms - started_at_ms <= Self::DOUBLE_TAP_MS
+            });
+        if double_tap {
+            self.triggered = true;
+            return true;
+        }
+        self.started_at_ms = Some(input.pressed_at_ms);
+        self.triggered = false;
+        false
+    }
+}
+
+fn spawn_application_key_bindings(mut commands: Commands) {
+    commands.spawn((
+        Name::new("Hide windows key"),
+        HideWindowsKey,
+        HideWindowsGesture::default(),
+        NativeKey {
+            key: KeyCode::KeyQ,
+            modifiers: KeyModifiers {
+                super_key: true,
+                ..default()
+            },
+        },
+        ConsumesNativeKey,
+        Active,
+    ));
+    for shift in [false, true] {
+        commands.spawn((
+            Name::new("Exit fullscreen key"),
+            ExitFullscreenKey,
+            NativeKey {
+                key: KeyCode::Escape,
+                modifiers: KeyModifiers { shift, ..default() },
+            },
+            ConsumesNativeKey,
+        ));
+    }
+}
+
+fn sync_application_key_bindings(
+    context: Query<&KeyboardContext>,
+    fullscreen: Query<&WindowFullscreen, (With<Window>, With<Active>)>,
+    bindings: Query<(Entity, Has<Active>), With<ExitFullscreenKey>>,
+    mut commands: Commands,
+) {
+    let page_owns_escape = context
+        .single()
+        .ok()
+        .is_some_and(|context| context.page_owns_escape);
+    let enabled = fullscreen
+        .single()
+        .ok()
+        .is_some_and(|fullscreen| fullscreen.0)
+        && !page_owns_escape;
+    for (entity, active) in &bindings {
+        if active == enabled {
+            continue;
+        }
+        if enabled {
+            commands.entity(entity).insert(Active);
+        } else {
+            commands.entity(entity).remove::<Active>();
+        }
+    }
+}
+
+fn publish_shortcuts(
+    mut inputs: MessageReader<NativeKeyInput>,
+    mut bindings: Query<(Has<ExitFullscreenKey>, Option<&mut HideWindowsGesture>), With<Active>>,
+    mut exit_fullscreen: MessageWriter<ExitFullscreenShortcut>,
+    mut hide_windows: MessageWriter<HideWindowsShortcut>,
+) {
+    for input in inputs.read() {
+        let Some(claim) = input.claim else {
+            continue;
+        };
+        let Ok((exits, gesture)) = bindings.get_mut(claim) else {
+            continue;
+        };
+        if exits {
+            exit_fullscreen.write(ExitFullscreenShortcut);
+        }
+        if let Some(mut gesture) = gesture
+            && gesture.register(input)
+        {
+            hide_windows.write(HideWindowsShortcut);
+        }
+    }
+}

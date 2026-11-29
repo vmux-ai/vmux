@@ -1,4 +1,6 @@
+#[cfg(feature = "host")]
 use bevy_app::{App, Plugin};
+pub use core::HistoryCorePlugin;
 pub use prune::HistoryPrunePlugin;
 #[cfg(feature = "host")]
 pub use query::HistoryOpenIntent;
@@ -12,20 +14,13 @@ use vmux_ecs::{LastVisitedAt, TransitionType, Url, Visit, VisitCount, VisitedUrl
 #[cfg(feature = "host")]
 use vmux_feature::manifest::FeaturePlugin;
 
+mod core;
 pub mod prune;
 #[cfg(feature = "host")]
 pub mod query;
 pub mod spawn;
 #[cfg(feature = "host")]
 mod state;
-
-pub struct HistoryCorePlugin;
-
-impl Plugin for HistoryCorePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins((HistorySpawnPlugin, HistoryPrunePlugin));
-    }
-}
 
 #[cfg(feature = "host")]
 #[vmux_page::page]
