@@ -46,6 +46,13 @@ impl CliInvocation {
             .and_then(|value| value.to_str())
     }
 
+    pub fn values(&self, id: &str) -> Vec<&str> {
+        self.arguments
+            .get(id)
+            .map(|values| values.iter().filter_map(|value| value.to_str()).collect())
+            .unwrap_or_default()
+    }
+
     pub fn value_os(&self, id: &str) -> Option<&std::ffi::OsStr> {
         self.arguments
             .get(id)

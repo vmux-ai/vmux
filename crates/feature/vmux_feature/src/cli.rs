@@ -60,6 +60,10 @@ pub struct CliArgumentManifest {
     #[serde(default)]
     pub trailing: bool,
     #[serde(default)]
+    pub multiple: bool,
+    #[serde(default)]
+    pub allow_hyphen_values: bool,
+    #[serde(default)]
     pub global: bool,
     #[serde(default)]
     pub help: Option<String>,

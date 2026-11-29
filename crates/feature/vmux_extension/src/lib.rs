@@ -3,7 +3,7 @@
 #[cfg(all(host, feature = "host"))]
 pub use catalog::OpenManagerRequest;
 #[cfg(all(host, feature = "host"))]
-pub use host::ExtensionPlugin as ExtensionHostPlugin;
+pub use host::{ExtensionPlugin as ExtensionHostPlugin, ExtensionToolPlugin};
 #[cfg(all(host, feature = "host"))]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
 

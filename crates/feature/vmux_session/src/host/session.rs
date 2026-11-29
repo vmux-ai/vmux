@@ -20,7 +20,6 @@ use vmux_api::protocol::AgentCommandResult;
 use vmux_api::{PageIcon, ProcessId};
 use vmux_command::CommandBarDismiss;
 use vmux_command::{CommandBarWorkspaceSnapshot, ContributedPages};
-#[cfg(test)]
 use vmux_ecs::Description;
 use vmux_ecs::UiState;
 use vmux_ecs::agent::{
@@ -73,13 +72,6 @@ pub(crate) struct AgentRequestUserChoice {
     pub anchor: ProcessId,
     pub question: String,
     pub options: Vec<String>,
-}
-
-#[vmux_api::agent]
-pub(crate) struct AgentSetConversationTitle {
-    pub anchor: ProcessId,
-    pub title: String,
-    pub summary: String,
 }
 
 #[cfg(host)]
@@ -514,12 +506,14 @@ struct AgentProjectionPlugin;
 impl Plugin for AgentProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_agent_request::<AgentRequestUserChoice>()
-            .add_agent_request::<AgentSetConversationTitle>()
             .add_message::<AgentContinuationRequest>()
             .add_observer(resume_agent_choice)
             .add_systems(
                 Update,
-                (request_user_choice, set_conversation_title).after(AgentRequestRouteSet),
+                (
+                    request_user_choice.after(AgentRequestRouteSet),
+                    finalize_conversation_title,
+                ),
             );
     }
 }
@@ -595,41 +589,173 @@ fn request_user_choice(
     }
 }
 
-fn set_conversation_title(
-    mut requests: MessageReader<AgentRequestMessage<AgentSetConversationTitle>>,
-    targets: AgentChatTarget,
-    metadata: Query<&SessionId, With<Session>>,
-    mut responses: MessageWriter<AgentCommandResponse>,
+fn finalize_conversation_title(
+    sessions: Query<
+        (
+            Entity,
+            &SessionId,
+            &vmux_session::RunState,
+            Has<vmux_session::TitlePending>,
+            Option<&Description>,
+        ),
+        (With<Session>, Changed<vmux_session::RunState>),
+    >,
+    transcripts: vmux_session::Transcripts,
     mut commands: Commands,
 ) {
-    for request in requests.read() {
-        let title = request.payload.title.trim();
-        let result = if title.is_empty() {
-            AgentCommandResult::Error("conversation title is empty".to_string())
-        } else {
-            match targets.resolve(request.payload.anchor) {
-                None => AgentCommandResult::Error("agent pane not found".to_string()),
-                Some((_, session)) => {
-                    let summary = request.payload.summary.trim();
-                    if summary.is_empty() {
-                        AgentCommandResult::Error("conversation summary is empty".to_string())
-                    } else if let Ok(id) = metadata.get(session) {
-                        commands.queue(crate::mutation::Request::local(
-                            id.clone(),
-                            crate::mutation::Mutation::summarize(
-                                title.to_string(),
-                                summary.to_string(),
-                            ),
-                        ));
-                        AgentCommandResult::Ok
-                    } else {
-                        AgentCommandResult::Error("session metadata not found".to_string())
+    for (entity, session_id, run_state, title_pending, description) in &sessions {
+        if !matches!(run_state, vmux_session::RunState::Idle) {
+            continue;
+        }
+        let needs_description = description.is_none_or(|value| value.0.trim().is_empty());
+        if !title_pending && !needs_description {
+            continue;
+        }
+        let history = transcripts.get(entity);
+        let mut first_user = None;
+        let mut first_assistant = None;
+        for message in &history.messages {
+            match message {
+                vmux_api::session::Message::User { text, .. }
+                    if first_user.is_none() && !text.trim().is_empty() =>
+                {
+                    first_user = Some(text.as_str());
+                }
+                vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
+                    for block in blocks {
+                        if let vmux_api::session::AssistantBlock::Text(text) = block
+                            && !text.trim().is_empty()
+                        {
+                            first_assistant = Some(text.as_str());
+                            break;
+                        }
                     }
                 }
+                _ => {}
             }
+        }
+        let (Some(user_prompt), Some(assistant_reply)) = (first_user, first_assistant) else {
+            continue;
         };
-        responses.write(request.reply.response(result));
+        let Some(prompt_line) = first_prose_line(user_prompt) else {
+            continue;
+        };
+        let summary_source =
+            first_prose_line(assistant_reply).unwrap_or_else(|| prompt_line.clone());
+        let summary = truncate_words(first_sentence(&summary_source).trim(), 240);
+        if summary.is_empty() {
+            continue;
+        }
+        if !title_pending {
+            commands.queue(crate::mutation::Request::local(
+                session_id.clone(),
+                crate::mutation::Mutation::describe(summary),
+            ));
+            continue;
+        }
+        let mut raw_title = prompt_line.as_str();
+        let lower = raw_title.to_ascii_lowercase();
+        for prefix in [
+            "please ",
+            "can you please ",
+            "could you please ",
+            "can you ",
+            "could you ",
+            "would you ",
+            "help me ",
+            "i want to ",
+            "i need to ",
+            "i would like to ",
+            "let's ",
+        ] {
+            if lower.starts_with(prefix) && raw_title.len() > prefix.len() {
+                raw_title = raw_title[prefix.len()..].trim();
+                break;
+            }
+        }
+        let clause = first_sentence(raw_title)
+            .trim_end_matches(['.', '!', '?', ':', ';', ','])
+            .trim();
+        if clause.is_empty() {
+            continue;
+        }
+        let truncated_title = truncate_words(clause, 72);
+        let mut chars = truncated_title.chars();
+        let Some(first) = chars.next() else {
+            continue;
+        };
+        let mut title = String::with_capacity(truncated_title.len());
+        for ch in first.to_uppercase() {
+            title.push(ch);
+        }
+        title.push_str(chars.as_str());
+        commands.queue(crate::mutation::Request::local(
+            session_id.clone(),
+            crate::mutation::Mutation::summarize(title, summary),
+        ));
     }
+}
+
+fn first_prose_line(text: &str) -> Option<String> {
+    let mut in_fence = false;
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || trimmed.is_empty() {
+            continue;
+        }
+        let stripped = trimmed
+            .trim_start_matches(['#', '>', '-', '*', ' '])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !stripped.is_empty() {
+            return Some(stripped);
+        }
+    }
+    None
+}
+
+fn first_sentence(text: &str) -> &str {
+    for (index, ch) in text.char_indices() {
+        if matches!(ch, '.' | '!' | '?') {
+            let next = index + ch.len_utf8();
+            if text.len() == next || text[next..].starts_with(char::is_whitespace) {
+                return &text[..next];
+            }
+        }
+    }
+    text
+}
+
+fn truncate_words(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let budget = max_chars.saturating_sub(1);
+    let mut result = String::new();
+    for word in text.split_whitespace() {
+        let candidate_len = if result.is_empty() {
+            word.chars().count()
+        } else {
+            result.chars().count() + 1 + word.chars().count()
+        };
+        if candidate_len > budget {
+            break;
+        }
+        if !result.is_empty() {
+            result.push(' ');
+        }
+        result.push_str(word);
+    }
+    if result.is_empty() {
+        result = text.chars().take(budget).collect();
+    }
+    result.push('…');
+    result
 }
 
 fn resume_agent_choice(
@@ -1591,54 +1717,146 @@ mod tests {
     }
 
     #[test]
-    fn agent_title_request_updates_the_session_root() {
+    fn host_title_finalization_updates_pending_session_on_idle() {
         let mut app = App::new();
         app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
-        let anchor = ProcessId::new();
+        let session_id = SessionId("session".into());
         let session = app
             .world_mut()
             .spawn((
                 Session,
-                SessionId("session".into()),
+                session_id.clone(),
                 AgentSessionRoot,
+                vmux_session::RunState::Streaming,
                 vmux_session::TitlePending,
             ))
             .id();
-        let stack = app
-            .world_mut()
-            .spawn(EntityTarget::<Session>::new(session))
-            .id();
-        app.world_mut().spawn((anchor, SessionView, ChildOf(stack)));
-        app.world_mut().write_message(AgentRequestInput {
-            request_id: AgentRequestId::new(),
-            origin: CommandOrigin::Agent {
-                sid: None,
-                anchor: Some(anchor),
+        let actor_id = vmux_api::session::MemberId::local(&session_id);
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("e1"),
+                actor_id: actor_id.clone(),
+                client_op_id: None,
+                sequence: 1,
+                reply_to: None,
             },
-            request: AgentRequest::encode(&AgentSetConversationTitle {
-                anchor,
-                title: "Feature-owned title".to_string(),
-                summary: "Tracks the current feature-owned session outcome.".to_string(),
-            })
-            .unwrap(),
-        });
+            vmux_session::MessageContent(vmux_api::session::Message::user(
+                "Please fix the terminal resize race",
+            )),
+            vmux_ecs::CreatedAt(1),
+            ChildOf(session),
+        ));
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("e2"),
+                actor_id,
+                client_op_id: None,
+                sequence: 2,
+                reply_to: None,
+            },
+            vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+                blocks: vec![vmux_api::session::AssistantBlock::Text(
+                    "Fixed the terminal resize ordering in the layout system.".into(),
+                )],
+            }),
+            vmux_ecs::CreatedAt(2),
+            ChildOf(session),
+        ));
 
+        app.update();
+        assert!(
+            app.world()
+                .entity(session)
+                .contains::<vmux_session::TitlePending>()
+        );
+
+        *app.world_mut()
+            .get_mut::<vmux_session::RunState>(session)
+            .unwrap() = vmux_session::RunState::Idle;
         app.update();
 
         assert_eq!(
             app.world().get::<AgentConversationTitle>(session),
-            Some(&AgentConversationTitle("Feature-owned title".to_string()))
+            Some(&AgentConversationTitle(
+                "Fix the terminal resize race".to_string()
+            ))
         );
         assert_eq!(
             app.world().get::<Description>(session),
             Some(&Description(
-                "Tracks the current feature-owned session outcome.".to_string()
+                "Fixed the terminal resize ordering in the layout system.".to_string()
             ))
         );
         assert!(
             !app.world()
                 .entity(session)
                 .contains::<vmux_session::TitlePending>()
+        );
+    }
+
+    #[test]
+    fn host_title_finalization_fills_description_without_overwriting_native_title() {
+        let mut app = App::new();
+        app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
+        let session_id = SessionId("native-titled".into());
+        let session = app
+            .world_mut()
+            .spawn((
+                Session,
+                session_id.clone(),
+                AgentSessionRoot,
+                AgentConversationTitle("Native ACP Title".to_string()),
+                vmux_session::RunState::Streaming,
+            ))
+            .id();
+        let actor_id = vmux_api::session::MemberId::local(&session_id);
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("n1"),
+                actor_id: actor_id.clone(),
+                client_op_id: None,
+                sequence: 1,
+                reply_to: None,
+            },
+            vmux_session::MessageContent(vmux_api::session::Message::user("Build a landing page")),
+            vmux_ecs::CreatedAt(1),
+            ChildOf(session),
+        ));
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("n2"),
+                actor_id,
+                client_op_id: None,
+                sequence: 2,
+                reply_to: None,
+            },
+            vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+                blocks: vec![vmux_api::session::AssistantBlock::Text(
+                    "Created the responsive landing page layout.".into(),
+                )],
+            }),
+            vmux_ecs::CreatedAt(2),
+            ChildOf(session),
+        ));
+
+        *app.world_mut()
+            .get_mut::<vmux_session::RunState>(session)
+            .unwrap() = vmux_session::RunState::Idle;
+        app.update();
+
+        assert_eq!(
+            app.world().get::<AgentConversationTitle>(session),
+            Some(&AgentConversationTitle("Native ACP Title".to_string()))
+        );
+        assert_eq!(
+            app.world().get::<Description>(session),
+            Some(&Description(
+                "Created the responsive landing page layout.".to_string()
+            ))
         );
     }
 

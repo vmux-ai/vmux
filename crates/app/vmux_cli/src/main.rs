@@ -1,6 +1,10 @@
 use bevy_app::{App, AppExit};
 
+#[cfg(feature = "runtime")]
+mod agent;
 mod command;
+#[cfg(feature = "runtime")]
+mod driver;
 #[cfg(feature = "runtime")]
 mod plugin;
 

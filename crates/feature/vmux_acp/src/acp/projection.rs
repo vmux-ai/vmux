@@ -57,27 +57,10 @@ pub(super) struct AcpTranscriptEntry;
 #[derive(Component)]
 pub(super) struct AcpMessage(pub(super) Message);
 
-#[derive(Component)]
-struct AcpHiddenToolCall;
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AcpToolCallId(String);
 
-impl AcpToolCallId {
-    pub(crate) fn is_conversation_title(title: &str) -> bool {
-        title
-            .trim()
-            .to_ascii_lowercase()
-            .split(|character: char| {
-                character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
-            })
-            .filter(|part| !part.is_empty())
-            .eq(["mcp", "vmux", "set", "conversation", "title"])
-    }
-}
-
-#[derive(Component)]
-struct AcpToolInput(String);
+struct AcpToolInput;
 
 impl AcpToolInput {
     fn from_raw(raw: Option<&serde_json::Value>) -> String {
@@ -336,18 +319,6 @@ struct TranscriptWriter<'w, 's> {
             &'static mut AcpMessage,
         ),
         With<AcpTranscriptEntry>,
-    >,
-    hidden: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static AcpToolCallId,
-            &'static mut Name,
-            &'static mut AcpToolInput,
-        ),
-        With<AcpHiddenToolCall>,
     >,
     orders: Query<'w, 's, &'static mut AcpProjectionOrder>,
     commands: Commands<'w, 's>,
@@ -678,20 +649,6 @@ impl TranscriptWriter<'_, '_> {
         touches: &mut FileTouchTracker,
     ) {
         let call_id = tc.tool_call_id.to_string();
-        if AcpToolCallId::is_conversation_title(&tc.title) {
-            let finished = matches!(
-                tc.status,
-                ToolCallStatus::Completed | ToolCallStatus::Failed
-            );
-            self.update_hidden(
-                session,
-                &call_id,
-                &tc.title,
-                tc.raw_input.as_ref(),
-                finished,
-            );
-            return;
-        }
         let mut pending = Vec::new();
         self.upsert_tool_use(
             session,
@@ -735,20 +692,6 @@ impl TranscriptWriter<'_, '_> {
     ) {
         let call_id = update.tool_call_id.to_string();
         let title = update.fields.title.as_deref().unwrap_or_default();
-        if self.is_hidden(session, &call_id) || AcpToolCallId::is_conversation_title(title) {
-            let finished = matches!(
-                update.fields.status,
-                Some(ToolCallStatus::Completed | ToolCallStatus::Failed)
-            );
-            self.update_hidden(
-                session,
-                &call_id,
-                title,
-                update.fields.raw_input.as_ref(),
-                finished,
-            );
-            return;
-        }
         let mut pending = Vec::new();
         self.upsert_tool_use(
             session,
@@ -893,54 +836,8 @@ impl TranscriptWriter<'_, '_> {
         self.upsert_tool_result(session, call_id, pretty, is_error);
     }
 
-    fn is_hidden(&self, session: Entity, call_id: &str) -> bool {
-        self.hidden
-            .iter()
-            .any(|(_, parent, id, _, _)| parent.parent() == session && id.0 == call_id)
-    }
-
-    fn update_hidden(
-        &mut self,
-        session: Entity,
-        call_id: &str,
-        title: &str,
-        raw_input: Option<&serde_json::Value>,
-        finished: bool,
-    ) {
-        for (entity, parent, id, mut name, mut input) in &mut self.hidden {
-            if parent.parent() != session || id.0 != call_id {
-                continue;
-            }
-            if finished {
-                self.commands.entity(entity).despawn();
-            } else {
-                if !title.is_empty() {
-                    name.set(title.to_string());
-                }
-                if let Some(raw_input) = raw_input {
-                    input.0 = raw_input.to_string();
-                }
-            }
-            return;
-        }
-        if !finished {
-            self.commands.spawn((
-                AcpHiddenToolCall,
-                AcpToolCallId(call_id.to_string()),
-                Name::new(title.to_string()),
-                AcpToolInput(AcpToolInput::from_raw(raw_input)),
-                ChildOf(session),
-            ));
-        }
-    }
-
     fn clear(&mut self, session: Entity) {
         for (entity, parent, _, _) in &self.entries {
-            if parent.parent() == session {
-                self.commands.entity(entity).despawn();
-            }
-        }
-        for (entity, parent, _, _, _) in &self.hidden {
             if parent.parent() == session {
                 self.commands.entity(entity).despawn();
             }
@@ -1364,6 +1261,9 @@ fn apply_session_update(
             transcript.apply_tool_call_update(session, update, replay_active, &mut touches);
         }
         SessionUpdate::SessionInfoUpdate(info) => {
+            if let Some(title) = info.title.value() {
+                shared.0.publish_session_title(title);
+            }
             if let Some(worktree) = info.meta.as_ref().and_then(|meta| meta.get("worktree"))
                 && let (Some(name), Some(branch), Some(cwd), Some(workspace_cwd)) = (
                     worktree.get("name").and_then(|value| value.as_str()),
@@ -1444,43 +1344,34 @@ fn emit_file_touched(trigger: On<EmitFileTouched>, sessions: Query<&AcpSessionSh
 
 fn resolve_approval_details(
     mut trigger: On<ResolveApprovalDetails>,
-    hidden: Query<(&ChildOf, &AcpToolCallId, &Name, &AcpToolInput), With<AcpHiddenToolCall>>,
     entries: Query<(&ChildOf, &AcpMessage), With<AcpTranscriptEntry>>,
 ) {
     let session = trigger.event().session;
     let query = &trigger.event().request.query;
     let mut projected = None;
-    for (parent, id, name, input) in &hidden {
-        if parent.parent() == session && id.0 == query.call_id {
-            projected = Some((name.as_str().to_string(), input.0.clone()));
-            break;
+    'entries: for (parent, message) in &entries {
+        if parent.parent() != session {
+            continue;
         }
-    }
-    if projected.is_none() {
-        'entries: for (parent, message) in &entries {
-            if parent.parent() != session {
-                continue;
-            }
-            let Message::Assistant { blocks } = &message.0 else {
-                continue;
-            };
-            for block in blocks {
-                match block {
-                    AssistantBlock::ToolUse {
-                        call_id,
-                        name,
-                        args,
-                        ..
-                    } if call_id == &query.call_id => {
-                        projected = Some((name.clone(), args.clone()));
-                        break 'entries;
-                    }
-                    AssistantBlock::Subagent(subagent) if subagent.call_id == query.call_id => {
-                        projected = Some((subagent.title.clone(), subagent.raw_input.clone()));
-                        break 'entries;
-                    }
-                    _ => {}
+        let Message::Assistant { blocks } = &message.0 else {
+            continue;
+        };
+        for block in blocks {
+            match block {
+                AssistantBlock::ToolUse {
+                    call_id,
+                    name,
+                    args,
+                    ..
+                } if call_id == &query.call_id => {
+                    projected = Some((name.clone(), args.clone()));
+                    break 'entries;
                 }
+                AssistantBlock::Subagent(subagent) if subagent.call_id == query.call_id => {
+                    projected = Some((subagent.title.clone(), subagent.raw_input.clone()));
+                    break 'entries;
+                }
+                _ => {}
             }
         }
     }
@@ -1862,56 +1753,18 @@ mod tests {
     }
 
     #[test]
-    fn conversation_title_tool_stays_out_of_transcript() {
+    fn session_info_update_publishes_native_session_title() {
         let mut fixture = ProjectionFixture::new();
-        let started = fixture.apply(SessionUpdate::ToolCall(
-            ToolCall::new("title-1", "mcp__vmux__set_conversation_title")
-                .raw_input(serde_json::json!({"title": "Paris Izakaya Website"})),
+        let emitted = fixture.apply(SessionUpdate::SessionInfoUpdate(
+            SessionInfoUpdate::new().title("Paris Izakaya Website".to_string()),
         ));
-        let request = RequestPermissionRequest::new(
-            "session-1",
-            ToolCallUpdate::new("title-1", ToolCallUpdateFields::new()),
-            Vec::new(),
-        );
-        assert_eq!(
-            fixture.approval_details(ApprovalDetailsQuery::from_request(&request)),
-            Some((
-                "mcp__vmux__set_conversation_title".to_string(),
-                r#"{"title":"Paris Izakaya Website"}"#.to_string(),
-            ))
-        );
-        let completed = fixture.apply(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-            "title-1",
-            ToolCallUpdateFields::new().status(ToolCallStatus::Completed),
-        )));
-
-        assert!(started.is_empty());
-        assert!(completed.is_empty());
-        assert!(fixture.messages().is_empty());
-        assert_eq!(
-            fixture.approval_details(ApprovalDetailsQuery::from_request(&request)),
-            None
-        );
-    }
-
-    #[test]
-    fn conversation_title_tool_recognizes_agent_identifier_variants() {
-        for title in [
-            "mcp__vmux__set_conversation_title",
-            "mcp.vmux.set_conversation_title",
-            "mcp vmux set conversation title",
-            "mcp-vmux-set-conversation-title",
-            "mcp:vmux:set:conversation:title",
-            "mcp__vmux.set-conversation title",
-        ] {
-            assert!(AcpToolCallId::is_conversation_title(title));
-        }
-        assert!(!AcpToolCallId::is_conversation_title(
-            "mcp__other__set_conversation_title"
-        ));
-        assert!(!AcpToolCallId::is_conversation_title(
-            "set_conversation_title"
-        ));
+        assert!(emitted.iter().any(|message| {
+            matches!(
+                message,
+                ServiceMessage::AcpSessionTitleUpdated { sid, title }
+                    if sid == "s1" && title == "Paris Izakaya Website"
+            )
+        }));
     }
 
     #[test]

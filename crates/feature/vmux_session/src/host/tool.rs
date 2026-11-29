@@ -5,17 +5,14 @@ use vmux_ecs::ProcessAnchor;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{ToolCommand, ToolDispatchSet};
 
-use super::session::{AgentRequestUserChoice, AgentSetConversationTitle};
+use super::session::AgentRequestUserChoice;
 
 pub struct ChatToolPlugin;
 
 impl Plugin for ChatToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                (request_user_choice, set_conversation_title).in_set(ToolDispatchSet),
-            );
+            .add_systems(Update, request_user_choice.in_set(ToolDispatchSet));
     }
 }
 
@@ -32,14 +29,6 @@ impl RequestUserChoiceTool {
         let trimmed = value.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SetConversationTitleTool {
-    title: String,
-    summary: String,
 }
 
 fn request_user_choice(
@@ -72,40 +61,6 @@ fn request_user_choice(
                 anchor,
                 question,
                 options,
-            })
-        });
-        commands.entity(entity).insert(ToolCommand(command));
-    }
-}
-
-fn set_conversation_title(
-    mut commands: Commands,
-    requests: Query<
-        (
-            Entity,
-            &Name,
-            Option<&ProcessAnchor>,
-            &SetConversationTitleTool,
-        ),
-        Added<SetConversationTitleTool>,
-    >,
-) {
-    for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let title = RequestUserChoiceTool::non_empty(&args.title)
-                .ok_or("set_conversation_title.title is empty")?;
-            if title.chars().count() > 120 {
-                return Err("set_conversation_title.title exceeds 120 characters".to_string());
-            }
-            let summary = RequestUserChoiceTool::non_empty(&args.summary)
-                .ok_or("set_conversation_title.summary is empty")?;
-            if summary.chars().count() > 500 {
-                return Err("set_conversation_title.summary exceeds 500 characters".to_string());
-            }
-            AgentRequest::encode(&AgentSetConversationTitle {
-                anchor,
-                title,
-                summary,
             })
         });
         commands.entity(entity).insert(ToolCommand(command));

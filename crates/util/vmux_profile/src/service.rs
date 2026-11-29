@@ -10,9 +10,13 @@ pub struct ServicePaths {
 
 impl ServicePaths {
     pub fn current() -> Self {
+        Self::for_profile(Profile::current())
+    }
+
+    pub fn for_profile(profile: Profile) -> Self {
         Self {
             build: build_profile(),
-            profile: Profile::current().into_id(),
+            profile: profile.into_id(),
         }
     }
 

@@ -23,7 +23,8 @@ impl Plugin for CliPlugin {
         ));
         #[cfg(feature = "dx")]
         app.add_plugins(vmux_dx::DxPlugin);
-        app.add_plugins(CliRuntimePlugin).add_systems(Update, open);
+        app.add_plugins((crate::agent::AgentCliPlugin, CliRuntimePlugin))
+            .add_systems(Update, open);
     }
 }
 

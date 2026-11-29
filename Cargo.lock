@@ -10476,10 +10476,15 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "vmux_api",
  "vmux_app",
  "vmux_dx",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_mcp",
+ "vmux_path",
+ "vmux_tool",
+ "vmux_transport",
 ]
 
 [[package]]

@@ -29,6 +29,7 @@ pub(crate) struct AcpRegistryPolicy {
 
 #[derive(Component, Clone, Deserialize)]
 pub(crate) struct AcpWorkspacePolicy {
+    pub(crate) cli_index: String,
     pub(crate) unbound: String,
     pub(crate) pending_worktree: String,
     pub(crate) repository_needs_worktree: String,
@@ -94,6 +95,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(entries.len(), 1);
         assert!(entries[0].1.url.starts_with("https://"));
-        assert!(entries[0].2.unbound.contains("select_project"));
+        assert!(entries[0].2.cli_index.contains("vmux"));
+        assert!(entries[0].2.unbound.contains("vmux project select"));
     }
 }

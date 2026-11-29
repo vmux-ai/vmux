@@ -91,6 +91,9 @@ fn mcp_tools_list_excludes_legacy_layout_tools() {
         "\"name\":\"get_state\"",
         "\"name\":\"list_tabs\"",
         "\"name\":\"list_terminals\"",
+        "\"name\":\"read_file\"",
+        "\"name\":\"grep\"",
+        "\"name\":\"set_conversation_title\"",
     ] {
         assert!(!s.contains(legacy), "tool list still contains {legacy}");
     }

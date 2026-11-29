@@ -312,6 +312,10 @@ pub enum ServiceMessage {
         sid: String,
         acp_session_id: String,
     },
+    AcpSessionTitleUpdated {
+        sid: String,
+        title: String,
+    },
     Shared(SharedEvent),
     AcpSessionConfigState {
         sid: String,

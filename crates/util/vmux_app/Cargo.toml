@@ -30,6 +30,7 @@ cli = [
     "browser",
     "capture",
     "editor",
+    "extension",
     "knowledge",
     "layout",
     "service",

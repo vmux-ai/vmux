@@ -515,6 +515,22 @@ mod tests {
         let vmux_api::protocol::ClientMessage::SpawnAcpAgentWithMcp(spawn) = request.0 else {
             panic!("expected SpawnAcpAgentWithMcp");
         };
+        assert!(
+            !spawn.mcp_args.iter().any(|arg| arg == "mcp"),
+            "ACP sessions must not inject built-in vmux MCP by default"
+        );
+        assert!(
+            spawn
+                .env
+                .iter()
+                .any(|(key, value)| key == "VMUX_ANCHOR" && value == &spawn.anchor.to_string())
+        );
+        assert!(
+            spawn
+                .env
+                .iter()
+                .any(|(key, value)| key == "VMUX_PROFILE" && !value.is_empty())
+        );
         let managed_mcp_servers = spawn.managed_mcp_servers;
         assert!(
             managed_mcp_servers

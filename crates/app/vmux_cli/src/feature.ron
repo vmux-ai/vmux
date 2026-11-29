@@ -1,5 +1,584 @@
 (
     cli: Some((
         default: Some("app.open"),
+        commands: [
+            (
+                id: "agent.browser",
+                name: "browser",
+                about: Some("Control Vmux browser panes"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.browser.navigate",
+                        name: "navigate",
+                        about: Some("Navigate the active or target browser pane to a URL"),
+                        arguments: [
+                            (id: "url", index: Some(1), required: true, value_name: Some("URL")),
+                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.snapshot",
+                        name: "snapshot",
+                        about: Some("Read the current browser page semantic DOM snapshot"),
+                        arguments: [
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.scroll",
+                        name: "scroll",
+                        about: Some("Scroll the browser page and return the updated snapshot"),
+                        arguments: [
+                            (id: "to", long: Some("to"), values: ["top", "bottom"], value_name: Some("EDGE")),
+                            (id: "delta", long: Some("delta"), allow_hyphen_values: true, value_name: Some("PIXELS")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.back",
+                        name: "back",
+                        about: Some("Navigate browser pane back one page"),
+                        arguments: [
+                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.forward",
+                        name: "forward",
+                        about: Some("Navigate browser pane forward one page"),
+                        arguments: [
+                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.history",
+                        name: "history",
+                        about: Some("Search browsing history"),
+                        arguments: [
+                            (id: "query", index: Some(1), required: true, value_name: Some("QUERY")),
+                            (id: "limit", long: Some("limit"), value_name: Some("COUNT")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.install_extension",
+                        name: "install-extension",
+                        about: Some("Install a browser extension from a store URL or 32-char ID"),
+                        arguments: [
+                            (id: "source", index: Some(1), required: true, value_name: Some("URL_OR_ID")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.terminal",
+                name: "terminal",
+                about: Some("Run commands and interact with Vmux terminals"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.terminal.run",
+                        name: "run",
+                        about: Some("Run a command in a visible terminal pane and return its output"),
+                        arguments: [
+                            (id: "command", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("COMMAND")),
+                            (id: "shell", long: Some("shell"), value_name: Some("INTERPRETER")),
+                            (id: "terminal", long: Some("terminal"), value_name: Some("TERMINAL_ID")),
+                            (id: "mode", long: Some("mode"), values: ["auto", "split", "stack"], value_name: Some("MODE")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "beside", long: Some("beside"), value_name: Some("PAGE_OR_SELF")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                            (id: "timeout", long: Some("timeout"), value_name: Some("SECONDS"), default: Some("600")),
+                        ],
+                    ),
+                    (
+                        id: "agent.terminal.read",
+                        name: "read",
+                        about: Some("Read visible scrollback text of a terminal"),
+                        arguments: [
+                            (id: "terminal", index: Some(1), required: true, value_name: Some("TERMINAL_ID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.terminal.send",
+                        name: "send",
+                        about: Some("Send text to a terminal"),
+                        arguments: [
+                            (id: "text", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("TEXT")),
+                            (id: "terminal", long: Some("terminal"), value_name: Some("TERMINAL_ID")),
+                            (id: "enter", long: Some("enter"), flag: true),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.layout",
+                name: "layout",
+                about: Some("Inspect and modify Vmux tabs, panes, and pages"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.layout.read",
+                        name: "read",
+                        about: Some("Read the current layout tree as JSON"),
+                    ),
+                    (
+                        id: "agent.layout.update",
+                        name: "update",
+                        about: Some("Submit a desired layout JSON tree (arg, --file, or stdin)"),
+                        arguments: [
+                            (id: "payload", index: Some(1), value_name: Some("JSON")),
+                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.open_page",
+                        name: "open-page",
+                        about: Some("Open a URL using auto placement or a target container"),
+                        arguments: [
+                            (id: "url", index: Some(1), value_name: Some("URL")),
+                            (id: "target", long: Some("in"), values: ["auto", "place", "stack", "tab", "space"], default: Some("auto"), value_name: Some("TARGET")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.open_file",
+                        name: "open-file",
+                        about: Some("Open a local file or directory in the Vmux editor"),
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.select_tab",
+                        name: "select-tab",
+                        about: Some("Select a tab by 1-based index (1-8)"),
+                        arguments: [
+                            (id: "index", index: Some(1), required: true, value_name: Some("INDEX")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.project",
+                name: "project",
+                about: Some("Select projects and manage isolated worktrees"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.project.select",
+                        name: "select",
+                        about: Some("Select a project by path or open the native project picker"),
+                        arguments: [
+                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.project.worktree",
+                        name: "worktree",
+                        about: Some("Reuse or create an isolated Git worktree for the current tab"),
+                        arguments: [
+                            (id: "branch", long: Some("branch"), value_name: Some("BRANCH")),
+                            (id: "path", long: Some("path"), value_name: Some("PATH")),
+                            (id: "task", long: Some("task"), value_name: Some("TASK")),
+                            (id: "create", long: Some("create"), flag: true),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.ask",
+                name: "ask",
+                about: Some("Present a native multiple-choice prompt in the agent conversation"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "question", index: Some(1), required: true, value_name: Some("QUESTION")),
+                    (id: "options", index: Some(2), required: true, multiple: true, value_name: Some("OPTION")),
+                ],
+            ),
+            (
+                id: "agent.knowledge",
+                name: "knowledge",
+                about: Some("Search, read, and write Vmux Knowledge notes"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.knowledge.search",
+                        name: "search",
+                        about: Some("Search Markdown notes in Knowledge"),
+                        arguments: [
+                            (id: "query", index: Some(1), required: true, value_name: Some("QUERY")),
+                            (id: "limit", long: Some("limit"), value_name: Some("COUNT")),
+                        ],
+                    ),
+                    (
+                        id: "agent.knowledge.read",
+                        name: "read",
+                        about: Some("Read a Knowledge note by relative path, title, or alias"),
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("NOTE")),
+                            (id: "line", long: Some("line"), value_name: Some("LINE")),
+                            (id: "limit", long: Some("limit"), value_name: Some("LINES")),
+                        ],
+                    ),
+                    (
+                        id: "agent.knowledge.write",
+                        name: "write",
+                        about: Some("Create or update a Knowledge note (content arg, --file, or stdin)"),
+                        arguments: [
+                            (id: "title", index: Some(1), required: true, value_name: Some("TITLE")),
+                            (id: "content", index: Some(2), value_name: Some("CONTENT")),
+                            (id: "path", long: Some("path"), value_name: Some("RELATIVE_PATH")),
+                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("FILE")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.space",
+                name: "space",
+                about: Some("Manage Vmux spaces"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (id: "agent.space.list", name: "list", about: Some("List all spaces")),
+                    (
+                        id: "agent.space.create",
+                        name: "create",
+                        about: Some("Create a new space and switch to it"),
+                        arguments: [
+                            (id: "name", index: Some(1), value_name: Some("NAME")),
+                        ],
+                    ),
+                    (
+                        id: "agent.space.rename",
+                        name: "rename",
+                        about: Some("Rename a space by ID"),
+                        arguments: [
+                            (id: "space_id", index: Some(1), required: true, value_name: Some("SPACE_ID")),
+                            (id: "name", index: Some(2), required: true, value_name: Some("NAME")),
+                        ],
+                    ),
+                    (
+                        id: "agent.space.delete",
+                        name: "delete",
+                        about: Some("Delete a space by ID"),
+                        arguments: [
+                            (id: "space_id", index: Some(1), required: true, value_name: Some("SPACE_ID")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.bookmark",
+                name: "bookmark",
+                about: Some("Manage pins and bookmarks"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (id: "agent.bookmark.list", name: "list", about: Some("List pins and bookmarks")),
+                    (
+                        id: "agent.bookmark.add",
+                        name: "add",
+                        about: Some("Save a page as a bookmark"),
+                        arguments: [
+                            (id: "url", index: Some(1), required: true, value_name: Some("URL")),
+                            (id: "title", long: Some("title"), value_name: Some("TITLE")),
+                            (id: "favicon_url", long: Some("favicon-url"), value_name: Some("URL")),
+                            (id: "folder", long: Some("folder"), value_name: Some("FOLDER_UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.remove",
+                        name: "remove",
+                        about: Some("Remove a bookmark by UUID"),
+                        arguments: [
+                            (id: "uuid", index: Some(1), required: true, value_name: Some("UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.pin",
+                        name: "pin",
+                        about: Some("Pin an existing bookmark UUID or a page URL"),
+                        arguments: [
+                            (id: "target", index: Some(1), value_name: Some("UUID_OR_URL")),
+                            (id: "uuid", long: Some("uuid"), value_name: Some("UUID")),
+                            (id: "url", long: Some("url"), value_name: Some("URL")),
+                            (id: "title", long: Some("title"), value_name: Some("TITLE")),
+                            (id: "favicon_url", long: Some("favicon-url"), value_name: Some("URL")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.unpin",
+                        name: "unpin",
+                        about: Some("Unpin a pin by UUID"),
+                        arguments: [
+                            (id: "uuid", index: Some(1), required: true, value_name: Some("UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.folder_create",
+                        name: "folder-create",
+                        about: Some("Create a bookmark folder"),
+                        arguments: [
+                            (id: "name", index: Some(1), required: true, value_name: Some("NAME")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.settings",
+                name: "settings",
+                about: Some("Read and update Vmux settings"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.settings.get",
+                        name: "get",
+                        about: Some("Get all settings or one dot-path value"),
+                        arguments: [
+                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.settings.set",
+                        name: "set",
+                        about: Some("Update one setting by dot path"),
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "value", index: Some(2), required: true, allow_hyphen_values: true, value_name: Some("VALUE")),
+                            (id: "string", long: Some("string"), flag: true, help: Some("Treat VALUE as a raw string instead of JSON")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.vault",
+                name: "vault",
+                about: Some("Inspect and open Vmux Vault"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (id: "agent.vault.status", name: "status", about: Some("Read local Vault sync status")),
+                    (
+                        id: "agent.vault.open",
+                        name: "open",
+                        about: Some("Open the Vault page"),
+                        arguments: [
+                            (id: "provider", long: Some("provider"), values: ["overview", "github", "cloud_folder"], value_name: Some("PROVIDER")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.screenshot",
+                name: "screenshot",
+                about: Some("Capture the Vmux window or a pane as PNG"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "pane", long: Some("pane"), value_name: Some("PANE_OR_STACK")),
+                    (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                ],
+            ),
+            (
+                id: "agent.record",
+                name: "record",
+                about: Some("Record the Vmux window to video"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.record.start",
+                        name: "start",
+                        about: Some("Start recording the Vmux window"),
+                        arguments: [
+                            (id: "pane", long: Some("pane"), value_name: Some("PANE_OR_STACK")),
+                            (id: "gif", long: Some("gif"), flag: true),
+                            (id: "max_secs", long: Some("max-secs"), value_name: Some("SECONDS")),
+                        ],
+                    ),
+                    (
+                        id: "agent.record.stop",
+                        name: "stop",
+                        about: Some("Stop the active recording and write output files"),
+                        arguments: [
+                            (id: "dir", long: Some("dir"), value_name: Some("DIRECTORY")),
+                            (id: "name", long: Some("name"), value_name: Some("BASENAME")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.simulator",
+                name: "simulator",
+                about: Some("Control the attached iOS Simulator"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.simulator.screenshot",
+                        name: "screenshot",
+                        about: Some("Capture the iOS Simulator screen"),
+                        arguments: [
+                            (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.tap",
+                        name: "tap",
+                        about: Some("Tap at pixel coordinates"),
+                        arguments: [
+                            (id: "x", index: Some(1), required: true, value_name: Some("X")),
+                            (id: "y", index: Some(2), required: true, value_name: Some("Y")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.swipe",
+                        name: "swipe",
+                        about: Some("Swipe between pixel coordinates"),
+                        arguments: [
+                            (id: "start_x", index: Some(1), required: true, value_name: Some("START_X")),
+                            (id: "start_y", index: Some(2), required: true, value_name: Some("START_Y")),
+                            (id: "end_x", index: Some(3), required: true, value_name: Some("END_X")),
+                            (id: "end_y", index: Some(4), required: true, value_name: Some("END_Y")),
+                            (id: "duration_ms", long: Some("duration-ms"), value_name: Some("MS")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.type",
+                        name: "type",
+                        about: Some("Type text into the focused Simulator control"),
+                        arguments: [
+                            (id: "text", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("TEXT")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.key",
+                        name: "key",
+                        about: Some("Press one HID keycode"),
+                        arguments: [
+                            (id: "keycode", index: Some(1), required: true, value_name: Some("KEYCODE")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.button",
+                        name: "button",
+                        about: Some("Press a hardware button"),
+                        arguments: [
+                            (id: "button", index: Some(1), required: true, values: ["home", "lock", "siri"], value_name: Some("BUTTON")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.ui",
+                name: "ui",
+                about: Some("List or invoke Vmux UI commands"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "command_id", index: Some(1), value_name: Some("COMMAND_ID")),
+                    (id: "args", long: Some("args"), value_name: Some("JSON")),
+                ],
+                commands: [
+                    (
+                        id: "agent.ui.list",
+                        name: "list",
+                        about: Some("List available Vmux UI command IDs"),
+                    ),
+                ],
+            ),
+            (
+                id: "agent.notify",
+                name: "notify",
+                about: Some("Notify the user that the agent needs attention"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "title", long: Some("title"), short: Some('t'), value_name: Some("TITLE")),
+                    (id: "body", long: Some("body"), short: Some('b'), value_name: Some("BODY")),
+                ],
+            ),
+            (
+                id: "agent.profile",
+                name: "profile",
+                about: Some("Manage the active Vmux profile"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.profile.rename",
+                        name: "rename",
+                        about: Some("Rename the active profile display name"),
+                        arguments: [
+                            (id: "name", index: Some(1), required: true, value_name: Some("NAME")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
     )),
 )

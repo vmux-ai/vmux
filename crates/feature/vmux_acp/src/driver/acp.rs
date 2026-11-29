@@ -34,7 +34,7 @@ use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use crate::acp::agent_process::AgentProcess;
 #[cfg(test)]
 use crate::acp::projection::AcpTranscripts;
-use crate::acp::projection::{AcpToolCallId, ApprovalDetailsQuery, ApprovalDetailsRequest};
+use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use crate::acp::workspace::WorkspaceLocation;
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 #[cfg(test)]
@@ -70,18 +70,24 @@ impl AcpMcpServers {
         managed_mcp_servers: Vec<ManagedMcpServer>,
         cwd: PathBuf,
     ) -> Self {
-        let profile = mcp_args
+        let subcommand_index = mcp_args
+            .iter()
+            .position(|arg| arg == "--")
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let tail = mcp_args.get(subcommand_index..).unwrap_or(&[]);
+        let profile = tail
             .windows(2)
             .find_map(|pair| (pair[0] == "--profile").then(|| pair[1].clone()));
-        let proxy_prefix_args = mcp_args
-            .iter()
-            .position(|arg| arg == "mcp")
-            .map(|index| mcp_args[..index].to_vec())
-            .unwrap_or_default();
+        let proxy_prefix_args = mcp_args[..subcommand_index].to_vec();
         let proxy_command = mcp_command.clone();
-        let builtin = mcp_command.map(|command| {
-            McpServer::Stdio(McpServerStdio::new("vmux", PathBuf::from(command)).args(mcp_args))
-        });
+        let has_builtin_mcp = tail.first().map(String::as_str) == Some("mcp");
+        let builtin = has_builtin_mcp
+            .then_some(mcp_command)
+            .flatten()
+            .map(|command| {
+                McpServer::Stdio(McpServerStdio::new("vmux", PathBuf::from(command)).args(mcp_args))
+            });
         let managed = managed_mcp_servers
             .into_iter()
             .filter(|server| !server.name.trim().is_empty() && server.name != "vmux")
@@ -560,6 +566,8 @@ pub(crate) type AcpProcesses = ProcessRuntime;
 pub(crate) struct AcpShared {
     pub sid: String,
     cwd: Mutex<PathBuf>,
+    profile: Mutex<Option<String>>,
+    sidecar_dir: Mutex<Option<PathBuf>>,
     pub anchor: ProcessId,
     pub stream_tx: broadcast::Sender<ServiceMessage>,
     projection: AcpProjectionSenders,
@@ -597,6 +605,8 @@ impl AcpShared {
         Self {
             sid,
             cwd: Mutex::new(cwd),
+            profile: Mutex::new(None),
+            sidecar_dir: Mutex::new(None),
             anchor,
             stream_tx,
             projection,
@@ -655,6 +665,67 @@ impl AcpShared {
 
     pub(crate) fn set_cwd(&self, cwd: PathBuf) {
         *self.cwd.lock().unwrap() = cwd;
+    }
+
+    pub(crate) fn set_profile(&self, profile: Option<String>) {
+        *self.profile.lock().unwrap() = profile;
+    }
+
+    pub(crate) fn profile(&self) -> Option<String> {
+        self.profile.lock().unwrap().clone()
+    }
+
+    pub(crate) fn set_sidecar_dir(&self, dir: Option<PathBuf>) {
+        *self.sidecar_dir.lock().unwrap() = dir;
+    }
+
+    pub(crate) fn sidecar_dir(&self) -> Option<PathBuf> {
+        self.sidecar_dir.lock().unwrap().clone()
+    }
+
+    pub(crate) fn terminal_env(&self, requested: Vec<EnvVariable>) -> Vec<(String, String)> {
+        let mut env: Vec<(String, String)> = requested
+            .into_iter()
+            .map(|var| (var.name, var.value))
+            .collect();
+        if !env.iter().any(|(key, _)| key == "VMUX_ANCHOR") {
+            env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));
+        }
+        if !env.iter().any(|(key, _)| key == "VMUX_PROFILE")
+            && let Some(profile) = self.profile()
+        {
+            env.push(("VMUX_PROFILE".to_string(), profile));
+        }
+        if !env.iter().any(|(key, _)| key == "PATH")
+            && let Some(dir) = self.sidecar_dir()
+        {
+            let dir_text = dir.to_string_lossy().into_owned();
+            let existing = std::env::var("PATH").unwrap_or_default();
+            let already_first = existing
+                .split(':')
+                .next()
+                .is_some_and(|first| first == dir_text);
+            let updated = if already_first {
+                existing
+            } else if existing.is_empty() {
+                dir_text
+            } else {
+                format!("{dir_text}:{existing}")
+            };
+            env.push(("PATH".to_string(), updated));
+        }
+        env
+    }
+
+    pub(crate) fn publish_session_title(&self, title: &str) {
+        let title = title.trim();
+        if title.is_empty() {
+            return;
+        }
+        self.emit(ServiceMessage::AcpSessionTitleUpdated {
+            sid: self.sid.clone(),
+            title: title.to_string(),
+        });
     }
 
     pub(crate) fn publish_workspace_change(&self, workspace: &WorkspaceLocation) {
@@ -801,9 +872,6 @@ impl AcpDriver {
     const TERMINAL_ROWS: u16 = 24;
 
     fn is_permissionless_tool(name: &str) -> bool {
-        if AcpToolCallId::is_conversation_title(name) {
-            return true;
-        }
         let normalized = name.trim().to_ascii_lowercase();
         let parts = normalized
             .split(|character: char| {
@@ -813,12 +881,7 @@ impl AcpDriver {
             .collect::<Vec<_>>();
         matches!(
             parts.as_slice(),
-            ["mcp", "vmux", "request", "user", "choice"]
-                | ["vmux", "request", "user", "choice"]
-                | ["request", "user", "choice"]
-                | ["mcp", "vmux", "search" | "read", "knowledge"]
-                | ["vmux", "search" | "read", "knowledge"]
-                | ["search" | "read", "knowledge"]
+            ["request", "user", "choice"] | ["search" | "read", "knowledge"]
         )
     }
 
@@ -838,6 +901,21 @@ impl AcpDriver {
             mpsc::UnboundedReceiver<()>,
         ),
     ) {
+        let profile = mcp_servers.profile.clone().or_else(|| {
+            env.iter()
+                .rev()
+                .find(|(key, _)| key == "VMUX_PROFILE")
+                .map(|(_, value)| value.clone())
+        });
+        shared.set_profile(profile);
+        let sidecar_dir = mcp_servers
+            .proxy_command
+            .as_deref()
+            .map(std::path::Path::new)
+            .filter(|path| path.is_absolute())
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_path_buf);
+        shared.set_sidecar_dir(sidecar_dir);
         let agent_cwd = shared.cwd();
         let mut launch = Command::new(&command);
         let mut child = match AgentProcess::spawn(
@@ -1583,7 +1661,7 @@ async fn create_terminal(
         output_byte_limit,
         ..
     } = req;
-    let env: Vec<(String, String)> = env.into_iter().map(|var| (var.name, var.value)).collect();
+    let env = shared.terminal_env(env);
     let session_cwd = shared.cwd();
     let cwd = cwd.unwrap_or_else(|| session_cwd.clone());
     if !cwd.is_absolute() {
@@ -2377,53 +2455,11 @@ mod tests {
     }
 
     #[test]
-    fn conversation_title_permission_resolves_as_host_owned_tool() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let mut harness = ProjectionHarness::new(2);
-            harness
-                .shared
-                .projection
-                .session_update(SessionUpdate::ToolCall(
-                    ToolCall::new("title-1", "mcp__vmux__set_conversation_title")
-                        .raw_input(serde_json::json!({"title": "Paris Izakaya Website"})),
-                ));
-            harness.update();
-            let request = RequestPermissionRequest::new(
-                "session-1",
-                agent_client_protocol::schema::v1::ToolCallUpdate::new(
-                    "title-1",
-                    ToolCallUpdateFields::new()
-                        .kind(ToolKind::Execute)
-                        .raw_input(serde_json::json!({"title": "Paris Izakaya Website"})),
-                ),
-                Vec::new(),
-            );
-
-            let waiting = {
-                let shared = Arc::clone(&harness.shared);
-                tokio::spawn(async move { resolve_approval_details(&request, &shared).await })
-            };
-            tokio::task::yield_now().await;
-            harness.update();
-            let (name, _) = waiting.await.unwrap().unwrap();
-            assert!(AcpToolCallId::is_conversation_title(&name));
-        });
-    }
-
-    #[test]
     fn native_choice_tool_is_always_permissionless() {
-        for name in [
-            "mcp__vmux__request_user_choice",
-            "mcp.vmux.request_user_choice",
-            "vmux:request-user-choice",
-            "request_user_choice",
-        ] {
-            assert!(AcpDriver::is_permissionless_tool(name), "{name}");
-        }
+        assert!(AcpDriver::is_permissionless_tool("request_user_choice"));
+        assert!(!AcpDriver::is_permissionless_tool(
+            "mcp__vmux__request_user_choice"
+        ));
         assert!(!AcpDriver::is_permissionless_tool(
             "other_request_user_choice"
         ));
@@ -2431,14 +2467,11 @@ mod tests {
 
     #[test]
     fn knowledge_read_tools_are_always_permissionless() {
-        for name in [
-            "mcp__vmux__search_knowledge",
-            "mcp.vmux.read_knowledge",
-            "vmux:search-knowledge",
-            "read_knowledge",
-        ] {
-            assert!(AcpDriver::is_permissionless_tool(name), "{name}");
-        }
+        assert!(AcpDriver::is_permissionless_tool("search_knowledge"));
+        assert!(AcpDriver::is_permissionless_tool("read_knowledge"));
+        assert!(!AcpDriver::is_permissionless_tool(
+            "mcp__vmux__search_knowledge"
+        ));
         assert!(!AcpDriver::is_permissionless_tool("write_knowledge"));
         assert!(!AcpDriver::is_permissionless_tool("other_search_knowledge"));
     }
@@ -3047,10 +3080,10 @@ mod tests {
     }
 
     #[test]
-    fn capability_filtering_reserves_vmux_and_routes_oauth_cwd_and_fallbacks_through_proxy() {
+    fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_servers() {
         let servers = AcpMcpServers::from_sources(
             Some("/bin/vmux".into()),
-            vec!["mcp".into(), "--profile".into(), "work".into()],
+            vec!["--profile".into(), "work".into()],
             vec![
                 ManagedMcpServer {
                     name: "vmux".into(),
@@ -3098,30 +3131,62 @@ mod tests {
         );
 
         let stdio_only = servers.for_capabilities(&McpCapabilities::default());
-        assert_eq!(stdio_only.len(), 6);
-        assert!(matches!(&stdio_only[0], McpServer::Stdio(s) if s.name == "vmux"));
+        assert_eq!(stdio_only.len(), 5);
         assert!(
-            matches!(&stdio_only[1], McpServer::Stdio(s) if s.name == "stdio-ok" && s.command == PathBuf::from("npx"))
+            !stdio_only
+                .iter()
+                .any(|server| matches!(server, McpServer::Stdio(s) if s.name == "vmux"))
         );
         assert!(
-            matches!(&stdio_only[2], McpServer::Stdio(s) if s.name == "stdio-cwd" && s.command == PathBuf::from("/bin/vmux") && s.args[0] == "mcp-proxy")
+            matches!(&stdio_only[0], McpServer::Stdio(s) if s.name == "stdio-ok" && s.command == PathBuf::from("npx"))
         );
         assert!(
-            matches!(&stdio_only[3], McpServer::Stdio(s) if s.name == "linear-vmx" && s.args.contains(&"work".to_string()))
+            matches!(&stdio_only[1], McpServer::Stdio(s) if s.name == "stdio-cwd" && s.command == PathBuf::from("/bin/vmux") && s.args[0] == "mcp-proxy")
         );
         assert!(
-            matches!(&stdio_only[4], McpServer::Stdio(s) if s.name == "static-http" && s.args[0] == "mcp-proxy")
+            matches!(&stdio_only[2], McpServer::Stdio(s) if s.name == "linear-vmx" && s.args.contains(&"work".to_string()))
         );
         assert!(
-            matches!(&stdio_only[5], McpServer::Stdio(s) if s.name == "legacy-sse" && s.args[0] == "mcp-proxy")
+            matches!(&stdio_only[3], McpServer::Stdio(s) if s.name == "static-http" && s.args[0] == "mcp-proxy")
+        );
+        assert!(
+            matches!(&stdio_only[4], McpServer::Stdio(s) if s.name == "legacy-sse" && s.args[0] == "mcp-proxy")
         );
 
         let http_and_sse = servers.for_capabilities(&McpCapabilities::new().http(true).sse(true));
-        assert_eq!(http_and_sse.len(), 6);
+        assert_eq!(http_and_sse.len(), 5);
         assert!(
-            matches!(&http_and_sse[3], McpServer::Stdio(s) if s.name == "linear-vmx" && s.args[0] == "mcp-proxy")
+            matches!(&http_and_sse[2], McpServer::Stdio(s) if s.name == "linear-vmx" && s.args[0] == "mcp-proxy")
         );
-        assert!(matches!(&http_and_sse[4], McpServer::Http(s) if s.name == "static-http"));
-        assert!(matches!(&http_and_sse[5], McpServer::Sse(s) if s.name == "legacy-sse"));
+        assert!(matches!(&http_and_sse[3], McpServer::Http(s) if s.name == "static-http"));
+        assert!(matches!(&http_and_sse[4], McpServer::Sse(s) if s.name == "legacy-sse"));
+
+        let opt_in = AcpMcpServers::from_sources(
+            Some("/bin/vmux".into()),
+            vec!["mcp".into(), "--profile".into(), "work".into()],
+            Vec::new(),
+            PathBuf::from("/repo"),
+        );
+        let opt_in_servers = opt_in.for_capabilities(&McpCapabilities::default());
+        assert_eq!(opt_in_servers.len(), 1);
+        assert!(matches!(&opt_in_servers[0], McpServer::Stdio(s) if s.name == "vmux"));
+
+        let profile_named_mcp = AcpMcpServers::from_sources(
+            Some("/bin/vmux".into()),
+            vec!["--profile".into(), "mcp".into()],
+            vec![ManagedMcpServer {
+                name: "linear".into(),
+                transport: ManagedMcpTransport::Http,
+                url: Some("https://mcp.linear.app/mcp".into()),
+                oauth: true,
+                ..Default::default()
+            }],
+            PathBuf::from("/repo"),
+        );
+        let mcp_profile_servers = profile_named_mcp.for_capabilities(&McpCapabilities::default());
+        assert_eq!(mcp_profile_servers.len(), 1);
+        assert!(
+            matches!(&mcp_profile_servers[0], McpServer::Stdio(s) if s.name == "linear" && s.args[0] == "mcp-proxy" && s.args.windows(2).any(|w| w[0] == "--profile" && w[1] == "mcp"))
+        );
     }
 }

@@ -153,6 +153,12 @@ fn parse(
 ) {
     for (request, name, arguments, target) in &calls {
         let Ok(binding) = tools.get(target.entity()) else {
+            commands
+                .entity(request)
+                .insert(ToolDispatchError::new(format!(
+                    "tool {} has no registered input parser",
+                    name.as_str()
+                )));
             continue;
         };
         (binding.parse)(request, name, arguments, &mut commands);

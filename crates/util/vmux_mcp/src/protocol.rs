@@ -268,15 +268,28 @@ impl AgentBridge {
 #[derive(Component)]
 pub struct McpRequest {
     run_block_timeout: Duration,
+    profile: Option<String>,
 }
 
 impl McpRequest {
     pub fn new(run_block_timeout: Duration) -> Self {
-        Self { run_block_timeout }
+        Self {
+            run_block_timeout,
+            profile: None,
+        }
+    }
+
+    pub fn with_profile(mut self, profile: Option<String>) -> Self {
+        self.profile = profile;
+        self
     }
 
     pub fn run_block_timeout(&self) -> Duration {
         self.run_block_timeout
+    }
+
+    pub fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
     }
 }
 
@@ -298,7 +311,7 @@ struct McpRouted;
 #[derive(Component)]
 struct McpTask(tokio::sync::oneshot::Receiver<Result<Value, String>>);
 
-type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
+pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -307,6 +320,10 @@ pub struct McpExecution(Mutex<Option<McpFuture>>);
 impl McpExecution {
     pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
         Self(Mutex::new(Some(Box::pin(future))))
+    }
+
+    pub fn take(&mut self) -> Option<McpFuture> {
+        self.0.get_mut().unwrap().take()
     }
 }
 
@@ -430,7 +447,7 @@ fn route_request(mut commands: Commands, requests: PendingRequests, configs: Que
 
 fn finish_tool_errors(
     mut commands: Commands,
-    errors: Query<(Entity, &ToolDispatchError), Added<ToolDispatchError>>,
+    errors: Query<(Entity, &ToolDispatchError), (Added<ToolDispatchError>, With<McpRequestId>)>,
 ) {
     for (entity, error) in &errors {
         commands
@@ -444,7 +461,7 @@ fn finish_tool_errors(
 
 fn start_list_tools(
     mut commands: Commands,
-    requests: Query<(Entity, &ToolCatalog), Added<ToolCatalog>>,
+    requests: Query<(Entity, &ToolCatalog), (Added<ToolCatalog>, With<McpRequestId>)>,
 ) {
     for (entity, request) in &requests {
         let mut definitions = request.0.clone();
@@ -471,7 +488,10 @@ fn start_list_tools(
 
 fn start_tool_commands(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &ToolCommand), Added<ToolCommand>>,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &ToolCommand),
+        (Added<ToolCommand>, With<McpRequestId>),
+    >,
 ) {
     for (entity, anchor, result) in &requests {
         let mut request = commands.entity(entity);
@@ -495,7 +515,7 @@ fn start_tool_commands(
 
 fn start_tool_queries(
     mut commands: Commands,
-    requests: Query<(Entity, &ToolQuery), Added<ToolQuery>>,
+    requests: Query<(Entity, &ToolQuery), (Added<ToolQuery>, With<McpRequestId>)>,
 ) {
     for (entity, result) in &requests {
         let mut request = commands.entity(entity);
@@ -517,7 +537,7 @@ fn start_tool_queries(
 fn start_tasks(
     runtimes: Query<&McpRuntime>,
     wake: Res<vmux_ecs::cli::CliWake>,
-    mut pending: Query<(Entity, &mut McpExecution), Added<McpExecution>>,
+    mut pending: Query<(Entity, &mut McpExecution), (Added<McpExecution>, With<McpRequestId>)>,
     mut commands: Commands,
 ) {
     let Ok(runtime) = runtimes.single() else {
