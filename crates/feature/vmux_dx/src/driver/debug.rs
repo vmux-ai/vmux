@@ -630,6 +630,29 @@ impl Job for SpawnProcess {
 #[require(crate::debug::Io)]
 pub struct ReadFile(pub PathBuf);
 
+impl ReadFile {
+    fn open(path: &Path) -> Result<fs::File, Failure> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(path)
+            .map_err(|error| {
+                if error.raw_os_error() == Some(libc::ELOOP) {
+                    Failure::message("Debug input must be a regular file")
+                } else {
+                    Failure::message(error.to_string())
+                }
+            })?;
+        let metadata = file
+            .metadata()
+            .map_err(|error| Failure::message(error.to_string()))?;
+        if !metadata.is_file() {
+            return Err(Failure::message("Debug input must be a regular file"));
+        }
+        Ok(file)
+    }
+}
+
 impl IoJob for ReadFile {
     type Data = FileBytes;
 }
@@ -641,18 +664,7 @@ impl Job for ReadFile {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(self.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
-        if !file
-            .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
-            .is_file()
-        {
-            return Err(Failure::message("Debug input must be a regular file"));
-        }
+        let file = Self::open(&self.0)?;
         let mut bytes = Vec::new();
         file.take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
@@ -684,19 +696,7 @@ impl Job for HashFile {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(self.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
-        if !file
-            .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
-            .is_file()
-        {
-            return Err(Failure::message("Debug input must be a regular file"));
-        }
-        let mut file = file;
+        let mut file = ReadFile::open(&self.0)?;
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
