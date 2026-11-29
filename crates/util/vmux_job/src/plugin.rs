@@ -1,11 +1,8 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
-use bevy_ecs::prelude::*;
+use bevy_app::{App, Plugin};
 
-use crate::{
-    Job, JobReady, JobSet, JobsPlugin, accept, cancel, cleanup, collect, retire, submit, wake,
-};
+use crate::{Job, JobsPlugin, RegisteredJob};
 
 pub trait JobList: 'static {
     fn register(app: &mut App);
@@ -29,32 +26,6 @@ impl<J: JobList> Plugin for JobPlugin<J> {
 
     fn is_unique(&self) -> bool {
         false
-    }
-}
-
-#[derive(Resource)]
-struct RegisteredJob<J: Job>(PhantomData<fn() -> J>);
-
-impl<J: Job> RegisteredJob<J> {
-    fn ensure(app: &mut App) {
-        if app.world().contains_resource::<Self>() {
-            return;
-        }
-        app.insert_resource(Self(PhantomData))
-            .add_message::<JobReady<J>>()
-            .add_observer(retire::<J>)
-            .add_systems(
-                Update,
-                (cancel::<J>, accept::<J>, submit::<J>)
-                    .chain()
-                    .in_set(JobSet::Submit),
-            )
-            .add_systems(Update, collect::<J>.in_set(JobSet::Collect))
-            .add_systems(
-                PostUpdate,
-                (cancel::<J>, cleanup::<J>).chain().in_set(JobSet::Cleanup),
-            )
-            .add_systems(PostUpdate, wake::<J>.after(JobSet::Cleanup));
     }
 }
 

@@ -1,14 +1,28 @@
 use std::io;
 use std::time::{Duration, Instant};
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    Cancellation, Completion, Effect, Effects, Failure, Finished, Observation, Poll, ReadError,
-    RetryAt, Roots, Rows, Scope, Stage,
+    BatchSet, Cancellation, Completion, Effect, Effects, Failure, Finished, Observation, Poll,
+    ReadError, RetryAt, Roots, Rows, Scope, Stage,
 };
 
-pub(super) fn inspect(
+pub(super) struct ExecutePlugin;
+
+impl Plugin for ExecutePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (inspect, advance, apply, finish)
+                .chain()
+                .in_set(BatchSet::Execute),
+        );
+    }
+}
+
+fn inspect(
     roots: Roots,
     rows: Rows,
     cancellations: Query<&Cancellation, With<Scope>>,
@@ -69,7 +83,7 @@ pub(super) fn inspect(
     }
 }
 
-pub(super) fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
+fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, stage, _, _, deadline, _)) = roots.single() else {
         return;
     };
@@ -132,7 +146,7 @@ pub(super) fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
     commands.entity(candidate).insert(Effect);
 }
 
-pub(super) fn apply(
+fn apply(
     roots: Roots,
     effects: Effects,
     cancellations: Query<&Cancellation, With<Scope>>,
@@ -179,7 +193,7 @@ pub(super) fn apply(
     }
 }
 
-pub(super) fn finish(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn finish(mut roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };

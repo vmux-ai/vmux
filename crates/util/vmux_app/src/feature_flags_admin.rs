@@ -17,12 +17,12 @@ impl Plugin for FeatureFlagsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(vmux_feature::registration::FeaturePagePlugin);
         #[cfg(target_os = "macos")]
-        app.add_systems(Startup, configure_administration.after(Configured));
+        app.add_systems(Startup, configure_endpoints.after(Configured));
     }
 }
 
 #[cfg(target_os = "macos")]
-fn configure_administration(
+fn configure_endpoints(
     mut commands: Commands,
     providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
 ) {

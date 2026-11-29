@@ -33,6 +33,32 @@ impl Plugin for JobsPlugin {
     }
 }
 
+#[derive(Resource)]
+pub(crate) struct RegisteredJob<J: Job>(PhantomData<fn() -> J>);
+
+impl<J: Job> RegisteredJob<J> {
+    pub(crate) fn ensure(app: &mut App) {
+        if app.world().contains_resource::<Self>() {
+            return;
+        }
+        app.insert_resource(Self(PhantomData))
+            .add_message::<JobReady<J>>()
+            .add_observer(retire::<J>)
+            .add_systems(
+                Update,
+                (cancel::<J>, accept::<J>, submit::<J>)
+                    .chain()
+                    .in_set(JobSet::Submit),
+            )
+            .add_systems(Update, collect::<J>.in_set(JobSet::Collect))
+            .add_systems(
+                PostUpdate,
+                (cancel::<J>, cleanup::<J>).chain().in_set(JobSet::Cleanup),
+            )
+            .add_systems(PostUpdate, wake::<J>.after(JobSet::Cleanup));
+    }
+}
+
 pub trait Job: Clone + Send + Sync + 'static {
     type Output: Send + Sync + 'static;
 
@@ -195,7 +221,7 @@ type CompletedJobs<'w, 's, J> = Query<
     ),
 >;
 
-pub(crate) fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
+fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
     for (entity, request, parent, state, owner) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -227,7 +253,7 @@ pub(crate) fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
     }
 }
 
-pub(crate) fn submit<J: Job>(
+fn submit<J: Job>(
     captured: CapturedJobs<J>,
     requests: RequestingJobs<J>,
     runtime: Res<BlockingRuntime>,
@@ -283,7 +309,7 @@ pub(crate) fn submit<J: Job>(
     }
 }
 
-pub(crate) fn collect<J: Job>(
+fn collect<J: Job>(
     mut running: RunningJobs<J>,
     requests: RequestingJobs<J>,
     mut ready: MessageWriter<JobReady<J>>,
@@ -328,7 +354,7 @@ pub(crate) fn collect<J: Job>(
     }
 }
 
-pub(crate) fn cancel<J: Job>(
+fn cancel<J: Job>(
     jobs: OwnedJobs<J>,
     mut running: Query<&mut JobRunning<J>>,
     mut commands: Commands,
@@ -359,7 +385,7 @@ pub(crate) fn cancel<J: Job>(
     }
 }
 
-pub(crate) fn retire<J: Job>(
+fn retire<J: Job>(
     removed: On<Remove, OperationTarget>,
     mut running: Query<&mut JobRunning<J>>,
     captured: Query<(), With<CapturedJob<J>>>,
@@ -379,7 +405,7 @@ pub(crate) fn retire<J: Job>(
     }
 }
 
-pub(crate) fn cleanup<J: Job>(jobs: CompletedJobs<J>, mut commands: Commands) {
+fn cleanup<J: Job>(jobs: CompletedJobs<J>, mut commands: Commands) {
     for (entity, state) in &jobs {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -390,7 +416,7 @@ pub(crate) fn cleanup<J: Job>(jobs: CompletedJobs<J>, mut commands: Commands) {
     }
 }
 
-pub(crate) fn wake<J: Job>(
+fn wake<J: Job>(
     ready: Query<Entity, Added<JobResult<J>>>,
     mut retired: RemovedComponents<CapturedJob<J>>,
     wake: Option<Res<JobWake>>,

@@ -9,23 +9,30 @@ use bevy_ecs::system::SystemParam;
 
 use crate::Owner;
 use crate::docker::{Client, Condition, Container, Dependency, RunState};
-use execute::{advance, apply, finish, inspect};
-use plan::{expand, ingest, link, order, select};
+use execute::ExecutePlugin;
+use plan::PlanPlugin;
 
 mod execute;
 mod plan;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum BatchSet {
+    Cancel,
+    Plan,
+    Execute,
+}
 
 struct BatchPlugin;
 
 impl Plugin for BatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Container>().add_systems(
-            Update,
-            (
-                cancel, ingest, link, select, expand, order, inspect, advance, apply, finish,
+        app.add_message::<Container>()
+            .configure_sets(
+                Update,
+                (BatchSet::Cancel, BatchSet::Plan, BatchSet::Execute).chain(),
             )
-                .chain(),
-        );
+            .add_plugins((PlanPlugin, ExecutePlugin))
+            .add_systems(Update, cancel.in_set(BatchSet::Cancel));
     }
 }
 

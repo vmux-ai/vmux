@@ -1,20 +1,30 @@
 use std::io;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 
 use crate::docker::Container;
 
 use super::{
-    Completion, Entry, Failure, Identifier, Incoming, Links, Position, Project, Rank, Roots, Rows,
-    Service, SourceOrder, Stage,
+    BatchSet, Completion, Entry, Failure, Identifier, Incoming, Links, Position, Project, Rank,
+    Roots, Rows, Service, SourceOrder, Stage,
 };
 
-pub(super) fn ingest(
-    mut containers: MessageReader<Container>,
-    mut roots: Roots,
-    mut commands: Commands,
-) {
+pub(super) struct PlanPlugin;
+
+impl Plugin for PlanPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (ingest, link, select, expand, order)
+                .chain()
+                .in_set(BatchSet::Plan),
+        );
+    }
+}
+
+fn ingest(mut containers: MessageReader<Container>, mut roots: Roots, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
@@ -36,7 +46,7 @@ pub(super) fn ingest(
     *stage = Stage::Link;
 }
 
-pub(super) fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
@@ -82,7 +92,7 @@ pub(super) fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Select;
 }
 
-pub(super) fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, requested, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -117,7 +127,7 @@ pub(super) fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Expand;
 }
 
-pub(super) fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -158,7 +168,7 @@ pub(super) fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Order;
 }
 
-pub(super) fn order(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn order(mut roots: Roots, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };
