@@ -17,6 +17,7 @@ mod controls;
 pub(crate) mod icons;
 pub(crate) mod previews;
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::GalleryUiState],

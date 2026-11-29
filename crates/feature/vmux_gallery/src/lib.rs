@@ -1,17 +1,19 @@
 #[cfg(ui)]
 pub(crate) use catalog::RegisteredStory;
 pub use catalog::Story;
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub use host::GalleryPlugin;
 #[cfg(ui)]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
 
 mod catalog;
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 mod host;
 #[cfg(ui)]
 pub mod ui;
@@ -269,6 +271,7 @@ impl StoryPreset {
     }
 }
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 #[derive(serde::Deserialize)]
 pub(crate) struct StoryDefinition {
     pub defaults: ArgsPatch,

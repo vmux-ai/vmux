@@ -35,6 +35,8 @@ pub use vmux_feature as feature;
 pub use vmux_feature::manifest;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
+#[cfg(any(feature = "gallery", feature = "gallery-core"))]
+pub use vmux_gallery as gallery;
 #[cfg(any(feature = "git", feature = "git-core"))]
 pub use vmux_git as git;
 #[cfg(any(feature = "history", feature = "history-core"))]
@@ -61,6 +63,8 @@ pub use vmux_quic as quic;
 pub use vmux_remote as remote;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
+#[cfg(any(feature = "service", feature = "service-core"))]
+pub use vmux_service as service;
 #[cfg(any(feature = "session", feature = "session-core"))]
 pub use vmux_session as session;
 #[cfg(any(feature = "setting", feature = "setting-core"))]

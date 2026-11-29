@@ -8,7 +8,7 @@ Start with the [Framework quickstart](framework/framework-quickstart.md) to run 
 
 - [Framework quickstart](framework/framework-quickstart.md): run a native counter window, a split workspace, or a headless ECS app.
 - [Core concepts](framework/framework-core-concepts.md): the eight primitives, entity vocabulary, operation policies, async tasks, channels, timers, and autosave stores.
-- [Windows, pages, and menus](framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiStatePlugin`, `UiIpcEventPlugin`, `vmux_ui`, declarative menus, and `WebHostPlugin`.
+- [Windows, pages, and menus](framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiPlugin`, `vmux_ui`, declarative menus, and `WebHostPlugin`.
 - [Testing and plugin authoring](framework/framework-testing-and-plugins.md): deterministic headless testing, `feature.ron` composition, capabilities, and isolated product namespaces.
 - [Crates and macros reference](framework/framework-reference.md): complete `vmux_app` feature matrix, attribute macro cheat sheet, and target support matrix.
 

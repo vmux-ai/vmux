@@ -97,6 +97,14 @@ feature-acp = [
     "window",
     "vmux_app/acp-approvals",
 ]
+feature-service = [
+    "window",
+    "vmux_app/service-core",
+]
+feature-gallery = [
+    "window",
+    "vmux_app/gallery-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -293,3 +301,13 @@ required-features = ["feature-team"]
 name = "feature_acp"
 path = "features/acp.rs"
 required-features = ["feature-acp"]
+
+[[example]]
+name = "feature_service"
+path = "features/service.rs"
+required-features = ["feature-service"]
+
+[[example]]
+name = "feature_gallery"
+path = "features/gallery.rs"
+required-features = ["feature-gallery"]
