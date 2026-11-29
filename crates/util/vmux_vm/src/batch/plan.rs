@@ -1,0 +1,230 @@
+use std::io;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::name::Name;
+use bevy_ecs::prelude::*;
+
+use crate::docker::Container;
+
+use super::{
+    BatchSet, Completion, Entry, Failure, Identifier, Incoming, Links, Position, Project, Rank,
+    Roots, Rows, Service, SourceOrder, Stage,
+};
+
+pub(super) struct PlanPlugin;
+
+impl Plugin for PlanPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (ingest, link, select, expand, order)
+                .chain()
+                .in_set(BatchSet::Plan),
+        );
+    }
+}
+
+fn ingest(mut containers: MessageReader<Container>, mut roots: Roots, mut commands: Commands) {
+    let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Ingest {
+        return;
+    }
+    for (position, container) in containers.read().enumerate() {
+        commands.spawn((
+            Name::new(container.name.clone()),
+            Entry,
+            Identifier(container.id.clone()),
+            Project(container.project.clone()),
+            Service(container.service.clone()),
+            SourceOrder(position),
+            Incoming(container.dependencies.clone()),
+            ChildOf(root),
+        ));
+    }
+    *stage = Stage::Link;
+}
+
+fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Link {
+        return;
+    }
+    for row in &rows.entries {
+        if row.parent.parent() != root {
+            continue;
+        }
+        let Some(incoming) = row.incoming else {
+            continue;
+        };
+        let mut links = Vec::new();
+        if !row.project.0.is_empty() {
+            for dependency in &incoming.0 {
+                let mut targets = Vec::new();
+                for candidate in &rows.entries {
+                    if candidate.parent.parent() == root
+                        && candidate.project.0 == row.project.0
+                        && candidate.service.0 == dependency.service
+                    {
+                        targets.push((candidate.source.0, candidate.entity));
+                    }
+                }
+                if targets.is_empty() {
+                    commands.entity(row.entity).insert(Failure(format!(
+                        "{}: required dependency {} is missing from project {}",
+                        row.name, dependency.service, row.project.0
+                    )));
+                }
+                targets.sort_by_key(|(source, _)| *source);
+                for (_, target) in targets {
+                    links.push((target, dependency.condition));
+                }
+            }
+        }
+        commands
+            .entity(row.entity)
+            .remove::<Incoming>()
+            .insert(Links(links));
+    }
+    *stage = Stage::Select;
+}
+
+fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, mut stage, _, requested, _, mut sequence)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Select {
+        return;
+    }
+    let mut selected = Vec::new();
+    for id in &requested.0 {
+        let mut found = None;
+        for row in &rows.entries {
+            if row.parent.parent() == root && row.id.0 == *id {
+                found = Some(row.entity);
+                break;
+            }
+        }
+        let Some(entity) = found else {
+            commands.entity(root).insert(Completion(Err((
+                io::ErrorKind::NotFound,
+                format!("container {id} is no longer present"),
+            ))));
+            *stage = Stage::Done;
+            return;
+        };
+        if !selected.contains(&entity) {
+            selected.push(entity);
+        }
+    }
+    for entity in selected {
+        commands.entity(entity).insert(Position(sequence.position));
+        sequence.position += 1;
+    }
+    *stage = Stage::Expand;
+}
+
+fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Expand {
+        return;
+    }
+    let mut selected = Vec::new();
+    for row in &rows.entries {
+        if row.parent.parent() == root
+            && let Some(position) = row.position
+        {
+            selected.push((position.0, row.entity));
+        }
+    }
+    selected.sort_by_key(|(position, _)| *position);
+    let mut entities = Vec::new();
+    for (_, entity) in selected {
+        entities.push(entity);
+    }
+    let mut index = 0;
+    while index < entities.len() {
+        let entity = entities[index];
+        index += 1;
+        let Ok(row) = rows.entries.get(entity) else {
+            continue;
+        };
+        let Some(links) = row.links else {
+            continue;
+        };
+        for (target, _) in &links.0 {
+            if !entities.contains(target) {
+                entities.push(*target);
+                commands.entity(*target).insert(Position(sequence.position));
+                sequence.position += 1;
+            }
+        }
+    }
+    *stage = Stage::Order;
+}
+
+fn order(mut roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Order {
+        return;
+    }
+    let mut pending = Vec::new();
+    for row in &rows.entries {
+        if row.parent.parent() == root
+            && row.rank.is_none()
+            && let Some(position) = row.position
+        {
+            if let Ok((_, _, _, Some(failure))) = rows.observations.get(row.entity) {
+                commands.entity(root).insert(Completion(Err((
+                    io::ErrorKind::NotFound,
+                    failure.0.clone(),
+                ))));
+                *stage = Stage::Done;
+                return;
+            }
+            pending.push((position.0, row.entity));
+        }
+    }
+    pending.sort_by_key(|(position, _)| *position);
+    while !pending.is_empty() {
+        let mut selected = None;
+        for (index, (_, entity)) in pending.iter().enumerate() {
+            let Ok(row) = rows.entries.get(*entity) else {
+                continue;
+            };
+            let Some(links) = row.links else {
+                continue;
+            };
+            let mut blocked = false;
+            for (target, _) in &links.0 {
+                if pending.iter().any(|(_, candidate)| candidate == target) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if !blocked {
+                selected = Some(index);
+                break;
+            }
+        }
+        let Some(index) = selected else {
+            commands.entity(root).insert(Completion(Err((
+                io::ErrorKind::InvalidInput,
+                "container group has a dependency cycle".into(),
+            ))));
+            *stage = Stage::Done;
+            return;
+        };
+        let (_, entity) = pending.remove(index);
+        commands.entity(entity).insert(Rank(sequence.rank));
+        sequence.rank += 1;
+    }
+    *stage = Stage::Execute;
+}

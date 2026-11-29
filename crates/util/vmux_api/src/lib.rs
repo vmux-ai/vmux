@@ -40,6 +40,7 @@ pub mod icon;
 pub mod input;
 pub mod json;
 pub mod json_schema;
+mod json_schema_type;
 pub mod knowledge;
 pub mod layout;
 pub mod mcp;

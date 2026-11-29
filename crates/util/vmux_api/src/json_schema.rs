@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+pub use crate::json_schema_type::JsonSchemaType;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -52,40 +53,6 @@ impl Serialize for JsonSchema {
         S: serde::Serializer,
     {
         self.to_json().serialize(serializer)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-pub enum JsonSchemaType {
-    Object,
-    String,
-    Integer,
-    Number,
-    Boolean,
-    Array,
-}
-
-impl JsonSchemaType {
-    fn json_name(self) -> &'static str {
-        match self {
-            Self::Object => "object",
-            Self::String => "string",
-            Self::Integer => "integer",
-            Self::Number => "number",
-            Self::Boolean => "boolean",
-            Self::Array => "array",
-        }
-    }
-
-    fn accepts(self, value: &Value) -> bool {
-        match self {
-            Self::Object => value.is_object(),
-            Self::String => value.is_string(),
-            Self::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
-            Self::Number => value.is_number(),
-            Self::Boolean => value.is_boolean(),
-            Self::Array => value.is_array(),
-        }
     }
 }
 

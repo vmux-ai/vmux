@@ -94,6 +94,8 @@ mod driver;
 mod feature_flag_identity;
 #[cfg(feature = "release-flags")]
 mod feature_flags;
+#[cfg(feature = "feature-flags")]
+mod feature_flags_admin;
 mod groups;
 #[cfg(feature = "daemon")]
 mod host_runtime;
@@ -114,5 +116,7 @@ mod plugin;
 pub mod prelude;
 #[cfg(all(feature = "profile-account", not(target_os = "ios")))]
 mod profile_account;
+#[cfg(all(feature = "runtime", not(target_os = "ios")))]
+mod runtime;
 #[cfg(feature = "cli")]
 mod tool;
