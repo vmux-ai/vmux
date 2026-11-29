@@ -54,6 +54,31 @@ impl<'a> NoteText<'a> {
         before + col.min(length)
     }
 
+    pub(super) fn selection_ranges(
+        self,
+        start_line: u32,
+        selections: &[vmux_api::editor::SelSpan],
+    ) -> Vec<(u32, u32)> {
+        let mut ranges = Vec::new();
+        for selection in selections {
+            let start = self.offset(start_line, selection.line, selection.start);
+            let end_col = if selection.end == u32::MAX {
+                self.source
+                    .split('\n')
+                    .nth(selection.line.saturating_sub(start_line) as usize)
+                    .map_or(0, |line| line.chars().count() as u32)
+            } else {
+                selection.end
+            };
+            let end = self.offset(start_line, selection.line, end_col);
+            let (low, high) = (start.min(end), start.max(end));
+            if low < high {
+                ranges.push((low, high));
+            }
+        }
+        ranges
+    }
+
     pub(super) fn position(self, start_line: u32, offset: u32) -> (u32, u32) {
         let mut line = start_line;
         let mut col = 0;

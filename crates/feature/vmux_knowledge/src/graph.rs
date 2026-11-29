@@ -1,14 +1,15 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Component as PathComponent, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
-use vmux_ecs::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
-use vmux_markdown::{DocumentLink, LinkSyntax, MarkdownDocument, MarkdownParser};
+use vmux_ecs::event::NoteBlock;
+use vmux_markdown::{DocumentLink, Heading, LinkSyntax, MarkdownDocument, MarkdownParser};
 use vmux_path::PathIdentity;
 
+use crate::driver::LinkCodec;
 use crate::{RawNote, RawSnapshot};
 
 pub struct KnowledgeGraphPlugin;
@@ -180,6 +181,35 @@ impl Anchor {
             }
         }
         anchors
+    }
+
+    fn match_line<'a>(
+        anchors: impl Iterator<Item = &'a Self> + Clone,
+        anchor: &str,
+    ) -> Option<u32> {
+        let (raw_key, block) = match anchor.strip_prefix('^') {
+            Some(anchor) => (anchor, true),
+            None => (anchor, false),
+        };
+        let decoded = LinkCodec::decode_percent(raw_key);
+        let key = KnowledgeNote::normalized(&decoded);
+        let slug = Heading::slugify(&decoded);
+        for value in anchors.clone() {
+            if value.block == block
+                && (value.key == key || (!block && !slug.is_empty() && value.slug == slug))
+            {
+                return Some(value.line);
+            }
+        }
+        if block {
+            let fallback = KnowledgeNote::normalized(&LinkCodec::decode_percent(anchor));
+            for value in anchors {
+                if !value.block && value.key == fallback {
+                    return Some(value.line);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -365,17 +395,19 @@ impl KnowledgeResolver<'_, '_> {
         syntax: LinkSyntax,
         target: &str,
     ) -> Option<Entity> {
+        let lookup = self.lookups.get(owner).ok()?;
         if target.trim().is_empty() {
-            return self
-                .notes
-                .iter()
-                .find(|(_, note, _, _, parent)| parent.parent() == owner && note.path == source)
-                .map(|(entity, _, _, _, _)| entity);
+            return lookup.paths.get(source).copied();
         }
         if syntax == LinkSyntax::Markdown {
-            return self.note_entity_markdown(owner, source, target);
+            let root = self.roots.get(owner).ok()?.root();
+            for candidate in LinkCodec::markdown_candidates(root, source, target) {
+                if let Some(entity) = lookup.paths.get(&candidate).copied() {
+                    return Some(entity);
+                }
+            }
+            return None;
         }
-        let lookup = self.lookups.get(owner).ok()?;
         let candidates = lookup.keys.get(&KnowledgeNote::normalized(target))?;
         let mut found = None;
         for entity in candidates {
@@ -397,38 +429,6 @@ impl KnowledgeResolver<'_, '_> {
         found.map(|(entity, _)| entity)
     }
 
-    fn note_entity_markdown(&self, owner: Entity, source: &Path, target: &str) -> Option<Entity> {
-        let root = self.roots.get(owner).ok()?.root();
-        let candidate = Self::resolve_relative_path(root, source, target)?;
-        let exact = self.find_note_by_path(owner, &candidate);
-        if exact.is_some() || candidate.extension().is_some() {
-            return exact;
-        }
-        for extension in ["md", "markdown", "mdx"] {
-            let mut with_ext = candidate.clone();
-            with_ext.set_extension(extension);
-            if let Some(entity) = self.find_note_by_path(owner, &with_ext) {
-                return Some(entity);
-            }
-        }
-        None
-    }
-
-    fn find_note_by_path(&self, owner: Entity, path: &Path) -> Option<Entity> {
-        let lookup = self.lookups.get(owner).ok()?;
-        lookup.paths.get(path).copied()
-    }
-
-    pub(crate) fn resolve(
-        &self,
-        owner: Entity,
-        source: &Path,
-        note: &str,
-        anchor: Option<&str>,
-    ) -> KnowledgeResolvedLink {
-        self.resolve_link(owner, source, LinkSyntax::Wiki, note, anchor)
-    }
-
     pub(crate) fn resolve_link(
         &self,
         owner: Entity,
@@ -442,160 +442,31 @@ impl KnowledgeResolver<'_, '_> {
                 .roots
                 .get(owner)
                 .ok()
-                .and_then(|index| match syntax {
-                    LinkSyntax::Wiki => Self::safe_candidate(index.root(), source, note),
-                    LinkSyntax::Markdown => {
-                        Self::safe_candidate_markdown(index.root(), source, note)
-                    }
-                })
+                .and_then(|index| LinkCodec::safe_candidate(index.root(), source, syntax, note))
                 .unwrap_or_default();
-            let title = if syntax == LinkSyntax::Markdown {
-                Path::new(&Self::decode_percent(note.trim()))
-                    .file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| note.trim().to_string())
-            } else {
-                note.trim().to_string()
-            };
             return KnowledgeResolvedLink {
                 path,
-                title,
+                title: LinkCodec::fallback_title(syntax, note),
                 line: None,
                 exists: false,
             };
         };
         let (_, target, name, _, _) = self.notes.get(entity).unwrap();
-        let line = anchor.and_then(|anchor| self.resolve_anchor_line(entity, anchor));
+        let line = anchor.and_then(|anchor| {
+            let children = self.children.get(entity).ok()?;
+            Anchor::match_line(
+                children
+                    .iter()
+                    .filter_map(|child| self.anchors.get(child).ok()),
+                anchor,
+            )
+        });
         KnowledgeResolvedLink {
             path: target.path.clone(),
             title: name.as_str().to_string(),
             line,
             exists: true,
         }
-    }
-
-    fn resolve_anchor_line(&self, entity: Entity, anchor: &str) -> Option<u32> {
-        let (raw_key, block) = match anchor.strip_prefix('^') {
-            Some(anchor) => (anchor, true),
-            None => (anchor, false),
-        };
-        let decoded = Self::decode_percent(raw_key);
-        let key = KnowledgeNote::normalized(&decoded);
-        let slug = vmux_markdown::Heading::slugify(&decoded);
-        let children = self.children.get(entity).ok()?;
-        for child in children.iter() {
-            let Ok(value) = self.anchors.get(child) else {
-                continue;
-            };
-            if value.block == block
-                && (value.key == key || (!block && !slug.is_empty() && value.slug == slug))
-            {
-                return Some(value.line);
-            }
-        }
-        if block {
-            let key = KnowledgeNote::normalized(&Self::decode_percent(anchor));
-            for child in children.iter() {
-                let Ok(value) = self.anchors.get(child) else {
-                    continue;
-                };
-                if !value.block && value.key == key {
-                    return Some(value.line);
-                }
-            }
-        }
-        None
-    }
-
-    fn resolve_relative_path(root: &Path, source: &Path, target: &str) -> Option<PathBuf> {
-        let decoded = Self::decode_percent(target.trim());
-        let relative = Path::new(&decoded);
-        if decoded.is_empty() || relative.is_absolute() {
-            return None;
-        }
-        let base = PathIdentity::resolve(source)
-            .into_path_buf()
-            .parent()
-            .unwrap_or(root)
-            .to_path_buf();
-        let mut normalized = base;
-        for component in relative.components() {
-            match component {
-                PathComponent::CurDir => {}
-                PathComponent::ParentDir => {
-                    if !normalized.pop() {
-                        return None;
-                    }
-                }
-                PathComponent::Normal(segment) => normalized.push(segment),
-                PathComponent::RootDir | PathComponent::Prefix(_) => return None,
-            }
-        }
-        normalized.starts_with(root).then_some(normalized)
-    }
-
-    fn safe_candidate_markdown(root: &Path, source: &Path, target: &str) -> Option<PathBuf> {
-        let mut path = Self::resolve_relative_path(root, source, target)?;
-        if path.extension().is_none() {
-            path.set_extension("md");
-        }
-        path.starts_with(root).then_some(path)
-    }
-
-    fn decode_percent(input: &str) -> String {
-        let bytes = input.as_bytes();
-        let mut decoded = Vec::with_capacity(bytes.len());
-        let mut index = 0;
-        while index < bytes.len() {
-            if bytes[index] == b'%'
-                && index + 2 < bytes.len()
-                && let (Some(high), Some(low)) = (
-                    Self::hex_digit(bytes[index + 1]),
-                    Self::hex_digit(bytes[index + 2]),
-                )
-            {
-                decoded.push((high << 4) | low);
-                index += 3;
-                continue;
-            }
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-        String::from_utf8(decoded).unwrap_or_else(|_| input.to_string())
-    }
-
-    fn hex_digit(byte: u8) -> Option<u8> {
-        match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            b'A'..=b'F' => Some(byte - b'A' + 10),
-            _ => None,
-        }
-    }
-
-    fn safe_candidate(root: &Path, source: &Path, target: &str) -> Option<PathBuf> {
-        let target = Path::new(target);
-        if target.is_absolute()
-            || target.components().any(|component| {
-                !matches!(component, PathComponent::Normal(_) | PathComponent::CurDir)
-            })
-        {
-            return None;
-        }
-        let base = if target.components().count() > 1 {
-            root.to_path_buf()
-        } else {
-            PathIdentity::resolve(source)
-                .into_path_buf()
-                .parent()
-                .unwrap_or(root)
-                .to_path_buf()
-        };
-        let mut path = base.join(target);
-        if path.extension().is_none() {
-            path.set_extension("md");
-        }
-        path.starts_with(root).then_some(path)
     }
 }
 
@@ -713,7 +584,8 @@ impl KnowledgeGraph<'_, '_> {
         note: &str,
         anchor: Option<&str>,
     ) -> KnowledgeResolvedLink {
-        self.resolver.resolve(owner, source, note, anchor)
+        self.resolver
+            .resolve_link(owner, source, LinkSyntax::Wiki, note, anchor)
     }
 
     pub fn resolve_link(
@@ -993,98 +865,15 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn resolve_blocks(&self, owner: Entity, source: &Path, blocks: &mut [NoteBlock]) {
-        for block in blocks {
-            self.resolve_block(owner, source, &mut block.block);
-        }
-    }
-}
-
-impl KnowledgeGraph<'_, '_> {
-    fn resolve_inlines(&self, owner: Entity, source: &Path, inlines: &mut [NoteInline]) {
-        for inline in inlines {
-            match inline {
-                NoteInline::Strong(children)
-                | NoteInline::Emph(children)
-                | NoteInline::Strike(children) => self.resolve_inlines(owner, source, children),
-                NoteInline::Link {
-                    href,
-                    inlines: children,
-                    knowledge,
-                } => {
-                    self.resolve_inlines(owner, source, children);
-                    if let Some(target) = knowledge.as_mut() {
-                        let (note, anchor) = DocumentLink::split_target(&target.target);
-                        let resolved = self.resolve_link(
-                            owner,
-                            source,
-                            LinkSyntax::Wiki,
-                            &note,
-                            anchor.as_deref(),
-                        );
-                        target.path = resolved.path.to_string_lossy().into_owned();
-                        target.line = resolved.line;
-                        target.exists = resolved.exists;
-                        if children.is_empty() && !resolved.title.is_empty() {
-                            children.push(NoteInline::Text(resolved.title));
-                        }
-                    } else if DocumentLink::is_internal_markdown_href(href, false) {
-                        let (note, anchor) = DocumentLink::split_target(href);
-                        let resolved = self.resolve_link(
-                            owner,
-                            source,
-                            LinkSyntax::Markdown,
-                            &note,
-                            anchor.as_deref(),
-                        );
-                        *knowledge = Some(NoteLinkTarget {
-                            target: href.clone(),
-                            path: resolved.path.to_string_lossy().into_owned(),
-                            line: resolved.line,
-                            exists: resolved.exists,
-                            embed: false,
-                        });
-                    }
-                }
-                NoteInline::Text(_)
-                | NoteInline::Code(_)
-                | NoteInline::Image { .. }
-                | NoteInline::SoftBreak
-                | NoteInline::HardBreak => {}
-            }
-        }
-    }
-
-    fn resolve_block(&self, owner: Entity, source: &Path, block: &mut NoteBlockKind) {
-        match block {
-            NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
-                self.resolve_inlines(owner, source, inlines);
-            }
-            NoteBlockKind::List { items, .. } => {
-                for item in items {
-                    for block in &mut item.blocks {
-                        self.resolve_block(owner, source, block);
-                    }
-                }
-            }
-            NoteBlockKind::BlockQuote { blocks } => {
-                for block in blocks {
-                    self.resolve_block(owner, source, block);
-                }
-            }
-            NoteBlockKind::Table { header, rows, .. } => {
-                for cell in header {
-                    self.resolve_inlines(owner, source, cell);
-                }
-                for row in rows {
-                    for cell in row {
-                        self.resolve_inlines(owner, source, cell);
-                    }
-                }
-            }
-            NoteBlockKind::CodeBlock { .. }
-            | NoteBlockKind::ThematicBreak
-            | NoteBlockKind::Html { .. } => {}
-        }
+        LinkCodec::resolve_blocks(blocks, &mut |syntax, note, anchor| {
+            let resolved = self.resolve_link(owner, source, syntax, note, anchor);
+            (
+                resolved.path,
+                resolved.title,
+                resolved.line,
+                resolved.exists,
+            )
+        });
     }
 }
 
@@ -1107,6 +896,7 @@ fn retire(
 mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
+    use vmux_ecs::event::{NoteBlockKind, NoteInline};
 
     struct GraphFixture {
         directory: tempfile::TempDir,

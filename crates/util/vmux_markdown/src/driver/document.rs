@@ -5,7 +5,7 @@ use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-use crate::frontmatter::FrontmatterMetadata;
+use super::frontmatter::FrontmatterMetadata;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableAlign {

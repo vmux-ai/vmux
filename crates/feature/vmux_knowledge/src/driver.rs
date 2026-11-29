@@ -1,3 +1,5 @@
+#[cfg(host)]
+pub(crate) use markdown::LinkCodec;
 pub use markdown::MarkdownMetadata;
 #[cfg(host)]
 pub use snapshot::{RawNote, RawSnapshot};

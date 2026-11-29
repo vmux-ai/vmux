@@ -385,7 +385,6 @@ impl NoteSourceChunk {
             return start;
         }
         let ratio = (at.y / height).clamp(0.0, 1.0);
-
         start + ((ratio * count as f64).floor() as u32).min(count - 1)
     }
 
@@ -406,18 +405,6 @@ impl NoteSourceChunk {
             NoteBlockKind::ThematicBreak => "my-6",
             NoteBlockKind::Html { .. } => "my-3 whitespace-pre-wrap text-foreground/60",
         }
-    }
-
-    fn note_edit_line_class(block: &NoteBlockKind) -> &'static str {
-        if matches!(block, NoteBlockKind::List { .. }) {
-            "my-1 min-h-[1lh] w-full whitespace-pre-wrap break-words"
-        } else {
-            "min-h-[1lh] w-full whitespace-pre-wrap break-words"
-        }
-    }
-
-    fn note_edit_overlay_class() -> &'static str {
-        "visible absolute inset-0 z-10 flex items-center cursor-text overflow-visible"
     }
 
     fn note_source_chunks(
@@ -441,87 +428,21 @@ impl NoteSourceChunk {
         }
         boundaries.sort_unstable();
         boundaries.dedup();
-        boundaries
-            .windows(2)
-            .map(|range| {
-                let chunk_start = range[0];
-                let chunk_end = range[1];
-                NoteSourceChunk {
-                    text: source[chunk_start as usize..chunk_end as usize]
-                        .iter()
-                        .map(|character| if *character == '\n' { ' ' } else { *character })
-                        .collect(),
-                    selected: selections.iter().any(|(selection_start, selection_end)| {
-                        chunk_start < *selection_end && chunk_end > *selection_start
-                    }),
-                    caret_before: caret == chunk_start,
-                }
-            })
-            .collect()
-    }
-
-    fn note_inline_class(kind: NoteInlineKind) -> &'static str {
-        match kind {
-            NoteInlineKind::BlockMarker | NoteInlineKind::Escape => "",
-            NoteInlineKind::Code => {
-                "rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.85em] text-primary"
-            }
-            NoteInlineKind::Strong => "font-semibold text-foreground",
-            NoteInlineKind::Emph => "italic",
-            NoteInlineKind::Strike => "line-through opacity-70",
-            NoteInlineKind::Link | NoteInlineKind::WikiLink => {
-                "text-primary underline decoration-primary/40 underline-offset-2"
-            }
+        let mut chunks = Vec::new();
+        for range in boundaries.windows(2) {
+            let (chunk_start, chunk_end) = (range[0], range[1]);
+            chunks.push(NoteSourceChunk {
+                text: source[chunk_start as usize..chunk_end as usize]
+                    .iter()
+                    .map(|character| if *character == '\n' { ' ' } else { *character })
+                    .collect(),
+                selected: selections.iter().any(|(selection_start, selection_end)| {
+                    chunk_start < *selection_end && chunk_end > *selection_start
+                }),
+                caret_before: caret == chunk_start,
+            });
         }
-    }
-
-    fn note_selection_ranges(
-        source: &str,
-        start_line: u32,
-        selections: &[vmux_api::editor::SelSpan],
-    ) -> Vec<(u32, u32)> {
-        let text = NoteText::new(source);
-        selections
-            .iter()
-            .map(|selection| {
-                let start = text.offset(start_line, selection.line, selection.start);
-                let end_col = if selection.end == u32::MAX {
-                    source
-                        .split('\n')
-                        .nth(selection.line.saturating_sub(start_line) as usize)
-                        .map_or(0, |line| line.chars().count() as u32)
-                } else {
-                    selection.end
-                };
-                let end = text.offset(start_line, selection.line, end_col);
-                (start.min(end), start.max(end))
-            })
-            .filter(|(start, end)| start < end)
-            .collect()
-    }
-
-    fn property_kind_label(kind: KnowledgePropertyKind) -> String {
-        match kind {
-            KnowledgePropertyKind::Text => translate("editor-property-kind-text"),
-            KnowledgePropertyKind::Number => translate("editor-property-kind-number"),
-            KnowledgePropertyKind::Checkbox => translate("editor-property-kind-checkbox"),
-            KnowledgePropertyKind::Date => translate("editor-property-kind-date"),
-            KnowledgePropertyKind::List => translate("editor-property-kind-list"),
-            KnowledgePropertyKind::Link => translate("editor-property-kind-link"),
-            KnowledgePropertyKind::Tags => translate("editor-property-kind-tags"),
-        }
-    }
-
-    fn next_property_kind(kind: KnowledgePropertyKind) -> KnowledgePropertyKind {
-        match kind {
-            KnowledgePropertyKind::Text => KnowledgePropertyKind::Number,
-            KnowledgePropertyKind::Number => KnowledgePropertyKind::Checkbox,
-            KnowledgePropertyKind::Checkbox => KnowledgePropertyKind::Date,
-            KnowledgePropertyKind::Date => KnowledgePropertyKind::List,
-            KnowledgePropertyKind::List => KnowledgePropertyKind::Link,
-            KnowledgePropertyKind::Link => KnowledgePropertyKind::Tags,
-            KnowledgePropertyKind::Tags => KnowledgePropertyKind::Text,
-        }
+        chunks
     }
 
     fn note_block_diff_marker(
@@ -615,8 +536,20 @@ fn NoteInlineNodes(
                         children,
                     } => {
                         let reveal = *start <= caret && caret <= *end;
+                        let inline_class = match *kind {
+                            NoteInlineKind::BlockMarker | NoteInlineKind::Escape => "",
+                            NoteInlineKind::Code => {
+                                "rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.85em] text-primary"
+                            }
+                            NoteInlineKind::Strong => "font-semibold text-foreground",
+                            NoteInlineKind::Emph => "italic",
+                            NoteInlineKind::Strike => "line-through opacity-70",
+                            NoteInlineKind::Link | NoteInlineKind::WikiLink => {
+                                "text-primary underline decoration-primary/40 underline-offset-2"
+                            }
+                        };
                         rsx! {
-                            span { key: "syntax-{index}", class: NoteSourceChunk::note_inline_class(*kind),
+                            span { key: "syntax-{index}", class: inline_class,
                                 span { class: if reveal { "text-foreground/55" } else { "hidden" },
                                     NoteSourceRange {
         source: source.to_vec(),
@@ -866,7 +799,7 @@ pub(super) fn NoteBlockView(
             NoteText::new(&source).inline_nodes(heading_level),
             source.chars().collect::<Vec<_>>(),
             NoteText::new(&source).offset(start, current.line, current.col),
-            NoteSourceChunk::note_selection_ranges(&source, start, &selections),
+            NoteText::new(&source).selection_ranges(start, &selections),
         )
     } else {
         (Vec::new(), Vec::new(), 0, Vec::new())
@@ -999,7 +932,7 @@ pub(super) fn NoteBlockView(
             }
             if editing && !is_list {
                 div {
-                    class: NoteSourceChunk::note_edit_overlay_class(),
+                    class: "visible absolute inset-0 z-10 flex items-center cursor-text overflow-visible",
                     if is_live_inline {
                         div {
                             id: "note-live-block-{index}",
@@ -1047,10 +980,12 @@ pub(super) fn NoteBlockView(
                                     let line = *line;
                                     let prefix = *prefix;
                                     let chunks = line_chunks(line, raw, prefix);
-                                    let line_class = if is_list {
-                                        "min-h-[1lh] w-full whitespace-pre-wrap break-words"
+                                    let line_class = if !is_list
+                                        && matches!(note_block.block, NoteBlockKind::List { .. })
+                                    {
+                                        "my-1 min-h-[1lh] w-full whitespace-pre-wrap break-words"
                                     } else {
-                                        NoteSourceChunk::note_edit_line_class(&note_block.block)
+                                        "min-h-[1lh] w-full whitespace-pre-wrap break-words"
                                     };
                                     rsx! {
                                         div {
@@ -1184,11 +1119,27 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                     let values = values.clone();
                     let property_key = key.clone();
                     move |_| {
-                        let next = NoteSourceChunk::next_property_kind(kind);
+                        let next = match kind {
+                            KnowledgePropertyKind::Text => KnowledgePropertyKind::Number,
+                            KnowledgePropertyKind::Number => KnowledgePropertyKind::Checkbox,
+                            KnowledgePropertyKind::Checkbox => KnowledgePropertyKind::Date,
+                            KnowledgePropertyKind::Date => KnowledgePropertyKind::List,
+                            KnowledgePropertyKind::List => KnowledgePropertyKind::Link,
+                            KnowledgePropertyKind::Link => KnowledgePropertyKind::Tags,
+                            KnowledgePropertyKind::Tags => KnowledgePropertyKind::Text,
+                        };
                         DocumentPropertyInput::submit(document_revision, key_for_kind.clone(), property_key.clone(), next, values.clone(), false);
                     }
                 },
-                {NoteSourceChunk::property_kind_label(kind)}
+                {match kind {
+                    KnowledgePropertyKind::Text => translate("editor-property-kind-text"),
+                    KnowledgePropertyKind::Number => translate("editor-property-kind-number"),
+                    KnowledgePropertyKind::Checkbox => translate("editor-property-kind-checkbox"),
+                    KnowledgePropertyKind::Date => translate("editor-property-kind-date"),
+                    KnowledgePropertyKind::List => translate("editor-property-kind-list"),
+                    KnowledgePropertyKind::Link => translate("editor-property-kind-link"),
+                    KnowledgePropertyKind::Tags => translate("editor-property-kind-tags"),
+                }}
             }
             div { class: "min-w-0 flex-1",
                 if kind == KnowledgePropertyKind::Checkbox {
