@@ -33,9 +33,15 @@ Call `.headless()` on `WindowHostConfig` to run the same plugin graph in tests o
 - **Static assets**: attach `PageStylesheet(css)` and/or shared `vmux_ecs::FilePath` directly to a `HostedPage` entity (or via `WindowHostConfig::stylesheet` / `.asset_directory`). The native Wry driver serves files over the page's custom scheme (`app://...`, `vmux://...`) with path-traversal protection and a minimal fallback stylesheet.
 - **Appearance and scripts**: mutate `PageAppearance` (`Light`, `Dark`, `System`) on a page entity, or trigger `PageScriptRequest { page, script }` for targeted DOM evaluation.
 
-## UiState and UiEvent contracts
+## UiPlugin, UiState, and UiEvent contracts
 
-UI IPC in `vmux_ecs::ui` is completely renderer-agnostic:
+UI IPC in `vmux_ecs::ui` is completely renderer-agnostic. Register states and UI events together with `UiPlugin<States, Events>`:
+
+```rust
+app.add_plugins(UiPlugin::<MyUiState, (SaveEvent, DeleteEvent)>::default());
+```
+
+`UiPlugin` accepts single types or tuples for both `States` and `Events` (`UiPlugin::<MyUiState>::default()` for state-only, `UiPlugin::events::<(EventA, EventB)>()` for events-only, `UiPlugin::default()` for base IPC, and `UiPlugin::<...>::with_post_update_flush()` for `PostUpdate` flushing). Under the hood it composes:
 
 1. **Host → UI (`UiStatePlugin<S>`)**: write updates through `UiStateWriter<S>` or `UiStateWrite<S>`. `UiStatePlugin<S>` batches same-frame updates, enforces `UiEventPermissions` and authority (`UiIpcGeneration`, `UiIpcNavigationRevision`, `UiIpcEpoch`), emits `UiEmitEvent`, tracks delivery receipts with bounded retries, and replays the latest snapshot on `UiPageReady` or `Remove<UiIpcBlocked>`.
 2. **UI → Host (`UiIpcEventPlugin<E>`)**: Dioxus pages send typed `#[ui_event]` values via `send_ui_event(&event)` and subscribe via `use_ui_state::<S>()`. `UiIpcEventPlugin<E>` validates authority, blocking state, and `UiEventPermissions` before triggering `On<UiIpcInput<E>>`.

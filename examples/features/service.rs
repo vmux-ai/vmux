@@ -35,9 +35,16 @@ struct ServiceDemoState {
 }
 
 impl ServiceDemoState {
-    fn refresh(&mut self) {
-        let token = self.store.pairing_token().unwrap_or_default();
-        let authorized_count = self.store.devices().map(|list| list.len()).unwrap_or(0);
+    fn refresh(&mut self) -> std::result::Result<(), String> {
+        let token = self
+            .store
+            .pairing_token()
+            .map_err(|error| format!("Failed to read pairing token: {error}"))?;
+        let authorized_count = self
+            .store
+            .devices()
+            .map_err(|error| format!("Failed to read authorized devices: {error}"))?
+            .len();
         let pairing_uri = PairingInfo::new(
             self.relay.url(),
             "demo-relay-token",
@@ -45,11 +52,12 @@ impl ServiceDemoState {
             "sha256:demo-fingerprint",
             "demo-workstation",
         )
-        .map(|info| info.deep_link)
-        .unwrap_or_else(|error| format!("Invalid relay URL: {error}"));
+        .map_err(|error| format!("Invalid relay URL: {error}"))?
+        .deep_link;
         self.pairing_token = token;
         self.pairing_uri = pairing_uri;
         self.authorized_count = authorized_count;
+        Ok(())
     }
 }
 
@@ -72,10 +80,14 @@ fn on_rotate_token(
     mut state: ResMut<ServiceDemoState>,
 ) {
     match state.store.reset() {
-        Ok(()) => {
-            state.refresh();
-            state.status = String::from("Rotated pairing token and reset authorizations");
-        }
+        Ok(()) => match state.refresh() {
+            Ok(()) => {
+                state.status = String::from("Rotated pairing token and reset authorizations");
+            }
+            Err(error) => {
+                state.status = error;
+            }
+        },
         Err(error) => {
             state.status = format!("Reset failed: {error}");
         }
@@ -85,9 +97,17 @@ fn on_rotate_token(
 fn on_set_relay(trigger: On<UiIpcInput<SetRelayEvent>>, mut state: ResMut<ServiceDemoState>) {
     let raw = trigger.event().url.trim();
     if let Some(relay) = Relay::normalized(raw) {
+        let previous = state.relay.clone();
         state.relay = relay;
-        state.refresh();
-        state.status = format!("Updated relay URL to {}", state.relay.url());
+        match state.refresh() {
+            Ok(()) => {
+                state.status = format!("Updated relay URL to {}", state.relay.url());
+            }
+            Err(error) => {
+                state.relay = previous;
+                state.status = error;
+            }
+        }
     } else {
         state.status = String::from("Relay URL cannot be empty");
     }
@@ -197,7 +217,9 @@ fn main() {
         authorized_count: 0,
         status: String::from("Initialized temp authorization store"),
     };
-    state.refresh();
+    if let Err(error) = state.refresh() {
+        state.status = error;
+    }
 
     let mut config = WindowHostConfig::new("Vmux Service Pairing & Auth")
         .size(800, 520)
