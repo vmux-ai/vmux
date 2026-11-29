@@ -113,44 +113,22 @@ fn on_set_relay(trigger: On<UiIpcInput<SetRelayEvent>>, mut state: ResMut<Servic
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_service(
     state: Res<ServiceDemoState>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<ServiceDemoUiState>,
 ) {
-    if !state.is_changed() && updated_pages.is_empty() {
-        return;
-    }
-    for page in &pages {
-        writer.push(
-            page,
-            ServiceDemoUiState {
-                store_path: state.store_path.clone(),
-                relay_url: state.relay.url().to_string(),
-                pairing_token: state.pairing_token.clone(),
-                pairing_uri: state.pairing_uri.clone(),
-                authorized_count: state.authorized_count,
-                status: state.status.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &ServiceDemoUiState {
+            store_path: state.store_path.clone(),
+            relay_url: state.relay.url().to_string(),
+            pairing_token: state.pairing_token.clone(),
+            pairing_uri: state.pairing_uri.clone(),
+            authorized_count: state.authorized_count,
+            status: state.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -190,15 +168,13 @@ fn ServicePageView() -> Element {
     }
 }
 
-static SERVICE_PAGE: Page = Page {
-    permissions: &[
+static SERVICE_PAGE: Page = Page::pane("app://feature-service/", ServicePageView)
+    .titled("Service")
+    .with_permissions(&[
         ServiceDemoUiState::PERMISSION,
         RotateTokenEvent::PERMISSION,
         SetRelayEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-service/", ServicePageView).titled("Service")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.box{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;word-break:break-all;white-space:pre-wrap}.meta{color:#94a3b8;font-size:13px}";
 

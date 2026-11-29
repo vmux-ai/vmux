@@ -9,18 +9,7 @@ use vmux_app::project::{
     Project, ProjectId, ProjectRoute, ProjectSaved, Root, SaveProjectRequest, WriteCompleted,
 };
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct ProjectRow {
     url: String,
     name: String,
@@ -155,16 +144,14 @@ fn publish_projects(
         })
         .collect();
     rows.sort_by(|left, right| left.url.cmp(&right.url));
-    for page in &pages {
-        writer.push(
-            page,
-            ProjectsUiState {
-                ready,
-                status: workspace.status.clone(),
-                projects: rows.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &ProjectsUiState {
+            ready,
+            status: workspace.status.clone(),
+            projects: rows,
+        },
+    );
 }
 
 #[component]
@@ -213,15 +200,13 @@ fn ProjectsPageView() -> Element {
     }
 }
 
-static PROJECTS_PAGE: Page = Page {
-    permissions: &[
+static PROJECTS_PAGE: Page = Page::pane("app://feature-project/", ProjectsPageView)
+    .titled("Projects")
+    .with_permissions(&[
         ProjectsUiState::PERMISSION,
         RegisterProjectEvent::PERMISSION,
         RenameProjectEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-project/", ProjectsPageView).titled("Projects")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.status{color:#94a3b8}";
 

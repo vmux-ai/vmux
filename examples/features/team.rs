@@ -1,23 +1,10 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use serde::{Deserialize, Serialize};
 use vmux_app::api::team::{TeamAgentSubtitle, TeamMemberRow};
 use vmux_app::prelude::*;
 use vmux_app::team::{Members, RosterPlugin, Team};
 
-#[derive(
-    Archive,
-    RkyvSerialize,
-    RkyvDeserialize,
-    Serialize,
-    Deserialize,
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-)]
+#[contract(Default, Eq)]
 struct RosterAgentView {
     name: String,
     subtitle: String,
@@ -112,33 +99,12 @@ fn push_members(mut state: ResMut<TeamDemoState>, mut writer: MessageWriter<Memb
     writer.write(Members(state.members.clone()));
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_team(
     state: Res<TeamDemoState>,
     teams: Query<&Team>,
-    changed_teams: Query<(), Changed<Team>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<TeamDemoUiState>,
 ) {
-    if !state.is_changed() && changed_teams.is_empty() && updated_pages.is_empty() {
-        return;
-    }
     let (member_count, agents) = match teams.single() {
         Ok(team) => {
             let agents = team
@@ -163,16 +129,14 @@ fn publish_team(
         Err(_) => (0, Vec::new()),
     };
 
-    for page in &pages {
-        writer.push(
-            page,
-            TeamDemoUiState {
-                member_count,
-                agents: agents.clone(),
-                status: state.status.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &TeamDemoUiState {
+            member_count,
+            agents,
+            status: state.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -231,15 +195,13 @@ fn TeamPageView() -> Element {
     }
 }
 
-static TEAM_PAGE: Page = Page {
-    permissions: &[
+static TEAM_PAGE: Page = Page::pane("app://feature-team/", TeamPageView)
+    .titled("Team")
+    .with_permissions(&[
         TeamDemoUiState::PERMISSION,
         AddAgentEvent::PERMISSION,
         ClearAgentsEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-team/", TeamPageView).titled("Team")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}li{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:10px 12px}.meta{color:#94a3b8;font-size:13px}";
 

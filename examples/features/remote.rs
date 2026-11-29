@@ -154,33 +154,12 @@ fn on_set_dev_override(
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_remote(
     state: Res<RemoteDemoState>,
     decisions: Query<&Decision<bool>, With<Live>>,
-    changed_decisions: Query<(), (With<Live>, Changed<Decision<bool>>)>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<RemoteDemoUiState>,
 ) {
-    if !state.is_changed() && changed_decisions.is_empty() && updated_pages.is_empty() {
-        return;
-    }
     let (live_enabled, source, retained_revision) = match decisions.single() {
         Ok(decision) => (
             decision.value,
@@ -194,19 +173,17 @@ fn publish_remote(
         Err(_) => (false, String::from("Pending"), String::from("none")),
     };
 
-    for page in &pages {
-        writer.push(
-            page,
-            RemoteDemoUiState {
-                live_enabled,
-                source: source.clone(),
-                revision: state.revision,
-                retained_revision: retained_revision.clone(),
-                dev_override: state.dev_override.clone(),
-                status: state.status.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &RemoteDemoUiState {
+            live_enabled,
+            source,
+            revision: state.revision,
+            retained_revision,
+            dev_override: state.dev_override.clone(),
+            status: state.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -259,15 +236,13 @@ fn RemotePageView() -> Element {
     }
 }
 
-static REMOTE_PAGE: Page = Page {
-    permissions: &[
+static REMOTE_PAGE: Page = Page::pane("app://feature-remote/", RemotePageView)
+    .titled("Remote")
+    .with_permissions(&[
         RemoteDemoUiState::PERMISSION,
         PushCloudFlagEvent::PERMISSION,
         SetDevOverrideEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-remote/", RemotePageView).titled("Remote")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.card{background:#181b22;border:1px solid #1f2937;border-radius:10px;padding:16px;margin:12px 0}.row{display:flex;gap:8px;margin:12px 0}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.meta{color:#94a3b8;font-size:13px}";
 

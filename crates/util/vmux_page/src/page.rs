@@ -79,6 +79,11 @@ impl Page {
         self
     }
 
+    pub const fn with_permissions(mut self, permissions: &'static [&'static str]) -> Self {
+        self.permissions = permissions;
+        self
+    }
+
     pub const fn without_favicon(mut self) -> Self {
         self.favicon = false;
         self

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, In, IntoScheduleConfigs, Message, Query,
+    Bundle, Commands, Component, Entity, EntityEvent, In, IntoScheduleConfigs, Message, Query,
     ReflectComponent, Resource, SystemSet, With, World,
 };
 use bevy_ecs::system::SystemId;
@@ -112,6 +112,47 @@ pub struct UiIpcBlocked;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct UiIpcReady;
+
+#[derive(Bundle)]
+pub struct UiSurface {
+    pub metadata: crate::PageMetadata,
+    pub permissions: UiEventPermissions,
+    pub ready: UiIpcReady,
+    pub generation: UiIpcGeneration,
+    pub navigation_revision: UiIpcNavigationRevision,
+    pub epoch: UiIpcEpoch,
+}
+
+impl UiSurface {
+    pub fn new(
+        url: &'static str,
+        title: impl Into<String>,
+        permissions: &'static [&'static str],
+    ) -> Self {
+        Self {
+            metadata: crate::PageMetadata {
+                title: title.into(),
+                url: url.to_string(),
+                icon: vmux_api::PageIcon::None,
+                bg_color: None,
+            },
+            permissions: UiEventPermissions {
+                url,
+                owns_subtree: false,
+                permissions,
+            },
+            ready: UiIpcReady,
+            generation: UiIpcGeneration(1),
+            navigation_revision: UiIpcNavigationRevision(1),
+            epoch: UiIpcEpoch(1),
+        }
+    }
+
+    pub fn owning_subtree(mut self) -> Self {
+        self.permissions.owns_subtree = true;
+        self
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct UiEmitReceipt(Arc<AtomicBool>);
@@ -285,11 +326,9 @@ fn dispatch(world: &mut World) {
                 event.matches_authority(generation, revision, epoch)
             }) && {
                 let mut query = world.query::<&UiEventPermissions>();
-                UiEventPermissions::allows_page(
-                    query.iter(world),
-                    &event.page_url,
-                    PageReady::PERMISSION,
-                )
+                query
+                    .iter(world)
+                    .any(|page| page.answers_for(&event.page_url))
             };
             if allowed && rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&event.payload).is_ok()
             {
@@ -607,5 +646,40 @@ mod tests {
             app.world().resource::<OrderedLog>().0,
             vec!["inc:4", "label:ok"]
         );
+    }
+
+    #[test]
+    fn page_ready_is_allowed_for_registered_pages_without_explicit_permission() {
+        let mut app = App::new();
+        app.add_plugins(UiIpcPlugin)
+            .init_resource::<ReadyCount>()
+            .add_observer(on_ready);
+        let registered = app
+            .world_mut()
+            .spawn(UiSurface::new("app://registered/", "Registered", &[]))
+            .id();
+        let unregistered = app
+            .world_mut()
+            .spawn((
+                UiIpcGeneration(1),
+                UiIpcNavigationRevision(1),
+                UiIpcEpoch(1),
+            ))
+            .id();
+
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            registered,
+            "app://registered/",
+            (1, 1, 1),
+            &PageReady {},
+        ));
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            unregistered,
+            "app://unknown/",
+            (1, 1, 1),
+            &PageReady {},
+        ));
+        app.update();
+        assert_eq!(app.world().resource::<ReadyCount>().0, 1);
     }
 }

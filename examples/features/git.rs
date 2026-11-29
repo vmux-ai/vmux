@@ -156,45 +156,23 @@ fn apply_snapshot(
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_git(
     repo: Res<GitDemoRepo>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<GitInspectorUiState>,
 ) {
-    if !repo.is_changed() && updated_pages.is_empty() {
-        return;
-    }
     let snap = &repo.snapshot;
-    for page in &pages {
-        writer.push(
-            page,
-            GitInspectorUiState {
-                repo_name: snap.repo_name.clone(),
-                head_ref: snap.head_ref.clone(),
-                branches: snap.branches.clone(),
-                dirty_paths: snap.dirty_paths.clone(),
-                worktrees: snap.worktrees.clone(),
-                status: snap.status.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &GitInspectorUiState {
+            repo_name: snap.repo_name.clone(),
+            head_ref: snap.head_ref.clone(),
+            branches: snap.branches.clone(),
+            dirty_paths: snap.dirty_paths.clone(),
+            worktrees: snap.worktrees.clone(),
+            status: snap.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -233,14 +211,9 @@ fn GitInspectorPageView() -> Element {
     }
 }
 
-static GIT_PAGE: Page = Page {
-    permissions: &[
-        GitInspectorUiState::PERMISSION,
-        RefreshGitEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-git/", GitInspectorPageView).titled("Git")
-};
+static GIT_PAGE: Page = Page::pane("app://feature-git/", GitInspectorPageView)
+    .titled("Git")
+    .with_permissions(&[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer;margin-bottom:12px}ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1f2937}.meta{color:#94a3b8}";
 

@@ -321,6 +321,15 @@ impl HttpResponse {
             .with_body(Bytes::from(text.into()))
     }
 
+    pub fn html(status: StatusCode, body: impl Into<String>) -> Self {
+        Self::new(status)
+            .with_header(
+                http::header::CONTENT_TYPE,
+                HeaderValue::from_static("text/html; charset=utf-8"),
+            )
+            .with_body(Bytes::from(body.into()))
+    }
+
     pub fn json<T: Serialize>(status: StatusCode, value: &T) -> Result<Self, serde_json::Error> {
         let body = serde_json::to_vec(value)?;
         Ok(Self::new(status)

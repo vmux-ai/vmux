@@ -4,18 +4,7 @@ use vmux_app::ecs::PageMetadata;
 use vmux_app::history::{HistoryCorePlugin, LastVisitedAt, RecordVisitRequest, Url, VisitCount};
 use vmux_app::prelude::*;
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct HistoryRow {
     url: String,
     title: String,
@@ -94,43 +83,12 @@ fn handle_filter(trigger: On<UiIpcInput<FilterHistoryEvent>>, mut filter: ResMut
     filter.0 = trigger.event().query.clone();
 }
 
-type ChangedUrls<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<Url>,
-        Or<(Added<Url>, Changed<VisitCount>, Changed<LastVisitedAt>)>,
-    ),
->;
-
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_history(
     urls: Query<(&PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
-    changed_urls: ChangedUrls,
     filter: Res<HistoryFilter>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<HistoryDemoUiState>,
 ) {
-    if changed_urls.is_empty() && !filter.is_changed() && updated_pages.is_empty() {
-        return;
-    }
     let needle = filter.0.trim().to_lowercase();
     let mut entries: Vec<HistoryRow> = urls
         .iter()
@@ -152,15 +110,13 @@ fn publish_history(
             .cmp(&left.last_visited_ms)
             .then_with(|| left.url.cmp(&right.url))
     });
-    for page in &pages {
-        writer.push(
-            page,
-            HistoryDemoUiState {
-                filter: filter.0.clone(),
-                entries: entries.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &HistoryDemoUiState {
+            filter: filter.0.clone(),
+            entries,
+        },
+    );
 }
 
 #[component]
@@ -221,15 +177,13 @@ fn HistoryPageView() -> Element {
     }
 }
 
-static HISTORY_PAGE: Page = Page {
-    permissions: &[
+static HISTORY_PAGE: Page = Page::pane("app://feature-history/", HistoryPageView)
+    .titled("History")
+    .with_permissions(&[
         HistoryDemoUiState::PERMISSION,
         RecordVisitEvent::PERMISSION,
         FilterHistoryEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-history/", HistoryPageView).titled("History")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.search{width:100%;box-sizing:border-box;margin-bottom:12px}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.url{color:#94a3b8;font-size:12px}.badge{padding:2px 8px;border-radius:999px;background:#1e293b;color:#93c5fd;font-size:12px}";
 

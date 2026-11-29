@@ -8,18 +8,7 @@ use vmux_app::knowledge::{
 };
 use vmux_app::prelude::*;
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct SearchHitRow {
     title: String,
     path: String,
@@ -116,17 +105,15 @@ fn publish_knowledge(
                 .to_string(),
         })
         .collect();
-    for page in &pages {
-        writer.push(
-            page,
-            KnowledgeUiState {
-                query: demo.query.clone(),
-                backlink_count,
-                broken_links: broken_links.clone(),
-                hits: hits.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &KnowledgeUiState {
+            query: demo.query.clone(),
+            backlink_count,
+            broken_links,
+            hits,
+        },
+    );
 }
 
 #[component]
@@ -160,14 +147,12 @@ fn KnowledgePageView() -> Element {
     }
 }
 
-static KNOWLEDGE_PAGE: Page = Page {
-    permissions: &[
+static KNOWLEDGE_PAGE: Page = Page::pane("app://feature-knowledge/", KnowledgePageView)
+    .titled("Knowledge")
+    .with_permissions(&[
         KnowledgeUiState::PERMISSION,
         SearchKnowledgeEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-knowledge/", KnowledgePageView).titled("Knowledge")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}input{width:100%;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;margin:12px 0;box-sizing:border-box}ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1f2937}.meta{color:#94a3b8}";
 

@@ -10,18 +10,7 @@ use vmux_app::account::{
 use vmux_app::ecs::{ProfileId, Ready, Uuid as RecordId};
 use vmux_app::prelude::*;
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct ProfileRow {
     id: String,
     directory: String,
@@ -144,16 +133,14 @@ fn publish_accounts(
         })
         .collect();
     rows.sort_by(|left, right| left.directory.cmp(&right.directory));
-    for page in &pages {
-        writer.push(
-            page,
-            AccountsUiState {
-                ready,
-                status: state.status.clone(),
-                profiles: rows.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &AccountsUiState {
+            ready,
+            status: state.status.clone(),
+            profiles: rows,
+        },
+    );
 }
 
 #[component]
@@ -202,15 +189,13 @@ fn AccountsPageView() -> Element {
     }
 }
 
-static ACCOUNTS_PAGE: Page = Page {
-    permissions: &[
+static ACCOUNTS_PAGE: Page = Page::pane("app://feature-account/", AccountsPageView)
+    .titled("Accounts")
+    .with_permissions(&[
         AccountsUiState::PERMISSION,
         CreateProfileEvent::PERMISSION,
         RenameProfileEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-account/", AccountsPageView).titled("Accounts")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.status{color:#94a3b8}";
 

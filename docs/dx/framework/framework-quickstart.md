@@ -113,14 +113,9 @@ fn CounterPageView() -> Element {
     }
 }
 
-static COUNTER_PAGE: Page = Page {
-    permissions: &[
-        CounterUiState::PERMISSION,
-        CounterDelta::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://counter/", CounterPageView).titled("Counter")
-};
+static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
+    .titled("Counter")
+    .with_permissions(&[CounterUiState::PERMISSION, CounterDelta::PERMISSION]);
 
 fn main() {
     App::new()
