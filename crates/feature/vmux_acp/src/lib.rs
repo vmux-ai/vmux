@@ -1,5 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+#[cfg(feature = "approvals")]
+pub use approval::{ApprovalPlugin, Grant, Grants, Remember, ScopeRequest, Scoped};
 #[cfg(all(host, feature = "app"))]
 pub use host::AcpPlugin;
 #[cfg(all(host, feature = "service"))]
@@ -18,7 +20,7 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 #[cfg(all(host, feature = "service"))]
 mod acp;
 #[cfg(feature = "approvals")]
-mod approval;
+pub mod approval;
 #[cfg(all(host, feature = "service"))]
 mod broker_driver;
 #[cfg(all(host, feature = "app"))]

@@ -2,11 +2,21 @@ use vmux_api::team::{
     ProfileRow, TeamAgentPresentation, TeamAgentSubtitle, TeamMemberRow, TeamUiState,
 };
 
+use crate::roster::Team;
+
+#[cfg(all(host, feature = "host"))]
 #[derive(bevy_ecs::prelude::Component, Clone, Debug, Default, PartialEq)]
 pub(crate) struct TeamPresentation(pub(crate) TeamUiState);
 
+#[cfg(all(host, feature = "host"))]
 impl TeamPresentation {
     pub(crate) fn build(members: Vec<TeamMemberRow>, profiles: Vec<ProfileRow>) -> Self {
+        Self(Team::project(members, profiles))
+    }
+}
+
+impl Team {
+    pub(crate) fn project(members: Vec<TeamMemberRow>, profiles: Vec<ProfileRow>) -> TeamUiState {
         let active_profile = profiles.iter().find(|profile| profile.is_active).cloned();
         let mut agents = Vec::new();
         for member in &members {
@@ -29,14 +39,14 @@ impl TeamPresentation {
                 subtitle,
             });
         }
-        Self(TeamUiState {
+        TeamUiState {
             members,
             profiles,
             active_profile,
             agents,
             profile_form: None,
             account: None,
-        })
+        }
     }
 }
 
@@ -46,7 +56,7 @@ mod tests {
 
     #[test]
     fn selects_the_active_profile_and_agent_subtitle() {
-        let state = TeamPresentation::build(
+        let state = Team::project(
             vec![
                 TeamMemberRow {
                     name: "You".to_string(),
@@ -75,10 +85,10 @@ mod tests {
             ],
         );
 
-        assert_eq!(state.0.active_profile.as_ref().unwrap().id, "work");
-        assert_eq!(state.0.agents.len(), 1);
+        assert_eq!(state.active_profile.as_ref().unwrap().id, "work");
+        assert_eq!(state.agents.len(), 1);
         assert_eq!(
-            state.0.agents[0].subtitle,
+            state.agents[0].subtitle,
             TeamAgentSubtitle::Title("Reviewing the diff".to_string())
         );
     }

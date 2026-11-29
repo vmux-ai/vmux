@@ -10,7 +10,7 @@ use vmux_ecs::{
 };
 use vmux_session::{AgentId, Session};
 
-pub(crate) struct ApprovalPlugin;
+pub struct ApprovalPlugin;
 
 impl BevyPlugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
@@ -113,10 +113,10 @@ impl Scope {
 }
 
 #[derive(Component)]
-pub(crate) struct Grant;
+pub struct Grant;
 
 impl Grant {
-    pub(crate) fn key(tool: &str) -> String {
+    pub fn key(tool: &str) -> String {
         let mut key = String::new();
         for part in tool.trim().to_ascii_lowercase().split(|character: char| {
             character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
@@ -148,29 +148,29 @@ pub(crate) struct Binding {
 struct Pending(Entity);
 
 #[derive(Component, Clone, Copy)]
-pub(crate) struct ScopeRequest {
-    pub(crate) file: Entity,
-    pub(crate) session: Entity,
-    pub(crate) consent: bool,
+pub struct ScopeRequest {
+    pub file: Entity,
+    pub session: Entity,
+    pub consent: bool,
 }
 
 #[derive(Message)]
-pub(crate) struct StoreRequested(pub PathBuf);
+pub struct StoreRequested(pub PathBuf);
 
 #[derive(Message)]
-pub(crate) struct Remember {
-    pub(crate) file: Entity,
-    pub(crate) session: Entity,
-    pub(crate) agent: AgentId,
-    pub(crate) cwd: Cwd,
-    pub(crate) tool: String,
+pub struct Remember {
+    pub file: Entity,
+    pub session: Entity,
+    pub agent: AgentId,
+    pub cwd: Cwd,
+    pub tool: String,
 }
 
 #[derive(Message, Event)]
-pub(crate) struct Scoped {
-    pub(crate) operation: Entity,
-    pub(crate) repository: Option<PathBuf>,
-    pub(crate) directory: Option<PathBuf>,
+pub struct Scoped {
+    pub operation: Entity,
+    pub repository: Option<PathBuf>,
+    pub directory: Option<PathBuf>,
 }
 
 #[derive(Message, Event)]
@@ -191,7 +191,7 @@ pub(crate) struct Saved {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct Grants<'w, 's> {
+pub struct Grants<'w, 's> {
     files: Query<'w, 's, (Entity, &'static File, Has<Active>)>,
     records: Records<'w, 's>,
     sessions:
@@ -210,7 +210,7 @@ pub(crate) struct Grants<'w, 's> {
 }
 
 impl Grants<'_, '_> {
-    pub(crate) fn active(&self) -> Option<Entity> {
+    pub fn active(&self) -> Option<Entity> {
         for (entity, _, active) in &self.files {
             if active {
                 return Some(entity);
@@ -219,12 +219,12 @@ impl Grants<'_, '_> {
         None
     }
 
-    pub(crate) fn allows(&self, session: Entity, tool: &str) -> bool {
+    pub fn allows(&self, session: Entity, tool: &str) -> bool {
         let key = Grant::key(tool);
         !key.is_empty() && self.keys(session).contains(key.as_str())
     }
 
-    pub(crate) fn count(&self, session: Entity) -> u32 {
+    pub fn count(&self, session: Entity) -> u32 {
         u32::try_from(self.keys(session).len()).unwrap_or(u32::MAX)
     }
 
@@ -290,6 +290,7 @@ pub(crate) struct Records<'w, 's> {
 }
 
 impl Records<'_, '_> {
+    #[cfg_attr(not(feature = "app"), allow(dead_code))]
     pub(crate) fn records(&self, file: Entity) -> Vec<(&str, &str, &str)> {
         let mut records = Vec::new();
         for (parent, name, _) in &self.rules {

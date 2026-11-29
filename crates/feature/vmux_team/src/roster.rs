@@ -4,8 +4,6 @@ use bevy_ecs::prelude::{Commands, Component};
 use vmux_api::page::UiStateEmit;
 use vmux_api::team::{TeamMemberRow, TeamUiState};
 
-use crate::projection::TeamPresentation;
-
 pub struct RosterPlugin;
 
 impl bevy_app::Plugin for RosterPlugin {
@@ -59,7 +57,7 @@ fn project(mut runtimes: Query<(&Members, &mut Team), (With<Runtime>, Changed<Me
     let Ok((members, mut team)) = runtimes.single_mut() else {
         return;
     };
-    team.0 = TeamPresentation::build(members.0.clone(), Vec::new()).0;
+    team.0 = Team::project(members.0.clone(), Vec::new());
 }
 
 fn emit(

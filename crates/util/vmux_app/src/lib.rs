@@ -17,6 +17,8 @@ pub use plugin::{VmuxPlugin, VmuxPluginBuilder, VmuxPluginOptions};
 pub use tool::VmuxToolPlugin;
 #[cfg(feature = "account")]
 pub use vmux_account as account;
+#[cfg(any(feature = "acp", feature = "acp-approvals"))]
+pub use vmux_acp as acp;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
 #[cfg(any(feature = "bookmark", feature = "bookmark-core"))]
@@ -27,6 +29,8 @@ pub use vmux_command as command;
 pub use vmux_ecs as ecs;
 #[cfg(any(feature = "extension-core", feature = "extension"))]
 pub use vmux_extension as extension;
+#[cfg(feature = "manifest")]
+pub use vmux_feature as feature;
 #[cfg(feature = "manifest")]
 pub use vmux_feature::manifest;
 #[cfg(feature = "flex")]
@@ -53,6 +57,8 @@ pub use vmux_profile as host;
 pub use vmux_project as project;
 #[cfg(feature = "quic-server")]
 pub use vmux_quic as quic;
+#[cfg(any(feature = "remote", feature = "remote-core"))]
+pub use vmux_remote as remote;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
 #[cfg(any(feature = "session", feature = "session-core"))]
@@ -61,6 +67,8 @@ pub use vmux_session as session;
 pub use vmux_setting as setting;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
+#[cfg(any(feature = "team", feature = "team-core"))]
+pub use vmux_team as team;
 #[cfg(feature = "test-harness")]
 pub use vmux_test as testing;
 #[cfg(feature = "ui")]

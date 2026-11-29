@@ -1,26 +1,29 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub use host::{AgentRenameProfile, ProfileSwitchRequested, TeamPlugin};
-#[cfg(host)]
+pub use roster::{Members, RepublishTeam, RosterPlugin, Team};
+#[cfg(all(host, feature = "host"))]
 pub use tool::TeamToolPlugin;
 
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
 
-#[cfg(ui)]
+#[cfg(all(ui, feature = "host"))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 mod host;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 mod cloud;
 
 mod projection;
 pub mod roster;
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 mod tool;

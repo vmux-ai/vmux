@@ -85,6 +85,18 @@ feature-bookmark = [
     "dep:uuid",
     "vmux_app/bookmark-core",
 ]
+feature-remote = [
+    "window",
+    "vmux_app/remote-core",
+]
+feature-team = [
+    "window",
+    "vmux_app/team-core",
+]
+feature-acp = [
+    "window",
+    "vmux_app/acp-approvals",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -266,3 +278,18 @@ required-features = ["feature-setting"]
 name = "feature_bookmark"
 path = "features/bookmark.rs"
 required-features = ["feature-bookmark"]
+
+[[example]]
+name = "feature_remote"
+path = "features/remote.rs"
+required-features = ["feature-remote"]
+
+[[example]]
+name = "feature_team"
+path = "features/team.rs"
+required-features = ["feature-team"]
+
+[[example]]
+name = "feature_acp"
+path = "features/acp.rs"
+required-features = ["feature-acp"]
