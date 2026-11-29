@@ -4,37 +4,37 @@ use std::process::{Command, Output};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
-use super::VaultOperationOutput;
+use crate::host::VaultOperationOutput;
 
 #[derive(Component, Clone)]
-pub(super) struct RepoClaim {
-    pub(super) root: PathBuf,
-    pub(super) repository: PathBuf,
+pub(crate) struct RepoClaim {
+    pub(crate) root: PathBuf,
+    pub(crate) repository: PathBuf,
 }
 
 impl RepoClaim {
-    pub(super) fn conflicts(&self, other: &Self) -> bool {
+    pub(crate) fn conflicts(&self, other: &Self) -> bool {
         self.root == other.root || self.repository == other.repository
     }
 }
 
 #[derive(Component, Clone)]
-pub(super) struct VaultWake(
-    pub(super) Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+pub(crate) struct VaultWake(
+    pub(crate) Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
 );
 
 impl VaultWake {
-    pub(super) fn from_proxy(proxy: Option<&bevy::winit::EventLoopProxyWrapper>) -> Self {
+    pub(crate) fn from_proxy(proxy: Option<&bevy::winit::EventLoopProxyWrapper>) -> Self {
         Self(proxy.map(|wrapper| (**wrapper).clone()))
     }
 
-    pub(super) fn notify(&self) {
+    pub(crate) fn notify(&self) {
         if let Some(wake) = &self.0 {
             let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
         }
     }
 
-    pub(super) fn spawn<T: Send + 'static>(
+    pub(crate) fn spawn<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Task<T> {
@@ -50,22 +50,22 @@ impl VaultWake {
 }
 
 #[derive(Component)]
-pub(super) struct ActiveVaultOperation;
+pub(crate) struct ActiveVaultOperation;
 
 #[derive(Component)]
-pub(super) struct VaultOperationOutcome(pub(super) Result<VaultOperationOutput, String>);
+pub(crate) struct VaultOperationOutcome(pub(crate) Result<VaultOperationOutput, String>);
 
 #[derive(Component, Clone, Debug)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct ProcessOutcome {
-    pub(super) success: bool,
-    pub(super) stdout: String,
-    pub(super) stderr: String,
-    pub(super) exit_code: Option<i32>,
+pub(crate) struct ProcessOutcome {
+    pub(crate) success: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) exit_code: Option<i32>,
 }
 
 impl ProcessOutcome {
-    pub(super) fn from_output(output: Output) -> Self {
+    pub(crate) fn from_output(output: Output) -> Self {
         Self {
             success: output.status.success(),
             stdout: String::from_utf8_lossy(&output.stdout).trim().to_string(),
@@ -74,7 +74,7 @@ impl ProcessOutcome {
         }
     }
 
-    pub(super) fn text(self) -> Result<String, String> {
+    pub(crate) fn text(self) -> Result<String, String> {
         if self.success {
             return Ok(self.stdout);
         }
@@ -89,7 +89,7 @@ impl ProcessOutcome {
         }
     }
 
-    pub(super) fn is_remote_change_refusal(&self) -> bool {
+    pub(crate) fn is_remote_change_refusal(&self) -> bool {
         if self.success {
             return false;
         }
@@ -101,7 +101,7 @@ impl ProcessOutcome {
 }
 
 #[derive(Component)]
-pub(super) struct GitProcessTask(pub(super) Task<Result<ProcessOutcome, String>>);
+pub(crate) struct GitProcessTask(pub(crate) Task<Result<ProcessOutcome, String>>);
 
 struct GitProcessIo;
 
@@ -125,6 +125,7 @@ impl GitProcessIo {
             .map_err(|error| format!("failed to run gh: {error}"))?;
         Ok(ProcessOutcome::from_output(output))
     }
+
     fn run_in(directory: &Path, args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
         command
@@ -159,15 +160,15 @@ impl GitProcessIo {
 }
 
 impl GitProcessTask {
-    pub(super) fn spawn(wake: &VaultWake, directory: PathBuf, args: Vec<String>) -> Self {
+    pub(crate) fn spawn(wake: &VaultWake, directory: PathBuf, args: Vec<String>) -> Self {
         Self(wake.spawn(move || GitProcessIo::run_in(&directory, &args)))
     }
 
-    pub(super) fn spawn_global(wake: &VaultWake, args: Vec<String>) -> Self {
+    pub(crate) fn spawn_global(wake: &VaultWake, args: Vec<String>) -> Self {
         Self(wake.spawn(move || GitProcessIo::run_global(&args)))
     }
 
-    pub(super) fn spawn_gh(
+    pub(crate) fn spawn_gh(
         wake: &VaultWake,
         directory: Option<PathBuf>,
         args: Vec<String>,

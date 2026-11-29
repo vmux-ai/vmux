@@ -6,10 +6,10 @@ use crate::storage::{
     SnapshotPath,
 };
 
-pub(super) struct ReconcileIo;
+pub(crate) struct ReconcileIo;
 
 impl ReconcileIo {
-    pub(super) fn merge_text(
+    pub(crate) fn merge_text(
         baseline: &[u8],
         local: &[u8],
         remote: &[u8],
@@ -49,7 +49,7 @@ impl ReconcileIo {
         result
     }
 
-    pub(super) fn verify_fingerprints(
+    pub(crate) fn verify_fingerprints(
         root: &Path,
         expected: &[(String, Option<LocalFingerprint>)],
     ) -> Result<(), String> {
@@ -94,7 +94,7 @@ impl ReconcileIo {
         Ok(())
     }
 
-    pub(super) fn apply_mutation(
+    pub(crate) fn apply_mutation(
         root: &Path,
         relative: &str,
         entry: Option<&LocalEntry>,

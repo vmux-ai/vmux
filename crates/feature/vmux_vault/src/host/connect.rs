@@ -27,13 +27,13 @@ use super::key::{
 };
 use super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
 use super::sync::{SyncRemoteBranch, SyncSet};
-use super::vault_io::{
-    ActiveVaultOperation, GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome,
-    VaultWake,
-};
 use super::{
     OperationSet, ReadyVaultOperation, VaultOperationOutput, VaultOperationRequest, VaultRegistry,
     VaultStatusProjection,
+};
+use crate::driver::vault::{
+    ActiveVaultOperation, GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultWake,
 };
 
 pub(super) struct ConnectionPlugin;

@@ -6,10 +6,10 @@ use std::sync::{
 use vmux_ecs::{IoTask, TaskError};
 
 use super::migration::{MigrationRequest, MigrationResult};
-use super::native::{Brewfile, BrewfileWritten, ManifestWritten, Paths};
 use super::{
     AcquiredLease, Failure, Idle, RetainedHere, StoreLease, ToolStore, ToolsManifest, Writing,
 };
+use crate::driver::{Brewfile, BrewfileWritten, ManifestWritten, Paths};
 
 pub(super) struct WritePlugin;
 
@@ -45,7 +45,8 @@ impl ManifestReceipt {
     pub(crate) fn published(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
-    pub(super) fn record(&self) {
+
+    pub(crate) fn record(&self) {
         self.0.store(true, Ordering::Release);
     }
 }

@@ -7,7 +7,7 @@ use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;
 
-pub(super) struct NativeCall<T: Send + 'static> {
+pub(crate) struct NativeCall<T: Send + 'static> {
     receiver: Mutex<mpsc::Receiver<Result<T, String>>>,
     worker: Option<JoinHandle<()>>,
     result: Option<Result<T, String>>,
@@ -15,7 +15,7 @@ pub(super) struct NativeCall<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> NativeCall<T> {
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
         call: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Self {
@@ -40,7 +40,7 @@ impl<T: Send + 'static> NativeCall<T> {
         }
     }
 
-    pub(super) fn poll(&mut self) -> Option<Result<T, String>> {
+    pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
         if self.result.is_none() {
             match self.receiver.get_mut().try_recv() {
                 Ok(result) => self.result = Some(result),
@@ -78,13 +78,13 @@ impl<T: Send + 'static> Drop for NativeCall<T> {
 }
 
 #[derive(Component)]
-pub(super) struct ReadTask(pub(super) NativeCall<Zeroizing<Vec<u8>>>);
+pub(crate) struct ReadTask(pub(crate) NativeCall<Zeroizing<Vec<u8>>>);
 
 #[derive(Component)]
-pub(super) struct ObserveTask(pub(super) NativeCall<Option<Zeroizing<Vec<u8>>>>);
+pub(crate) struct ObserveTask(pub(crate) NativeCall<Option<Zeroizing<Vec<u8>>>>);
 
 #[derive(Component)]
-pub(super) struct GenerateTask(pub(super) NativeCall<Zeroizing<Vec<u8>>>);
+pub(crate) struct GenerateTask(pub(crate) NativeCall<Zeroizing<Vec<u8>>>);
 
 #[derive(Component)]
-pub(super) struct StoreTask(pub(super) NativeCall<KeyWriteReceipt>);
+pub(crate) struct StoreTask(pub(crate) NativeCall<KeyWriteReceipt>);

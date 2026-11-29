@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 use crate::storage::VaultStorage;
 use crate::storage::keys::{LOCKED, NativeKeyAccess};
 
-use super::key_io::{GenerateTask, NativeCall, ObserveTask, ReadTask, StoreTask};
+use crate::driver::key::{GenerateTask, NativeCall, ObserveTask, ReadTask, StoreTask};
 pub(crate) use crate::storage::keys::port::KeyPort;
 use crate::storage::keys::port::{KeyIngress, KeyOrigin};
 

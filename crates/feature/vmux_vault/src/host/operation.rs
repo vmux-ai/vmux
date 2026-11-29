@@ -25,7 +25,7 @@ use super::key::{
     AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyPermissions, KeyPort,
     VaultNamespace,
 };
-use super::vault_io::{ActiveVaultOperation, VaultOperationOutcome};
+use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
 
 use super::{
     OperationPlugin, OperationSet, PendingVaultOperation, ReadyVaultOperation, RuntimeSet,

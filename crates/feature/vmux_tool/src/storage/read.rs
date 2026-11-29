@@ -2,10 +2,10 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::migration::{MigrationRequest, MigrationResult};
-use super::native::{Brewfile, BrewfileWritten, ManifestBytes, Paths};
 use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, StoreLease, ToolStore, ToolsManifest,
 };
+use crate::driver::{Brewfile, BrewfileWritten, ManifestBytes, Paths};
 
 pub(super) struct ReadPlugin;
 
