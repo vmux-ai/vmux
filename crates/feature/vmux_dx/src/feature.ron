@@ -97,6 +97,7 @@
                 (id: "dx.checks.sdk", name: "sdk", about: Some("Test SDK examples in a separate application"), arguments: [
                     (id: "git", long: Some("git"), flag: true),
                     (id: "host", long: Some("host"), flag: true),
+                    (id: "publish", long: Some("publish"), flag: true),
                 ]),
             ]),
         ])

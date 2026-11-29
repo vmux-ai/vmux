@@ -1707,11 +1707,10 @@ fn plan_sdk(mut operations: Planning, mut plans: Plans) {
             continue;
         }
         let mut arguments = Vec::new();
-        if invocation.flag("host") {
-            arguments.push("--host".into());
-        }
-        if invocation.flag("git") {
-            arguments.push("--git".into());
+        for flag in ["host", "git", "publish"] {
+            if invocation.flag(flag) {
+                arguments.push(format!("--{flag}").into());
+            }
         }
         plans.request(
             entity,
