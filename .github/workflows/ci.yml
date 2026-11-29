@@ -664,7 +664,7 @@ jobs:
         run: cargo test --locked -p vmux_ecs --no-default-features --features store,records
       - name: Framework
         if: matrix.reuse == '' && matrix.key == 'test-framework'
-        run: vmux-ci sdk-test ${{ matrix.key }}
+        run: VMUX_SKIP_DX_BUILD=1 vmux-ci sdk-test ${{ matrix.key }}
       - name: SDK publish dry-run
         if: matrix.reuse == '' && matrix.key == 'test-framework'
         run: vmux dx test sdk --publish

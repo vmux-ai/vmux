@@ -96,6 +96,11 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
 #[component]
 pub fn DialogContent(props: DialogContentProps) -> Element {
     let context: DialogContext = use_context();
+    use_drop(move || {
+        crate::transport::Host::run_script(
+            "if(globalThis.__vmuxDialogPrevFocus instanceof HTMLElement){globalThis.__vmuxDialogPrevFocus.focus();globalThis.__vmuxDialogPrevFocus=null;}".to_string(),
+        );
+    });
     if !(context.open)() {
         return rsx! {};
     }
@@ -105,10 +110,20 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
         div {
             id: (props.id)(),
             role: "dialog",
+            tabindex: "-1",
             aria_modal: (context.is_modal)(),
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
             "data-state": "open",
+            onmounted: move |event| {
+                crate::transport::Host::run_script(
+                    "if(document.activeElement instanceof HTMLElement){globalThis.__vmuxDialogPrevFocus=document.activeElement;}".to_string(),
+                );
+                let element = event.data();
+                spawn(async move {
+                    let _ = element.set_focus(true).await;
+                });
+            },
             onclick: move |event| event.stop_propagation(),
             ..merged,
             {props.children}

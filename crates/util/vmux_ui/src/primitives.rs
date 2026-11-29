@@ -79,6 +79,11 @@ impl Attributes {
                 }
             }
         }
+        merged.sort_by(|left, right| {
+            left.namespace
+                .cmp(&right.namespace)
+                .then_with(|| left.name.cmp(right.name))
+        });
         merged
     }
 }
@@ -131,5 +136,7 @@ mod tests {
         assert_eq!(value("style").as_deref(), Some("color:red;margin:0"));
         assert_eq!(value("data-slot").as_deref(), Some("card"));
         assert_eq!(value("id").as_deref(), Some("second"));
+        let names: Vec<&str> = merged.iter().map(|attr| attr.name).collect();
+        assert_eq!(names, vec!["class", "data-slot", "id", "style"]);
     }
 }

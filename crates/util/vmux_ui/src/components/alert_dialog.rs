@@ -111,6 +111,11 @@ pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
 #[component]
 pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let context: AlertDialogContext = use_context();
+    use_drop(move || {
+        crate::transport::Host::run_script(
+            "if(globalThis.__vmuxAlertPrevFocus instanceof HTMLElement){globalThis.__vmuxAlertPrevFocus.focus();globalThis.__vmuxAlertPrevFocus=null;}".to_string(),
+        );
+    });
     if !(context.open)() {
         return rsx! {};
     }
@@ -123,10 +128,20 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
         div {
             id: (props.id)(),
             role: "alertdialog",
+            tabindex: "-1",
             aria_modal: true,
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
             "data-state": "open",
+            onmounted: move |event| {
+                crate::transport::Host::run_script(
+                    "if(document.activeElement instanceof HTMLElement){globalThis.__vmuxAlertPrevFocus=document.activeElement;}".to_string(),
+                );
+                let element = event.data();
+                spawn(async move {
+                    let _ = element.set_focus(true).await;
+                });
+            },
             onclick: move |event| event.stop_propagation(),
             ..merged,
             {props.children}

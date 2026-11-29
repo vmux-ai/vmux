@@ -125,6 +125,13 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     let listbox_id = use_signal(|| format!("vmux-select-list-{owner}"));
     let (value, set_value) =
         ControlledState::use_state(props.value, props.default_value, props.on_value_change);
+    let mut selected_label_sync = selected_label;
+    use_effect(move || {
+        if value().is_none() {
+            selected_label_sync.set(None);
+        }
+    });
+    let mut focused_on_dismiss = focused_index;
     use_context_provider(|| SelectState {
         open,
         disabled: props.disabled,
@@ -140,6 +147,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         open(),
         EventHandler::new(move |()| {
             open.set(false);
+            focused_on_dismiss.set(None);
         }),
     );
     let merged = Attributes::new()
@@ -153,6 +161,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape && open() {
                     open.set(false);
+                    focused_on_dismiss.set(None);
                     event.prevent_default();
                 }
             },
@@ -183,8 +192,12 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
                 if !(state.disabled)() {
                     let next = !(state.open)();
                     state.open.set(next);
-                    if next && (state.focused_index)().is_none() {
-                        state.focused_index.set(Some(0));
+                    if next {
+                        if (state.focused_index)().is_none() {
+                            state.focused_index.set(Some(0));
+                        }
+                    } else {
+                        state.focused_index.set(None);
                     }
                 }
             },
@@ -202,6 +215,7 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
                     }
                     Key::Escape => {
                         state.open.set(false);
+                        state.focused_index.set(None);
                         event.prevent_default();
                     }
                     _ => {}
@@ -284,6 +298,7 @@ pub fn SelectList(props: SelectListProps) -> Element {
                     }
                     Key::Escape => {
                         state.open.set(false);
+                        state.focused_index.set(None);
                         event.prevent_default();
                     }
                     _ => {}
@@ -322,6 +337,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
     let disabled = (props.disabled)() || (state.disabled)() || group_disabled;
     let index = (props.index)();
     let selected = use_memo(move || (value_ctx.value)().as_ref() == Some(&(props.value)()));
+    let mut item_ref: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
     use_context_provider(|| SelectOptionState { selected });
     use_effect(move || {
         if index > (state.max_index)() {
@@ -335,6 +351,16 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
             state.selected_label.set(Some(label));
         }
     });
+    use_effect(move || {
+        if (state.open)()
+            && (state.focused_index)() == Some(index)
+            && let Some(item) = item_ref()
+        {
+            spawn(async move {
+                let _ = item.set_focus(true).await;
+            });
+        }
+    });
     let merged = Attributes::new()
         .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-primary/10 data-[state=checked]:text-primary data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground dark:hover:bg-primary dark:hover:text-foreground")
         .merge(props.attributes);
@@ -342,34 +368,34 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
         div {
             id: (props.id)(),
             role: "option",
-            tabindex: if (state.focused_index)() == Some(index) { "0" } else { "-1" },
+            tabindex: if (state.open)() && (state.focused_index)() == Some(index) { "0" } else { "-1" },
             aria_selected: if selected() { "true" } else { "false" },
             aria_disabled: if disabled { "true" } else { "false" },
             aria_label: props.aria_label,
             aria_roledescription: props.aria_roledescription,
             "data-state": if selected() { "checked" } else { "unchecked" },
             "data-disabled": disabled,
+            onmounted: move |event| item_ref.set(Some(event.data())),
             onclick: move |_| {
-                if !disabled {
-                    if let Some(label) = (props.text_value)() {
-                        state.selected_label.set(Some(label));
-                    }
+                if (state.open)() && !disabled {
                     value_ctx.set_value.call(Some((props.value)()));
                     state.open.set(false);
+                    state.focused_index.set(None);
                 }
             },
             onkeydown: move |event: KeyboardEvent| {
+                if !(state.open)() {
+                    return;
+                }
                 let activate = match event.key() {
                     Key::Enter => true,
                     Key::Character(ref ch) => ch == " ",
                     _ => false,
                 };
                 if activate && !disabled {
-                    if let Some(label) = (props.text_value)() {
-                        state.selected_label.set(Some(label));
-                    }
                     value_ctx.set_value.call(Some((props.value)()));
                     state.open.set(false);
+                    state.focused_index.set(None);
                     event.prevent_default();
                 }
             },

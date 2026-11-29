@@ -67,7 +67,7 @@ impl PluginGroup for ServerPlugins {
 mod tests {
     #[cfg(feature = "ecs")]
     use bevy_app::App;
-    #[cfg(any(feature = "ecs", feature = "window"))]
+    #[cfg(feature = "window")]
     use bevy_app::PluginGroup;
     #[cfg(feature = "window")]
     use vmux_window::{WindowHostConfig, WindowHostPlugin};

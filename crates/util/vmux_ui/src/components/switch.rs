@@ -43,6 +43,9 @@ pub fn Switch(props: SwitchProps) -> Element {
     let is_disabled = (props.disabled)();
     let state = if is_checked { "checked" } else { "unchecked" };
     let aria_checked = if is_checked { "true" } else { "false" };
+    let name = (props.name)();
+    let value = (props.value)();
+    let input_value = value.clone();
     let merged = Attributes::new().class(SWITCH).merge(props.attributes);
     rsx! {
         button {
@@ -53,7 +56,7 @@ pub fn Switch(props: SwitchProps) -> Element {
             "data-state": state,
             "data-disabled": is_disabled,
             disabled: is_disabled,
-            value: (props.value)(),
+            value,
             onclick: move |_| {
                 if !(props.disabled)() {
                     set_checked.call(!checked());
@@ -61,6 +64,18 @@ pub fn Switch(props: SwitchProps) -> Element {
             },
             ..merged,
             {props.children}
+        }
+        if !name.is_empty() {
+            input {
+                r#type: "checkbox",
+                class: "sr-only pointer-events-none",
+                aria_hidden: "true",
+                tabindex: "-1",
+                name,
+                value: input_value,
+                checked: is_checked,
+                disabled: is_disabled,
+            }
         }
     }
 }
