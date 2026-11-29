@@ -9787,11 +9787,9 @@ impl Boundary {
             || inventory.fixture_lock(adapter)
             || path == "fixture.rs"
             || path.starts_with("crates/util/vmux_macro/")
-            || matches!(
-                path,
-                "crates/feature/vmux_dx/tests/policy.rs"
-                    | "crates/feature/vmux_dx/tests/conventions.rs"
-            )
+            || path == "crates/feature/vmux_dx/tests/policy.rs"
+            || path == "crates/feature/vmux_dx/tests/conventions.rs"
+            || path.starts_with("crates/feature/vmux_dx/tests/conventions/")
             || matches!(
                 path,
                 "crates/feature/vmux_dx/build.rs"
@@ -16491,12 +16489,11 @@ impl Inventory {
         if entry.opaque || self.has_bevy_runtime_access(entry) {
             return false;
         }
-        if matches!(
-            path,
-            "crates/feature/vmux_dx/tests/policy.rs"
-                | "crates/feature/vmux_dx/tests/conventions.rs"
-                | "crates/feature/vmux_dx/src/compiler_inputs.rs"
-        ) {
+        if path == "crates/feature/vmux_dx/tests/policy.rs"
+            || path == "crates/feature/vmux_dx/tests/conventions.rs"
+            || path.starts_with("crates/feature/vmux_dx/tests/conventions/")
+            || path == "crates/feature/vmux_dx/src/compiler_inputs.rs"
+        {
             return true;
         }
         if entry.local {
