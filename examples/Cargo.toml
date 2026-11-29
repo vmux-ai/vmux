@@ -182,6 +182,10 @@ name = "flex"
 path = "layout/flex.rs"
 
 [[example]]
+name = "workspace_overlays"
+path = "layout/workspace_overlays.rs"
+
+[[example]]
 name = "declarative_menu"
 path = "menu/declarative_menu.rs"
 
