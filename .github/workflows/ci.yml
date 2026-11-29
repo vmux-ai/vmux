@@ -651,7 +651,6 @@ jobs:
           cef-version: ${{ needs.plan.outputs.cef }}
           fast-rust: ${{ matrix.dependencies == 'test' && 'false' || 'auto' }}
           test-profile: ${{ matrix.dependencies == 'test' && 'true' || 'false' }}
-          branch-cache: "auto"
           save-dependency-cache: ${{ (matrix.key != 'test-rust' || needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace')) && 'auto' || 'false' }}
       - name: Rust
         if: matrix.reuse == '' && matrix.key == 'test-rust'
