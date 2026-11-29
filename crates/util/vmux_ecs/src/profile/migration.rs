@@ -1,37 +1,48 @@
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 use bevy_ecs::schedule::ScheduleLabel;
-use vmux_profile::{
-    DirectoryChild, EntryObservation, NativeRelocation, Product, ProfilePaths, SessionEnvironment,
+use vmux_profile::{NativeRelocation, Product, ProfilePaths, SessionEnvironment};
+
+use prune::{PruneNode, PrunePlugin, PruneSettled, PruneWaitingChildren};
+use relocation::{
+    RelocationMergingChildren, RelocationOrder, RelocationPending, RelocationPlugin,
+    RelocationSettled, RelocationTask,
 };
+
+mod prune;
+mod relocation;
 
 pub(super) struct MigrationPlugin;
 
 impl Plugin for MigrationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            PreStartup,
-            (seed_default, drive).chain().in_set(MigrationBarrierSet),
-        )
-        .add_systems(
-            ProfileMigrationStep,
-            (
-                admit_core_roots,
-                expand_legacy_profiles,
-                select_next_relocation,
-                observe_relocation,
-                execute_relocation,
-                settle_parent_relocations,
-                admit_space_pruning,
-                discover_space_prune,
-                execute_prune,
-                settle,
+        app.add_plugins((RelocationPlugin, PrunePlugin))
+            .configure_sets(
+                ProfileMigrationStep,
+                (
+                    MigrationStepSet::Admit,
+                    MigrationStepSet::Relocate,
+                    MigrationStepSet::Prune,
+                    MigrationStepSet::Settle,
+                )
+                    .chain(),
             )
-                .chain(),
-        );
+            .add_systems(
+                PreStartup,
+                (seed_default, drive).chain().in_set(MigrationBarrierSet),
+            )
+            .add_systems(
+                ProfileMigrationStep,
+                (admit_core_roots, expand_legacy_profiles)
+                    .chain()
+                    .in_set(MigrationStepSet::Admit),
+            )
+            .add_systems(
+                ProfileMigrationStep,
+                settle.in_set(MigrationStepSet::Settle),
+            );
     }
 }
 
@@ -40,6 +51,14 @@ pub(super) struct MigrationBarrierSet;
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ProfileMigrationStep;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MigrationStepSet {
+    Admit,
+    Relocate,
+    Prune,
+    Settle,
+}
 
 #[derive(Component, Clone, Debug)]
 pub struct ProfileMigrationSpec {
@@ -106,92 +125,6 @@ struct PruningSpaces;
 
 #[derive(Component)]
 struct MigrationOwner(Entity);
-
-#[derive(Component)]
-struct RelocationTask {
-    source: PathBuf,
-    target: PathBuf,
-}
-
-impl RelocationTask {
-    fn observe_source(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.source)
-    }
-
-    fn observe_target(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.target)
-    }
-
-    fn read_source_children(&self) -> io::Result<Vec<DirectoryChild>> {
-        NativeRelocation::read_directory_entries(&self.source)
-    }
-
-    fn relocate(&self) -> io::Result<()> {
-        NativeRelocation::ensure_parent(&self.target)?;
-        NativeRelocation::relocate_no_replace(&self.source, &self.target)
-    }
-
-    fn prune_source(&self) -> io::Result<()> {
-        NativeRelocation::remove_empty_directory(&self.source)
-    }
-}
-
-#[derive(Component)]
-struct RelocationParent(Entity);
-
-#[derive(Component, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct RelocationOrder(Vec<usize>);
-
-#[derive(Component)]
-struct RelocationPending;
-
-#[derive(Component)]
-struct RelocationSelected;
-
-#[derive(Component)]
-struct RelocationObserved {
-    source: EntryObservation,
-    target: EntryObservation,
-}
-
-#[derive(Component)]
-struct RelocationMergingChildren;
-
-#[derive(Component)]
-struct RelocationSettled;
-
-#[derive(Component)]
-struct PruneNode(PathBuf);
-
-impl PruneNode {
-    fn observe(&self) -> io::Result<EntryObservation> {
-        NativeRelocation::observe(&self.0)
-    }
-
-    fn read_children(&self) -> io::Result<Vec<DirectoryChild>> {
-        NativeRelocation::read_directory_entries(&self.0)
-    }
-
-    fn remove_empty(&self) -> io::Result<()> {
-        NativeRelocation::remove_empty_directory(&self.0)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-#[derive(Component)]
-struct PruneParent(Entity);
-
-#[derive(Component)]
-struct PruneScanning;
-
-#[derive(Component)]
-struct PruneWaitingChildren;
-
-#[derive(Component)]
-struct PruneSettled;
 
 fn seed_default(existing: Query<Entity, With<ProfileMigrationSpec>>, mut commands: Commands) {
     if !existing.is_empty() {
@@ -367,369 +300,6 @@ fn expand_legacy_profiles(
                 },
                 RelocationOrder(vec![100, index]),
                 RelocationPending,
-            ));
-        }
-    }
-}
-
-#[allow(clippy::type_complexity)]
-fn select_next_relocation(
-    selected: Query<Entity, With<RelocationSelected>>,
-    pending: Query<(Entity, &RelocationOrder), (With<RelocationTask>, With<RelocationPending>)>,
-    mut commands: Commands,
-) {
-    if !selected.is_empty() {
-        return;
-    }
-    let mut next: Option<(Entity, &RelocationOrder)> = None;
-    for (entity, order) in &pending {
-        if next.is_none_or(|(_, best)| order < best) {
-            next = Some((entity, order));
-        }
-    }
-    if let Some((entity, _)) = next {
-        commands
-            .entity(entity)
-            .remove::<RelocationPending>()
-            .insert(RelocationSelected);
-    }
-}
-
-#[allow(clippy::type_complexity)]
-fn observe_relocation(
-    tasks: Query<
-        (Entity, &MigrationOwner, &RelocationTask),
-        (With<RelocationSelected>, Without<RelocationObserved>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, owner, task) in &tasks {
-        let source = match task.observe_source() {
-            Ok(observation) => observation,
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: task.source.clone(),
-                        operation: "observe_source",
-                        message: error.to_string(),
-                    },
-                ));
-                commands
-                    .entity(entity)
-                    .remove::<RelocationSelected>()
-                    .insert(RelocationSettled);
-                continue;
-            }
-        };
-        if source.is_missing() {
-            commands
-                .entity(entity)
-                .remove::<RelocationSelected>()
-                .insert(RelocationSettled);
-            continue;
-        }
-        let target = match task.observe_target() {
-            Ok(observation) => observation,
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: task.target.clone(),
-                        operation: "observe_target",
-                        message: error.to_string(),
-                    },
-                ));
-                commands
-                    .entity(entity)
-                    .remove::<RelocationSelected>()
-                    .insert(RelocationSettled);
-                continue;
-            }
-        };
-        commands
-            .entity(entity)
-            .insert(RelocationObserved { source, target });
-    }
-}
-
-fn execute_relocation(
-    tasks: Query<
-        (
-            Entity,
-            &MigrationOwner,
-            &RelocationTask,
-            &RelocationOrder,
-            &RelocationObserved,
-        ),
-        With<RelocationSelected>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, owner, task, order, observed) in &tasks {
-        commands
-            .entity(entity)
-            .remove::<(RelocationSelected, RelocationObserved)>();
-        if observed.target.is_missing() {
-            if let Err(error) = task.relocate() {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: task.source.clone(),
-                        operation: "relocate_no_replace",
-                        message: error.to_string(),
-                    },
-                ));
-            }
-            commands.entity(entity).insert(RelocationSettled);
-            continue;
-        }
-        if observed.source.is_directory() && observed.target.is_directory() {
-            let children = match task.read_source_children() {
-                Ok(children) => children,
-                Err(error) => {
-                    commands.spawn((
-                        MigrationOwner(owner.0),
-                        MigrationRefusal {
-                            path: task.source.clone(),
-                            operation: "read_source_children",
-                            message: error.to_string(),
-                        },
-                    ));
-                    commands.entity(entity).insert(RelocationSettled);
-                    continue;
-                }
-            };
-            for (index, child) in children.into_iter().enumerate() {
-                let mut child_order = order.0.clone();
-                child_order.push(index);
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    RelocationParent(entity),
-                    RelocationTask {
-                        source: task.source.join(&child.name),
-                        target: task.target.join(&child.name),
-                    },
-                    RelocationOrder(child_order),
-                    RelocationPending,
-                ));
-            }
-            commands.entity(entity).insert(RelocationMergingChildren);
-            continue;
-        }
-        commands.spawn((
-            MigrationOwner(owner.0),
-            MigrationRefusal {
-                path: task.target.clone(),
-                operation: "preserve_occupied_target",
-                message: "target already exists and cannot be merged".to_string(),
-            },
-        ));
-        commands.entity(entity).insert(RelocationSettled);
-    }
-}
-
-fn settle_parent_relocations(
-    parents: Query<(Entity, &MigrationOwner, &RelocationTask), With<RelocationMergingChildren>>,
-    unsettled_children: Query<
-        &RelocationParent,
-        (With<RelocationTask>, Without<RelocationSettled>),
-    >,
-    mut commands: Commands,
-) {
-    for (parent, owner, task) in &parents {
-        if unsettled_children.iter().any(|link| link.0 == parent) {
-            continue;
-        }
-        if let Err(error) = task.prune_source() {
-            commands.spawn((
-                MigrationOwner(owner.0),
-                MigrationRefusal {
-                    path: task.source.clone(),
-                    operation: "prune_merged_source",
-                    message: error.to_string(),
-                },
-            ));
-        }
-        commands
-            .entity(parent)
-            .remove::<RelocationMergingChildren>()
-            .insert(RelocationSettled);
-    }
-}
-
-fn admit_space_pruning(
-    legacy_roots: Query<(Entity, &ProfileMigrationSpec), With<MigratingLegacyProfiles>>,
-    pruning_legacy: Query<(Entity, &ProfileMigrationSpec), With<PruningLegacyProfiles>>,
-    active_relocations: Query<&MigrationOwner, (With<RelocationTask>, Without<RelocationSettled>)>,
-    active_prunes: Query<&MigrationOwner, (With<PruneNode>, Without<PruneSettled>)>,
-    mut commands: Commands,
-) {
-    for (root, spec) in &legacy_roots {
-        if active_relocations.iter().any(|owner| owner.0 == root) {
-            continue;
-        }
-        commands
-            .entity(root)
-            .remove::<MigratingLegacyProfiles>()
-            .insert(PruningLegacyProfiles);
-        let legacy_profiles = spec.config().join("profiles");
-        match NativeRelocation::observe(&legacy_profiles) {
-            Ok(obs) if obs.is_directory() => {
-                commands.spawn((
-                    MigrationOwner(root),
-                    PruneNode(legacy_profiles),
-                    PruneWaitingChildren,
-                ));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(root),
-                    MigrationRefusal {
-                        path: legacy_profiles,
-                        operation: "observe_legacy_profiles_prune",
-                        message: error.to_string(),
-                    },
-                ));
-            }
-        }
-    }
-    for (root, spec) in &pruning_legacy {
-        if active_prunes.iter().any(|owner| owner.0 == root) {
-            continue;
-        }
-        commands
-            .entity(root)
-            .remove::<PruningLegacyProfiles>()
-            .insert(PruningSpaces);
-        let spaces = spec.spaces();
-        match NativeRelocation::observe(&spaces) {
-            Ok(obs) if obs.is_directory() => {
-                commands.spawn((MigrationOwner(root), PruneNode(spaces), PruneScanning));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(root),
-                    MigrationRefusal {
-                        path: spaces,
-                        operation: "observe_spaces_prune",
-                        message: error.to_string(),
-                    },
-                ));
-            }
-        }
-    }
-}
-
-fn discover_space_prune(
-    nodes: Query<(Entity, &MigrationOwner, &PruneNode), With<PruneScanning>>,
-    mut commands: Commands,
-) {
-    for (entity, owner, node) in &nodes {
-        commands.entity(entity).remove::<PruneScanning>();
-        let observed = match node.observe() {
-            Ok(observation) => observation,
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: node.path().to_path_buf(),
-                        operation: "observe_prune_directory",
-                        message: error.to_string(),
-                    },
-                ));
-                commands.entity(entity).insert(PruneSettled);
-                continue;
-            }
-        };
-        if !observed.is_directory() {
-            commands.entity(entity).insert(PruneSettled);
-            continue;
-        }
-        let children = match node.read_children() {
-            Ok(children) => children,
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: node.path().to_path_buf(),
-                        operation: "read_prune_directory",
-                        message: error.to_string(),
-                    },
-                ));
-                commands.entity(entity).insert(PruneSettled);
-                continue;
-            }
-        };
-        for child in children {
-            if !child.is_directory() {
-                continue;
-            }
-            commands.spawn((
-                MigrationOwner(owner.0),
-                PruneParent(entity),
-                PruneNode(node.path().join(child.name)),
-                PruneScanning,
-            ));
-        }
-        commands.entity(entity).insert(PruneWaitingChildren);
-    }
-}
-
-fn execute_prune(
-    nodes: Query<(Entity, &MigrationOwner, &PruneNode), With<PruneWaitingChildren>>,
-    unsettled_children: Query<&PruneParent, (With<PruneNode>, Without<PruneSettled>)>,
-    mut commands: Commands,
-) {
-    for (entity, owner, node) in &nodes {
-        if unsettled_children.iter().any(|link| link.0 == entity) {
-            continue;
-        }
-        commands
-            .entity(entity)
-            .remove::<PruneWaitingChildren>()
-            .insert(PruneSettled);
-        let observed = match node.observe() {
-            Ok(observation) => observation,
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: node.path().to_path_buf(),
-                        operation: "reobserve_prune_directory",
-                        message: error.to_string(),
-                    },
-                ));
-                continue;
-            }
-        };
-        if !observed.is_directory() {
-            continue;
-        }
-        let is_empty = match node.read_children() {
-            Ok(children) => children.is_empty(),
-            Err(error) => {
-                commands.spawn((
-                    MigrationOwner(owner.0),
-                    MigrationRefusal {
-                        path: node.path().to_path_buf(),
-                        operation: "check_prune_empty",
-                        message: error.to_string(),
-                    },
-                ));
-                continue;
-            }
-        };
-        if is_empty && let Err(error) = node.remove_empty() {
-            commands.spawn((
-                MigrationOwner(owner.0),
-                MigrationRefusal {
-                    path: node.path().to_path_buf(),
-                    operation: "remove_empty_directory",
-                    message: error.to_string(),
-                },
             ));
         }
     }

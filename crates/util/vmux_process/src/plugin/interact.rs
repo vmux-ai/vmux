@@ -1,0 +1,512 @@
+use std::path::Path;
+
+use alacritty_terminal::term::TermMode;
+use bevy::prelude::*;
+use vmux_api::ProcessId;
+use vmux_api::protocol::ProcessInfo;
+
+use super::{
+    Exited, ProcessCommandStatus, ProcessDirectory, ProcessExit, ProcessInput, ProcessPid,
+    ProcessRunCompletion, ProcessShell, ProcessSize, ProcessStartedAt, ProcessStepSet,
+    ProcessUpdates,
+};
+use crate::driver::runtime::{self, RuntimeInbox};
+use crate::emulator::ProcessEmulator;
+use crate::pty::ProcessPty;
+use crate::selection::{ProcessCopyMode, ProcessSelection};
+use crate::viewport::{ProcessTerminalMode, ProcessViewport};
+
+pub(super) struct InteractPlugin;
+
+impl Plugin for InteractPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                subscribe,
+                input,
+                change_directory,
+                mouse_wheel,
+                scroll_window,
+                resize,
+                list,
+                kill,
+                snapshot,
+                set_selection,
+                extend_selection,
+                select_word,
+                select_line,
+                selection_text,
+            )
+                .chain()
+                .in_set(ProcessStepSet::Interact),
+        );
+    }
+}
+
+fn subscribe(
+    mut requests: Single<&mut RuntimeInbox<runtime::SubscribeRequest>>,
+    processes: Query<(
+        &ProcessId,
+        &ProcessDirectory,
+        &ProcessInput,
+        &ProcessUpdates,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter()
+            .find(|(id, _, _, _)| **id == request.process_id);
+        let result = match found {
+            Some((_, directory, input, updates)) => {
+                let receiver = updates.0.subscribe();
+                directory.publish(input, updates);
+                Ok(receiver)
+            }
+            None => Err(format!("process not found: {}", request.process_id)),
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+fn input(
+    mut requests: Single<&mut RuntimeInbox<runtime::InputRequest>>,
+    processes: Query<(
+        &ProcessId,
+        &ProcessCopyMode,
+        &ProcessInput,
+        &ProcessDirectory,
+        &ProcessUpdates,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter()
+            .find(|(id, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            Some((_, copy_mode, input, directory, updates)) => {
+                if !copy_mode.is_active() {
+                    input.0.write_bytes(&request.data);
+                    directory.publish(input, updates);
+                }
+                Ok(())
+            }
+            None => Err(format!("process not found: {}", request.process_id)),
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn change_directory(
+    mut requests: Single<&mut RuntimeInbox<runtime::DirectoryRequest>>,
+    mut processes: Query<(
+        (
+            &ProcessId,
+            &ProcessShell,
+            &ProcessSize,
+            &ProcessInput,
+            &ProcessUpdates,
+            Option<&Exited>,
+        ),
+        (&mut ProcessPty, &mut ProcessEmulator),
+        (
+            &mut ProcessSelection,
+            &ProcessCopyMode,
+            &mut ProcessViewport,
+            &mut ProcessTerminalMode,
+        ),
+        (
+            &mut ProcessDirectory,
+            &mut ProcessCommandStatus,
+            &mut ProcessRunCompletion,
+            &mut ProcessExit,
+        ),
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|((id, _, _, _, _, _), _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((
+                (_, shell, size, input, updates, exited),
+                (mut pty, mut emulator),
+                (mut selection, copy_mode, mut viewport, mut terminal_mode),
+                (mut directory, mut command_status, mut run_completion, mut exit),
+            )) => {
+                let pty = pty.0.get();
+                let emulator = emulator.0.get();
+                let became_exited = if exited.is_none() {
+                    exit.poll_process(
+                        *size,
+                        input,
+                        updates,
+                        pty,
+                        emulator,
+                        &mut selection,
+                        copy_mode,
+                        &mut viewport,
+                        &mut terminal_mode,
+                        &mut directory,
+                        &mut command_status,
+                        &mut run_completion,
+                    )
+                } else {
+                    true
+                };
+                directory.apply_change(
+                    exited.is_some() || became_exited,
+                    &shell.0,
+                    &request.cwd,
+                    Path::new(&request.path),
+                    copy_mode,
+                    emulator,
+                    pty,
+                    input,
+                    updates,
+                )
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn mouse_wheel(
+    mut requests: Single<&mut RuntimeInbox<runtime::MouseWheelRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessSize,
+        &ProcessInput,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &mut ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((
+                _,
+                size,
+                input,
+                updates,
+                mut emulator,
+                mut selection,
+                mut copy_mode,
+                mut viewport,
+            )) => {
+                let emulator = emulator.0.get();
+                let delta = if request.up { 1 } else { -1 };
+                if copy_mode.is_active() {
+                    if copy_mode.scroll_viewport(
+                        delta,
+                        emulator,
+                        &input.0,
+                        size.cols,
+                        size.rows,
+                        &mut viewport,
+                    ) != 0
+                    {
+                        viewport.sync(emulator, &mut selection, &copy_mode, &updates.0);
+                    }
+                } else {
+                    let mode = emulator.mode();
+                    if mode.intersects(TermMode::MOUSE_MODE) {
+                        let bytes = ProcessViewport::sgr_mouse_wheel_bytes(
+                            request.up,
+                            request.col,
+                            request.row,
+                            request.modifiers,
+                        );
+                        input.0.write_bytes(&bytes);
+                    } else if mode.contains(TermMode::ALT_SCREEN)
+                        && mode.contains(TermMode::ALTERNATE_SCROLL)
+                    {
+                        let bytes = ProcessViewport::alternate_scroll_bytes(
+                            request.up,
+                            mode.contains(TermMode::APP_CURSOR),
+                        );
+                        input.0.write_bytes(bytes);
+                    }
+                }
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn scroll_window(
+    mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+                viewport.scroll_window(request.top_row, request.follow);
+                viewport.sync(emulator.0.get(), &mut selection, copy_mode, &updates.0);
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn resize(
+    mut requests: Single<&mut RuntimeInbox<runtime::ResizeRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &mut ProcessSize,
+        &mut ProcessPty,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &mut ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((
+                _,
+                mut size,
+                mut pty,
+                mut emulator,
+                mut selection,
+                mut copy_mode,
+                mut viewport,
+            )) => {
+                size.cols = request.cols;
+                size.rows = request.rows;
+                pty.0.get().resize(request.cols, request.rows);
+                emulator.0.get().resize(request.cols, request.rows);
+                viewport.invalidate_on_resize();
+                copy_mode.clamp_on_resize(request.cols, request.rows);
+                selection.clamp_on_resize(request.cols, request.rows);
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+fn list(
+    mut requests: Single<&mut RuntimeInbox<runtime::ListRequest>>,
+    processes: Query<(
+        &ProcessId,
+        &ProcessShell,
+        &ProcessDirectory,
+        &ProcessSize,
+        &ProcessPid,
+        &ProcessStartedAt,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let mut values = Vec::new();
+        for (id, shell, directory, size, pid, started_at) in &processes {
+            values.push(ProcessInfo {
+                id: *id,
+                shell: shell.0.clone(),
+                cwd: directory.0.clone(),
+                cols: size.cols,
+                rows: size.rows,
+                pid: pid.0,
+                created_at_secs: started_at.0.elapsed().as_secs(),
+            });
+        }
+        let _ = request.reply.send(values);
+    }
+}
+
+fn kill(
+    mut requests: Single<&mut RuntimeInbox<runtime::KillRequest>>,
+    mut processes: Query<(&ProcessId, &mut ProcessPty, &mut ProcessExit)>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, mut pty, mut exit)) => {
+                if let Some(code) = pty.0.get().kill() {
+                    exit.code.get_or_insert(code);
+                }
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+fn snapshot(
+    mut requests: Single<&mut RuntimeInbox<runtime::SnapshotRequest>>,
+    mut processes: Query<(&ProcessId, &mut ProcessEmulator)>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let result = processes
+            .iter_mut()
+            .find(|(id, _)| **id == request.process_id)
+            .map(|(_, mut emulator)| emulator.0.get().snapshot())
+            .ok_or_else(|| format!("process not found: {}", request.process_id));
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn set_selection(
+    mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessSize,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+                selection.set(request.range, size.cols, size.rows);
+                viewport.sync(emulator.0.get(), &mut selection, copy_mode, &updates.0);
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn extend_selection(
+    mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessSize,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+                selection.extend_to(request.col, request.row, size.cols, size.rows);
+                viewport.sync(emulator.0.get(), &mut selection, copy_mode, &updates.0);
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn select_word(
+    mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+                let emulator = emulator.0.get();
+                if selection.select_word_at(emulator, request.col, request.row) {
+                    viewport.sync(emulator, &mut selection, copy_mode, &updates.0);
+                }
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn select_line(
+    mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessUpdates,
+        &mut ProcessEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessViewport,
+    )>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let found = processes
+            .iter_mut()
+            .find(|(id, _, _, _, _, _)| **id == request.process_id);
+        let result = match found {
+            None => Err(format!("process not found: {}", request.process_id)),
+            Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
+                let emulator = emulator.0.get();
+                if selection.select_line_at(emulator, request.row) {
+                    viewport.sync(emulator, &mut selection, copy_mode, &updates.0);
+                }
+                Ok(())
+            }
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+fn selection_text(
+    mut requests: Single<&mut RuntimeInbox<runtime::SelectionTextRequest>>,
+    mut processes: Query<(&ProcessId, &ProcessSelection, &mut ProcessEmulator)>,
+) {
+    while let Ok(request) = requests.0.try_recv() {
+        let result = processes
+            .iter_mut()
+            .find(|(id, _, _)| **id == request.process_id)
+            .map(|(_, selection, mut emulator)| {
+                selection.text(emulator.0.get()).unwrap_or_default()
+            })
+            .ok_or_else(|| format!("process not found: {}", request.process_id));
+        let _ = request.reply.send(result);
+    }
+}

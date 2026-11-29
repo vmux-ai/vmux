@@ -1,0 +1,176 @@
+use bevy_app::{App, Plugin};
+#[cfg(all(feature = "native", target_os = "macos"))]
+use bevy_ecs::prelude::NonSendMut;
+use bevy_ecs::prelude::{Add, On, Query, Remove, Res, With};
+use vmux_api::UiEventPermissions;
+use vmux_ecs::{
+    PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcReady,
+};
+
+use super::components::{
+    BackendMode, HostedPage, PageFocusRequest, PageLifecycle, PageScriptRequest,
+};
+
+pub(super) struct PageHostInteractionPlugin;
+
+impl Plugin for PageHostInteractionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(deliver)
+            .add_observer(evaluate_script)
+            .add_observer(focus)
+            .add_observer(block)
+            .add_observer(restore);
+    }
+}
+
+type DeliverablePagesQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static UiIpcGeneration,
+        &'static UiIpcNavigationRevision,
+        &'static UiIpcEpoch,
+        &'static PageMetadata,
+        &'static mut PageLifecycle,
+    ),
+    (With<HostedPage>, With<UiIpcReady>),
+>;
+
+fn deliver(
+    trigger: On<UiEmitEvent>,
+    mut pages: DeliverablePagesQuery,
+    blocked: Query<(), With<UiIpcBlocked>>,
+    permissions: Query<&UiEventPermissions>,
+    mode: Res<BackendMode>,
+    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+        crate::driver::NativeRenderer,
+    >,
+) {
+    let event = trigger.event();
+    let entity = event.target;
+    if blocked.contains(entity) {
+        return;
+    }
+    let Ok((generation, revision, epoch, metadata, mut lifecycle)) = pages.get_mut(entity) else {
+        return;
+    };
+    if !event.matches_authority(generation.0, revision.0, epoch.0) {
+        return;
+    }
+    if !UiEventPermissions::allows_page(permissions.iter(), &metadata.url, event.permission) {
+        return;
+    }
+    let delivered = {
+        #[cfg(all(feature = "native", target_os = "macos"))]
+        if mode.0 {
+            renderer.deliver(entity, event.id, &event.payload)
+        } else {
+            true
+        }
+        #[cfg(not(all(feature = "native", target_os = "macos")))]
+        {
+            let _ = &mode;
+            true
+        }
+    };
+    if delivered {
+        lifecycle.host_events = lifecycle.host_events.saturating_add(1);
+        event.receipt.mark_delivered();
+    }
+}
+
+fn evaluate_script(
+    trigger: On<PageScriptRequest>,
+    mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
+    mode: Res<BackendMode>,
+    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+        crate::driver::NativeRenderer,
+    >,
+) {
+    let request = trigger.event();
+    let Ok(mut lifecycle) = lifecycles.get_mut(request.page) else {
+        return;
+    };
+    let evaluated = {
+        #[cfg(all(feature = "native", target_os = "macos"))]
+        if mode.0 {
+            renderer.evaluate_script(request.page, &request.script)
+        } else {
+            true
+        }
+        #[cfg(not(all(feature = "native", target_os = "macos")))]
+        {
+            let _ = &mode;
+            true
+        }
+    };
+    if evaluated {
+        lifecycle.scripts_evaluated = lifecycle.scripts_evaluated.saturating_add(1);
+    }
+}
+
+fn focus(
+    trigger: On<PageFocusRequest>,
+    pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
+    mode: Res<BackendMode>,
+    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+        crate::driver::NativeRenderer,
+    >,
+) {
+    let entity = trigger.event().page;
+    if !pages.contains(entity) {
+        return;
+    }
+    #[cfg(all(feature = "native", target_os = "macos"))]
+    if mode.0 {
+        renderer.focus(entity);
+    }
+    let _ = (entity, &mode);
+}
+
+fn block(
+    trigger: On<Add, UiIpcBlocked>,
+    mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
+    mode: Res<BackendMode>,
+    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+        crate::driver::NativeRenderer,
+    >,
+) {
+    let entity = trigger.event_target();
+    let Ok(mut epoch) = epochs.get_mut(entity) else {
+        return;
+    };
+    #[cfg(all(feature = "native", target_os = "macos"))]
+    if mode.0 {
+        if let Some(next) = renderer.set_interactive(entity, false) {
+            epoch.0 = next;
+        }
+        return;
+    }
+    let _ = &mode;
+    epoch.0 = epoch.0.wrapping_add(1).max(1);
+}
+
+fn restore(
+    trigger: On<Remove, UiIpcBlocked>,
+    mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
+    mode: Res<BackendMode>,
+    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+        crate::driver::NativeRenderer,
+    >,
+) {
+    let entity = trigger.event_target();
+    let Ok(mut epoch) = epochs.get_mut(entity) else {
+        return;
+    };
+    #[cfg(all(feature = "native", target_os = "macos"))]
+    if mode.0 {
+        if let Some(next) = renderer.set_interactive(entity, true) {
+            epoch.0 = next;
+        }
+        return;
+    }
+    let _ = &mode;
+    epoch.0 = epoch.0.wrapping_add(1).max(1);
+}

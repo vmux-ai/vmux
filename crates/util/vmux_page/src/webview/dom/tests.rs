@@ -1,0 +1,772 @@
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use base64::Engine;
+use dioxus::prelude::*;
+use dioxus_core::ElementId;
+use dioxus_html::{EventData, HtmlEvent, SerializedMouseData};
+use vmux_api::BinEvent;
+use vmux_ui::hooks::EventListenerError;
+use vmux_ui::transport::PageHost;
+
+use super::{
+    DeferredEvent, DeferredEvents, DeliveredFrame, Dom, EventAdmission, FRAME_APPLIED,
+    FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, NAVIGATION_REVISION, SurfaceHost,
+};
+use crate::webview::dom_request::{DomRequest, RequestQueue};
+use crate::webview::event_selection::EventSelection;
+use crate::webview::frame::InitialFrame;
+use crate::webview::measurement::PendingReads;
+use crate::{
+    AssetReply, Assets, Embedding, EventRequest, Instance, LifecycleSink, LifecycleUpdate, Outbox,
+    Wake,
+};
+
+struct TestOutbox;
+
+impl Outbox for TestOutbox {
+    fn send(&self, _: &str, _: &[u8], _: u64, _: u64) -> Result<(), EventListenerError> {
+        Ok(())
+    }
+}
+
+struct TestAssets;
+
+impl Assets for TestAssets {
+    fn fetch(&self, _: &str, reply: AssetReply) {
+        reply.fail("unused")
+    }
+}
+
+struct TestWake;
+
+impl Wake for TestWake {
+    fn wake(&self) {}
+}
+
+struct TestLifecycle;
+
+impl LifecycleSink for TestLifecycle {
+    fn update(&self, _update: LifecycleUpdate) {}
+}
+
+struct ReadyLifecycle(Rc<Cell<bool>>);
+
+impl LifecycleSink for ReadyLifecycle {
+    fn update(&self, update: LifecycleUpdate) {
+        if matches!(update, LifecycleUpdate::Ready(_)) {
+            self.0.set(true);
+        }
+    }
+}
+
+struct RecordingLifecycle(Rc<RefCell<Vec<LifecycleUpdate>>>);
+
+impl LifecycleSink for RecordingLifecycle {
+    fn update(&self, update: LifecycleUpdate) {
+        self.0.borrow_mut().push(update);
+    }
+}
+
+#[component]
+fn First() -> Element {
+    rsx! { div { "first page" } }
+}
+
+#[component]
+fn Second() -> Element {
+    rsx! { div { "second page" } }
+}
+
+fn embedding() -> Embedding {
+    Embedding {
+        outbox: Rc::new(TestOutbox),
+        assets: Rc::new(TestAssets),
+        waker: Rc::new(TestWake),
+        lifecycle: Rc::new(TestLifecycle),
+        navigation_revision: Rc::new(Cell::new(1)),
+        ipc_epoch: Rc::new(Cell::new(1)),
+    }
+}
+
+#[derive(Default)]
+struct RecordingOutbox(RefCell<Vec<SentEvent>>);
+
+struct SentEvent {
+    id: String,
+    bytes: Vec<u8>,
+    revision: u64,
+    epoch: u64,
+}
+
+impl Outbox for RecordingOutbox {
+    fn send(
+        &self,
+        id: &str,
+        bytes: &[u8],
+        revision: u64,
+        epoch: u64,
+    ) -> Result<(), EventListenerError> {
+        self.0.borrow_mut().push(SentEvent {
+            id: id.to_string(),
+            bytes: bytes.to_vec(),
+            revision,
+            epoch,
+        });
+        Ok(())
+    }
+}
+
+#[component]
+fn Subscribing() -> Element {
+    let revision = vmux_ui::transport::HostBinding::current()
+        .unwrap()
+        .navigation_revision();
+    use_effect(use_reactive!(|revision| {
+        let _ = revision;
+        vmux_ui::hooks::DeferredSend::new(&vmux_api::address::PageAddressPublish {
+            address: vmux_api::address::PageAddress::default(),
+        })
+        .send()
+        .unwrap();
+    }));
+    rsx! { div { "usable initial layout" } }
+}
+
+#[test]
+fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() {
+    let outbox = Rc::new(RecordingOutbox::default());
+    let mut embed = embedding();
+    embed.outbox = outbox.clone();
+    let blocked = Rc::new(Cell::new(true));
+    let dom = Dom::mount(Subscribing, Instance::default(), &embed, blocked.clone());
+    assert!(dom.next_batch().is_some());
+    dom.page_flushed();
+    dom.next_batch();
+    assert!(outbox.0.borrow().is_empty());
+    assert_eq!(
+        dom.host.send("mutation@1", &[]),
+        Err(EventListenerError::Unsupported)
+    );
+    dom.update_instance(Instance::default());
+    dom.next_batch();
+    dom.page_flushed();
+    dom.next_batch();
+    blocked.set(false);
+    dom.ipc_epoch.set(2);
+    dom.interaction_epoch_changed(1);
+    let sent = outbox.0.borrow();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].id, vmux_api::address::PageAddressPublish::id());
+    rkyv::from_bytes::<vmux_api::address::PageAddressPublish, rkyv::rancor::Error>(&sent[0].bytes)
+        .unwrap();
+    assert_eq!((sent[0].revision, sent[0].epoch), (2, 2));
+}
+
+fn event_headers(event: HtmlEvent, revision: u64) -> wry::http::HeaderMap {
+    let encoded = base64::engine::general_purpose::STANDARD
+        .encode(serde_json::to_vec(&event).expect("an event serializes"));
+    let mut headers = wry::http::HeaderMap::new();
+    headers.insert("dioxus-data", encoded.parse().unwrap());
+    headers.insert("x-vmux-navigation", revision.to_string().parse().unwrap());
+    headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
+    headers
+}
+
+fn click_event() -> HtmlEvent {
+    HtmlEvent {
+        element: ElementId(1),
+        name: "click".to_string(),
+        bubbles: true,
+        data: EventData::Mouse(SerializedMouseData::default()),
+    }
+}
+
+fn frame_poll(dom: &Dom, revision: u64, header: &str, sequence: u64) -> FramePoll {
+    let request = wry::http::Request::builder()
+        .header(NAVIGATION_REVISION, revision.to_string())
+        .header(FRAME_EPOCH, dom.ipc_epoch.get().to_string())
+        .header(FRAME_CAPABILITY, dom.frame_capability.to_string())
+        .header(header, sequence.to_string())
+        .body(Vec::new())
+        .unwrap();
+
+    FramePoll::from(&request).unwrap()
+}
+
+fn initial_poll(frame: &InitialFrame) -> FramePoll {
+    let script = frame.script();
+    let json = script
+        .strip_prefix("globalThis.__vmuxInitialFrame=")
+        .unwrap()
+        .strip_suffix(';')
+        .unwrap();
+    let packet: serde_json::Value = serde_json::from_str(json).unwrap();
+    let request = wry::http::Request::builder()
+        .header(NAVIGATION_REVISION, packet["revision"].as_str().unwrap())
+        .header(FRAME_EPOCH, packet["epoch"].as_str().unwrap())
+        .header(FRAME_CAPABILITY, packet["capability"].as_str().unwrap())
+        .header(FRAME_APPLIED, packet["sequence"].as_str().unwrap())
+        .body(Vec::new())
+        .unwrap();
+    FramePoll::from(&request).unwrap()
+}
+
+#[test]
+fn the_document_carries_an_initial_frame_that_the_next_poll_can_acknowledge() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    dom.ipc_epoch.set(7);
+    let frame = dom.initial_frame();
+    let acknowledgement = initial_poll(&frame);
+
+    assert!(acknowledgement.accepted_by(&dom));
+    assert!(acknowledgement.acknowledge(&dom));
+    assert!(dom.next_frame().is_none());
+}
+
+#[test]
+fn a_reloaded_document_rejects_the_previous_initial_frame_acknowledgement() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let old = initial_poll(&dom.initial_frame());
+    let current = initial_poll(&dom.initial_frame());
+
+    assert!(!old.accepted_by(&dom));
+    assert!(!old.acknowledge(&dom));
+    assert!(current.accepted_by(&dom));
+    assert!(current.acknowledge(&dom));
+}
+
+#[test]
+fn remount_replaces_the_document_without_replacing_the_surface() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let first_render = dom.next_batch().unwrap();
+    assert!(String::from_utf8_lossy(&first_render).contains("first page"));
+    dom.page_flushed();
+
+    dom.remount(Second, Instance::default());
+
+    let second_frame = dom.next_frame().unwrap();
+    assert!(matches!(
+        second_frame.requests()[0].request(),
+        DomRequest::Remount
+    ));
+    let second_render = second_frame.into_body();
+    assert!(String::from_utf8_lossy(&second_render).contains("second page"));
+    assert!(!String::from_utf8_lossy(&second_render).contains("first page"));
+}
+
+#[test]
+fn remount_rejects_events_from_the_previous_navigation() {
+    let blocked = Rc::new(Cell::new(false));
+    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked.clone());
+    let current = event_headers(click_event(), 1);
+    assert!(matches!(
+        dom.admit_event(&current),
+        EventAdmission::Accepted(_)
+    ));
+
+    blocked.set(true);
+    assert!(matches!(dom.admit_event(&current), EventAdmission::Refused));
+    blocked.set(false);
+
+    dom.remount(Second, Instance::default());
+
+    assert!(matches!(dom.admit_event(&current), EventAdmission::Refused));
+    assert!(matches!(
+        dom.admit_event(&event_headers(click_event(), 2)),
+        EventAdmission::Accepted(_)
+    ));
+}
+
+#[test]
+fn blocked_lifecycle_event_waits_for_interaction_restore() {
+    let blocked = Rc::new(Cell::new(true));
+    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked);
+    let mounted = event_headers(
+        HtmlEvent {
+            element: ElementId(1),
+            name: "mounted".to_string(),
+            bubbles: false,
+            data: EventData::Mounted,
+        },
+        1,
+    );
+
+    assert!(matches!(
+        dom.admit_event(&mounted),
+        EventAdmission::Deferred(_)
+    ));
+}
+
+#[test]
+fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
+    let event = HtmlEvent {
+        element: ElementId(1),
+        name: "mounted".to_string(),
+        bubbles: false,
+        data: EventData::Mounted,
+    };
+    let encoded =
+        base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&event).unwrap());
+    let mut coalesced = DeferredEvents::default();
+    coalesced.push(DeferredEvent {
+        revision: 1,
+        epoch: 1,
+        event: EventRequest::from_header(&encoded).unwrap(),
+        selection: EventSelection::default(),
+    });
+    coalesced.push(DeferredEvent {
+        revision: 2,
+        epoch: 2,
+        event: EventRequest::from_header(&encoded).unwrap(),
+        selection: EventSelection::default(),
+    });
+
+    assert_eq!(coalesced.events.len(), 1);
+    assert!(coalesced.take(1, 1).is_empty());
+
+    let mut bounded = DeferredEvents::default();
+    for index in 0..=DeferredEvents::LIMIT {
+        let event = HtmlEvent {
+            element: ElementId(index),
+            name: "mounted".to_string(),
+            bubbles: false,
+            data: EventData::Mounted,
+        };
+        let encoded =
+            base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&event).unwrap());
+        bounded.push(DeferredEvent {
+            revision: 1,
+            epoch: 1,
+            event: EventRequest::from_header(&encoded).unwrap(),
+            selection: EventSelection::default(),
+        });
+    }
+
+    assert_eq!(bounded.events.len(), DeferredEvents::LIMIT);
+}
+
+#[test]
+fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_frame() {
+    let blocked = Rc::new(Cell::new(true));
+    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked.clone());
+    let _ = dom.next_batch().unwrap();
+    let delivered = Rc::new(Cell::new(0));
+    let observed = delivered.clone();
+    dom.host
+        .listen(
+            "state@1",
+            Box::new(move |_| {
+                observed.set(observed.get() + 1);
+                true
+            }),
+        )
+        .unwrap();
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 1,
+        revision: 1,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    blocked.set(false);
+    dom.ipc_epoch.set(2);
+
+    dom.interaction_epoch_changed(1);
+
+    assert!(dom.deliver("state@1", &[]));
+    assert_eq!(delivered.get(), 1);
+
+    dom.remount(First, Instance::default());
+
+    assert!(!dom.deliver("state@1", &[]));
+    assert_eq!(delivered.get(), 1);
+}
+
+#[vmux_api::ui_state(Default)]
+struct PaintState {
+    text: String,
+}
+
+#[component]
+fn PopulatedPage() -> Element {
+    let state = vmux_ui::hooks::use_ui_state::<PaintState>().state;
+    let state = state.read();
+    rsx! { div {
+        if state.text.is_empty() { "placeholder" } else { "{state.text}" }
+    } }
+}
+
+#[test]
+fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another_host_snapshot() {
+    let blocked = Rc::new(Cell::new(true));
+    let dom = Dom::mount(
+        PopulatedPage,
+        Instance::default(),
+        &embedding(),
+        blocked.clone(),
+    );
+    let _ = dom.next_batch().unwrap();
+    for _ in 0..4 {
+        dom.page_flushed();
+        let _ = dom.next_batch();
+    }
+    let frame = vmux_api::UiStateFrame::<PaintState, PaintState>::Snapshot(PaintState {
+        text: "already rendered data".to_string(),
+    });
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+    assert!(dom.deliver(PaintState::id(), &bytes));
+    dom.page_flushed();
+    let populated = dom.next_batch().unwrap();
+    assert!(String::from_utf8_lossy(&populated).contains("already rendered data"));
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 2,
+        revision: 1,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    blocked.set(false);
+    dom.ipc_epoch.set(2);
+    dom.interaction_epoch_changed(1);
+
+    assert!(dom.next_batch().is_none());
+    let acknowledged = frame_poll(&dom, 1, FRAME_APPLIED, 2);
+    assert!(acknowledged.acknowledge(&dom));
+    assert!(dom.next_batch().is_none());
+    let _ = dom.next_frame();
+    dom.page_flushed();
+
+    dom.remount(PopulatedPage, Instance::default());
+    let replacement = dom.next_batch().unwrap();
+    let replacement = String::from_utf8_lossy(&replacement);
+    assert!(replacement.contains("placeholder"));
+    assert!(!replacement.contains("already rendered data"));
+}
+
+#[test]
+fn first_document_load_keeps_an_unacknowledged_initial_frame() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let _ = dom.next_batch().unwrap();
+    assert!(dom.page.borrow().awaiting_flush());
+
+    dom.begin_document();
+
+    assert_eq!(dom.navigation_revision.get(), 1);
+    assert!(dom.requests.take().is_empty());
+    assert!(dom.mounted.get());
+    assert!(dom.page.borrow().awaiting_flush());
+    dom.page_flushed();
+    assert!(dom.next_batch().is_none());
+}
+
+#[test]
+fn first_document_load_before_the_initial_poll_keeps_the_initial_render() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+
+    dom.begin_document();
+
+    assert_eq!(dom.navigation_revision.get(), 1);
+    assert!(dom.requests.take().is_empty());
+    let initial = dom.next_batch().unwrap();
+    assert!(String::from_utf8_lossy(&initial).contains("first page"));
+}
+
+#[test]
+fn document_reload_rebuilds_the_current_page() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let _ = dom.next_batch().unwrap();
+    dom.page_flushed();
+    dom.begin_document();
+
+    dom.begin_document();
+
+    assert_eq!(dom.navigation_revision.get(), 2);
+    let rebuilt = dom.next_batch().unwrap();
+    assert!(String::from_utf8_lossy(&rebuilt).contains("first page"));
+}
+
+#[test]
+fn malformed_event_is_refused_while_the_surface_is_blocked() {
+    let blocked = Rc::new(Cell::new(true));
+    let dom = Dom::mount(First, Instance::default(), &embedding(), blocked);
+    let mut headers = wry::http::HeaderMap::new();
+    headers.insert("x-vmux-navigation", "1".parse().unwrap());
+    headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
+
+    assert!(matches!(dom.admit_event(&headers), EventAdmission::Refused));
+}
+
+#[test]
+fn frame_acknowledgement_identifies_the_revision_that_was_applied() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    dom.navigation_revision.set(7);
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 9,
+        revision: 7,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    let request = frame_poll(&dom, 7, FRAME_APPLIED, 9);
+    let stale = frame_poll(&dom, 7, FRAME_APPLIED, 8);
+
+    assert!(request.accepted_by(&dom));
+    assert_eq!(request.acknowledged, Some(9));
+    assert_eq!(stale.acknowledged, Some(8));
+    assert!(
+        !dom.delivered_frame
+            .borrow()
+            .as_ref()
+            .is_some_and(|frame| { frame.sequence == stale.acknowledged.unwrap() })
+    );
+}
+
+#[test]
+fn frame_failure_count_only_applies_to_the_delivered_frame() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    dom.navigation_revision.set(7);
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 9,
+        revision: 7,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    let failed = frame_poll(&dom, 7, FRAME_FAILED, 9);
+    let stale = frame_poll(&dom, 7, FRAME_FAILED, 8);
+
+    assert!(failed.accepted_by(&dom));
+    assert_eq!(failed.failed, Some(9));
+    assert_eq!(stale.failed, Some(8));
+    assert_eq!(dom.delivered_frame.borrow().as_ref().unwrap().failures, 0);
+}
+
+#[test]
+fn updating_an_instance_requests_ready_for_the_new_navigation() {
+    let updates = Rc::new(RefCell::new(Vec::new()));
+    let embedding = Embedding {
+        outbox: Rc::new(TestOutbox),
+        assets: Rc::new(TestAssets),
+        waker: Rc::new(TestWake),
+        lifecycle: Rc::new(RecordingLifecycle(updates.clone())),
+        navigation_revision: Rc::new(Cell::new(1)),
+        ipc_epoch: Rc::new(Cell::new(1)),
+    };
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding,
+        Rc::new(Cell::new(false)),
+    );
+    let _ = dom.next_batch();
+    updates.borrow_mut().clear();
+
+    dom.update_instance(Instance::default());
+    let _ = dom.next_batch();
+
+    assert_eq!(
+        updates.borrow().as_slice(),
+        [LifecycleUpdate::Navigated(2), LifecycleUpdate::Ready(2)]
+    );
+}
+
+#[derive(Clone, Default)]
+struct SharedLayout {
+    mounts: Rc<Cell<usize>>,
+    expanded: Rc<RefCell<Option<Signal<bool>>>>,
+    observed: Rc<Cell<bool>>,
+}
+
+#[component]
+fn StatefulPage() -> Element {
+    let layout = use_context::<SharedLayout>();
+    let mounted = layout.mounts.clone();
+    use_hook(move || mounted.set(mounted.get() + 1));
+    let expanded = use_signal(|| false);
+    layout.expanded.borrow_mut().replace(expanded);
+    layout.observed.set(expanded());
+    let route = consume_context::<String>();
+    rsx! { aside { "shared layout" } main { "{route}" } span { "{expanded}" } }
+}
+
+#[test]
+fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_acknowledged() {
+    let layout = SharedLayout::default();
+    let initial = layout.clone();
+    let dom = Dom::mount(
+        StatefulPage,
+        Instance::from(move |scope: crate::PageScope<'_>| {
+            scope.provide(initial.clone());
+            scope.provide("first".to_string());
+        }),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let _ = dom.next_batch().unwrap();
+    layout.expanded.borrow_mut().as_mut().unwrap().set(true);
+    dom.page_flushed();
+    let _ = dom.next_batch().unwrap();
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 9,
+        revision: 1,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    let next = layout.clone();
+    dom.update_instance(Instance::from(move |scope: crate::PageScope<'_>| {
+        scope.provide(next.clone());
+        scope.provide("second".to_string());
+    }));
+    dom.ipc_epoch.set(2);
+    dom.interaction_epoch_changed(1);
+    assert!(dom.next_batch().is_none());
+    assert!(matches!(
+        dom.admit_event(&event_headers(
+            HtmlEvent {
+                element: ElementId(1),
+                name: "click".to_string(),
+                bubbles: true,
+                data: EventData::Mouse(SerializedMouseData::default()),
+            },
+            1
+        )),
+        EventAdmission::Refused
+    ));
+    let mut acknowledgement = frame_poll(&dom, 2, FRAME_APPLIED, 9);
+    acknowledgement.capability += 1;
+    assert!(!acknowledgement.acknowledge(&dom));
+    acknowledgement.capability = dom.frame_capability;
+    acknowledgement.acknowledged = Some(8);
+    assert!(!acknowledgement.acknowledge(&dom));
+    acknowledgement.acknowledged = Some(9);
+    assert!(acknowledgement.acknowledge(&dom));
+    let frame = dom.next_frame().unwrap();
+    assert!(
+        frame
+            .requests()
+            .iter()
+            .all(|queued| !matches!(queued.request(), DomRequest::Remount))
+    );
+    assert!(String::from_utf8_lossy(&frame.into_body()).contains("second"));
+    assert_eq!(layout.mounts.get(), 1);
+    assert!(layout.observed.get());
+}
+
+#[test]
+fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    dom.host.listen("state", Box::new(|_| false)).unwrap();
+
+    assert!(dom.deliver("state", &[]));
+    assert!(!dom.listeners.borrow().contains_key("state"));
+    assert!(!dom.deliver("state", &[]));
+}
+
+#[test]
+fn a_pending_document_rebuild_keeps_its_remount_after_navigation_and_input_identity_change() {
+    let dom = Dom::mount(
+        First,
+        Instance::default(),
+        &embedding(),
+        Rc::new(Cell::new(false)),
+    );
+    let _ = dom.next_frame().unwrap();
+    dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
+        sequence: 1,
+        revision: 1,
+        failures: 0,
+        requests: Vec::new(),
+    });
+    dom.restart_rendering();
+    dom.ipc_epoch.set(2);
+    dom.interaction_epoch_changed(1);
+    dom.update_instance(Instance::default());
+    dom.ipc_epoch.set(3);
+    dom.interaction_epoch_changed(2);
+    let body = dom.next_frame().unwrap().into_body();
+    let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
+    let requests: Vec<serde_json::Value> = serde_json::from_slice(&body[4..4 + length]).unwrap();
+    let remounts = requests
+        .iter()
+        .filter(|request| request["kind"] == "remount")
+        .collect::<Vec<_>>();
+    assert_eq!(remounts.len(), 1);
+    assert_eq!(remounts[0]["epoch"], 3);
+    assert_eq!(remounts[0]["revision"], 2);
+    assert!(body.len() > 4 + length);
+    assert!(!dom.remount_pending.get());
+}
+
+#[test]
+fn ready_waits_until_the_current_render_has_registered_its_listeners() {
+    let ready = Rc::new(Cell::new(false));
+    let lifecycle: Rc<dyn LifecycleSink> = Rc::new(ReadyLifecycle(ready.clone()));
+    let ready_requested = Rc::new(Cell::new(false));
+    let blocked = Rc::new(Cell::new(true));
+    let host = SurfaceHost {
+        outbox: Rc::new(TestOutbox),
+        listeners: Rc::new(RefCell::new(HashMap::new())),
+        requests: RequestQueue::default(),
+        reads: PendingReads::new(lifecycle.clone()),
+        selection: Rc::default(),
+        lifecycle,
+        navigation_revision: Rc::new(Cell::new(1)),
+        ipc_epoch: Rc::new(Cell::new(1)),
+        blocked,
+        ready_requested: ready_requested.clone(),
+        deferred_sends: Rc::default(),
+        waker: Rc::new(TestWake),
+    };
+
+    assert!(matches!(
+        host.send("action@1", &[]),
+        Err(EventListenerError::Unsupported)
+    ));
+    host.send(vmux_api::PageReady::id(), &[]).unwrap();
+
+    assert!(!ready.get());
+    assert!(ready_requested.get());
+}

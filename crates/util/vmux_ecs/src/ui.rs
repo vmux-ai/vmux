@@ -1,24 +1,19 @@
 use std::collections::HashMap;
-use std::marker::PhantomData;
-use std::ops::{Deref, DerefMut};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
-use bevy_ecs::prelude::{
-    Bundle, Commands, Component, Entity, EntityEvent, In, IntoScheduleConfigs, Message, Query,
-    ReflectComponent, Resource, SystemSet, With, World,
-};
+use bevy_ecs::prelude::{In, IntoScheduleConfigs, Resource, SystemSet, World};
 use bevy_ecs::system::SystemId;
-use bevy_reflect::Reflect;
-use rkyv::api::high::HighSerializer;
-use rkyv::bytecheck::CheckBytes;
-use rkyv::ser::allocator::ArenaHandle;
-use rkyv::util::AlignedVec;
-use vmux_api::{
-    BinEvent, HostEvent, PageReady, UiEvent, UiEventPermissions, UiEventRegistrar, UiEventSet,
+use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+
+pub use registry::UiIpcEventPlugin;
+pub use surface::{
+    UiEmitEvent, UiEmitReceipt, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcInput,
+    UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
 };
+
+mod registry;
+mod surface;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UiIpcSet {
@@ -30,7 +25,9 @@ pub enum UiIpcSet {
 struct UiReceiveCursor(MessageCursor<UiReceiveRaw>);
 
 #[derive(Resource, Default)]
-struct UiEventDispatchers(HashMap<&'static str, SystemId<In<UiReceiveRaw>, ()>>);
+pub(super) struct UiEventDispatchers(
+    pub(super) HashMap<&'static str, SystemId<In<UiReceiveRaw>, ()>>,
+);
 
 pub struct UiIpcPlugin;
 
@@ -42,264 +39,6 @@ impl Plugin for UiIpcPlugin {
             .add_message::<UiReceiveRaw>()
             .configure_sets(Update, (UiIpcSet::Sync, UiIpcSet::Dispatch).chain())
             .add_systems(Update, dispatch.in_set(UiIpcSet::Dispatch));
-    }
-}
-
-pub struct UiIpcEventPlugin<E>(PhantomData<fn() -> E>);
-
-impl<E> Default for UiIpcEventPlugin<E> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
-    fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
-        let mut registrar = EventAppRegistrar(app);
-        E::register_all(&mut registrar);
-    }
-
-    fn is_unique(&self) -> bool {
-        false
-    }
-}
-
-struct EventAppRegistrar<'a>(&'a mut App);
-
-impl UiEventRegistrar for EventAppRegistrar<'_> {
-    fn register<E>(&mut self)
-    where
-        E: UiEvent + rkyv::Archive + Send + Sync + 'static,
-        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
-    {
-        let existing = self
-            .0
-            .world()
-            .resource::<UiEventDispatchers>()
-            .0
-            .contains_key(E::id());
-        if !existing {
-            let system = self.0.register_system(deliver::<E>);
-            self.0
-                .world_mut()
-                .resource_mut::<UiEventDispatchers>()
-                .0
-                .insert(E::id(), system);
-        }
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-pub struct UiIpcGeneration(pub u64);
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-pub struct UiIpcNavigationRevision(pub u64);
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-pub struct UiIpcEpoch(pub u64);
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-pub struct UiIpcBlocked;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-pub struct UiIpcReady;
-
-#[derive(Bundle)]
-pub struct UiSurface {
-    pub metadata: crate::PageMetadata,
-    pub permissions: UiEventPermissions,
-    pub ready: UiIpcReady,
-    pub generation: UiIpcGeneration,
-    pub navigation_revision: UiIpcNavigationRevision,
-    pub epoch: UiIpcEpoch,
-}
-
-impl UiSurface {
-    pub fn new(
-        url: &'static str,
-        title: impl Into<String>,
-        permissions: &'static [&'static str],
-    ) -> Self {
-        Self {
-            metadata: crate::PageMetadata {
-                title: title.into(),
-                url: url.to_string(),
-                icon: vmux_api::PageIcon::None,
-                bg_color: None,
-            },
-            permissions: UiEventPermissions {
-                url,
-                owns_subtree: false,
-                permissions,
-            },
-            ready: UiIpcReady,
-            generation: UiIpcGeneration(1),
-            navigation_revision: UiIpcNavigationRevision(1),
-            epoch: UiIpcEpoch(1),
-        }
-    }
-
-    pub fn owning_subtree(mut self) -> Self {
-        self.permissions.owns_subtree = true;
-        self
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct UiEmitReceipt(Arc<AtomicBool>);
-
-impl UiEmitReceipt {
-    pub fn delivered(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
-
-    pub fn mark_delivered(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-}
-
-#[derive(Reflect, Debug, Clone, EntityEvent)]
-#[reflect(opaque)]
-pub struct UiEmitEvent {
-    #[event_target]
-    pub target: Entity,
-    pub id: &'static str,
-    pub permission: &'static str,
-    pub payload: Arc<[u8]>,
-    pub generation: u64,
-    pub navigation_revision: u64,
-    pub ipc_epoch: u64,
-    #[reflect(ignore)]
-    pub receipt: UiEmitReceipt,
-}
-
-impl UiEmitEvent {
-    pub fn encode<C, P>(target: Entity, authority: (u64, u64, u64), value: &P) -> Self
-    where
-        C: HostEvent,
-        P: for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
-    {
-        let payload = rkyv::to_bytes::<rkyv::rancor::Error>(value)
-            .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
-            .into_vec();
-        let (generation, navigation_revision, ipc_epoch) = authority;
-        Self {
-            target,
-            id: C::id(),
-            permission: C::PERMISSION,
-            payload: payload.into(),
-            generation,
-            navigation_revision,
-            ipc_epoch,
-            receipt: UiEmitReceipt::default(),
-        }
-    }
-
-    pub const fn matches_authority(
-        &self,
-        generation: u64,
-        navigation_revision: u64,
-        ipc_epoch: u64,
-    ) -> bool {
-        self.generation == generation
-            && self.navigation_revision == navigation_revision
-            && self.ipc_epoch == ipc_epoch
-            && generation != 0
-            && navigation_revision != 0
-            && ipc_epoch != 0
-    }
-}
-
-#[derive(Clone, Copy, Debug, EntityEvent)]
-pub struct UiPageReady {
-    #[event_target]
-    pub page: Entity,
-}
-
-#[derive(Clone, Copy, Debug, EntityEvent)]
-pub struct UiPageActivated {
-    #[event_target]
-    pub page: Entity,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct UiReceiveRaw {
-    pub page: Entity,
-    pub id: String,
-    pub payload: Vec<u8>,
-    pub page_url: String,
-    pub generation: u64,
-    pub navigation_revision: u64,
-    pub ipc_epoch: u64,
-}
-
-impl UiReceiveRaw {
-    pub fn from_event<E>(
-        page: Entity,
-        page_url: impl Into<String>,
-        authority: (u64, u64, u64),
-        value: &E,
-    ) -> Self
-    where
-        E: UiEvent
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
-    {
-        let payload = rkyv::to_bytes::<rkyv::rancor::Error>(value)
-            .unwrap_or_else(|error| panic!("failed to serialize UI event {}: {error:?}", E::id()))
-            .into_vec();
-        let (generation, navigation_revision, ipc_epoch) = authority;
-        Self {
-            page,
-            id: E::id().to_string(),
-            payload,
-            page_url: page_url.into(),
-            generation,
-            navigation_revision,
-            ipc_epoch,
-        }
-    }
-
-    fn matches_authority(&self, generation: u64, revision: u64, epoch: u64) -> bool {
-        generation != 0
-            && revision != 0
-            && epoch != 0
-            && self.generation == generation
-            && self.navigation_revision == revision
-            && self.ipc_epoch == epoch
-    }
-}
-
-#[derive(Debug, EntityEvent)]
-pub struct UiIpcInput<M: Send + Sync + 'static> {
-    #[event_target]
-    pub page: Entity,
-    pub payload: M,
-}
-
-impl<M: Send + Sync + 'static> Deref for UiIpcInput<M> {
-    type Target = M;
-
-    fn deref(&self) -> &Self::Target {
-        &self.payload
-    }
-}
-
-impl<M: Send + Sync + 'static> DerefMut for UiIpcInput<M> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.payload
     }
 }
 
@@ -349,42 +88,10 @@ fn dispatch(world: &mut World) {
     }
 }
 
-fn deliver<E>(
-    In(event): In<UiReceiveRaw>,
-    blocked: Query<(), With<UiIpcBlocked>>,
-    authority: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
-    permissions: Query<&UiEventPermissions>,
-    mut commands: Commands,
-) where
-    E: UiEvent + rkyv::Archive + Send + Sync + 'static,
-    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
-{
-    if event.id != PageReady::id() && blocked.contains(event.page) {
-        return;
-    }
-    let Ok((generation, revision, epoch)) = authority.get(event.page) else {
-        return;
-    };
-    if !event.matches_authority(generation.0, revision.0, epoch.0) {
-        return;
-    }
-    if !UiEventPermissions::allows_page(permissions.iter(), &event.page_url, E::PERMISSION) {
-        return;
-    }
-    let Ok(payload) = rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload) else {
-        return;
-    };
-    commands.trigger(UiIpcInput {
-        page: event.page,
-        payload,
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::prelude::{On, ResMut, Resource};
+    use bevy_ecs::prelude::{Commands, Entity, On, ResMut, Resource};
 
     #[vmux_api::host_event]
     struct HostSample {

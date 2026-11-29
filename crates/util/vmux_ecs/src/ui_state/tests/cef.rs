@@ -1,0 +1,266 @@
+pub use bevy_app::Update;
+pub use bevy_cef::prelude::{
+    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision,
+    BinIpcSurfaceGeneration, Browsers, UiInput,
+};
+pub use bevy_ecs::prelude::Res;
+
+pub use crate::event::{
+    FileDirtyEvent, FileDocumentKind, FileMetaEvent, FileThemeEvent, FileUiState, FileUiStatePatch,
+    FileViewportPatch,
+};
+
+pub use super::super::*;
+pub use vmux_api::git::FileGitState;
+pub use vmux_api::{BinEvent, UiEventPermissions};
+
+mod cache;
+mod delivery;
+
+type FileFrame = UiStateFrame<FileUiState, <FileUiState as UiStateContract>::Update>;
+
+struct ReadyPage;
+
+impl ReadyPage {
+    fn identify(app: &mut App, entity: Entity, url: &'static str) {
+        app.world_mut().entity_mut(entity).insert((
+            BinIpcSurfaceGeneration(1),
+            BinIpcNavigationRevision(1),
+            BinIpcEpoch(1),
+        ));
+        if app.world().get::<crate::PageMetadata>(entity).is_none() {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(crate::PageMetadata {
+                    url: url.to_string(),
+                    ..Default::default()
+                });
+        }
+    }
+
+    fn allow<S: UiStateContract>(app: &mut App, url: &'static str) {
+        app.world_mut().spawn(UiEventPermissions {
+            url,
+            owns_subtree: false,
+            permissions: &[S::PERMISSION],
+        });
+    }
+
+    fn authorize<S: UiStateContract>(app: &mut App, entity: Entity, url: &'static str) {
+        Self::identify(app, entity, url);
+        Self::allow::<S>(app, url);
+    }
+}
+
+#[derive(Resource, Default)]
+struct Emitted {
+    frames: Vec<FileFrame>,
+    state: FileUiState,
+}
+
+#[derive(Resource)]
+struct Targets {
+    file: Entity,
+    direct: Entity,
+}
+
+#[derive(Resource, Default)]
+struct Delivered {
+    writes: Vec<Entity>,
+}
+
+#[vmux_api::ui_state(Default, Eq)]
+struct SnapshotState {
+    value: u32,
+}
+
+#[derive(Resource, Default)]
+struct SnapshotEmitted {
+    frames: Vec<UiStateFrame<SnapshotState, SnapshotState>>,
+    state: SnapshotState,
+}
+
+#[vmux_api::ui_state_patch(Default)]
+struct PatchStatePatch {
+    first: Option<u32>,
+    second: Option<String>,
+}
+
+#[vmux_api::ui_state(Default, Eq, patch = PatchStatePatch)]
+struct PatchState {
+    first: u32,
+    second: String,
+}
+
+impl vmux_api::UiStateProjection<PatchStatePatch> for PatchState {
+    fn apply(&mut self, patch: PatchStatePatch) {
+        if let Some(first) = patch.first {
+            self.first = first;
+        }
+        if let Some(second) = patch.second {
+            self.second = second;
+        }
+    }
+}
+
+#[vmux_api::ui_state_patch(Default)]
+struct TransientStatePatch {
+    value: Option<u32>,
+    reveal: Option<String>,
+}
+
+#[vmux_api::ui_state(Default, Eq, patch = TransientStatePatch)]
+struct TransientState {
+    value: u32,
+    reveal: Option<String>,
+}
+
+impl vmux_api::UiStateProjection<TransientStatePatch> for TransientState {
+    fn apply(&mut self, patch: TransientStatePatch) {
+        if let Some(value) = patch.value {
+            self.value = value;
+        }
+        if let Some(reveal) = patch.reveal {
+            self.reveal = Some(reveal);
+        }
+    }
+
+    fn retain(&mut self) {
+        self.reveal = None;
+    }
+}
+
+#[derive(Resource, Default)]
+struct TransientDelivery {
+    accept: bool,
+    frames: Vec<UiStateFrame<TransientState, TransientStatePatch>>,
+}
+
+#[derive(Resource, Default)]
+struct PatchEmitted(Vec<PatchState>);
+
+#[derive(Resource, Default)]
+struct RejectedEmitted(usize);
+
+#[derive(Resource)]
+struct PatchTarget(Entity);
+
+#[derive(Resource)]
+struct RestoreTarget(Entity);
+
+fn record_file_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Emitted>) {
+    if trigger.event().id() != FileUiState::id() {
+        return;
+    }
+    trigger.event().mark_delivered();
+    let frame =
+        rkyv::from_bytes::<FileFrame, rkyv::rancor::Error>(trigger.event().payload()).unwrap();
+    match &frame {
+        UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
+        UiStateFrame::Updates(updates) => {
+            emitted.state = FileUiState::from_updates(
+                Some(std::mem::take(&mut emitted.state)),
+                updates.clone(),
+            );
+        }
+    }
+    emitted.frames.push(frame);
+}
+
+fn record_write(trigger: On<UiStateWrite<FileUiState>>, mut delivered: ResMut<Delivered>) {
+    delivered.writes.push(trigger.event().webview());
+}
+
+fn record_snapshot(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<SnapshotEmitted>) {
+    if trigger.event().id() != SnapshotState::id() {
+        return;
+    }
+    trigger.event().mark_delivered();
+    let frame =
+        rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, rkyv::rancor::Error>(
+            trigger.event().payload(),
+        )
+        .unwrap();
+    match &frame {
+        UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
+        UiStateFrame::Updates(updates) => {
+            emitted.state = SnapshotState::from_updates(
+                Some(std::mem::take(&mut emitted.state)),
+                updates.clone(),
+            );
+        }
+    }
+    emitted.frames.push(frame);
+}
+
+fn record_patch_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
+    if trigger.event().id() != PatchState::id() {
+        return;
+    }
+    trigger.event().mark_delivered();
+    let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, rkyv::rancor::Error>(
+        trigger.event().payload(),
+    )
+    .unwrap();
+    let previous = emitted.0.pop();
+    let state = match frame {
+        UiStateFrame::Snapshot(state) => state,
+        UiStateFrame::Updates(updates) => PatchState::from_updates(previous, updates),
+    };
+    emitted.0.push(state);
+}
+
+fn reject_snapshot(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<RejectedEmitted>) {
+    if trigger.event().id() == SnapshotState::id() {
+        emitted.0 += 1;
+    }
+}
+
+fn record_transient(trigger: On<BinHostEmitEvent>, mut delivery: ResMut<TransientDelivery>) {
+    if trigger.event().id() != TransientState::id() {
+        return;
+    }
+    let frame = rkyv::from_bytes::<
+        UiStateFrame<TransientState, TransientStatePatch>,
+        rkyv::rancor::Error,
+    >(trigger.event().payload())
+    .unwrap();
+    if delivery.accept {
+        trigger.event().mark_delivered();
+    }
+    delivery.frames.push(frame);
+}
+
+fn push_patch_state(target: Res<PatchTarget>, mut writer: UiStateWriter<PatchState>) {
+    writer.push(target.0, 7u32);
+    writer.push(target.0, String::from("ready"));
+}
+
+fn restore_patch_state(target: Res<RestoreTarget>, mut writer: UiStateWriter<PatchState>) {
+    writer.restore(
+        target.0,
+        Some(&crate::PageMetadata {
+            url: "vmux://previous/".into(),
+            ..Default::default()
+        }),
+        Some(PatchState {
+            first: 7,
+            second: "ready".into(),
+        }),
+    );
+}
+
+fn deliver(
+    targets: Res<Targets>,
+    pages: Query<(), With<UiState<FileUiState>>>,
+    mut commands: Commands,
+) {
+    for target in [targets.file, targets.direct] {
+        if pages.contains(target) {
+            commands.trigger(UiStateWrite::<FileUiState>::from_event(
+                target,
+                &FileGitState::default(),
+            ));
+        }
+    }
+}

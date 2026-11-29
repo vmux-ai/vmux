@@ -1,0 +1,604 @@
+use vmux_time::DeadlineScheduler;
+
+use super::*;
+
+#[test]
+fn retained_operation_survives_expiry_until_its_work_is_released() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let entity = app
+        .world_mut()
+        .spawn((Operation::bundle("test.write").unwrap(), OperationRetained))
+        .id();
+    let child = app.world_mut().spawn(ChildOf(entity)).id();
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(OperationState::Canceled);
+    app.update();
+    let deadline = Instant::now() - Duration::from_secs(1);
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(OperationExpiresAt(deadline));
+    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(deadline);
+    app.update();
+    assert!(app.world().get_entity(entity).is_ok());
+    assert!(app.world().get_entity(child).is_ok());
+    app.world_mut()
+        .entity_mut(entity)
+        .remove::<OperationRetained>();
+    app.update();
+    assert!(app.world().get_entity(entity).is_err());
+    assert!(app.world().get_entity(child).is_err());
+}
+
+#[test]
+fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellation() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let failed = app
+        .world_mut()
+        .spawn(Operation::bundle("test.write").unwrap())
+        .id();
+    let canceled = app
+        .world_mut()
+        .spawn(Operation::bundle("test.cancel").unwrap())
+        .id();
+    app.world_mut()
+        .entity_mut(canceled)
+        .insert(OperationState::Canceled);
+    app.world_mut().trigger(OperationCompleted {
+        entity: failed,
+        result: Err("disk full".into()),
+    });
+    app.world_mut().trigger(OperationCompleted {
+        entity: canceled,
+        result: Ok(()),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(failed),
+        Some(&OperationState::Failed)
+    );
+    assert_eq!(
+        app.world().get::<OperationError>(failed).unwrap().message(),
+        "disk full"
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(canceled),
+        Some(&OperationState::Canceled)
+    );
+    assert!(app.world().get::<OperationExpiresAt>(failed).is_some());
+}
+
+#[test]
+fn cleanup_retains_live_work_and_releases_expired_results() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let target = app.world_mut().spawn_empty().id();
+    let completed = app
+        .world_mut()
+        .spawn((
+            Operation,
+            OperationState::Succeeded,
+            OperationTarget::new(target),
+        ))
+        .id();
+    let running = app
+        .world_mut()
+        .spawn((Operation, OperationState::Running))
+        .id();
+    app.update();
+    assert!(app.world().get_entity(completed).is_ok());
+
+    let past = Instant::now() - Duration::from_secs(1);
+    app.world_mut()
+        .entity_mut(completed)
+        .insert(OperationExpiresAt(past));
+    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(past);
+    app.update();
+
+    assert!(app.world().get_entity(completed).is_err());
+    assert!(app.world().get_entity(running).is_ok());
+    assert!(
+        app.world()
+            .get::<TargetedOperations>(target)
+            .is_none_or(|operations| operations.is_empty())
+    );
+}
+
+#[test]
+fn resumed_work_cannot_be_removed_by_its_previous_expiry() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let operation = app
+        .world_mut()
+        .spawn((Operation, OperationState::Failed))
+        .id();
+    app.update();
+    let past = Instant::now() - Duration::from_secs(1);
+    app.world_mut()
+        .entity_mut(operation)
+        .insert((OperationState::Running, OperationExpiresAt(past)));
+    app.world_mut().resource_mut::<OperationExpiry>().0 = Some(past);
+    app.update();
+    assert!(app.world().get_entity(operation).is_ok());
+    assert!(app.world().get::<OperationExpiresAt>(operation).is_none());
+}
+
+#[test]
+fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_independently() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let target_a = app.world_mut().spawn_empty().id();
+    let target_b = app.world_mut().spawn_empty().id();
+    let a1 = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("work").unwrap(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SerializePerTarget,
+        ))
+        .id();
+    let a2 = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("work").unwrap(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SerializePerTarget,
+        ))
+        .id();
+    let a3 = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("work").unwrap(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SerializePerTarget,
+        ))
+        .id();
+    let b1 = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("work").unwrap(),
+            OperationTarget::new(target_b),
+            OperationPolicy::SerializePerTarget,
+        ))
+        .id();
+
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(a1),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(a1).is_some());
+    assert_eq!(
+        app.world().get::<OperationState>(a2),
+        Some(&OperationState::Pending)
+    );
+    assert!(app.world().get::<OperationAdmitted>(a2).is_none());
+    assert_eq!(
+        app.world().get::<OperationState>(a3),
+        Some(&OperationState::Pending)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(b1),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(b1).is_some());
+
+    app.world_mut().despawn(a1);
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(a2),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(a2).is_some());
+    assert_eq!(
+        app.world().get::<OperationState>(a3),
+        Some(&OperationState::Pending)
+    );
+
+    app.world_mut().trigger(OperationCompleted {
+        entity: a2,
+        result: Ok(()),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(a2),
+        Some(&OperationState::Succeeded)
+    );
+    assert!(app.world().get::<OperationAdmitted>(a2).is_none());
+    assert_eq!(
+        app.world().get::<OperationState>(a3),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(a3).is_some());
+}
+
+#[test]
+fn supersede_previous_cancels_older_same_target_and_kind_only() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let target_a = app.world_mut().spawn_empty().id();
+    let target_b = app.world_mut().spawn_empty().id();
+    let running = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap().running(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+    let other_kind = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("fetch").unwrap().running(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+    let other_target = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap().running(),
+            OperationTarget::new(target_b),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+
+    let replacement = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap(),
+            OperationTarget::new(target_a),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+
+    assert_eq!(
+        app.world().get::<OperationState>(running),
+        Some(&OperationState::Canceled)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(replacement),
+        Some(&OperationState::Pending)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(other_kind),
+        Some(&OperationState::Running)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(other_target),
+        Some(&OperationState::Running)
+    );
+
+    let late_target = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap(),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(late_target)
+        .insert(OperationTarget::new(target_a));
+    assert_eq!(
+        app.world().get::<OperationState>(replacement),
+        Some(&OperationState::Canceled)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(late_target),
+        Some(&OperationState::Pending)
+    );
+}
+
+#[test]
+fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
+    let clock = Clock::fake(1_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .add_plugins(OperationPlugin);
+
+    let timed_out = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("slow").unwrap().running(),
+            OperationTimeout::from_secs(5),
+        ))
+        .id();
+    let finished_early = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("fast").unwrap().running(),
+            OperationTimeout::from_secs(5),
+        ))
+        .id();
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        2
+    );
+
+    clock.advance(Duration::from_secs(2));
+    app.world_mut().trigger(OperationCompleted {
+        entity: finished_early,
+        result: Ok(()),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(finished_early),
+        Some(&OperationState::Succeeded)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(timed_out),
+        Some(&OperationState::Running)
+    );
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        1
+    );
+
+    clock.advance(Duration::from_secs(3));
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(timed_out),
+        Some(&OperationState::Failed)
+    );
+    assert_eq!(
+        app.world()
+            .get::<OperationError>(timed_out)
+            .unwrap()
+            .message(),
+        "Operation timed out"
+    );
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        0
+    );
+}
+
+#[test]
+fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
+    let clock = Clock::fake(2_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .add_plugins(OperationPlugin);
+
+    let target = app.world_mut().spawn_empty().id();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("upload").unwrap(),
+            OperationTarget::new(target),
+            OperationPolicy::SerializePerTarget,
+            OperationTimeout::from_secs(10),
+            OperationRetry::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                .with_max_attempts(2),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(operation).is_some());
+
+    app.world_mut()
+        .trigger(OperationRetryRequested::new(operation, "temporary 503"));
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Pending)
+    );
+    assert!(app.world().get::<OperationAdmitted>(operation).is_none());
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_some()
+    );
+    assert_eq!(
+        app.world()
+            .get::<OperationRetry>(operation)
+            .unwrap()
+            .attempts(),
+        1
+    );
+
+    clock.advance(Duration::from_millis(999));
+    app.update();
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_some()
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Pending)
+    );
+
+    clock.advance(Duration::from_millis(1));
+    app.update();
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_none()
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Running)
+    );
+    assert!(app.world().get::<OperationAdmitted>(operation).is_some());
+    assert!(app.world().get::<OperationError>(operation).is_none());
+
+    app.world_mut()
+        .trigger(OperationRetryRequested::new(operation, "still 503"));
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<OperationRetry>(operation)
+            .unwrap()
+            .attempts(),
+        2
+    );
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_some()
+    );
+
+    clock.advance(Duration::from_secs(1));
+    app.update();
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_some()
+    );
+
+    clock.advance(Duration::from_secs(1));
+    app.update();
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_none()
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Running)
+    );
+
+    app.world_mut()
+        .trigger(OperationRetryRequested::new(operation, "final 503"));
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Failed)
+    );
+    assert_eq!(
+        app.world()
+            .get::<OperationError>(operation)
+            .unwrap()
+            .message(),
+        "final 503"
+    );
+    assert!(
+        app.world()
+            .get::<OperationRetryWaiting>(operation)
+            .is_none()
+    );
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        0
+    );
+}
+
+#[test]
+fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations() {
+    let clock = Clock::fake(3_000);
+    let mut app = App::new();
+    app.insert_resource(clock).add_plugins(OperationPlugin);
+
+    let target = app.world_mut().spawn_empty().id();
+    let managed = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("managed").unwrap(),
+            OperationTarget::new(target),
+            OperationPolicy::SerializePerTarget,
+            OperationTimeout::from_secs(10),
+        ))
+        .id();
+    let unmanaged = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("cleanup").unwrap().running(),
+            OperationTarget::new(target),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(managed),
+        Some(&OperationState::Running)
+    );
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        1
+    );
+
+    app.world_mut().despawn(target);
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(managed),
+        Some(&OperationState::Canceled)
+    );
+    assert!(app.world().get::<OperationAdmitted>(managed).is_none());
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        0
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(unmanaged),
+        Some(&OperationState::Running)
+    );
+}
+
+#[test]
+fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newer_unmanaged() {
+    let clock = Clock::fake(4_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .add_plugins(OperationPlugin);
+
+    let target = app.world_mut().spawn_empty().id();
+    let older = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap().running(),
+            OperationTarget::new(target),
+            OperationPolicy::SupersedePrevious,
+        ))
+        .id();
+    let newer_unmanaged = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("sync").unwrap().running(),
+            OperationTarget::new(target),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(older),
+        Some(&OperationState::Running)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(newer_unmanaged),
+        Some(&OperationState::Running)
+    );
+
+    let retried = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("push").unwrap().running(),
+            OperationRetry::exponential(Duration::from_secs(2), Duration::from_secs(8))
+                .with_max_attempts(3),
+        ))
+        .id();
+    app.world_mut()
+        .trigger(OperationRetryRequested::new(retried, "temporary"));
+    app.update();
+    assert!(app.world().get::<OperationRetryWaiting>(retried).is_some());
+
+    app.world_mut()
+        .entity_mut(retried)
+        .insert(OperationState::Canceled);
+    app.update();
+    assert!(app.world().get::<OperationRetryWaiting>(retried).is_none());
+    assert_eq!(
+        app.world().resource::<DeadlineScheduler>().pending_count(),
+        0
+    );
+
+    clock.advance(Duration::from_secs(5));
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(retried),
+        Some(&OperationState::Canceled)
+    );
+}

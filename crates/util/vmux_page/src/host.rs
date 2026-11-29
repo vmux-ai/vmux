@@ -1,38 +1,28 @@
-use std::collections::HashSet;
-
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
 #[cfg(all(feature = "native", target_os = "macos"))]
 use bevy_ecs::prelude::NonSendMut;
 use bevy_ecs::prelude::{
-    Add, Changed, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs,
-    MessageWriter, On, Query, Remove, Res, ResMut, Resource, SystemSet, With, Without,
+    Changed, ChildOf, Commands, Entity, Has, IntoScheduleConfigs, MessageWriter, Query, Res,
+    ResMut, With, Without,
 };
-use bevy_ecs::system::SystemParam;
-use bevy_window::{PrimaryWindow, Window};
 use vmux_api::UiEventPermissions;
 #[cfg(all(feature = "native", target_os = "macos"))]
 use vmux_ecs::UiPageReady;
 use vmux_ecs::{
-    FilePath, PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiStateFlushSet,
+    FilePath, PageMetadata, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiStateFlushSet,
 };
 use vmux_flex::{ComputedNode, FlexPlugin, LayoutSystems, WindowViewportPlugin};
 
-use crate::Page;
+use components::{BackendMode, RegisteredPermissions, TargetWindows};
+pub use components::{
+    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostSet,
+    PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+};
+use interaction::PageHostInteractionPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PageHostSet {
-    Drain,
-    Manage,
-    Present,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PageHostMode {
-    #[default]
-    Auto,
-    Headless,
-}
+mod components;
+mod interaction;
 
 #[derive(Default)]
 pub struct PageHostPlugin {
@@ -62,6 +52,7 @@ impl Plugin for PageHostPlugin {
             self.mode == PageHostMode::Auto && cfg!(all(feature = "native", target_os = "macos"));
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
+            .add_plugins(PageHostInteractionPlugin)
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
             .configure_sets(
@@ -82,144 +73,10 @@ impl Plugin for PageHostPlugin {
                 (sync_bounds, sync_appearance, render)
                     .chain()
                     .in_set(PageHostSet::Present),
-            )
-            .add_observer(deliver)
-            .add_observer(evaluate_script)
-            .add_observer(focus)
-            .add_observer(block_interaction)
-            .add_observer(restore_interaction);
+            );
         #[cfg(all(feature = "native", target_os = "macos"))]
         app.init_non_send::<crate::driver::NativeRenderer>();
     }
-}
-
-#[derive(Resource, Clone, Copy)]
-struct BackendMode(bool);
-
-#[derive(Resource, Default)]
-struct RegisteredPermissions(HashSet<usize>);
-
-#[derive(Component, Clone, Copy)]
-#[require(
-    UiIpcGeneration,
-    UiIpcNavigationRevision,
-    UiIpcEpoch,
-    PageLifecycle,
-    PageAppearance,
-    PageBounds
-)]
-pub struct HostedPage {
-    page: &'static Page,
-}
-
-impl HostedPage {
-    pub const fn new(page: &'static Page) -> Self {
-        Self { page }
-    }
-
-    pub const fn page(&self) -> &'static Page {
-        self.page
-    }
-}
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PageStylesheet(pub String);
-
-#[derive(SystemParam)]
-struct TargetWindows<'w, 's> {
-    windows: Query<'w, 's, &'static Window>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    primary: Query<'w, 's, Entity, With<PrimaryWindow>>,
-}
-
-impl TargetWindows<'_, '_> {
-    fn target(&self, child_of: Option<&ChildOf>, is_root: bool) -> Option<Entity> {
-        let mut current = child_of.map(ChildOf::parent);
-        while let Some(candidate) = current {
-            if self.windows.contains(candidate) {
-                return Some(candidate);
-            }
-            current = self.parents.get(candidate).ok().map(ChildOf::parent);
-        }
-        if is_root {
-            return self.primary.iter().next();
-        }
-        None
-    }
-
-    fn get(&self, entity: Entity) -> Option<&Window> {
-        self.windows.get(entity).ok()
-    }
-
-    #[cfg(all(feature = "native", target_os = "macos"))]
-    fn contains(&self, entity: Entity) -> bool {
-        self.windows.contains(entity)
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PageRoot;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct PageBounds {
-    pub left: f32,
-    pub top: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-impl PageBounds {
-    fn from_window(window: &Window) -> Self {
-        Self {
-            left: 0.0,
-            top: 0.0,
-            width: window.resolution.width().max(1.0),
-            height: window.resolution.height().max(1.0),
-        }
-    }
-
-    fn from_computed(node: &ComputedNode) -> Self {
-        let logical = node.to_logical();
-        Self {
-            left: logical.min().x,
-            top: logical.min().y,
-            width: logical.size.x.max(1.0),
-            height: logical.size.y.max(1.0),
-        }
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PageAppearance {
-    Light,
-    #[default]
-    Dark,
-    System,
-}
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PageLifecycle {
-    pub mounted: bool,
-    pub mount_generation: u64,
-    pub navigation_revision: u64,
-    pub frames_applied: u64,
-    pub ui_events: u64,
-    pub host_events: u64,
-    pub renders: u64,
-    pub scripts_evaluated: u64,
-}
-
-#[derive(EntityEvent, Clone, Debug)]
-pub struct PageScriptRequest {
-    #[event_target]
-    pub page: Entity,
-    pub script: String,
-}
-
-#[derive(EntityEvent, Clone, Copy, Debug)]
-pub struct PageFocusRequest {
-    #[event_target]
-    pub page: Entity,
 }
 
 fn ensure_metadata(
@@ -548,163 +405,16 @@ fn drain_events(
 ) {
 }
 
-type DeliverablePagesQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static UiIpcGeneration,
-        &'static UiIpcNavigationRevision,
-        &'static UiIpcEpoch,
-        &'static PageMetadata,
-        &'static mut PageLifecycle,
-    ),
-    (With<HostedPage>, With<UiIpcReady>),
->;
-
-fn deliver(
-    trigger: On<UiEmitEvent>,
-    mut pages: DeliverablePagesQuery,
-    blocked: Query<(), With<UiIpcBlocked>>,
-    permissions: Query<&UiEventPermissions>,
-    mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
-) {
-    let event = trigger.event();
-    let entity = event.target;
-    if blocked.contains(entity) {
-        return;
-    }
-    let Ok((generation, revision, epoch, metadata, mut lifecycle)) = pages.get_mut(entity) else {
-        return;
-    };
-    if !event.matches_authority(generation.0, revision.0, epoch.0) {
-        return;
-    }
-    if !UiEventPermissions::allows_page(permissions.iter(), &metadata.url, event.permission) {
-        return;
-    }
-    let delivered = {
-        #[cfg(all(feature = "native", target_os = "macos"))]
-        if mode.0 {
-            renderer.deliver(entity, event.id, &event.payload)
-        } else {
-            true
-        }
-        #[cfg(not(all(feature = "native", target_os = "macos")))]
-        {
-            let _ = &mode;
-            true
-        }
-    };
-    if delivered {
-        lifecycle.host_events = lifecycle.host_events.saturating_add(1);
-        event.receipt.mark_delivered();
-    }
-}
-
-fn evaluate_script(
-    trigger: On<PageScriptRequest>,
-    mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
-) {
-    let request = trigger.event();
-    let Ok(mut lifecycle) = lifecycles.get_mut(request.page) else {
-        return;
-    };
-    let evaluated = {
-        #[cfg(all(feature = "native", target_os = "macos"))]
-        if mode.0 {
-            renderer.evaluate_script(request.page, &request.script)
-        } else {
-            true
-        }
-        #[cfg(not(all(feature = "native", target_os = "macos")))]
-        {
-            let _ = &mode;
-            true
-        }
-    };
-    if evaluated {
-        lifecycle.scripts_evaluated = lifecycle.scripts_evaluated.saturating_add(1);
-    }
-}
-
-fn focus(
-    trigger: On<PageFocusRequest>,
-    pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
-    mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
-) {
-    let entity = trigger.event().page;
-    if !pages.contains(entity) {
-        return;
-    }
-    #[cfg(all(feature = "native", target_os = "macos"))]
-    if mode.0 {
-        renderer.focus(entity);
-    }
-    let _ = (entity, &mode);
-}
-
-fn block_interaction(
-    trigger: On<Add, UiIpcBlocked>,
-    mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut epoch) = epochs.get_mut(entity) else {
-        return;
-    };
-    #[cfg(all(feature = "native", target_os = "macos"))]
-    if mode.0 {
-        if let Some(next) = renderer.set_interactive(entity, false) {
-            epoch.0 = next;
-        }
-        return;
-    }
-    let _ = &mode;
-    epoch.0 = epoch.0.wrapping_add(1).max(1);
-}
-
-fn restore_interaction(
-    trigger: On<Remove, UiIpcBlocked>,
-    mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut epoch) = epochs.get_mut(entity) else {
-        return;
-    };
-    #[cfg(all(feature = "native", target_os = "macos"))]
-    if mode.0 {
-        if let Some(next) = renderer.set_interactive(entity, true) {
-            epoch.0 = next;
-        }
-        return;
-    }
-    let _ = &mode;
-    epoch.0 = epoch.0.wrapping_add(1).max(1);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::prelude::{On, Resource};
+    use bevy_window::{PrimaryWindow, Window};
     use dioxus::prelude::*;
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ecs::{UiStatePlugin, UiStateWrite};
+    use vmux_ecs::{UiEmitEvent, UiStatePlugin, UiStateWrite};
+
+    use crate::Page;
 
     #[vmux_api::ui_state(Default, Eq)]
     struct CounterUiState {
