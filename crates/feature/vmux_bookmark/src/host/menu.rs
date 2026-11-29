@@ -16,7 +16,7 @@ impl Plugin for BookmarkPlugin {
             .add_agent_message::<UnpinRequest>()
             .add_plugins((
                 crate::store::BookmarkStorePlugin,
-                crate::tool::BookmarkToolPlugin,
+                super::tool::BookmarkToolPlugin,
             ));
 
         #[cfg(target_os = "macos")]

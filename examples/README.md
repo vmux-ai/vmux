@@ -57,6 +57,7 @@ Each feature example boots its own interactive CEF-free desktop app with `Defaul
 | Vault Studio | [`features/vault.rs`](features/vault.rs) | `DefaultPlugins` + `vmux_vault::storage`: interactive encrypted vault status, managed-path inspection, and recovery-key generation (zero CEF). | `cargo run -p vmux_examples --features feature-vault --example feature_vault` |
 | Command Registry | [`features/command.rs`](features/command.rs) | `DefaultPlugins` + `CommandRuntimePlugin` + `Keymap`: interactive command filtering, context-scoped shortcut resolution, and `CommandDispatch` log (zero CEF). | `cargo run -p vmux_examples --features feature-command --example feature_command` |
 | Settings Studio | [`features/setting.rs`](features/setting.rs) | `DefaultPlugins` + `SettingsRuntimePlugin`: interactive `AppSettings::apply_update`, debounced `settings.ron` persistence, and live RON diff preview (zero CEF). | `cargo run -p vmux_examples --features feature-setting --example feature_setting` |
+| Bookmarks Manager | [`features/bookmark.rs`](features/bookmark.rs) | `DefaultPlugins` + `BookmarkStorePlugin` + `UiPlugin`: interactive bookmarks, pin/unpin toggling, and auto-saved `bookmarks.ron` persistence (zero CEF). | `cargo run -p vmux_examples --features feature-bookmark --example feature_bookmark` |
 
 ---
 

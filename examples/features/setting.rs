@@ -44,10 +44,10 @@ impl Plugin for SettingsDemoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             SettingsRuntimePlugin,
-            UiStatePlugin::<SettingsDemoUiState>::default(),
-            UiIpcEventPlugin::<SetColorSchemeEvent>::default(),
-            UiIpcEventPlugin::<SetSearchEngineEvent>::default(),
-            UiIpcEventPlugin::<AdjustRadiusEvent>::default(),
+            UiPlugin::<
+                SettingsDemoUiState,
+                (SetColorSchemeEvent, SetSearchEngineEvent, AdjustRadiusEvent),
+            >::default(),
         ))
         .add_systems(PreStartup, seed_temp_profile)
         .add_observer(on_set_color_scheme)

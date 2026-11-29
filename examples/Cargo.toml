@@ -80,6 +80,11 @@ feature-setting = [
     "dep:serde_json",
     "vmux_app/setting-core",
 ]
+feature-bookmark = [
+    "window",
+    "dep:uuid",
+    "vmux_app/bookmark-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -256,3 +261,8 @@ required-features = ["feature-command"]
 name = "feature_setting"
 path = "features/setting.rs"
 required-features = ["feature-setting"]
+
+[[example]]
+name = "feature_bookmark"
+path = "features/bookmark.rs"
+required-features = ["feature-bookmark"]

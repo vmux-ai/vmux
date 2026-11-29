@@ -97,7 +97,8 @@ daemon = [
 tool = ["layout-runtime", "dep:vmux_tool"]
 capture = ["tool", "dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
-bookmark = ["layout-runtime", "dep:vmux_bookmark"]
+bookmark-core = ["ecs", "dep:vmux_bookmark"]
+bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
 ecs = ["dep:vmux_ecs", "vmux_feature/ecs"]
 release-flags = ["ecs", "jobs", "dep:bevy_ecs", "vmux_feature/http", "dep:vmux_profile", "dep:uuid", "dep:vmux_api"]
 feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:bevy_ecs", "dep:tracing", "vmux_feature/manifest", "vmux_feature/page"]
@@ -169,7 +170,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true, optional = true }
 vmux_account = { path = "../../feature/vmux_account", optional = true }
 vmux_acp = { path = "../../feature/vmux_acp", default-features = false, optional = true }
-vmux_bookmark = { path = "../../feature/vmux_bookmark", optional = true }
+vmux_bookmark = { path = "../../feature/vmux_bookmark", default-features = false, optional = true }
 vmux_browser = { path = "../vmux_browser", optional = true }
 vmux_command = { path = "../../feature/vmux_command", default-features = false, optional = true }
 vmux_ecs = { path = "../vmux_ecs", optional = true }

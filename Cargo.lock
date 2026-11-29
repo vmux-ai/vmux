@@ -10384,12 +10384,17 @@ name = "vmux_bookmark"
 version = "0.0.35"
 dependencies = [
  "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_ecs",
+ "bevy_reflect",
  "moonshine-save",
  "raw-window-handle 0.6.2",
  "rkyv",
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_ecs",
