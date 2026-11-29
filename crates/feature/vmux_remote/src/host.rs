@@ -400,6 +400,12 @@ fn observe(
             });
         }
         state.phase = observed.phase;
+        if observed.phase == RemotePhase::Unentitled {
+            state.error.clear();
+            commands
+                .entity(entity)
+                .remove::<(RemotePairingRegistration, RemotePairingInfo)>();
+        }
     }
 }
 
@@ -435,8 +441,7 @@ fn reconcile(
         state.operation_generation = state.operation_generation.wrapping_add(1);
         commands
             .entity(entity)
-            .remove::<RemotePairingInfo>()
-            .remove::<RemotePairingRegistration>();
+            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         if !available {
             if !account.signed_in() && state.enabled {
                 state.enabled = false;
@@ -501,7 +506,9 @@ fn request(
         state.error = "Sign in to your Vmux account to enable Live".into();
         return;
     }
-    if enabled == state.enabled && state.phase != RemotePhase::Error {
+    if enabled == state.enabled
+        && !matches!(state.phase, RemotePhase::Error | RemotePhase::Unentitled)
+    {
         return;
     }
     state.enabled = enabled;
@@ -609,8 +616,7 @@ fn disable(
         }
         commands
             .entity(request.target)
-            .remove::<RemotePairingInfo>()
-            .remove::<RemotePairingRegistration>();
+            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         visibility.0 = None;
         if let Err(error) = remove_if_exists(&RemotePaths::current().state()) {
             if !ServiceObservation::known(service) {
@@ -658,8 +664,7 @@ fn poll_enable(
             Err(error) => {
                 commands
                     .entity(operation.target)
-                    .remove::<RemotePairingInfo>()
-                    .remove::<RemotePairingRegistration>();
+                    .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
                 if !ServiceObservation::known(service) {
                     state.phase = RemotePhase::Error;
                 }
@@ -819,16 +824,15 @@ fn project(
     let signed_in = account.signed_in();
     let available = flag_enabled && signed_in;
     for (entity, state, pairing, visibility, previous) in &states {
+        let (pairing_url, pairing_deep_link) = pairing
+            .map(|p| (p.pairing_url.clone(), p.pairing_deep_link.clone()))
+            .unwrap_or_default();
         let payload = UiRemote {
             available,
             requested: state.enabled,
             phase: state.phase,
-            pairing_url: pairing
-                .map(|pairing| pairing.pairing_url.clone())
-                .unwrap_or_default(),
-            pairing_deep_link: pairing
-                .map(|pairing| pairing.pairing_deep_link.clone())
-                .unwrap_or_default(),
+            pairing_url,
+            pairing_deep_link,
             paired: devices.paired(entity),
             pairing_visible: visibility
                 .0
@@ -851,7 +855,8 @@ fn prepare_remote_pairing(
     let pairing_token = authorizations
         .pairing_token()
         .map_err(|error| error.to_string())?;
-    let relay = configured_relay()?;
+    let relay = vmux_service::pairing::Relay::from_env();
+    relay.persist().map_err(|error| error.to_string())?;
     let now = Instant::now();
     Ok(RemotePairingRegistration {
         relay,
@@ -860,12 +865,6 @@ fn prepare_remote_pairing(
         deadline: now + Duration::from_secs(20),
         next_check: now,
     })
-}
-
-fn configured_relay() -> Result<vmux_service::pairing::Relay, String> {
-    let relay = vmux_service::pairing::Relay::from_env();
-    relay.persist().map_err(|error| error.to_string())?;
-    Ok(relay)
 }
 
 fn persist_enabled(enabled: bool) -> std::io::Result<()> {
@@ -878,9 +877,8 @@ fn persist_enabled(enabled: bool) -> std::io::Result<()> {
 
 fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -1077,5 +1075,39 @@ mod tests {
         assert!(!after_sign_out.available);
         assert!(after_sign_out.account_required);
         assert!(!after_sign_out.requested);
+    }
+
+    #[test]
+    fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
+        let mut fixture = Fixture::new(true);
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.runtime)
+            .insert(RemotePairingRegistration {
+                relay: vmux_service::pairing::Relay::from_env(),
+                relay_token: String::new(),
+                pairing_token: "pairing".into(),
+                deadline: Instant::now() + Duration::from_secs(20),
+                next_check: Instant::now() + Duration::from_secs(20),
+            });
+        let epoch = uuid::Uuid::new_v4();
+        fixture.app.world_mut().write_message(ServiceInbound(
+            vmux_api::protocol::ServiceMessage::RemoteObserved(vmux_api::remote::Observation {
+                epoch,
+                revision: 1,
+                phase: RemotePhase::Unentitled,
+            }),
+        ));
+        let view = fixture.project();
+        assert_eq!(view.phase, RemotePhase::Unentitled);
+        assert!(view.error.is_empty());
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<RemotePairingRegistration>(fixture.runtime)
+                .is_none()
+        );
     }
 }

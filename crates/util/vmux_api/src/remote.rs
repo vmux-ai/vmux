@@ -19,6 +19,7 @@ pub enum RemotePhase {
     Stopping,
     Enabled,
     Error,
+    Unentitled,
 }
 
 #[vmux_api::contract(Default, Eq)]

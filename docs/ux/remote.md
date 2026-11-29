@@ -10,6 +10,8 @@ In development and local builds, open **Live** in the header. Turn it on and cho
 
 A rollout or operational flag can make Live unavailable. The header control is hidden while availability is off, and the requested preference is preserved. Enabling from an older view cannot override an unavailable decision. Pairing and the connection phase remain separate from availability.
 
+Live requires an active Vmux Pro subscription. If the relay refuses registration because the account does not hold an active subscription, Live stops reconnecting and surfaces the subscription notice in the Live panel while preserving existing pairings until you resubscribe.
+
 Pairing gives the phone access to that host. You can revoke a paired device or disable Remote when you want to end access.
 
 ## Pick up a task
