@@ -8,12 +8,12 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Cwd, Operation, OperationState, Ready};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::debug_io::{Flight, Task};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::storage::{Capture, ToolOutput};
 use crate::environment::Environment;
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::signals::Signals;
-use crate::storage_io::{Capture, ToolOutput};
 use crate::{Attempt, Lease, Settings};
 
 pub(crate) struct ProcessObservationPlugin;

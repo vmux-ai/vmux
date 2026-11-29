@@ -15,17 +15,17 @@ use vmux_ecs::{
 };
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::debug_io::{Flight, Task};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::storage::{
+    CanonicalPath, Canonicalize, Capture, DirectoryBatch, DirectoryCursor, Done, FileBytes,
+    Inspect, Io, Open, OpenedFile, PathMetadata, ReadDirectoryBatch, ReadFile, Remove, StorageJob,
+    ToolOutput,
+};
 use crate::execution::Failure;
 use crate::policy::{GIB, Policy};
 use crate::repository::Checkout;
 use crate::signals::Signals;
 use crate::storage::Storage;
-use crate::storage_io::{
-    CanonicalPath, Canonicalize, Capture, DirectoryBatch, DirectoryCursor, Done, FileBytes,
-    Inspect, Io, Open, OpenedFile, PathMetadata, ReadDirectoryBatch, ReadFile, Remove, StorageJob,
-    ToolOutput,
-};
 use crate::{Completion, Settings};
 
 pub(crate) struct StorageRuntimePlugin;

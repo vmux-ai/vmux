@@ -10,9 +10,9 @@ use sha2::{Digest, Sha256};
 use vmux_job::Job;
 use vmux_job::blocking::{BlockingCancellation, Lane};
 
+use crate::driver::storage::{Done, StorageJob, ToolOutput};
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::storage_io::{Done, StorageJob, ToolOutput};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]

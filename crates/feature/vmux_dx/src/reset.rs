@@ -7,16 +7,16 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Cwd, Operation, OperationState, Order};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::debug_io::{Flight, Task};
-use crate::execution::Failure;
-use crate::process_observation;
-use crate::repository::Checkout;
-use crate::reset_io::{Rename, Scoped};
-use crate::signals::Signals;
-use crate::storage_io::{
+use crate::driver::debug::{Flight, Task};
+use crate::driver::reset::{Rename, Scoped};
+use crate::driver::storage::{
     CanonicalPath, Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata,
     ReadDirectory, Remove, StorageJob, ToolOutput,
 };
+use crate::execution::Failure;
+use crate::process_observation;
+use crate::repository::Checkout;
+use crate::signals::Signals;
 use crate::{Attempt, Completion, Lease, Settings};
 
 pub(crate) struct ResetPlugin;

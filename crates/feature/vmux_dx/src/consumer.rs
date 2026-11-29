@@ -71,16 +71,16 @@ impl Consumer {
             Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
         }
         Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
-        crate::fs_io::DxFsIo::copy(
+        crate::driver::fs::DxFsIo::copy(
             &source.join("Cargo.lock"),
             &temporary.path().join("Cargo.lock"),
         )?;
         let manifest = GitManifest::pin(
-            &crate::fs_io::DxFsIo::read_to_string(&source.join("Cargo.toml"))?,
+            &crate::driver::fs::DxFsIo::read_to_string(&source.join("Cargo.toml"))?,
             &repository,
             &revision,
         )?;
-        crate::fs_io::DxFsIo::write(&temporary.path().join("Cargo.toml"), manifest)?;
+        crate::driver::fs::DxFsIo::write(&temporary.path().join("Cargo.toml"), manifest)?;
         let mut command = self.cargo(&["metadata", "--format-version", "1"]);
         command
             .arg("--manifest-path")
@@ -134,7 +134,7 @@ impl Consumer {
         Graph::host(&String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             GitLock::check(
-                &crate::fs_io::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
+                &crate::driver::fs::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
                 revision,
             )?;
             println!("Host consumer uses one immutable Git SDK revision");
@@ -190,7 +190,7 @@ impl Consumer {
         Graph::check(&String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             GitLock::check(
-                &crate::fs_io::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
+                &crate::driver::fs::DxFsIo::read_to_string(&directory.join("Cargo.lock"))?,
                 revision,
             )?;
             println!("All SDK packages use the same immutable Git revision");
@@ -222,7 +222,7 @@ struct Directory;
 
 impl Directory {
     fn copy(source: &Path, destination: &Path) -> Result<()> {
-        crate::fs_io::DxFsIo::copy_dir_recursive(source, destination)
+        crate::driver::fs::DxFsIo::copy_dir_recursive(source, destination)
     }
 }
 

@@ -10,8 +10,8 @@ use vmux_ecs::{Active, Order};
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest, CliManifest};
 use vmux_feature::manifest::FeatureManifest;
 
-pub use crate::workspace_io::Executable;
-use crate::workspace_io::MetadataFile;
+pub use crate::driver::workspace::Executable;
+use crate::driver::workspace::MetadataFile;
 
 pub struct WorkspacePlugin;
 

@@ -17,7 +17,7 @@ impl Temporary {
     pub fn create(parent: &Path, name: &str) -> Result<Self> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = parent.join(format!("{name}-{}-{time}", std::process::id()));
-        crate::fs_io::DxFsIo::create_private_dir(&path)?;
+        crate::driver::fs::DxFsIo::create_private_dir(&path)?;
         Ok(Self {
             path,
             retained: Arc::new(AtomicBool::new(false)),

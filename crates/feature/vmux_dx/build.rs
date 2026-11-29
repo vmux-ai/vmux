@@ -1,9 +1,11 @@
 #[path = "src/source.rs"]
 #[cfg(feature = "development")]
 mod source;
-#[path = "src/source_io.rs"]
+#[path = "src/driver"]
 #[cfg(feature = "development")]
-mod source_io;
+mod driver {
+    pub(crate) mod source;
+}
 
 fn main() {
     println!(

@@ -8,7 +8,7 @@ use vmux_ecs::{Cwd, OperationState, Order};
 
 use crate::Settings;
 use crate::debug::{Complete, Facts, Failed, Io, IoWriter, Root, Sequence, Stage};
-use crate::debug_io::{
+use crate::driver::debug::{
     CaptureOutput, CreateDirectory, DirectoryEntries, HashInput, InspectPath, PathMetadata,
     ProbeOutput, ProbeProcess, ReadDirectory, RemoveDirectory, RenamePath, RunProcess, ToolOutput,
     WriteFile,

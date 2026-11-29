@@ -10,9 +10,9 @@ use vmux_ecs::{Cwd, Operation, OperationState, Order};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::Completed;
-use crate::debug_io::{Flight, Task};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::repository::Read;
 use crate::repository::Checkout;
-use crate::repository_io::Read;
 use crate::signals::Signals;
 
 pub struct RepositorySelectionPlugin;

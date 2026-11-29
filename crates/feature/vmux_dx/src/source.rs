@@ -74,7 +74,13 @@ impl Source {
         directories: &mut usize,
         canceled: &impl Fn() -> bool,
     ) -> std::io::Result<()> {
-        crate::source_io::SourceFsIo::walk_source_files(path, paths, depth, directories, canceled)
+        crate::driver::source::SourceFsIo::walk_source_files(
+            path,
+            paths,
+            depth,
+            directories,
+            canceled,
+        )
     }
 
     pub fn key(root: &Path, canceled: impl Fn() -> bool) -> std::io::Result<String> {
@@ -94,7 +100,7 @@ impl Source {
                     .as_encoded_bytes(),
             );
             hash.update([0]);
-            let file = crate::source_io::SourceFsIo::open_regular_nofollow(&path)?;
+            let file = crate::driver::source::SourceFsIo::open_regular_nofollow(&path)?;
             let mut file = file.take(16 * 1024 * 1024 + 1);
             let mut size = 0usize;
             let mut bytes = [0u8; 65536];

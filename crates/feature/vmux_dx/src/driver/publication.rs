@@ -1,7 +1,7 @@
 use vmux_job::Job;
 
+use crate::driver::storage::StorageJob;
 use crate::execution::Failure;
-use crate::storage_io::StorageJob;
 
 pub(crate) struct Scoped<J: StorageJob>(pub J);
 

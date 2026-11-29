@@ -15,15 +15,15 @@ impl TargetLock {
     pub fn try_acquire(root: &Path, target: &Path) -> Result<Option<Self>> {
         let path = Self::path(root, target)?;
         if cfg!(target_os = "macos") {
-            let acquired = crate::fs_io::DxFsIo::shlock(&path)?;
+            let acquired = crate::driver::fs::DxFsIo::shlock(&path)?;
             return Ok(if acquired {
                 Some(Self { path, file: None })
             } else {
                 None
             });
         }
-        let file = crate::fs_io::DxFsIo::open_lock(&path)?;
-        if crate::fs_io::DxFsIo::try_lock_file(&file)? {
+        let file = crate::driver::fs::DxFsIo::open_lock(&path)?;
+        if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
             Ok(Some(Self {
                 path,
                 file: Some(file),
@@ -40,7 +40,7 @@ impl TargetLock {
         let file = if cfg!(target_os = "macos") {
             loop {
                 Self::check()?;
-                if crate::fs_io::DxFsIo::shlock(&path)? {
+                if crate::driver::fs::DxFsIo::shlock(&path)? {
                     break;
                 }
                 Self::waiting(target, &mut waiting);
@@ -48,10 +48,10 @@ impl TargetLock {
             }
             None
         } else {
-            let file = crate::fs_io::DxFsIo::open_lock(&path)?;
+            let file = crate::driver::fs::DxFsIo::open_lock(&path)?;
             loop {
                 Self::check()?;
-                if crate::fs_io::DxFsIo::try_lock_file(&file)? {
+                if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
                     break;
                 }
                 Self::waiting(target, &mut waiting);
@@ -80,8 +80,8 @@ impl TargetLock {
     }
 
     fn path(root: &Path, target: &Path) -> Result<PathBuf> {
-        let key = crate::fs_io::DxFsIo::git_hash_target(root, target)?;
-        let uid = crate::fs_io::DxFsIo::current_uid()?;
+        let key = crate::driver::fs::DxFsIo::git_hash_target(root, target)?;
+        let uid = crate::driver::fs::DxFsIo::current_uid()?;
         let lock_root = match std::env::var_os("VMUX_TARGET_LOCK_ROOT") {
             Some(path) if !path.is_empty() => PathBuf::from(path),
             _ => {
@@ -92,7 +92,7 @@ impl TargetLock {
                 temporary.join(format!("vmux-target-locks-{}", uid.trim()))
             }
         };
-        crate::fs_io::DxFsIo::ensure_private_dir_all(&lock_root)?;
+        crate::driver::fs::DxFsIo::ensure_private_dir_all(&lock_root)?;
         Ok(lock_root.join(format!("{}.lock", key.trim())))
     }
 }

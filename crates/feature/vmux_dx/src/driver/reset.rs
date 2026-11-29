@@ -4,8 +4,8 @@ use bevy_ecs::prelude::Component;
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
+use crate::driver::storage::{Done, StorageJob};
 use crate::execution::Failure;
-use crate::storage_io::{Done, StorageJob};
 
 #[derive(Component, Clone)]
 #[component(immutable)]

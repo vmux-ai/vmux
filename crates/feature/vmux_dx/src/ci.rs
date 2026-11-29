@@ -1,11 +1,11 @@
 use crate::Settings;
-use crate::ci_io::cache::{RestoreFiles, StageFiles};
-use crate::ci_io::fs::{
+use crate::driver::ci::cache::{RestoreFiles, StageFiles};
+use crate::driver::ci::fs::{
     DirectoryProbe, Location, OptionalRead, Print, ProbeRead, Publish, ReadFile, RemoveDirectory,
     RemoveFile, RemoveLink, SetTimes, SourceFacts,
 };
-use crate::ci_io::process::{Capture, ProbeCapture};
-use crate::ci_io::{Flight, IoJob, IoPlugin, Owner, Tracked};
+use crate::driver::ci::process::{Capture, ProbeCapture};
+use crate::driver::ci::{Flight, IoJob, IoPlugin, Owner, Tracked};
 use crate::environment::Environment;
 use crate::signals::Signals;
 use bevy_app::{App, PreStartup, Update};
@@ -437,7 +437,7 @@ type FailuresFailures<'w, 's> = Query<
     (
         &'static Owner,
         Option<&'static ChildOf>,
-        Option<&'static crate::ci_io::Failed>,
+        Option<&'static crate::driver::ci::Failed>,
         &'static OperationState,
     ),
 >;

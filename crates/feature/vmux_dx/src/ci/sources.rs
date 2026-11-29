@@ -1,6 +1,6 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::ci_io::fs::{
+use crate::driver::ci::fs::{
     CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print, Publish,
     ReadFile, RemoveDirectory, RemoveFile, SetTimes, SourceFacts, Written,
 };
@@ -20,20 +20,22 @@ struct Results<'w, 's> {
     timestamps: super::Reads<'w, 's, Written, TimestampSlot>,
     facts_slot_captured_sources: super::Reads<'w, 's, CapturedSources, FactsSlot>,
     workspace_manifest_slot_bytes:
-        super::Reads<'w, 's, crate::ci_io::fs::Bytes, WorkspaceManifestSlot>,
+        super::Reads<'w, 's, crate::driver::ci::fs::Bytes, WorkspaceManifestSlot>,
     configuration_slot_written: super::Reads<'w, 's, Written, ConfigurationSlot>,
     print_slot_written: super::Reads<'w, 's, Written, PrintSlot>,
     snapshot_slot_optional_bytes: super::Reads<'w, 's, OptionalBytes, SnapshotSlot>,
     receipt_slot_written: super::Reads<'w, 's, Written, ReceiptSlot>,
     checkpoint_configuration_slot_bytes:
-        super::Reads<'w, 's, crate::ci_io::fs::Bytes, CheckpointConfigurationSlot>,
+        super::Reads<'w, 's, crate::driver::ci::fs::Bytes, CheckpointConfigurationSlot>,
     checkpoint_receipt_slot_optional_bytes:
         super::Reads<'w, 's, OptionalBytes, CheckpointReceiptSlot>,
     checkpoint_write_slot_written: super::Reads<'w, 's, Written, CheckpointWriteSlot>,
     checkpoint_remove_slot_written: super::Reads<'w, 's, Written, CheckpointRemoveSlot>,
-    listed_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, ListedSlot>,
-    metadata_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, MetadataSlot>,
-    compiler_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, CompilerSlot>,
+    listed_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, ListedSlot>,
+    metadata_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, MetadataSlot>,
+    compiler_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, CompilerSlot>,
 }
 pub(super) struct CiSourcesPlugin;
 impl bevy_app::Plugin for CiSourcesPlugin {
@@ -470,7 +472,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let Some(listed) = results
             .listed_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -484,7 +486,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let Some(metadata) = results
             .metadata_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -740,7 +742,7 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -894,7 +896,7 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
         let Some(listed) = results
             .listed_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -1253,7 +1255,7 @@ fn checkpoint_capture(
             let Some(listed) = results
                 .listed_slot_captured
                 .get(entity)
-                .map(crate::ci_io::process::Captured::text)
+                .map(crate::driver::ci::process::Captured::text)
             else {
                 continue;
             };
