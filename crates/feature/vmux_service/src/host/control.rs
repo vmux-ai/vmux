@@ -8,9 +8,9 @@ use vmux_ecs::{Operation, Revision, TokioTask};
 use vmux_feature::http::{Credential, CredentialSource, Endpoint};
 use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 
-use super::control_driver::{Driver, HelloInput, Inbox, OfferInput, WithdrawInput};
 use super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
 use super::server::{Client, Daemon};
+use crate::driver::control::{Driver, HelloInput, Inbox, OfferInput, WithdrawInput};
 
 pub(super) struct ControlPlugin;
 

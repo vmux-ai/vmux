@@ -10,9 +10,9 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_ecs::Generation;
 use vmux_transport::{ClientCredential, DeviceId};
 
-use super::authorization::{AuthorizationAuthority, PairingCredential};
-use super::file_driver::PrivateFile;
+use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
+use crate::remote::authorization::{AuthorizationAuthority, PairingCredential};
 
 #[derive(Clone, Debug, Eq, PartialEq, Component)]
 pub struct AccountRelayCredential {
@@ -46,15 +46,15 @@ impl AccountRelayCredential {
     }
 
     pub fn read_at(path: &Path) -> Option<Self> {
-        let contents = super::file_driver::RemoteFs::read_to_string(path).ok()?;
+        let contents = RemoteFs::read_to_string(path).ok()?;
         Self::parse(&contents)
     }
 
     pub fn write_current(device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
         let paths = RemotePaths::current();
         Self::write_at(&paths.relay_assertion(), device_id, assertion)?;
-        let _ = super::file_driver::RemoteFs::remove_file(&paths.relay_token());
-        let _ = super::file_driver::RemoteFs::remove_file(&paths.relay_device());
+        let _ = RemoteFs::remove_file(&paths.relay_token());
+        let _ = RemoteFs::remove_file(&paths.relay_device());
         Ok(())
     }
 
@@ -71,9 +71,9 @@ impl AccountRelayCredential {
 
     pub fn clear_current() {
         let paths = RemotePaths::current();
-        let _ = super::file_driver::RemoteFs::remove_file(&paths.relay_assertion());
-        let _ = super::file_driver::RemoteFs::remove_file(&paths.relay_token());
-        let _ = super::file_driver::RemoteFs::remove_file(&paths.relay_device());
+        let _ = RemoteFs::remove_file(&paths.relay_assertion());
+        let _ = RemoteFs::remove_file(&paths.relay_token());
+        let _ = RemoteFs::remove_file(&paths.relay_device());
     }
 
     pub fn wait(timeout: Duration) -> std::io::Result<Self> {
@@ -258,47 +258,47 @@ impl RemoteAuthorizations {
     }
 }
 
-pub(super) struct AuthorizationReceivers {
-    pub(super) authenticate_device: mpsc::UnboundedReceiver<AuthenticateDevice>,
-    pub(super) pair_device: mpsc::UnboundedReceiver<PairDevice>,
-    pub(super) revalidate: mpsc::UnboundedReceiver<RevalidateAuthorization>,
-    pub(super) revoke: mpsc::UnboundedReceiver<RevokeAuthorization>,
-    pub(super) reset: mpsc::UnboundedReceiver<ResetAuthorization>,
+pub(crate) struct AuthorizationReceivers {
+    pub(crate) authenticate_device: mpsc::UnboundedReceiver<AuthenticateDevice>,
+    pub(crate) pair_device: mpsc::UnboundedReceiver<PairDevice>,
+    pub(crate) revalidate: mpsc::UnboundedReceiver<RevalidateAuthorization>,
+    pub(crate) revoke: mpsc::UnboundedReceiver<RevokeAuthorization>,
+    pub(crate) reset: mpsc::UnboundedReceiver<ResetAuthorization>,
 }
 
 #[derive(Component)]
-pub(super) struct AuthorizationInbox(pub(super) AuthorizationReceivers);
+pub(crate) struct AuthorizationInbox(pub(crate) AuthorizationReceivers);
 
 #[derive(Component)]
-pub(super) struct AuthenticateDevice {
-    pub(super) client_id: DeviceId,
-    pub(super) device_token: String,
-    pub(super) response: Option<oneshot::Sender<std::io::Result<Option<AuthorizationOutcome>>>>,
+pub(crate) struct AuthenticateDevice {
+    pub(crate) client_id: DeviceId,
+    pub(crate) device_token: String,
+    pub(crate) response: Option<oneshot::Sender<std::io::Result<Option<AuthorizationOutcome>>>>,
 }
 
 #[derive(Component)]
-pub(super) struct PairDevice {
-    pub(super) client_id: DeviceId,
-    pub(super) pairing_token: String,
-    pub(super) response: Option<oneshot::Sender<std::io::Result<Option<AuthorizationOutcome>>>>,
+pub(crate) struct PairDevice {
+    pub(crate) client_id: DeviceId,
+    pub(crate) pairing_token: String,
+    pub(crate) response: Option<oneshot::Sender<std::io::Result<Option<AuthorizationOutcome>>>>,
 }
 
 #[derive(Component)]
-pub(super) struct RevalidateAuthorization {
-    pub(super) client_id: DeviceId,
-    pub(super) device_token: String,
-    pub(super) response: Option<oneshot::Sender<std::io::Result<bool>>>,
+pub(crate) struct RevalidateAuthorization {
+    pub(crate) client_id: DeviceId,
+    pub(crate) device_token: String,
+    pub(crate) response: Option<oneshot::Sender<std::io::Result<bool>>>,
 }
 
 #[derive(Component)]
-pub(super) struct RevokeAuthorization {
-    pub(super) client_id: DeviceId,
-    pub(super) response: Option<oneshot::Sender<std::io::Result<bool>>>,
+pub(crate) struct RevokeAuthorization {
+    pub(crate) client_id: DeviceId,
+    pub(crate) response: Option<oneshot::Sender<std::io::Result<bool>>>,
 }
 
 #[derive(Component)]
-pub(super) struct ResetAuthorization {
-    pub(super) response: Option<oneshot::Sender<std::io::Result<()>>>,
+pub(crate) struct ResetAuthorization {
+    pub(crate) response: Option<oneshot::Sender<std::io::Result<()>>>,
 }
 
 #[derive(Clone, Component, Debug)]
@@ -363,10 +363,10 @@ impl RemoteAuthorizationStore {
     }
 }
 
-pub(super) struct AuthorizationFile;
+pub(crate) struct AuthorizationFile;
 
 impl AuthorizationFile {
-    pub(super) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
+    pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
         match std::fs::read(path) {
             Ok(bytes) => {
                 let fingerprint = Self::fingerprint(&bytes);
@@ -383,13 +383,13 @@ impl AuthorizationFile {
         }
     }
 
-    pub(super) fn write(path: &Path, file: &StoredAuthorizations) -> std::io::Result<u64> {
+    pub(crate) fn write(path: &Path, file: &StoredAuthorizations) -> std::io::Result<u64> {
         let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
         PrivateFile::new(path.to_path_buf()).write(&bytes)?;
         Ok(Self::fingerprint(&bytes))
     }
 
-    pub(super) fn remove(path: &Path) -> std::io::Result<()> {
+    pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -404,10 +404,10 @@ impl AuthorizationFile {
     }
 }
 
-pub(super) struct Token;
+pub(crate) struct Token;
 
 impl Token {
-    pub(super) fn generate() -> String {
+    pub(crate) fn generate() -> String {
         format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
@@ -415,7 +415,7 @@ impl Token {
         )
     }
 
-    pub(super) fn secure_eq(left: &str, right: &str) -> bool {
+    pub(crate) fn secure_eq(left: &str, right: &str) -> bool {
         if left.len() != right.len() {
             return false;
         }
@@ -428,14 +428,14 @@ impl Token {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct StoredAuthorizations {
-    pub(super) version: u32,
-    pub(super) pairing_token: String,
-    pub(super) devices: Vec<StoredDevice>,
+pub(crate) struct StoredAuthorizations {
+    pub(crate) version: u32,
+    pub(crate) pairing_token: String,
+    pub(crate) devices: Vec<StoredDevice>,
 }
 
 impl StoredAuthorizations {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             version: 1,
             pairing_token: Token::generate(),
@@ -445,18 +445,18 @@ impl StoredAuthorizations {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct StoredDevice {
-    pub(super) id: DeviceId,
-    pub(super) token_hash: TokenHash,
-    pub(super) authorized_at_unix: i64,
+pub(crate) struct StoredDevice {
+    pub(crate) id: DeviceId,
+    pub(crate) token_hash: TokenHash,
+    pub(crate) authorized_at_unix: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(transparent)]
-pub(super) struct TokenHash(String);
+pub(crate) struct TokenHash(String);
 
 impl TokenHash {
-    pub(super) fn of(token: &str) -> Self {
+    pub(crate) fn of(token: &str) -> Self {
         let hash = digest(&SHA256, token.as_bytes());
         let mut encoded = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
@@ -465,7 +465,7 @@ impl TokenHash {
         Self(encoded)
     }
 
-    pub(super) fn matches(&self, token: &str) -> bool {
+    pub(crate) fn matches(&self, token: &str) -> bool {
         Token::secure_eq(&self.0, &Self::of(token).0)
     }
 }

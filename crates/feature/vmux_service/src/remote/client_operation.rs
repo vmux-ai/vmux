@@ -2,8 +2,8 @@ use bevy::prelude::*;
 use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
 
-pub(crate) use super::client_operation_driver::ClientOperations;
-use super::client_operation_driver::{
+pub(crate) use crate::driver::client_operation::ClientOperations;
+use crate::driver::client_operation::{
     ClaimClientOperation, ClientOperationInbox, ReleaseClientOperation,
 };
 
@@ -36,7 +36,7 @@ impl ClientOperationId {
 struct ClientOperationSequence(u64);
 
 #[derive(Clone, Copy)]
-pub(super) struct ClientOperationOrder;
+pub(crate) struct ClientOperationOrder;
 
 fn receive_requests(mut inbox: Single<&mut ClientOperationInbox>, mut commands: Commands) {
     while let Ok(request) = inbox.0.releases.try_recv() {

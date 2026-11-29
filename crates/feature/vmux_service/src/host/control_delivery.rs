@@ -17,7 +17,7 @@ use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 use vmux_transport::service_peer::CodeRequirement;
 
-use super::control_delivery_io::{Connect, Connection, Hello, Offer, Withdraw};
+use crate::driver::control_delivery::{Connect, Connection, Hello, Offer, Withdraw};
 
 pub struct ControlDeliveryPlugin;
 

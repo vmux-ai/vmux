@@ -11,7 +11,7 @@ use vmux_transport::service::RemoteDriver;
 
 use crate::AccountRelayCredential;
 use crate::remote::authorization::RemoteAuthorizations;
-use crate::remote::exposure_driver::RemoteExposure;
+use crate::remote::exposure::RemoteExposure;
 use crate::remote::quic::{RemoteState, SessionEnded, SessionPublisher, SessionStarted};
 
 pub(crate) struct RemotePlugin;

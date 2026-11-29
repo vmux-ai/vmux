@@ -6,11 +6,11 @@ use bevy::prelude::*;
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
-pub(crate) use super::authorization_driver::RemoteAuthorizations;
-pub use super::authorization_driver::{
+pub(crate) use crate::driver::authorization::RemoteAuthorizations;
+pub use crate::driver::authorization::{
     AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore,
 };
-use super::authorization_driver::{
+use crate::driver::authorization::{
     AuthenticateDevice, AuthorizationFile, AuthorizationInbox, PairDevice, ResetAuthorization,
     RevalidateAuthorization, RevokeAuthorization, StoredAuthorizations, StoredDevice, Token,
     TokenHash,
@@ -39,7 +39,7 @@ impl Plugin for RemoteAuthorizationPlugin {
 }
 
 #[derive(Component, Debug)]
-pub(super) struct AuthorizationAuthority {
+pub(crate) struct AuthorizationAuthority {
     path: PathBuf,
     disk_fingerprint: Option<u64>,
     initialized: bool,
@@ -47,7 +47,7 @@ pub(super) struct AuthorizationAuthority {
 }
 
 impl AuthorizationAuthority {
-    pub(super) fn new(path: PathBuf) -> Self {
+    pub(crate) fn new(path: PathBuf) -> Self {
         Self {
             path,
             disk_fingerprint: None,
@@ -58,7 +58,7 @@ impl AuthorizationAuthority {
 }
 
 #[derive(Component, Clone, Debug, Default, Eq, PartialEq)]
-pub(super) struct PairingCredential(String);
+pub(crate) struct PairingCredential(String);
 
 impl PairingCredential {
     fn matches(&self, candidate: &str) -> bool {

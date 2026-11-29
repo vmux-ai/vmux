@@ -177,7 +177,7 @@ impl ServiceHandle {
             return false;
         }
         let pid_file = paths.pid();
-        let pid_str = match super::service_io::ServiceFsIo::read_to_string(&pid_file) {
+        let pid_str = match crate::driver::service::ServiceFsIo::read_to_string(&pid_file) {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
@@ -208,7 +208,7 @@ impl ServiceHandle {
             }
         };
         let service_identity =
-            match super::service_io::ServiceFsIo::read_to_string(&paths.identity()) {
+            match crate::driver::service::ServiceFsIo::read_to_string(&paths.identity()) {
                 Ok(identity) => DaemonIdentity::recorded(&identity),
                 Err(_) => {
                     tracing::warn!("service identity missing, cleaning up");

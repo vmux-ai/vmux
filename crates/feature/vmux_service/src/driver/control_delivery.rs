@@ -10,7 +10,7 @@ use vmux_job::{Job, blocking::Lane};
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
-pub(super) struct Connection {
+pub(crate) struct Connection {
     runtime: Option<tokio::runtime::Runtime>,
     service: Option<ServiceConnection>,
 }
@@ -49,7 +49,7 @@ impl Drop for Connection {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(super) struct Connect {
+pub(crate) struct Connect {
     pub socket: PathBuf,
     pub requirement: CodeRequirement,
     pub uid: u32,
@@ -87,7 +87,7 @@ impl Job for Connect {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(super) struct Hello {
+pub(crate) struct Hello {
     pub connection: Arc<Connection>,
     pub request: ControlHello,
     pub timeout: Duration,
@@ -113,7 +113,7 @@ impl Job for Hello {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(super) struct Offer {
+pub(crate) struct Offer {
     pub connection: Arc<Connection>,
     pub request: CredentialOffer,
     pub timeout: Duration,
@@ -139,7 +139,7 @@ impl Job for Offer {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-pub(super) struct Withdraw {
+pub(crate) struct Withdraw {
     pub connection: Arc<Connection>,
     pub request: CredentialWithdraw,
     pub timeout: Duration,
