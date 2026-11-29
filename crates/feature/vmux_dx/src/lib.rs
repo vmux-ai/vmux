@@ -1,24 +1,21 @@
 pub use ci::CiPlugin;
 
-#[cfg(feature = "development")]
-use std::{
-    ffi::OsString,
-    sync::{Arc, Mutex, mpsc},
-    thread,
-};
-
-#[cfg(feature = "development")]
-use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
-use bevy_ecs::system::SystemParam;
-#[cfg(feature = "development")]
-use vmux_ecs::{
-    CreatedAt, Cwd, Operation, OperationState,
-    cli::{CliInvocation, CliResult},
+use {
+    bevy_app::{App, Update},
+    bevy_ecs::system::SystemParam,
+    std::{
+        ffi::OsString,
+        sync::{Arc, Mutex, mpsc},
+        thread,
+    },
+    vmux_ecs::{
+        CreatedAt, Cwd, Operation, OperationState,
+        cli::{CliInvocation, CliResult},
+    },
+    vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin},
 };
-#[cfg(feature = "development")]
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 
 use environment::Environment;
 #[cfg(feature = "development")]
@@ -68,6 +65,7 @@ mod process_observation;
 mod product;
 #[cfg(feature = "development")]
 mod publication;
+#[cfg(feature = "development")]
 pub mod publish_audit;
 #[cfg(feature = "development")]
 pub mod repository;
