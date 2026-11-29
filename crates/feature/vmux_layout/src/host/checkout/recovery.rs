@@ -1,4 +1,5 @@
-use super::{Effects, custody::Locations, io, lease};
+use super::{Effects, custody::Locations, lease};
+use crate::driver;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use std::path::PathBuf;
@@ -107,12 +108,12 @@ fn accept(
 
 fn repositories(
     operations: Query<(Entity, &Cwd, Option<&NativeJob>), (With<Recovery>, With<Pending>)>,
-    completed: Query<&JobResult<io::DirectoryPaths>>,
+    completed: Query<&JobResult<driver::checkout::DirectoryPaths>>,
     mut effects: Effects,
 ) {
     for (operation, root, job) in &operations {
         let Some(job) = job else {
-            let task = effects.request(operation, io::DirectoryPaths(root.0.clone()));
+            let task = effects.request(operation, driver::checkout::DirectoryPaths(root.0.clone()));
             effects.commands.entity(operation).insert(NativeJob(task));
             continue;
         };
@@ -148,12 +149,15 @@ fn journals(
         (Entity, &Cwd, &ChildOf, Option<&NativeJob>),
         (With<RepositoryDirectory>, With<Pending>),
     >,
-    completed: Query<&JobResult<io::DirectoryPaths>>,
+    completed: Query<&JobResult<driver::checkout::DirectoryPaths>>,
     mut effects: Effects,
 ) {
     for (directory, cwd, root, job) in &directories {
         let Some(job) = job else {
-            let task = effects.request(root.parent(), io::DirectoryPaths(cwd.0.clone()));
+            let task = effects.request(
+                root.parent(),
+                driver::checkout::DirectoryPaths(cwd.0.clone()),
+            );
             effects.commands.entity(directory).insert(NativeJob(task));
             continue;
         };
@@ -189,14 +193,14 @@ fn journals(
 
 fn read(
     files: Query<(Entity, &Cwd, &ChildOf, Option<&NativeJob>), (With<JournalFile>, With<Pending>)>,
-    completed: Query<&JobResult<io::ReadFile>>,
+    completed: Query<&JobResult<driver::checkout::ReadFile>>,
     mut effects: Effects,
 ) {
     for (file, cwd, root, job) in &files {
         let Some(job) = job else {
             let task = effects.request(
                 root.parent(),
-                io::ReadFile {
+                driver::checkout::ReadFile {
                     path: cwd.0.clone(),
                     max_bytes: 1_048_576,
                 },
@@ -303,7 +307,7 @@ fn locate(
         ),
         (With<JournalFile>, Without<Located>),
     >,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: Query<&JobResult<driver::checkout::Inspect>>,
     mut effects: Effects,
 ) {
     for (file, mut record, mut locations, root, job) in &mut records {
@@ -311,7 +315,7 @@ fn locate(
             let Some(path) = locations.current() else {
                 continue;
             };
-            let task = effects.request(root.parent(), io::Inspect(path.clone()));
+            let task = effects.request(root.parent(), driver::checkout::Inspect(path.clone()));
             effects
                 .commands
                 .entity(file)

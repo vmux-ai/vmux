@@ -6,12 +6,12 @@ use tracing::warn;
 #[cfg(feature = "host")]
 use vmux_ui::i18n::Locale;
 
-use super::runtime::{AppSettings, AppearanceSettings};
+use crate::core::runtime::{AppSettings, AppearanceSettings};
 
 pub(crate) struct SettingsFileIo;
 
 impl SettingsFileIo {
-    pub(super) fn read_and_path(
+    pub(crate) fn read_and_path(
         defaults: &AppSettings,
         path: PathBuf,
     ) -> (AppSettings, Option<PathBuf>) {
@@ -38,7 +38,7 @@ impl SettingsFileIo {
         }
     }
 
-    pub(super) fn read_appearance() -> AppearanceSettings {
+    pub(crate) fn read_appearance() -> AppearanceSettings {
         let path = vmux_ecs::profile::ProfilePaths::current().settings();
         let Ok(source) = std::fs::read_to_string(path) else {
             return AppearanceSettings::default();

@@ -9,7 +9,7 @@ use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_ecs::{Active, BaseRevision, Cwd, Description, Order, Revision};
 
-use crate::preferences_io::{Content, PreferencesIoPlugin as IoPlugin};
+use crate::driver::preferences::{Content, PreferencesIoPlugin as IoPlugin};
 
 pub struct PreferencesPlugin;
 
@@ -32,11 +32,13 @@ impl BevyPlugin for PreferencesPlugin {
             .add_systems(
                 Update,
                 bind.in_set(ProfileSet)
-                    .before(crate::preferences_io::SubmitSet),
+                    .before(crate::driver::preferences::SubmitSet),
             )
             .add_systems(
                 Update,
-                retry.after(bind).before(crate::preferences_io::SubmitSet),
+                retry
+                    .after(bind)
+                    .before(crate::driver::preferences::SubmitSet),
             )
             .add_systems(
                 Update,

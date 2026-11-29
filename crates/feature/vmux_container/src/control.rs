@@ -399,7 +399,7 @@ fn logs(trigger: On<ReadLogs>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = crate::logs_io::EngineLogsIo::read(&settings).map(LogText);
+            let result = crate::driver::logs::EngineLogsIo::read(&settings).map(LogText);
             drop(wake);
             result
         })));

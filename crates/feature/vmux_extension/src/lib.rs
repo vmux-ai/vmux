@@ -33,8 +33,6 @@ pub mod crx;
 #[cfg(all(host, feature = "host"))]
 mod download;
 #[cfg(all(host, feature = "host"))]
-pub mod driver;
-#[cfg(all(host, feature = "host"))]
 mod host;
 #[cfg(all(host, feature = "host"))]
 mod install;
@@ -52,7 +50,7 @@ pub mod snapshot;
 mod core;
 
 #[cfg(any(feature = "filesystem", all(host, feature = "host")))]
-mod fs_io;
+pub mod driver;
 
 #[cfg(feature = "filesystem")]
 pub mod filesystem;

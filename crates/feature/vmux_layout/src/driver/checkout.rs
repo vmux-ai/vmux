@@ -9,7 +9,7 @@ use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::blocking::Lane;
 use vmux_job::{Job, JobPlugin};
 
-pub(super) struct IoPlugin;
+pub(crate) struct IoPlugin;
 
 impl Plugin for IoPlugin {
     fn build(&self, app: &mut App) {
@@ -32,7 +32,7 @@ impl Plugin for IoPlugin {
 }
 
 #[derive(Clone)]
-pub(super) struct References {
+pub(crate) struct References {
     pub directory: PathBuf,
     pub arguments: Vec<String>,
     pub guard: Arc<File>,
@@ -157,12 +157,12 @@ impl Job for Identify {
 }
 
 #[derive(Clone)]
-pub(super) struct Create {
+pub(crate) struct Create {
     pub command: WorktreeCommand,
     pub destination: PathBuf,
 }
 
-pub(super) struct Created {
+pub(crate) struct Created {
     pub command: Result<(String, String, bool), String>,
     pub directory: Result<(Arc<File>, Metadata), String>,
 }
@@ -200,7 +200,7 @@ impl Job for Canonicalize {
 pub(crate) struct Inspect(pub PathBuf);
 
 #[derive(Clone)]
-pub(super) struct CanonicalParent(pub PathBuf);
+pub(crate) struct CanonicalParent(pub PathBuf);
 
 impl Job for CanonicalParent {
     type Output = Result<PathBuf, String>;
@@ -236,7 +236,7 @@ impl Job for Inspect {
 }
 
 #[derive(Clone)]
-pub(super) struct CreateDirectory(pub PathBuf);
+pub(crate) struct CreateDirectory(pub PathBuf);
 
 impl Job for CreateDirectory {
     type Output = Result<(), String>;
@@ -247,7 +247,7 @@ impl Job for CreateDirectory {
 }
 
 #[derive(Clone)]
-pub(super) struct Acquire(pub PathBuf);
+pub(crate) struct Acquire(pub PathBuf);
 
 impl Job for Acquire {
     type Output = Result<Option<Arc<File>>, String>;
@@ -272,7 +272,7 @@ impl Job for Acquire {
 }
 
 #[derive(Clone)]
-pub(super) struct WriteJournal {
+pub(crate) struct WriteJournal {
     pub path: PathBuf,
     pub staging: PathBuf,
     pub bytes: Vec<u8>,
@@ -314,7 +314,7 @@ impl Job for WriteJournal {
 }
 
 #[derive(Clone)]
-pub(super) struct RemoveJournal(pub PathBuf);
+pub(crate) struct RemoveJournal(pub PathBuf);
 
 impl Job for RemoveJournal {
     type Output = Result<(), String>;
@@ -329,7 +329,7 @@ impl Job for RemoveJournal {
 }
 
 #[derive(Clone)]
-pub(super) struct DirectoryPaths(pub PathBuf);
+pub(crate) struct DirectoryPaths(pub PathBuf);
 
 impl Job for DirectoryPaths {
     type Output = Result<Option<Vec<PathBuf>>, String>;
@@ -353,7 +353,7 @@ impl Job for DirectoryPaths {
 }
 
 #[derive(Clone)]
-pub(super) struct ReadFile {
+pub(crate) struct ReadFile {
     pub path: PathBuf,
     pub max_bytes: usize,
 }

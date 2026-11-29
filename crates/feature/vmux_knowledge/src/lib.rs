@@ -34,5 +34,3 @@ mod tool;
 mod graph;
 #[cfg(all(host, feature = "host"))]
 mod rename;
-#[cfg(all(host, feature = "host"))]
-mod rename_io;

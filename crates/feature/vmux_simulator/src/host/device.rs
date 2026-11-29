@@ -77,11 +77,11 @@ impl SimulatorDevice {
     }
 
     pub fn pixel_size(&self, axe: &Axe) -> Option<(u32, u32)> {
-        super::device_driver::SimulatorDeviceDriver::pixel_size(self, axe)
+        crate::driver::device::SimulatorDeviceDriver::pixel_size(self, axe)
     }
 
     pub fn screenshot(&self, axe: &Axe, path: &std::path::Path) -> Result<Vec<u8>, String> {
-        super::device_driver::SimulatorDeviceDriver::screenshot(self, axe, path)
+        crate::driver::device::SimulatorDeviceDriver::screenshot(self, axe, path)
     }
 
     pub(crate) fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {

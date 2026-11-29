@@ -25,12 +25,10 @@ mod cli;
 #[cfg(host)]
 mod control;
 #[cfg(host)]
+mod driver;
+#[cfg(host)]
 mod host;
 #[cfg(host)]
 mod inventory;
-#[cfg(host)]
-mod inventory_io;
-#[cfg(host)]
-mod logs_io;
 #[cfg(ui)]
 pub mod ui;

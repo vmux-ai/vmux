@@ -19,14 +19,14 @@ mod binding;
 pub mod cache;
 #[cfg(feature = "cache")]
 mod cache_document;
-#[cfg(feature = "cache")]
-mod cache_io;
 #[cfg(feature = "manifest")]
 pub mod cli;
 #[cfg(feature = "ecs")]
 pub mod clock;
 #[cfg(feature = "ecs")]
 mod composition;
+#[cfg(any(feature = "cache", all(feature = "page", host, ui)))]
+mod driver;
 #[cfg(feature = "cache")]
 pub mod experiment;
 pub mod flag;
@@ -42,8 +42,6 @@ mod inspection;
 pub mod manifest;
 #[cfg(feature = "manifest")]
 mod metadata;
-#[cfg(all(feature = "page", host, ui))]
-mod native;
 #[cfg(feature = "manifest")]
 mod page_binding;
 #[cfg(feature = "page")]

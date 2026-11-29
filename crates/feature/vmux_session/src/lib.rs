@@ -71,6 +71,8 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 
 #[cfg(feature = "app")]
 pub mod activity;
+#[cfg(any(feature = "preferences", all(host, feature = "app")))]
+mod driver;
 #[cfg(feature = "app")]
 pub mod event;
 #[cfg(feature = "app")]
@@ -79,8 +81,6 @@ pub mod host;
 pub mod manager;
 #[cfg(feature = "preferences")]
 pub mod preferences;
-#[cfg(feature = "preferences")]
-mod preferences_io;
 pub mod queue;
 pub mod run_state;
 #[cfg(feature = "app")]

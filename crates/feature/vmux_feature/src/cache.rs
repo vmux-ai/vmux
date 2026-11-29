@@ -17,7 +17,7 @@ use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 #[cfg(feature = "http")]
 use crate::cache_document::ClearJournal;
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};
-use crate::cache_io::{Cleanup, Confirm, Open, Stage, Write, Writer, Written};
+use crate::driver::cache::{Cleanup, Confirm, Open, Stage, Write, Writer, Written};
 use crate::flag::{
     Assignment, Configuration, Context, OfflinePolicy, Retention, Snapshot, Source, SubjectKind,
     Value,

@@ -26,4 +26,6 @@ pub mod model;
 pub mod ui;
 
 #[cfg(host)]
+mod driver;
+#[cfg(host)]
 mod host;

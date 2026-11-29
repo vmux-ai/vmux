@@ -242,7 +242,7 @@ impl DirectoryListing {
     }
 
     fn read_entries(path: &Path) -> Vec<FileDirEntry> {
-        super::git_io::GitFsIo::read_entries(path)
+        crate::driver::GitFsIo::read_entries(path)
     }
 
     fn visible_entries(&self, show_hidden: bool) -> Vec<FileDirEntry> {

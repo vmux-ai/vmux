@@ -1,6 +1,5 @@
 pub(crate) use crate::core::{
     AppSettings, SettingsPolicyPlugin, SettingsRuntimePlugin, SettingsSaveRequest, runtime,
-    settings_io,
 };
 pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SystemAppearance};
 use bevy::{ecs::message::MessageReader, prelude::*};

@@ -26,7 +26,6 @@ mod project;
 mod project_projection;
 mod restored;
 mod snapshot_updater;
-mod space_io;
 mod spaces;
 mod store;
 mod tool;

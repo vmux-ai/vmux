@@ -1,8 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::driver::native::Endpoint;
 use crate::http::{Credential, CredentialSource};
-use crate::native::Endpoint;
 use crate::runtime::Now;
 use vmux_ecs::Revision;
 use vmux_job::JobSet;

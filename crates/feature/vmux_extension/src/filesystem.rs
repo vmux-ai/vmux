@@ -114,10 +114,10 @@ impl FileStore {
 
     pub fn read_loaded_ids(directory: &Path, profile: &str) -> Vec<String> {
         let loaded_path = directory.join("loaded").join(format!("{profile}.txt"));
-        crate::fs_io::ExtensionFsIo::read_to_string(loaded_path)
+        crate::driver::fs::ExtensionFsIo::read_to_string(loaded_path)
             .or_else(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
-                    crate::fs_io::ExtensionFsIo::read_to_string(directory.join("loaded.txt"))
+                    crate::driver::fs::ExtensionFsIo::read_to_string(directory.join("loaded.txt"))
                 } else {
                     Err(error)
                 }
@@ -134,14 +134,15 @@ impl FileStore {
     }
 
     pub fn write_loaded_ids(directory: &Path, profile: &str, ids: &[String]) -> Result<(), String> {
-        crate::fs_io::ExtensionFsIo::create_dir_all(directory)
+        crate::driver::fs::ExtensionFsIo::create_dir_all(directory)
             .map_err(|error| error.to_string())?;
         let path = directory.join("loaded").join(format!("{profile}.txt"));
         if let Some(parent) = path.parent() {
-            crate::fs_io::ExtensionFsIo::create_dir_all(parent)
+            crate::driver::fs::ExtensionFsIo::create_dir_all(parent)
                 .map_err(|error| error.to_string())?;
         }
-        crate::fs_io::ExtensionFsIo::write(path, ids.join("\n")).map_err(|error| error.to_string())
+        crate::driver::fs::ExtensionFsIo::write(path, ids.join("\n"))
+            .map_err(|error| error.to_string())
     }
 
     pub fn migrate_legacy_package(
@@ -164,26 +165,27 @@ impl FileStore {
             return Err(format!("legacy extension package not found: {id}"));
         }
         let parent = source.parent().ok_or("source directory has no parent")?;
-        crate::fs_io::ExtensionFsIo::create_dir_all(parent).map_err(|error| error.to_string())?;
+        crate::driver::fs::ExtensionFsIo::create_dir_all(parent)
+            .map_err(|error| error.to_string())?;
         let temporary = parent.join("source.tmp");
         if temporary.exists() {
-            crate::fs_io::ExtensionFsIo::remove_dir_all(&temporary)
+            crate::driver::fs::ExtensionFsIo::remove_dir_all(&temporary)
                 .map_err(|error| error.to_string())?;
         }
         Self::copy_legacy_tree(&legacy, &temporary)?;
         Self::restore_legacy_worker(&temporary)?;
         Self::validate_manifest_object(&temporary)?;
         Self::source_hash(&temporary)?;
-        crate::fs_io::ExtensionFsIo::rename(&temporary, &source)
+        crate::driver::fs::ExtensionFsIo::rename(&temporary, &source)
             .map_err(|error| error.to_string())?;
         Ok(source)
     }
 
     fn copy_legacy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        crate::fs_io::ExtensionFsIo::create_dir_all(destination)
+        crate::driver::fs::ExtensionFsIo::create_dir_all(destination)
             .map_err(|error| error.to_string())?;
         for entry in
-            crate::fs_io::ExtensionFsIo::read_dir(source).map_err(|error| error.to_string())?
+            crate::driver::fs::ExtensionFsIo::read_dir(source).map_err(|error| error.to_string())?
         {
             let entry = entry.map_err(|error| error.to_string())?;
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
@@ -191,7 +193,7 @@ impl FileStore {
             if file_type.is_dir() {
                 Self::copy_legacy_tree(&entry.path(), &target)?;
             } else if file_type.is_file() {
-                crate::fs_io::ExtensionFsIo::copy(entry.path(), target)
+                crate::driver::fs::ExtensionFsIo::copy(entry.path(), target)
                     .map_err(|error| error.to_string())?;
             } else {
                 return Err(format!(
@@ -212,14 +214,14 @@ impl FileStore {
 
     fn remove_generated_shim_files(dir: &Path) -> Result<(), String> {
         for entry in
-            crate::fs_io::ExtensionFsIo::read_dir(dir).map_err(|error| error.to_string())?
+            crate::driver::fs::ExtensionFsIo::read_dir(dir).map_err(|error| error.to_string())?
         {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             if path.is_dir() {
                 Self::remove_generated_shim_files(&path)?;
             } else if Self::is_generated_shim_file(&entry.file_name().to_string_lossy()) {
-                crate::fs_io::ExtensionFsIo::remove_file(path)
+                crate::driver::fs::ExtensionFsIo::remove_file(path)
                     .map_err(|error| error.to_string())?;
             }
         }
@@ -230,7 +232,7 @@ impl FileStore {
         let sidecar_path = dir.join("vmux_shim.json");
         if sidecar_path.exists() {
             let sidecar: serde_json::Value = serde_json::from_str(
-                &crate::fs_io::ExtensionFsIo::read_to_string(&sidecar_path)
+                &crate::driver::fs::ExtensionFsIo::read_to_string(&sidecar_path)
                     .map_err(|error| error.to_string())?,
             )
             .map_err(|error| error.to_string())?;
@@ -243,7 +245,7 @@ impl FileStore {
             }
             let manifest_path = dir.join("manifest.json");
             let mut manifest: serde_json::Value = serde_json::from_str(
-                &crate::fs_io::ExtensionFsIo::read_to_string(&manifest_path)
+                &crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
                     .map_err(|error| error.to_string())?,
             )
             .map_err(|error| error.to_string())?;
@@ -255,7 +257,7 @@ impl FileStore {
                 "service_worker".into(),
                 serde_json::Value::String(original.into()),
             );
-            crate::fs_io::ExtensionFsIo::write(
+            crate::driver::fs::ExtensionFsIo::write(
                 manifest_path,
                 serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?,
             )
@@ -267,7 +269,7 @@ impl FileStore {
     fn validate_manifest_object(dir: &Path) -> Result<(), String> {
         let manifest_path = dir.join("manifest.json");
         let manifest: serde_json::Value = serde_json::from_str(
-            &crate::fs_io::ExtensionFsIo::read_to_string(&manifest_path)
+            &crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
                 .map_err(|error| error.to_string())?,
         )
         .map_err(|error| error.to_string())?;
@@ -286,7 +288,8 @@ impl FileStore {
             hasher.update(relative.as_bytes());
             hasher.update([0]);
             hasher.update(
-                crate::fs_io::ExtensionFsIo::read(absolute).map_err(|error| error.to_string())?,
+                crate::driver::fs::ExtensionFsIo::read(absolute)
+                    .map_err(|error| error.to_string())?,
             );
             hasher.update([0]);
         }
@@ -298,8 +301,8 @@ impl FileStore {
         current: &Path,
         files: &mut Vec<(String, std::path::PathBuf)>,
     ) -> Result<(), String> {
-        for entry in
-            crate::fs_io::ExtensionFsIo::read_dir(current).map_err(|error| error.to_string())?
+        for entry in crate::driver::fs::ExtensionFsIo::read_dir(current)
+            .map_err(|error| error.to_string())?
         {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
@@ -339,26 +342,26 @@ impl FileStore {
             if Self::source_hash(&destination)? != hash {
                 return Err("extension version already contains different source".into());
             }
-            crate::fs_io::ExtensionFsIo::remove_dir_all(&source)
+            crate::driver::fs::ExtensionFsIo::remove_dir_all(&source)
                 .map_err(|error| error.to_string())?;
         } else {
-            crate::fs_io::ExtensionFsIo::create_dir_all(destination.parent().unwrap())
+            crate::driver::fs::ExtensionFsIo::create_dir_all(destination.parent().unwrap())
                 .map_err(|error| error.to_string())?;
-            crate::fs_io::ExtensionFsIo::rename(&source, &destination)
+            crate::driver::fs::ExtensionFsIo::rename(&source, &destination)
                 .map_err(|error| error.to_string())?;
         }
         Ok(entry.clone())
     }
 
     pub fn read(directory: &Path) -> Result<Index, String> {
-        let source = match crate::fs_io::ExtensionFsIo::read_to_string(directory.join("index.json"))
-        {
-            Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Index::default());
-            }
-            Err(error) => return Err(error.to_string()),
-        };
+        let source =
+            match crate::driver::fs::ExtensionFsIo::read_to_string(directory.join("index.json")) {
+                Ok(source) => source,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(Index::default());
+                }
+                Err(error) => return Err(error.to_string()),
+            };
         Index::decode(&source)
     }
 
@@ -384,7 +387,7 @@ impl FileStore {
             .join(&request.profile)
             .join(&request.id);
         if runtime.exists() {
-            crate::fs_io::ExtensionFsIo::remove_dir_all(runtime)
+            crate::driver::fs::ExtensionFsIo::remove_dir_all(runtime)
                 .map_err(|error| error.to_string())?;
         }
         if request.package {
@@ -393,7 +396,7 @@ impl FileStore {
                 directory.join("packages").join(&request.id),
             ] {
                 if path.exists() {
-                    crate::fs_io::ExtensionFsIo::remove_dir_all(path)
+                    crate::driver::fs::ExtensionFsIo::remove_dir_all(path)
                         .map_err(|error| error.to_string())?;
                 }
             }

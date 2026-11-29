@@ -1,8 +1,8 @@
 use super::device::{Axe, SimulatorDevice};
-use super::hid_driver::HidBroker;
 use super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
 use super::stream::StreamServer;
 use super::{DevicePixels, DevicePoints};
+use crate::driver::hid::HidBroker;
 use crate::event::SimulatorUiState;
 use crate::url::SimulatorRoute;
 use bevy::app::{App, Plugin};

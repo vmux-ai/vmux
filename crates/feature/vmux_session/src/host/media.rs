@@ -63,7 +63,7 @@ struct ChatAttachmentTask {
 #[derive(Default)]
 struct AttachmentResult {
     attachments: Vec<ChatAttachment>,
-    videos: std::collections::HashMap<String, super::video_io::Source>,
+    videos: std::collections::HashMap<String, crate::driver::video::Source>,
 }
 
 #[derive(Clone, Copy)]
@@ -96,11 +96,11 @@ impl AttachmentTasks<'_, '_> {
                     && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
                         == Some(vmux_api::media::MediaKind::Video)
                 {
-                    let local = super::video_io::Source::path(&path.to_string_lossy());
+                    let local = crate::driver::video::Source::path(&path.to_string_lossy());
                     let Some(mut attachment) = ChatAttachmentTask::attachment(local.clone()) else {
                         continue;
                     };
-                    let Ok(source) = super::video_io::Source::open(&local) else {
+                    let Ok(source) = crate::driver::video::Source::open(&local) else {
                         continue;
                     };
                     attachment.path = path.to_string_lossy().into_owned();
@@ -232,7 +232,7 @@ impl ComposerFileQuery {
             .to_ascii_lowercase();
         let mut hits = Vec::new();
         for (path, relative, is_dir) in
-            super::media_io::MediaFsIo::walk_composer_files(&self.root, Self::MAX_SCAN)
+            crate::driver::media::MediaFsIo::walk_composer_files(&self.root, Self::MAX_SCAN)
         {
             let Some(rank) = ComposerFileHit::rank(&relative, is_dir, &query) else {
                 continue;
@@ -560,7 +560,7 @@ impl ChatAttachmentTask {
     }
 
     fn attachment(path: PathBuf) -> Option<ChatAttachment> {
-        let size = super::media_io::MediaFsIo::file_size(&path)?;
+        let size = crate::driver::media::MediaFsIo::file_size(&path)?;
         let name = path.file_name()?.to_string_lossy().into_owned();
         let mime_type = Self::mime(&path);
         Some(ChatAttachment {
@@ -583,7 +583,7 @@ impl ChatAttachmentTask {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        let Some(bytes) = super::media_io::MediaFsIo::read_bytes(path) else {
+        let Some(bytes) = crate::driver::media::MediaFsIo::read_bytes(path) else {
             return String::new();
         };
         let Ok(image) = image::load_from_memory(&bytes) else {

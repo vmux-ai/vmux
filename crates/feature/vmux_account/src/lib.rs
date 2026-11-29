@@ -45,9 +45,9 @@ mod profile;
 mod wire;
 
 #[cfg(feature = "local")]
-pub mod local;
+mod driver;
 #[cfg(feature = "local")]
-mod local_io;
+pub mod local;
 
 #[cfg(feature = "cloud")]
 pub mod cloud;

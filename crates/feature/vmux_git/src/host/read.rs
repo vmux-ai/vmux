@@ -63,11 +63,11 @@ impl SourceIdentity {
     }
 
     fn metadata(path: &Path) -> Option<(u64, u64)> {
-        super::git_io::GitFsIo::source_metadata(path)
+        crate::driver::GitFsIo::source_metadata(path)
     }
 
     fn marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        super::git_io::GitFsIo::source_marker(path)
+        crate::driver::GitFsIo::source_marker(path)
     }
 
     pub fn matches(&self, path: &Path) -> bool {
