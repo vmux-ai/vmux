@@ -81,7 +81,10 @@ impl Fixture {
         )
         .unwrap();
         let output = Command::new("cargo")
-            .env("DYLINT_RUSTFLAGS", "-A vmux_ecs_runtime -A vmux_ecs_driver_io")
+            .env(
+                "DYLINT_RUSTFLAGS",
+                "-A vmux_ecs_runtime -A vmux_ecs_driver_io",
+            )
             .current_dir(self.directory.path())
             .args([
                 "dylint",
@@ -571,8 +574,8 @@ fn compiler_proves_registered_ownership_and_rejects_hidden_or_unused_models() {
             "state_io",
             include_str!("../ui/state_io.rs"),
             &[
-                "canonical ECS state performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file @ 12:5-12:50",
-                "canonical ECS state performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file @ 25:5-25:50",
+                "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 12:5-12:50",
+                "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 25:5-25:50",
             ][..],
         ),
     ] {
@@ -588,15 +591,23 @@ fn driver_io_isolates_direct_io_from_components_and_domain_modules() {
             "driver_isolation",
             include_str!("../ui/driver_isolation.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file @ 10:5-10:50",
-                "direct filesystem, process, or network IO impl must live in a driver or IO adapter file (e.g. driver.rs, *_driver.rs, io.rs, *_io.rs, native.rs, *_native.rs) @ 20:5-20:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
             ][..],
         ),
         (
             "asset_driver",
             include_str!("../ui/asset_driver.rs"),
             &[
-                "canonical ECS component performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file @ 10:5-10:50",
+                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
+            ][..],
+        ),
+        (
+            "driver",
+            include_str!("../ui/driver.rs"),
+            &[
+                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
             ][..],
         ),
     ] {

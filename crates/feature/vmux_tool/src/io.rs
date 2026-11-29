@@ -2,24 +2,20 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use vmux_job::{JobPlugin, JobSet};
 
-pub use crate::process::Execute;
-pub use files::{
+pub use crate::driver::files::{
     BytesCopied, CopyFile, CreateDirectory, DirectoryCreated, FileIdentity, MovePath, ObservePath,
     PathFacts,
 };
-pub use fs::{
+pub use crate::driver::fs::{
     DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes, FindExecutable, InspectLink,
     LinkFacts, ReadDirectory, ReadFile, WriteFile,
 };
-pub use http::{Authorization, Get};
-pub use links::{CleanupPath, LinkPath, PathChanged, PathReceipt, UnlinkPath};
-pub use temporary::{CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryTransfer};
-
-mod files;
-pub(crate) mod fs;
-mod http;
-mod links;
-mod temporary;
+pub use crate::driver::http::{Authorization, Get};
+pub use crate::driver::links::{CleanupPath, LinkPath, PathChanged, PathReceipt, UnlinkPath};
+pub use crate::driver::temporary::{
+    CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryTransfer,
+};
+pub use crate::process::Execute;
 
 pub struct ObservationIoPlugin;
 

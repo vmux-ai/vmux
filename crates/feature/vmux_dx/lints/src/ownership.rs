@@ -677,19 +677,19 @@ impl<'tcx> Ownership<'tcx> {
                 self.report(
                     cx,
                     method,
-                    "canonical ECS state performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file",
+                    "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
                 );
             } else if self.has_role(owner, "component") {
                 self.report_driver_io(
                     cx,
                     method,
-                    "canonical ECS component performs direct filesystem, process, or network IO; move IO into a driver or IO adapter file",
+                    "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
                 );
             } else if !Self::is_dedicated_io_crate(&package) && !Self::is_driver_file(cx, method) {
                 self.report_driver_io(
                     cx,
                     method,
-                    "direct filesystem, process, or network IO impl must live in a driver or IO adapter file (e.g. driver.rs, *_driver.rs, io.rs, *_io.rs, native.rs, *_native.rs)",
+                    "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/",
                 );
             }
         }
@@ -722,14 +722,7 @@ impl<'tcx> Ownership<'tcx> {
             return true;
         };
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if stem == "driver"
-            || stem.ends_with("_driver")
-            || stem == "io"
-            || stem.ends_with("_io")
-            || stem == "native"
-            || stem.ends_with("_native")
-            || matches!(stem, "macos" | "linux" | "windows" | "unix")
-        {
+        if stem == "driver" || matches!(stem, "macos" | "linux" | "windows" | "unix") {
             return true;
         }
         path.parent().is_some_and(|parent| {
@@ -737,12 +730,7 @@ impl<'tcx> Ownership<'tcx> {
                 let Some(name) = component.as_os_str().to_str() else {
                     return false;
                 };
-                matches!(
-                    name,
-                    "driver" | "drivers" | "io" | "native" | "platform" | "storage"
-                ) || name.ends_with("_driver")
-                    || name.ends_with("_io")
-                    || name.ends_with("_native")
+                matches!(name, "driver" | "storage")
             })
         })
     }
@@ -1367,12 +1355,7 @@ impl<'tcx> Ownership<'tcx> {
         );
     }
 
-    fn report_driver_io(
-        &mut self,
-        cx: &LateContext<'_>,
-        definition: DefId,
-        message: &'static str,
-    ) {
+    fn report_driver_io(&mut self, cx: &LateContext<'_>, definition: DefId, message: &'static str) {
         if !definition.is_local() || !self.reported.insert((definition, message.into())) {
             return;
         }
@@ -1382,7 +1365,9 @@ impl<'tcx> Ownership<'tcx> {
             cx.tcx.def_span(definition),
             DiagDecorator(|diagnostic| {
                 diagnostic.primary_message(message);
-                diagnostic.help("isolate direct filesystem, process, or network IO in a dedicated driver or *_io.rs adapter file");
+                diagnostic.help(
+                    "isolate direct filesystem, process, or network IO in src/driver.rs or src/driver/",
+                );
             }),
         );
     }

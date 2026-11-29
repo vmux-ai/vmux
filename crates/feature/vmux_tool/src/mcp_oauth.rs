@@ -295,7 +295,7 @@ impl McpOauthFlow {
     }
 
     fn read_fallback(&self, server_id: &str) -> Result<Option<McpOauthCredentials>, String> {
-        match crate::io::fs::LocalFs::read(&self.fallback_path(server_id)) {
+        match crate::driver::fs::LocalFs::read(&self.fallback_path(server_id)) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map(Some)
                 .map_err(|err| err.to_string()),
@@ -326,7 +326,7 @@ impl McpOauthFlow {
             Err(error) if Self::is_desktop_only_error(&error) => {
                 let path = self.fallback_path(server_id);
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;
-                crate::io::fs::LocalFs::write_private(&path, &bytes)
+                crate::driver::fs::LocalFs::write_private(&path, &bytes)
             }
             Err(error) => Err(error),
         }
@@ -338,7 +338,8 @@ impl McpOauthFlow {
             Err(error) if Self::is_desktop_only_error(&error) => Ok(()),
             Err(error) => Err(error),
         };
-        let fallback = match crate::io::fs::LocalFs::remove_file(&self.fallback_path(server_id)) {
+        let fallback = match crate::driver::fs::LocalFs::remove_file(&self.fallback_path(server_id))
+        {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(err) => Err(err.to_string()),

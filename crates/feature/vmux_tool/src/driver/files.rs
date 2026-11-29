@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
 
-use super::{PathChanged, PathReceipt};
+use super::links::{PathChanged, PathReceipt};
 
 #[derive(Clone)]
 pub struct ObservePath {
