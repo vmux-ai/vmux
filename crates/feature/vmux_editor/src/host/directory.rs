@@ -544,7 +544,7 @@ impl FileDir {
 
     pub(crate) fn try_read(path: &Path) -> Result<Vec<FileDirEntry>, String> {
         let read =
-            crate::host::fs_io::EditorFsIo::read_dir(path).map_err(|error| error.to_string())?;
+            crate::driver::fs::EditorFsIo::read_dir(path).map_err(|error| error.to_string())?;
         let mut entries: Vec<FileDirEntry> = read
             .into_iter()
             .flatten()
@@ -555,7 +555,7 @@ impl FileDir {
                     .map(|kind| {
                         kind.is_dir()
                             || kind.is_symlink()
-                                && crate::host::fs_io::EditorFsIo::metadata(&path)
+                                && crate::driver::fs::EditorFsIo::metadata(&path)
                                     .map(|metadata| metadata.is_dir())
                                     .unwrap_or(false)
                     })

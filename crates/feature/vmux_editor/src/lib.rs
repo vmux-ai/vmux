@@ -22,4 +22,6 @@ mod text;
 pub mod ui;
 
 #[cfg(host)]
+pub(crate) mod driver;
+#[cfg(host)]
 pub mod host;

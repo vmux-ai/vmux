@@ -1,7 +1,7 @@
-use super::archive::ArchiveKind;
-use super::download::{self, RemoteArtifact};
-use super::package_path::{PackageName, PackagePath};
-use super::store::{PackageStore, Receipt};
+use crate::host::lsp::archive::ArchiveKind;
+use crate::host::lsp::download::{self, RemoteArtifact};
+use crate::host::lsp::package_path::{PackageName, PackagePath};
+use crate::host::lsp::store::{PackageStore, Receipt};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use vmux_job::{BlockingCancellation, Job};
 use vmux_tool::io::TemporaryDirectory;
 
 #[derive(Clone)]
-pub(super) struct Prepare {
+pub(crate) struct Prepare {
     pub staging: TemporaryDirectory,
 }
 
@@ -26,7 +26,7 @@ impl Job for Prepare {
 }
 
 #[derive(Clone)]
-pub(super) struct Download {
+pub(crate) struct Download {
     pub artifact: RemoteArtifact,
     pub staging: TemporaryDirectory,
     pub file: PackagePath,
@@ -34,7 +34,7 @@ pub(super) struct Download {
     pub wake: Option<std::task::Waker>,
 }
 
-pub(super) struct Transferred {
+pub(crate) struct Transferred {
     pub bytes: u64,
     pub total: Option<u64>,
 }
@@ -67,7 +67,7 @@ impl Job for Download {
 }
 
 #[derive(Clone)]
-pub(super) struct Extract {
+pub(crate) struct Extract {
     pub staging: TemporaryDirectory,
     pub file: PackagePath,
     pub binary: PackagePath,
@@ -93,7 +93,7 @@ impl Job for Extract {
 }
 
 #[derive(Clone)]
-pub(super) struct MakeExecutable {
+pub(crate) struct MakeExecutable {
     pub staging: TemporaryDirectory,
     pub file: PackagePath,
 }
@@ -136,7 +136,7 @@ impl Job for MakeExecutable {
 }
 
 #[derive(Clone)]
-pub(super) struct WriteReceipt {
+pub(crate) struct WriteReceipt {
     pub staging: TemporaryDirectory,
     pub receipt: Receipt,
 }
@@ -155,7 +155,7 @@ impl Job for WriteReceipt {
 }
 
 #[derive(Clone)]
-pub(super) struct Link {
+pub(crate) struct Link {
     pub store: PackageStore,
     pub package: PackageName,
     pub file: PackagePath,

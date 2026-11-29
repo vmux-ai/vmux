@@ -5,8 +5,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::file_lifecycle::FileChangesSet;
-use super::file_write_io::SelfWrites;
 use super::fold_preferences::FileId;
+use crate::driver::file_write::SelfWrites;
 
 pub(super) struct FileWritesPlugin;
 

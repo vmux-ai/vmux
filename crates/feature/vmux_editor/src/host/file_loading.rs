@@ -14,13 +14,13 @@ use super::file_lifecycle::{
     EditorFileLoadedSet, FileBuffer, FileChangesSet, FileDir, ForcedEncoding, LoadFailure,
     MissingFileView,
 };
-use super::file_loading_io::{Bytes, Directory, Inspect};
 use super::highlight::{HighlightScheme, Highlighter};
 use super::keymap::{EditorKeymap, KeymapConfig};
 use super::markdown::ParsedNote;
 use super::media::FileMedia;
 use super::note::NoteSent;
 use super::parked_edits::Buffers;
+use crate::driver::file_loading::{Bytes, Directory, Inspect};
 
 pub(super) struct FileLoadingPlugin;
 
@@ -517,8 +517,8 @@ mod tests {
     use vmux_ecs::profile::ActiveProfile;
     use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
 
-    use super::super::fold_io::{FileStore, FileWake};
     use super::super::fold_preferences::{Root, Snapshot};
+    use crate::driver::fold::{FileStore, FileWake};
 
     use super::*;
 

@@ -5,12 +5,12 @@ use bevy::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_job::{BlockingCancellation, Job};
 
-use super::package_path::Sha256Digest;
+use crate::host::lsp::package_path::Sha256Digest;
 
 #[derive(Clone)]
-pub(super) struct DecodeArchive {
-    pub(super) bytes: Vec<u8>,
-    pub(super) sha256: Sha256Digest,
+pub(crate) struct DecodeArchive {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) sha256: Sha256Digest,
 }
 
 impl Job for DecodeArchive {
@@ -60,4 +60,4 @@ impl Job for DecodeArchive {
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct RegistryBytes(pub(super) Vec<u8>);
+pub(crate) struct RegistryBytes(pub(crate) Vec<u8>);

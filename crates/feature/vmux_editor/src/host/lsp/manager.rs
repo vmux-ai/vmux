@@ -81,7 +81,7 @@ impl LspLine {
     }
 
     pub(crate) fn read(path: &Path, line: u32) -> Self {
-        let Ok(content) = crate::host::fs_io::EditorFsIo::read_to_string(path) else {
+        let Ok(content) = crate::driver::fs::EditorFsIo::read_to_string(path) else {
             return Self::default();
         };
         Self(
@@ -437,11 +437,11 @@ impl LspManager<'_, '_> {
     }
 
     fn read_text(path: &Path) -> Option<String> {
-        let meta = crate::host::fs_io::EditorFsIo::metadata(path).ok()?;
+        let meta = crate::driver::fs::EditorFsIo::metadata(path).ok()?;
         if !meta.is_file() || meta.len() > Highlighter::MAX_HIGHLIGHT_BYTES {
             return None;
         }
-        crate::host::fs_io::EditorFsIo::read_to_string(path).ok()
+        crate::driver::fs::EditorFsIo::read_to_string(path).ok()
     }
 
     fn stamp_current(&self, owner: Entity, stamp: &RequestStamp) -> bool {

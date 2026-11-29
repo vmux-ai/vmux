@@ -1181,8 +1181,8 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
     struct Invalidation(Entity);
 
     fn invalidate_after_backup(
-        trigger: On<Add, vmux_job::JobResult<super::super::activation_io::Backup>>,
-        receipts: Query<&vmux_job::JobResult<super::super::activation_io::Backup>>,
+        trigger: On<Add, vmux_job::JobResult<crate::driver::lsp_activation::Backup>>,
+        receipts: Query<&vmux_job::JobResult<crate::driver::lsp_activation::Backup>>,
         mut catalogs: Query<&mut Catalog>,
         invalidation: Option<Res<Invalidation>>,
     ) {

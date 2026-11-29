@@ -1,13 +1,13 @@
 use super::activation::{self, Request as Activation};
 use super::catalog::Package;
 use super::download::{PACKAGE_MAX_BYTES, RemoteArtifact};
-use super::install_io::{
-    Download, Extract, Link, MakeExecutable, Prepare, Transferred, WriteReceipt,
-};
 use super::package_path::{PackageName, PackagePath, Sha256Digest};
 use super::purl::Purl;
 use super::store::{PackageStore, Receipt};
 use super::target::{Asset, PlatformTarget};
+use crate::driver::lsp_install::{
+    Download, Extract, Link, MakeExecutable, Prepare, Transferred, WriteReceipt,
+};
 use bevy::prelude::*;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;

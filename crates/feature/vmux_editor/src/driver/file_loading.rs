@@ -5,12 +5,12 @@ use vmux_ecs::event::FileDirEntry;
 use vmux_job::Job;
 
 #[derive(Clone)]
-pub(super) struct Inspect {
+pub(crate) struct Inspect {
     pub path: PathBuf,
 }
 
 impl Inspect {
-    pub(super) fn modified_at(path: &Path) -> Option<std::time::SystemTime> {
+    pub(crate) fn modified_at(path: &Path) -> Option<std::time::SystemTime> {
         std::fs::metadata(path).ok()?.modified().ok()
     }
 }
@@ -24,7 +24,7 @@ impl Job for Inspect {
 }
 
 #[derive(Clone)]
-pub(super) struct Directory {
+pub(crate) struct Directory {
     pub path: PathBuf,
 }
 
@@ -57,7 +57,7 @@ impl Job for Directory {
 }
 
 #[derive(Clone)]
-pub(super) struct Bytes {
+pub(crate) struct Bytes {
     pub path: PathBuf,
     pub maximum: u64,
 }
