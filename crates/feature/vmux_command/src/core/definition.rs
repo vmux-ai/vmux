@@ -231,7 +231,7 @@ struct FlushManifests;
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Name::new("Command keymap"),
-        super::shortcut_driver::Keymap::default(),
+        super::shortcut::Keymap::default(),
     ));
 }
 

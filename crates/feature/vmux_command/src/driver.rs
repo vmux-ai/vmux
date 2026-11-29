@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use ignore::WalkBuilder;
 use vmux_api::command_bar::{CommandBarWorkDir, PathCompleteResponse, PathEntry};
 
-pub(super) struct CommandBarFsIo;
+pub(crate) struct CommandBarFsIo;
 
 impl CommandBarFsIo {
-    pub(super) fn read_work_entries(cwd: &str) -> Vec<CommandBarWorkDir> {
+    pub(crate) fn read_work_entries(cwd: &str) -> Vec<CommandBarWorkDir> {
         let Ok(read) = std::fs::read_dir(cwd) else {
             return Vec::new();
         };
@@ -29,7 +29,7 @@ impl CommandBarFsIo {
             .collect()
     }
 
-    pub(super) fn walk_root(root: &Path, ceiling: usize) -> (Vec<(String, bool)>, bool) {
+    pub(crate) fn walk_root(root: &Path, ceiling: usize) -> (Vec<(String, bool)>, bool) {
         let mut entries = Vec::new();
         let mut partial = false;
         let walk = WalkBuilder::new(root)
@@ -62,7 +62,7 @@ impl CommandBarFsIo {
         (entries, partial)
     }
 
-    pub(super) fn list_directory(
+    pub(crate) fn list_directory(
         query: &str,
         request_id: u64,
         max_results: usize,

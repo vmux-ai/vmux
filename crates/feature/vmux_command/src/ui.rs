@@ -1,6 +1,6 @@
 use crate::ui::composer::CommandComposerMenus;
-use crate::ui::composer_driver::ComposerChips;
-use crate::ui::input_driver::{CommandBarField, PaletteInput, Readline, TypedDigit};
+use crate::ui::composer_controls::ComposerChips;
+use crate::ui::input::{CommandBarField, PaletteInput, Readline, TypedDigit};
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarControl, CommandBarUiState, CommandPaletteActivateRequest,
@@ -34,10 +34,10 @@ pub use panel::CommandBarPanel;
 pub use row::ResultRow;
 
 mod composer;
-mod composer_driver;
-mod input_driver;
+mod composer_controls;
+mod input;
 mod panel;
-mod readline_driver;
+mod readline;
 mod row;
 
 pub fn use_command_bar_ui() -> Signal<CommandBarUiState> {

@@ -225,7 +225,7 @@ impl RootWalkResult {
 
     fn scan(root: &Path) -> Self {
         let (entries, partial) =
-            super::fs_io::CommandBarFsIo::walk_root(root, Self::MAX_INDEXED_PATHS);
+            crate::driver::CommandBarFsIo::walk_root(root, Self::MAX_INDEXED_PATHS);
         let mut walked = Self {
             paths: Vec::with_capacity(entries.len()),
             partial,
@@ -338,7 +338,7 @@ struct PathCompletionRequest {
 
 impl PathCompletionRequest {
     fn list_directory(query: &str, request_id: u64) -> PathCompleteResponse {
-        super::fs_io::CommandBarFsIo::list_directory(
+        crate::driver::CommandBarFsIo::list_directory(
             query,
             request_id,
             CompletionIndex::MAX_RESULTS,

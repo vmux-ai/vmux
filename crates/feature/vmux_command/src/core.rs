@@ -7,11 +7,11 @@ pub use definition::{
     WriteCommandRequests,
 };
 pub use settings::ResolvedLocale;
-pub use shortcut_driver::{
+pub use shortcut::{
     Binding, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, Shortcut, Source, When,
 };
 
 pub(crate) mod definition;
-pub(crate) mod definition_driver;
+pub(crate) mod descriptor;
 pub(crate) mod settings;
-pub(crate) mod shortcut_driver;
+pub(crate) mod shortcut;

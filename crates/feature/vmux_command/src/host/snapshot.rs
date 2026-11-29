@@ -147,6 +147,18 @@ fn contribute(features: Query<&FeatureManifest>, mut commands: Commands) {
 #[derive(Component, Clone, Debug)]
 pub struct ClaimedUrl(pub String);
 
+impl ClaimedUrl {
+    fn matches(&self, url: &str) -> bool {
+        match (
+            vmux_api::VmuxRoute::canonical(&self.0),
+            vmux_api::VmuxRoute::canonical(url),
+        ) {
+            (Some(claimed), Some(candidate)) => claimed == candidate,
+            _ => self.0 == url,
+        }
+    }
+}
+
 #[derive(Component, Default, Clone, Debug, PartialEq)]
 pub struct CommandBarContextSnapshot {
     pub label: String,

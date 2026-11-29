@@ -25,7 +25,7 @@ impl WorkDirectoryCache {
     const ENTRIES_CAP: usize = 40;
 
     fn read_entries(cwd: &str) -> Vec<CommandBarWorkDir> {
-        super::fs_io::CommandBarFsIo::read_work_entries(cwd)
+        crate::driver::CommandBarFsIo::read_work_entries(cwd)
     }
 }
 

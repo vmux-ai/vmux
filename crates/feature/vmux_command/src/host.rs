@@ -1,4 +1,4 @@
-pub(crate) use crate::core::{definition, shortcut_driver};
+pub(crate) use crate::core::{definition, shortcut};
 pub use bundle::CommandBar;
 pub use command_bar::{
     CommandBarDismiss, CommandBarNativeSize, CommandBarOpenRequest, CommandBarPanelActive,
@@ -20,5 +20,4 @@ mod bundle;
 mod command_bar;
 mod payload;
 mod snapshot;
-mod snapshot_driver;
 mod tool;

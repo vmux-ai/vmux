@@ -2,7 +2,7 @@ use self::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use self::request_driver::{OpenVersion, RequestDelay, RequestGeneration};
+use self::request::{OpenVersion, RequestDelay, RequestGeneration};
 use self::rows::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use super::CommandBarDismiss;
 use crate::{CommandDispatch, CommandPaletteSurface, CommandRuntimePlugin, ResolvedLocale};
@@ -35,7 +35,7 @@ mod branch;
 mod media;
 mod menu;
 mod prompt;
-mod request_driver;
+mod request;
 mod rows;
 mod search;
 
