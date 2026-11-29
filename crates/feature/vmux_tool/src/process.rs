@@ -47,7 +47,7 @@ impl Execute {
     }
 
     fn is_executable(path: &Path) -> bool {
-        crate::io::fs::LocalFs::is_executable(path)
+        crate::driver::fs::LocalFs::is_executable(path)
     }
 }
 

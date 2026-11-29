@@ -4,7 +4,7 @@ use zeroize::Zeroizing;
 
 use vmux_job::{BlockingCancellation, Job};
 
-use super::FileBytes;
+use super::fs::FileBytes;
 
 #[derive(Clone)]
 pub struct Authorization {

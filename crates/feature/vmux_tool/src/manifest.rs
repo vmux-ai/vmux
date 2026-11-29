@@ -95,7 +95,7 @@ impl ToolsManifest {
             return Ok(Self::default());
         }
         let source =
-            crate::io::fs::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
+            crate::driver::fs::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
         let mut manifest: Self = toml::from_str(&source).map_err(|error| error.to_string())?;
         if manifest.version != Self::VERSION {
             return Err(format!(

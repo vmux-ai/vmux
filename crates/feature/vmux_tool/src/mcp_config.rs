@@ -527,7 +527,7 @@ impl McpWorkspaceRoot {
         let mut current = if cwd.is_file() { cwd.parent()? } else { cwd };
         loop {
             let dot_git = current.join(".git");
-            if crate::io::fs::LocalFs::symlink_metadata(&dot_git).is_ok() {
+            if crate::driver::fs::LocalFs::symlink_metadata(&dot_git).is_ok() {
                 let checkout_root = current
                     .canonicalize()
                     .unwrap_or_else(|_| current.to_path_buf());
@@ -554,10 +554,10 @@ impl McpWorkspaceRoot {
 
     fn primary_for_checkout(checkout: &Path) -> PathBuf {
         let dot_git = checkout.join(".git");
-        if !crate::io::fs::LocalFs::is_regular_non_symlink_file(&dot_git) {
+        if !crate::driver::fs::LocalFs::is_regular_non_symlink_file(&dot_git) {
             return checkout.to_path_buf();
         }
-        let Ok(text) = crate::io::fs::LocalFs::read_to_string(&dot_git) else {
+        let Ok(text) = crate::driver::fs::LocalFs::read_to_string(&dot_git) else {
             return checkout.to_path_buf();
         };
         let Some(gitdir) = text.trim().strip_prefix("gitdir:").map(str::trim) else {
@@ -568,10 +568,10 @@ impl McpWorkspaceRoot {
             return checkout.to_path_buf();
         };
         let commondir_file = gitdir.join("commondir");
-        if !crate::io::fs::LocalFs::is_regular_non_symlink_file(&commondir_file) {
+        if !crate::driver::fs::LocalFs::is_regular_non_symlink_file(&commondir_file) {
             return checkout.to_path_buf();
         }
-        let Ok(commondir) = crate::io::fs::LocalFs::read_to_string(&commondir_file) else {
+        let Ok(commondir) = crate::driver::fs::LocalFs::read_to_string(&commondir_file) else {
             return checkout.to_path_buf();
         };
         let common = Self::resolve_relative(&gitdir, commondir.trim());
@@ -593,10 +593,10 @@ impl McpWorkspaceRoot {
     fn primary_from_common(common: &Path) -> Option<PathBuf> {
         if common.file_name() == Some(OsStr::new(".git")) {
             let parent = common.parent()?;
-            return crate::io::fs::LocalFs::canonical_non_symlink_dir(parent);
+            return crate::driver::fs::LocalFs::canonical_non_symlink_dir(parent);
         }
         for name in ["config.worktree", "config"] {
-            let Ok(text) = crate::io::fs::LocalFs::read_to_string(&common.join(name)) else {
+            let Ok(text) = crate::driver::fs::LocalFs::read_to_string(&common.join(name)) else {
                 continue;
             };
             let mut in_core = false;
@@ -622,7 +622,7 @@ impl McpWorkspaceRoot {
                 }
                 let candidate = Self::resolve_relative(common, value);
                 if let Some(canonical) =
-                    crate::io::fs::LocalFs::canonical_non_symlink_dir(&candidate)
+                    crate::driver::fs::LocalFs::canonical_non_symlink_dir(&candidate)
                 {
                     return Some(canonical);
                 }
