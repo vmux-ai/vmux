@@ -357,6 +357,14 @@ mod tests {
      {
         let mut fixture = Fixture::new();
         fixture.cli();
+        let manifest =
+            std::fs::read_to_string(fixture.root().join("crates/app/vmux_cli/Cargo.toml")).unwrap();
+        fixture.write(
+            "crates/app/vmux_cli/Cargo.toml",
+            format!("{manifest}\n[[example]]\nname = \"demo\"\npath = \"examples/demo.rs\"\n"),
+        );
+        fixture.write("crates/app/vmux_cli/examples/demo.rs", "fn main() {}\n");
+        fixture.commit();
         for (key, value) in [
             ("VMUX_CACHE_PARTITION", "fixture"),
             ("VMUX_CACHE_TARGET", "target"),
@@ -379,6 +387,11 @@ mod tests {
             "workspace metadata",
         );
         fixture.write("target/debug/deps/vmux_cli-cafe", "linked test executable");
+        fixture.write("target/debug/examples/demo", "linked example executable");
+        fixture.write(
+            "target/debug/examples/demo-cafe",
+            "hashed example executable",
+        );
         fixture.write("target/debug/deps/libserde-cafe.rlib", "registry artifact");
         fixture.write(
             "target/debug/.fingerprint/vmux_cli-cafe/dep-lib-vmux_cli",
@@ -424,6 +437,8 @@ mod tests {
             b"workspace metadata"
         );
         assert!(!staging.join("target/debug/deps/vmux_cli-cafe").exists());
+        assert!(!staging.join("target/debug/examples/demo").exists());
+        assert!(!staging.join("target/debug/examples/demo-cafe").exists());
         assert!(
             !staging
                 .join("target/debug/deps/libserde-cafe.rlib")

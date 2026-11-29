@@ -297,15 +297,14 @@ fn plan(mut requests: PlanRequests<'_, '_>, entries: EntriesWithIds<'_, '_>, mut
                     .push((id, entry));
             }
         }
-        for ((reference, _), mut group) in groups {
+        for (_, mut group) in groups {
             group.sort_by(|(_, left), (_, right)| {
                 right
                     .created_at
                     .cmp(&left.created_at)
                     .then(right.id.cmp(&left.id))
             });
-            let keep = if reference == "refs/heads/main" { 1 } else { 2 };
-            selected.extend(group.into_iter().skip(keep));
+            selected.extend(group.into_iter().skip(1));
         }
         let mut report = Vec::new();
         for (id, entry) in selected {
@@ -450,7 +449,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn retention_preserves_latest_main_and_two_pr_generations_and_unknown_cache_types() {
+    fn retention_preserves_latest_generation_per_ref_and_unknown_cache_types() {
         let mut fixture = Fixture::new();
         fixture.environment.set("VMUX_CACHE_CLOSED_PR", "");
         let prefix = format!(
@@ -483,9 +482,10 @@ mod tests {
             .iter()
             .map(|row| row["id"].as_u64().unwrap())
             .collect();
-        assert_eq!(ids.len(), 2);
+        assert_eq!(ids.len(), 3);
         assert!(ids.contains(&1));
         assert!(ids.contains(&3));
+        assert!(ids.contains(&4));
         assert!(!fixture.root().join("deleted").exists());
         fixture.run("cache-prune", &["--apply"]).unwrap();
         let deleted = std::fs::read_to_string(fixture.root().join("deleted")).unwrap();
@@ -493,7 +493,8 @@ mod tests {
             deleted.lines().collect::<Vec<_>>(),
             [
                 "api --method DELETE repos/fixture/repository/actions/caches/1",
-                "api --method DELETE repos/fixture/repository/actions/caches/3"
+                "api --method DELETE repos/fixture/repository/actions/caches/3",
+                "api --method DELETE repos/fixture/repository/actions/caches/4"
             ]
         );
     }

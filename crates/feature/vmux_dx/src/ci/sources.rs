@@ -653,6 +653,12 @@ impl Inputs {
             .as_array()
             .ok_or("Missing Cargo package targets")?;
         for target in targets {
+            if target["kind"]
+                .as_array()
+                .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
+            {
+                continue;
+            }
             let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
             if name.is_empty()
                 || !name
@@ -671,13 +677,6 @@ impl Inputs {
                 format!("{output}/lib{stem}*"),
             ] {
                 paths.insert(path);
-            }
-            if target["kind"]
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
-            {
-                paths.insert(format!("{output}/examples/{stem}*"));
-                paths.insert(format!("{output}/examples/lib{stem}*"));
             }
         }
         Ok(())

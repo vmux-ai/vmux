@@ -97,3 +97,33 @@ jobs:
         if: always() && env.VMUX_CI_COMPILER_CACHE_READY == '1'
         with:
           name: compiler-warm-${{ matrix.os }}
+
+  test-cache:
+    name: Warm Linux Rust test cache
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Resolve CEF version
+        id: cef
+        shell: bash
+        run: |
+          version="$(awk -F'\"' '/^name = \"cef\"$/{getline; print $2; exit}' Cargo.lock)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-linux
+        with:
+          cache-key: test
+          dependency-cache-key: test
+          cef-version: ${{ steps.cef.outputs.version }}
+          fast-rust: "false"
+          test-profile: "true"
+          save-dependency-cache: "auto"
+      - name: Warm Linux Rust test dependencies
+        run: VMUX_SKIP_DX_BUILD=1 cargo test --locked --workspace --exclude vmux_dx --exclude vmux_desktop --no-run
+      - uses: ./.github/actions/report-compiler-cache
+        if: always() && env.VMUX_CI_COMPILER_CACHE_READY == '1'
+        with:
+          name: test-cache-ubuntu-latest
