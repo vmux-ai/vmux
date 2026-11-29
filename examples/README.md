@@ -61,6 +61,8 @@ Each feature example boots its own interactive CEF-free desktop app with `Defaul
 | Remote Admission | [`features/remote.rs`](features/remote.rs) | `DefaultPlugins` + `RemoteDomainPlugin` + `UiPlugin`: interactive `remote.live` cloud snapshot evaluation, kill-switch retention, and dev overrides (zero CEF). | `cargo run -p vmux_examples --features feature-remote --example feature_remote` |
 | Team Roster | [`features/team.rs`](features/team.rs) | `DefaultPlugins` + `RosterPlugin` + `UiPlugin`: interactive member updates and live `TeamUiState` agent subtitle projection (zero CEF). | `cargo run -p vmux_examples --features feature-team --example feature_team` |
 | ACP Approvals | [`features/acp.rs`](features/acp.rs) | `DefaultPlugins` + `ApprovalPlugin` + `UiPlugin`: interactive workspace-scoped tool approval grants and `Grants::allows` evaluation (zero CEF). | `cargo run -p vmux_examples --features feature-acp --example feature_acp` |
+| Service Auth & Pairing | [`features/service.rs`](features/service.rs) | `DefaultPlugins` + `vmux_service` + `UiPlugin`: interactive relay URL configuration, pairing token rotation, and deep-link generation (zero CEF). | `cargo run -p vmux_examples --features feature-service --example feature_service` |
+| Component Gallery | [`features/gallery.rs`](features/gallery.rs) | `DefaultPlugins` + `vmux_gallery::Story` + `UiPlugin`: interactive story catalog filter and RON preset metadata browser (zero CEF). | `cargo run -p vmux_examples --features feature-gallery --example feature_gallery` |
 
 ---
 

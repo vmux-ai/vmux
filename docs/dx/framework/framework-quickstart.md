@@ -23,6 +23,11 @@ cargo run -p vmux_examples --features mobile --example client_mobile
 
 # Service / Daemon (ServerPlugins + HeadlessTokioRunner + graceful shutdown)
 cargo run -p vmux_examples --features service --example client_service
+
+# Feature crates (standalone CEF-free desktop apps — see examples/README.md for all 16)
+cargo run -p vmux_examples --features feature-project --example feature_project
+cargo run -p vmux_examples --features feature-command --example feature_command
+cargo run -p vmux_examples --features feature-setting --example feature_setting
 ```
 
 Set `VMUX_EXAMPLE_HEADLESS=1` to run interactive examples as a deterministic one-shot smoke check in CI or a terminal.
@@ -65,12 +70,9 @@ struct CounterPlugin;
 
 impl Plugin for CounterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<CounterUiState>::default(),
-            UiIpcEventPlugin::<CounterDelta>::default(),
-        ))
-        .add_observer(attach_counter)
-        .add_observer(apply_delta);
+        app.add_plugins(UiPlugin::<CounterUiState, CounterDelta>::default())
+            .add_observer(attach_counter)
+            .add_observer(apply_delta);
     }
 }
 

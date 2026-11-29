@@ -41,4 +41,6 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("feature-remote", "feature_remote"),
     ("feature-team", "feature_team"),
     ("feature-acp", "feature_acp"),
+    ("feature-service", "feature_service"),
+    ("feature-gallery", "feature_gallery"),
 ];
