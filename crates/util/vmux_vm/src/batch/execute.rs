@@ -1,0 +1,213 @@
+use std::io;
+use std::time::{Duration, Instant};
+
+use bevy_ecs::prelude::*;
+
+use super::{
+    Cancellation, Completion, Effect, Effects, Failure, Finished, Observation, Poll, ReadError,
+    RetryAt, Roots, Rows, Scope, Stage,
+};
+
+pub(super) fn inspect(
+    roots: Roots,
+    rows: Rows,
+    cancellations: Query<&Cancellation, With<Scope>>,
+    mut commands: Commands,
+) {
+    let Ok((root, stage, endpoint, _, deadline, _)) = roots.single() else {
+        return;
+    };
+    if *stage != Stage::Execute {
+        return;
+    }
+    let Some(candidate) = rows.candidate(root) else {
+        return;
+    };
+    let Ok(row) = rows.entries.get(candidate) else {
+        return;
+    };
+    let Some(links) = row.links else {
+        return;
+    };
+    let cancellation = cancellations.get(root).ok();
+    for (target, _) in &links.0 {
+        if Instant::now() >= deadline.0
+            || cancellation.is_some_and(|cancellation| cancellation.0.check().is_err())
+        {
+            return;
+        }
+        let Ok((_, _, poll, failure)) = rows.observations.get(*target) else {
+            continue;
+        };
+        if failure.is_some()
+            || poll.is_some_and(|poll| poll.candidate == candidate && Instant::now() < poll.next)
+        {
+            continue;
+        }
+        let Ok(target_row) = rows.entries.get(*target) else {
+            continue;
+        };
+        let entity = &mut commands.entity(*target);
+        match endpoint.0.inspect(&target_row.id.0) {
+            Ok(state) => {
+                entity.insert(Observation(state)).remove::<ReadError>();
+            }
+            Err(error) => {
+                let error = ReadError::from(error);
+                entity.remove::<Observation>();
+                if error.retryable() {
+                    entity.remove::<ReadError>();
+                } else {
+                    entity.insert(error);
+                }
+            }
+        }
+        entity.insert(Poll {
+            candidate,
+            next: Instant::now() + Duration::from_millis(200),
+        });
+    }
+}
+
+pub(super) fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, stage, _, _, deadline, _)) = roots.single() else {
+        return;
+    };
+    if *stage != Stage::Execute {
+        return;
+    }
+    let Some(candidate) = rows.candidate(root) else {
+        return;
+    };
+    let Ok(row) = rows.entries.get(candidate) else {
+        return;
+    };
+    commands.entity(candidate).remove::<Effect>();
+    let Some(links) = row.links else {
+        return;
+    };
+    for (target, condition) in &links.0 {
+        let Ok((observation, read_error, _, failure)) = rows.observations.get(*target) else {
+            continue;
+        };
+        let Ok(target_row) = rows.entries.get(*target) else {
+            continue;
+        };
+        let name = target_row.name;
+        let result = if failure.is_some() {
+            Err(format!("dependency {name} failed to start"))
+        } else if let Some(error) = read_error {
+            Err(format!("dependency {name}: {}", error.message))
+        } else if let Some(observation) = observation {
+            observation
+                .assess(*condition)
+                .map_err(|error| format!("dependency {name}: {error}"))
+        } else {
+            Ok(false)
+        };
+        match result {
+            Ok(true) => {}
+            Ok(false) if Instant::now() < deadline.0 => return,
+            Ok(false) => {
+                commands
+                    .entity(candidate)
+                    .insert((
+                        Finished,
+                        Failure(format!(
+                            "dependency {name}: container dependency did not become ready"
+                        )),
+                    ))
+                    .remove::<RetryAt>();
+                return;
+            }
+            Err(error) => {
+                commands
+                    .entity(candidate)
+                    .insert((Finished, Failure(error)))
+                    .remove::<RetryAt>();
+                return;
+            }
+        }
+    }
+    commands.entity(candidate).insert(Effect);
+}
+
+pub(super) fn apply(
+    roots: Roots,
+    effects: Effects,
+    cancellations: Query<&Cancellation, With<Scope>>,
+    mut commands: Commands,
+) {
+    let Ok((root, stage, endpoint, _, deadline, _)) = roots.single() else {
+        return;
+    };
+    if *stage != Stage::Execute {
+        return;
+    }
+    let cancellation = cancellations.get(root).ok();
+    for (entity, id, parent, retry) in &effects {
+        if parent.parent() != root {
+            continue;
+        }
+        if cancellation.is_some_and(|cancellation| cancellation.0.check().is_err()) {
+            return;
+        }
+        if Instant::now() >= deadline.0 {
+            commands.entity(entity).remove::<Effect>().insert((
+                Finished,
+                Failure("container start did not complete before its deadline".into()),
+            ));
+            continue;
+        }
+        if retry.is_some_and(|retry| Instant::now() < retry.0) {
+            continue;
+        }
+        if let Err(error) = endpoint.0.start(&id.0) {
+            let error = ReadError::from(error);
+            if error.retryable() {
+                commands
+                    .entity(entity)
+                    .insert(RetryAt(Instant::now() + Duration::from_millis(200)));
+                continue;
+            }
+            commands.entity(entity).insert(Failure(error.message));
+        }
+        commands
+            .entity(entity)
+            .remove::<(Effect, RetryAt)>()
+            .insert(Finished);
+    }
+}
+
+pub(super) fn finish(mut roots: Roots, rows: Rows, mut commands: Commands) {
+    let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
+        return;
+    };
+    if *stage != Stage::Execute || rows.candidate(root).is_some() {
+        return;
+    }
+    let mut errors = Vec::new();
+    for row in &rows.entries {
+        if row.parent.parent() != root || row.position.is_none() {
+            continue;
+        }
+        if let Ok((_, _, _, Some(failure))) = rows.observations.get(row.entity) {
+            errors.push((
+                row.rank.map_or(usize::MAX, |rank| rank.0),
+                format!("{}: {}", row.name, failure.0),
+            ));
+        }
+    }
+    errors.sort_by_key(|(rank, _)| *rank);
+    let result = if errors.is_empty() {
+        Ok(())
+    } else {
+        let mut messages = Vec::new();
+        for (_, error) in errors {
+            messages.push(error);
+        }
+        Err((io::ErrorKind::Other, messages.join("\n")))
+    };
+    commands.entity(root).insert(Completion(result));
+    *stage = Stage::Done;
+}
