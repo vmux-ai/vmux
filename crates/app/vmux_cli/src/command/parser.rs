@@ -81,6 +81,15 @@ impl<'a> CliParser<'a> {
         }
         if manifest.trailing {
             argument = argument.num_args(0..).last(true);
+        } else if manifest.multiple {
+            if manifest.index.is_some() {
+                argument = argument.num_args(1..);
+            } else {
+                argument = argument.action(ArgAction::Append);
+            }
+        }
+        if manifest.allow_hyphen_values {
+            argument = argument.allow_hyphen_values(true);
         }
         if manifest.global {
             argument = argument.global(true);

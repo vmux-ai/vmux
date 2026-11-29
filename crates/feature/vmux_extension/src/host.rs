@@ -31,11 +31,22 @@ mod tabs;
 mod template;
 mod windows;
 
+pub struct ExtensionToolPlugin;
+
+impl Plugin for ExtensionToolPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+            .add_systems(Update, encode_install.in_set(ToolDispatchSet));
+    }
+}
+
 pub struct ExtensionPlugin;
 
 impl Plugin for ExtensionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        if !app.is_plugin_added::<ExtensionToolPlugin>() {
+            app.add_plugins(ExtensionToolPlugin);
+        }
 
         assert!(
             app.is_plugin_added::<CorePlugin>(),
@@ -129,8 +140,7 @@ impl Plugin for ExtensionPlugin {
                 windows::ExtensionWindowsPlugin,
                 manager_page::ManagerPagePlugin,
             ))
-            .add_systems(Update, request_install.after(AgentRequestRouteSet))
-            .add_systems(Update, encode_install.in_set(ToolDispatchSet));
+            .add_systems(Update, request_install.after(AgentRequestRouteSet));
     }
 }
 

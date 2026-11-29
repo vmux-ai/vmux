@@ -20,7 +20,7 @@ use crate::AcpSessionId;
 use crate::host::acp::AcpSpawnQueued;
 use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
-    AcpTerminalCreated, AcpWorkspaceChanged,
+    AcpSessionTitleUpdated, AcpTerminalCreated, AcpWorkspaceChanged,
 };
 use crate::policy::AcpWorkspacePolicy;
 use vmux_session::host::{ImportedConversation, SessionView};
@@ -47,6 +47,7 @@ impl bevy::prelude::Plugin for RuntimePlugin {
             .add_message::<AcpSessionConfigSnapshot>()
             .add_message::<AcpSessionConfigSelectionResult>()
             .add_message::<AcpSessionCreated>()
+            .add_message::<AcpSessionTitleUpdated>()
             .add_message::<AcpTerminalCreated>()
             .add_systems(
                 Update,
@@ -55,6 +56,7 @@ impl bevy::prelude::Plugin for RuntimePlugin {
                     workspace,
                     (config.in_set(AcpSessionConfigSet), selection).chain(),
                     session,
+                    session_title,
                     present_process,
                 )
                     .after(ServiceMessageSet),
@@ -347,6 +349,31 @@ fn present_process(
 }
 
 #[derive(Component)]
+struct CliContextSent;
+
+fn session_title(
+    mut reader: MessageReader<AcpSessionTitleUpdated>,
+    sessions: Query<&SessionId, (With<Session>, With<TitlePending>)>,
+    mut commands: Commands,
+) {
+    for event in reader.read() {
+        let title = event.title.trim();
+        if title.is_empty() {
+            continue;
+        }
+        for session_id in &sessions {
+            if session_id.0 != event.sid {
+                continue;
+            }
+            commands.queue(vmux_session::mutation::Request::local(
+                session_id.clone(),
+                vmux_session::mutation::Mutation::rename(title.to_string()),
+            ));
+        }
+    }
+}
+
+#[derive(Component)]
 pub(super) struct PreferencesBlocked {
     file: Entity,
     error: String,
@@ -360,7 +387,7 @@ fn input(
         &mut RunState,
         Option<&vmux_session::RunError>,
         Has<AcpSpawnQueued>,
-        Has<TitlePending>,
+        Has<CliContextSent>,
         Option<&mut PendingHandoff>,
         Option<&mut ImportedConversation>,
         Option<&PreferencesBlocked>,
@@ -379,7 +406,7 @@ fn input(
         mut state,
         run_error,
         spawn_queued,
-        title_pending,
+        cli_context_sent,
         mut pending,
         mut imported,
         blocked,
@@ -436,7 +463,11 @@ fn input(
             imported.first_prompt = Some(text.clone());
         }
         let workspace_state = workspace.state(entity);
-        let context = PromptWorkspace::prompt(&policy, handoff, workspace_state, title_pending);
+        let include_cli_index = !cli_context_sent;
+        if include_cli_index {
+            commands.entity(entity).insert(CliContextSent);
+        }
+        let context = PromptWorkspace::prompt(&policy, handoff, workspace_state, include_cli_index);
         let preferred_mode = modes
             .mode(&agent_id.0)
             .filter(|mode| !mode.is_empty())
@@ -864,8 +895,8 @@ mod tests {
                 .unwrap();
 
         assert!(context.contains("Before accessing project files"));
-        assert!(context.contains("select_project"));
-        assert!(context.contains("request_user_choice"));
+        assert!(context.contains("vmux project select"));
+        assert!(context.contains("vmux ask"));
         assert!(context.contains("explicit user approval"));
         assert!(context.contains("~/.vmux/projects/<remote-host>"));
         assert!(context.contains("~/.vmux/projects/local/<project>"));
@@ -887,10 +918,10 @@ mod tests {
         .unwrap();
 
         assert!(context.contains("Reading and inspection are allowed"));
-        assert!(context.contains("Never call create_worktree"));
+        assert!(context.contains("Never run `vmux project worktree`"));
         assert!(context.contains("Immediately before the first edit"));
-        assert!(context.contains("create_worktree"));
-        assert!(context.contains("request_user_choice"));
+        assert!(context.contains("vmux project worktree"));
+        assert!(context.contains("vmux ask"));
         assert!(context.contains("Never run git worktree add"));
     }
 
@@ -927,15 +958,16 @@ mod tests {
     }
 
     #[test]
-    fn provisional_title_requires_model_written_summary() {
+    fn first_turn_injects_concise_cli_index_instead_of_title_tool_instruction() {
         let policy = crate::policy::AcpWorkspacePolicy::bundled();
         let context =
             PromptWorkspace::prompt(&policy, None, Some(AcpWorkspaceState::Bound), true).unwrap();
 
-        assert!(context.contains("call set_conversation_title"));
-        assert!(context.contains("3 to 7 word model-written title"));
-        assert!(context.contains("one-sentence summary"));
-        assert!(context.contains("Do not copy the user's prompt verbatim"));
+        assert!(context.contains("VMUX CLI:"));
+        assert!(context.contains("VMUX_ANCHOR"));
+        assert!(context.contains("VMUX_PROFILE"));
+        assert!(context.contains("vmux <domain> --help"));
+        assert!(!context.contains("set_conversation_title"));
     }
 
     #[test]

@@ -52,6 +52,36 @@ impl AcpInstallWaiter {
 }
 
 impl AcpLaunch {
+    fn session_env(&self, anchor: &ProcessAnchor, profile: &str) -> Vec<(String, String)> {
+        let mut env = self.env.clone();
+        env.retain(|(key, _)| key != "VMUX_ANCHOR" && key != "VMUX_PROFILE");
+        env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
+        env.push(("VMUX_PROFILE".to_string(), profile.to_string()));
+        if let Some(dir) = crate::driver::mcp::McpLaunchSpec::sidecar_dir() {
+            let dir_text = dir.to_string_lossy().into_owned();
+            let existing = env
+                .iter()
+                .find(|(key, _)| key == "PATH")
+                .map(|(_, value)| value.clone())
+                .or_else(|| std::env::var("PATH").ok())
+                .unwrap_or_default();
+            let already_first = existing
+                .split(':')
+                .next()
+                .is_some_and(|first| first == dir_text);
+            if !already_first {
+                let updated = if existing.is_empty() {
+                    dir_text
+                } else {
+                    format!("{dir_text}:{existing}")
+                };
+                env.retain(|(key, _)| key != "PATH");
+                env.push(("PATH".to_string(), updated));
+            }
+        }
+        env
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn message_for(
         &self,
@@ -63,14 +93,21 @@ impl AcpLaunch {
         settings: Option<&AppSettings>,
         managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
     ) -> ClientMessage {
-        let shell = settings
-            .map(AppSettings::shell)
-            .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_default());
-        let mcp = crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
+        let profile = vmux_ecs::profile::Profile::current().into_id();
+        let builtin_mcp = std::env::var("VMUX_ACP_BUILTIN_MCP").as_deref() == Ok("1");
+        let spec = if builtin_mcp {
+            let shell = settings
+                .map(AppSettings::shell)
+                .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_default());
+            crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
+        } else {
+            crate::driver::mcp::McpLaunchSpec::proxy(&cwd.0)
+        };
+        let mcp = spec
             .resolve()
             .inspect_err(|error| {
                 bevy::log::warn!(
-                    "acp: vmux_mcp sidecar unresolved; agent runs without vmux tools: {error}"
+                    "acp: vmux sidecar unresolved; managed MCP proxy unavailable: {error}"
                 );
             })
             .ok();
@@ -79,7 +116,7 @@ impl AcpLaunch {
             agent_id: agent_id.0.clone(),
             command: self.command.clone(),
             args: self.args.clone(),
-            env: self.env.clone(),
+            env: self.session_env(anchor, &profile),
             cwd: cwd.0.to_string_lossy().into_owned(),
             anchor: anchor.0,
             mcp_command: mcp.as_ref().map(|mcp| mcp.command.clone()),

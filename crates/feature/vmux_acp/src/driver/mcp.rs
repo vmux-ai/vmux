@@ -5,6 +5,10 @@ use vmux_ecs::agent::McpServerConfig;
 
 pub(crate) struct McpLaunchSpec {
     cwd: PathBuf,
+    builtin: Option<BuiltinMcpSpec>,
+}
+
+struct BuiltinMcpSpec {
     anchor: ProcessId,
     run_timeout_secs: u64,
     shell: String,
@@ -13,13 +17,28 @@ pub(crate) struct McpLaunchSpec {
 impl McpLaunchSpec {
     const LONG_RUN_TIMEOUT_SECS: u64 = 600;
 
+    pub fn proxy(cwd: &Path) -> Self {
+        Self {
+            cwd: cwd.to_path_buf(),
+            builtin: None,
+        }
+    }
+
     pub fn acp(cwd: &Path, anchor: ProcessId, shell: &str) -> Self {
         Self {
             cwd: cwd.to_path_buf(),
-            anchor,
-            run_timeout_secs: Self::LONG_RUN_TIMEOUT_SECS,
-            shell: shell.to_string(),
+            builtin: Some(BuiltinMcpSpec {
+                anchor,
+                run_timeout_secs: Self::LONG_RUN_TIMEOUT_SECS,
+                shell: shell.to_string(),
+            }),
         }
+    }
+
+    pub fn sidecar_dir() -> Option<PathBuf> {
+        let sidecar = Self::sidecar_path().ok()?;
+        vmux_path::Executable::at(&sidecar)?;
+        sidecar.parent().map(Path::to_path_buf)
     }
 
     pub fn resolve(self) -> Result<McpServerConfig, String> {
@@ -56,18 +75,21 @@ impl McpLaunchSpec {
     }
 
     fn args(&self, profile: &str) -> Vec<String> {
+        let Some(builtin) = &self.builtin else {
+            return vec!["--profile".to_string(), profile.to_string()];
+        };
         let mut args = vec![
             "mcp".to_string(),
             "--anchor".to_string(),
-            self.anchor.to_string(),
+            builtin.anchor.to_string(),
             "--profile".to_string(),
             profile.to_string(),
             "--run-timeout-secs".to_string(),
-            self.run_timeout_secs.to_string(),
+            builtin.run_timeout_secs.to_string(),
         ];
-        if !self.shell.trim().is_empty() {
+        if !builtin.shell.trim().is_empty() {
             args.push("--shell".to_string());
-            args.push(self.shell.clone());
+            args.push(builtin.shell.clone());
         }
         args.push("--acp-session".to_string());
         args.push("--acp-terminals".to_string());
@@ -99,6 +121,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn proxy_args_omit_builtin_mcp_subcommand_and_keep_profile() {
+        for profile in ["personal", "gregor"] {
+            let args = McpLaunchSpec::proxy(Path::new("/workspace")).args(profile);
+            assert_eq!(args, vec!["--profile", profile]);
+            assert!(!args.iter().any(|arg| arg == "mcp"));
+        }
+    }
+
+    #[test]
     fn mcp_args_always_append_profile() {
         let anchor = ProcessId::new();
         for profile in ["personal", "gregor"] {
@@ -119,20 +150,13 @@ mod tests {
     }
 
     #[test]
-    fn acp_uses_protocol_terminal_and_long_timeout() {
-        let acp = McpLaunchSpec::acp(Path::new("/"), ProcessId::new(), "");
-        assert_eq!(acp.run_timeout_secs, McpLaunchSpec::LONG_RUN_TIMEOUT_SECS);
-    }
-
-    #[test]
     fn falls_back_to_cargo_run_when_sidecar_is_missing() {
         let temp = std::env::temp_dir().join(format!("vmux-agent-mcp-{}", std::process::id()));
         let workspace = temp.join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
         std::fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
-        let anchor = ProcessId::new();
-        let config = McpLaunchSpec::acp(&workspace, anchor, "/bin/zsh")
+        let config = McpLaunchSpec::proxy(&workspace)
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();
         let _ = std::fs::remove_dir_all(&temp);
@@ -148,24 +172,15 @@ mod tests {
                 "--bin",
                 "vmux",
                 "--",
-                "mcp",
-                "--anchor",
-                &anchor.to_string(),
                 "--profile",
                 "personal",
-                "--run-timeout-secs",
-                "600",
-                "--shell",
-                "/bin/zsh",
-                "--acp-session",
-                "--acp-terminals"
             ]
         );
         assert_eq!(config.cwd, Some(workspace));
     }
 
     #[test]
-    fn resolve_appends_anchor_to_args() {
+    fn explicit_builtin_mcp_resolve_appends_anchor_to_args() {
         let temp = std::env::temp_dir().join(format!("vmux-anchor-{}", std::process::id()));
         let workspace = temp.join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();

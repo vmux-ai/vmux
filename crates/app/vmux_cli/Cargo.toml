@@ -7,7 +7,17 @@ publish = false
 
 [features]
 default = ["runtime", "dx"]
-runtime = ["dep:tokio", "dep:vmux_app", "vmux_ecs/host", "vmux_dx?/runtime-cli"]
+runtime = [
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:vmux_api",
+    "dep:vmux_app",
+    "dep:vmux_mcp",
+    "dep:vmux_tool",
+    "dep:vmux_transport",
+    "vmux_ecs/host",
+    "vmux_dx?/runtime-cli",
+]
 dx = ["dep:vmux_dx"]
 ci-syntax = ["dx", "vmux_dx/ci-syntax"]
 
@@ -20,9 +30,14 @@ vmux_feature = { path = "../../feature/vmux_feature", default-features = false, 
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 clap = { version = "4", features = ["string"] }
+serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
+vmux_api = { path = "../../util/vmux_api", optional = true }
 vmux_app = { path = "../../util/vmux_app", features = ["cli"], optional = true }
 vmux_ecs = { path = "../../util/vmux_ecs", features = ["cli"] }
+vmux_mcp = { path = "../../util/vmux_mcp", optional = true }
+vmux_tool = { path = "../../feature/vmux_tool", optional = true }
+vmux_transport = { path = "../../util/vmux_transport", optional = true }
 vmux_dx = { path = "../../feature/vmux_dx", optional = true }
 
 [dev-dependencies]

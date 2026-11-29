@@ -75,13 +75,6 @@ pub(crate) struct AgentRequestUserChoice {
     pub options: Vec<String>,
 }
 
-#[vmux_api::agent]
-pub(crate) struct AgentSetConversationTitle {
-    pub anchor: ProcessId,
-    pub title: String,
-    pub summary: String,
-}
-
 #[cfg(host)]
 pub(super) struct ChatHostPlugin;
 
@@ -514,12 +507,14 @@ struct AgentProjectionPlugin;
 impl Plugin for AgentProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_agent_request::<AgentRequestUserChoice>()
-            .add_agent_request::<AgentSetConversationTitle>()
             .add_message::<AgentContinuationRequest>()
             .add_observer(resume_agent_choice)
             .add_systems(
                 Update,
-                (request_user_choice, set_conversation_title).after(AgentRequestRouteSet),
+                (
+                    request_user_choice.after(AgentRequestRouteSet),
+                    finalize_conversation_title,
+                ),
             );
     }
 }
@@ -595,40 +590,60 @@ fn request_user_choice(
     }
 }
 
-fn set_conversation_title(
-    mut requests: MessageReader<AgentRequestMessage<AgentSetConversationTitle>>,
-    targets: AgentChatTarget,
-    metadata: Query<&SessionId, With<Session>>,
-    mut responses: MessageWriter<AgentCommandResponse>,
+fn finalize_conversation_title(
+    sessions: Query<
+        (Entity, &SessionId, &vmux_session::RunState),
+        (
+            With<Session>,
+            With<vmux_session::TitlePending>,
+            Changed<vmux_session::RunState>,
+        ),
+    >,
+    transcripts: vmux_session::Transcripts,
     mut commands: Commands,
 ) {
-    for request in requests.read() {
-        let title = request.payload.title.trim();
-        let result = if title.is_empty() {
-            AgentCommandResult::Error("conversation title is empty".to_string())
-        } else {
-            match targets.resolve(request.payload.anchor) {
-                None => AgentCommandResult::Error("agent pane not found".to_string()),
-                Some((_, session)) => {
-                    let summary = request.payload.summary.trim();
-                    if summary.is_empty() {
-                        AgentCommandResult::Error("conversation summary is empty".to_string())
-                    } else if let Ok(id) = metadata.get(session) {
-                        commands.queue(crate::mutation::Request::local(
-                            id.clone(),
-                            crate::mutation::Mutation::summarize(
-                                title.to_string(),
-                                summary.to_string(),
-                            ),
-                        ));
-                        AgentCommandResult::Ok
-                    } else {
-                        AgentCommandResult::Error("session metadata not found".to_string())
+    for (entity, session_id, run_state) in &sessions {
+        if !matches!(run_state, vmux_session::RunState::Idle) {
+            continue;
+        }
+        let history = transcripts.get(entity);
+        let mut first_user = None;
+        let mut first_assistant = None;
+        for message in &history.messages {
+            match message {
+                vmux_api::session::Message::User { text, .. }
+                    if first_user.is_none() && !text.trim().is_empty() =>
+                {
+                    first_user = Some(text.as_str());
+                }
+                vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
+                    for block in blocks {
+                        if let vmux_api::session::AssistantBlock::Text(text) = block
+                            && !text.trim().is_empty()
+                        {
+                            first_assistant = Some(text.as_str());
+                            break;
+                        }
                     }
                 }
+                _ => {}
             }
+        }
+        let Some(user_prompt) = first_user else {
+            continue;
         };
-        responses.write(request.reply.response(result));
+        let Some(assistant_reply) = first_assistant else {
+            continue;
+        };
+        let Some((title, summary)) =
+            AgentConversationTitle::summarize_conversation(user_prompt, Some(assistant_reply))
+        else {
+            continue;
+        };
+        commands.queue(crate::mutation::Request::local(
+            session_id.clone(),
+            crate::mutation::Mutation::summarize(title, summary),
+        ));
     }
 }
 
@@ -1591,48 +1606,76 @@ mod tests {
     }
 
     #[test]
-    fn agent_title_request_updates_the_session_root() {
+    fn host_title_finalization_updates_pending_session_on_idle() {
         let mut app = App::new();
         app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
-        let anchor = ProcessId::new();
+        let session_id = SessionId("session".into());
         let session = app
             .world_mut()
             .spawn((
                 Session,
-                SessionId("session".into()),
+                session_id.clone(),
                 AgentSessionRoot,
+                vmux_session::RunState::Streaming,
                 vmux_session::TitlePending,
             ))
             .id();
-        let stack = app
-            .world_mut()
-            .spawn(EntityTarget::<Session>::new(session))
-            .id();
-        app.world_mut().spawn((anchor, SessionView, ChildOf(stack)));
-        app.world_mut().write_message(AgentRequestInput {
-            request_id: AgentRequestId::new(),
-            origin: CommandOrigin::Agent {
-                sid: None,
-                anchor: Some(anchor),
+        let actor_id = vmux_api::session::MemberId::local(&session_id);
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("e1"),
+                actor_id: actor_id.clone(),
+                client_op_id: None,
+                sequence: 1,
+                reply_to: None,
             },
-            request: AgentRequest::encode(&AgentSetConversationTitle {
-                anchor,
-                title: "Feature-owned title".to_string(),
-                summary: "Tracks the current feature-owned session outcome.".to_string(),
-            })
-            .unwrap(),
-        });
+            vmux_session::MessageContent(vmux_api::session::Message::user(
+                "Please fix the terminal resize race",
+            )),
+            vmux_ecs::CreatedAt(1),
+            ChildOf(session),
+        ));
+        app.world_mut().spawn((
+            vmux_session::ConversationEvent,
+            vmux_session::EventIdentity {
+                event_id: vmux_api::session::EventId::new("e2"),
+                actor_id,
+                client_op_id: None,
+                sequence: 2,
+                reply_to: None,
+            },
+            vmux_session::MessageContent(vmux_api::session::Message::Assistant {
+                blocks: vec![vmux_api::session::AssistantBlock::Text(
+                    "Fixed the terminal resize ordering in the layout system.".into(),
+                )],
+            }),
+            vmux_ecs::CreatedAt(2),
+            ChildOf(session),
+        ));
 
+        app.update();
+        assert!(
+            app.world()
+                .entity(session)
+                .contains::<vmux_session::TitlePending>()
+        );
+
+        *app.world_mut()
+            .get_mut::<vmux_session::RunState>(session)
+            .unwrap() = vmux_session::RunState::Idle;
         app.update();
 
         assert_eq!(
             app.world().get::<AgentConversationTitle>(session),
-            Some(&AgentConversationTitle("Feature-owned title".to_string()))
+            Some(&AgentConversationTitle(
+                "Fix the terminal resize race".to_string()
+            ))
         );
         assert_eq!(
             app.world().get::<Description>(session),
             Some(&Description(
-                "Tracks the current feature-owned session outcome.".to_string()
+                "Fixed the terminal resize ordering in the layout system.".to_string()
             ))
         );
         assert!(

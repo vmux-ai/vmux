@@ -55,7 +55,7 @@ fn register_agent_policy(mut commands: Commands) {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NavigateTool {
+struct BrowserNavigateTool {
     url: String,
     pane: Option<String>,
 }
@@ -63,21 +63,21 @@ struct NavigateTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GoBackTool {
+struct BrowserGoBackTool {
     pane: Option<String>,
 }
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GoForwardTool {
+struct BrowserGoForwardTool {
     pane: Option<String>,
 }
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HistorySearchTool {
+struct BrowserHistorySearchTool {
     query: String,
     limit: Option<u32>,
 }
@@ -85,7 +85,7 @@ struct HistorySearchTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SnapshotTool {
+struct BrowserSnapshotTool {
     target: Option<String>,
 }
 
@@ -108,13 +108,13 @@ impl ScrollTarget {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ScrollTool {
+struct BrowserScrollTool {
     to: Option<ScrollTarget>,
     delta: Option<i32>,
     target: Option<String>,
 }
 
-impl SnapshotTool {
+impl BrowserSnapshotTool {
     fn normalize_pane(value: Option<String>) -> Option<String> {
         value.and_then(|value| {
             let value = value.trim();
@@ -125,7 +125,7 @@ impl SnapshotTool {
 
 fn navigate(
     mut commands: Commands,
-    requests: Query<(Entity, &NavigateTool), AddedTool<NavigateTool>>,
+    requests: Query<(Entity, &BrowserNavigateTool), AddedTool<BrowserNavigateTool>>,
 ) {
     for (entity, args) in &requests {
         let command = if args.url.trim().is_empty() {
@@ -140,7 +140,10 @@ fn navigate(
     }
 }
 
-fn go_back(mut commands: Commands, requests: Query<(Entity, &GoBackTool), AddedTool<GoBackTool>>) {
+fn go_back(
+    mut commands: Commands,
+    requests: Query<(Entity, &BrowserGoBackTool), AddedTool<BrowserGoBackTool>>,
+) {
     for (entity, args) in &requests {
         commands
             .entity(entity)
@@ -152,7 +155,7 @@ fn go_back(mut commands: Commands, requests: Query<(Entity, &GoBackTool), AddedT
 
 fn go_forward(
     mut commands: Commands,
-    requests: Query<(Entity, &GoForwardTool), AddedTool<GoForwardTool>>,
+    requests: Query<(Entity, &BrowserGoForwardTool), AddedTool<BrowserGoForwardTool>>,
 ) {
     for (entity, args) in &requests {
         commands
@@ -165,7 +168,7 @@ fn go_forward(
 
 fn history_search(
     mut commands: Commands,
-    requests: Query<(Entity, &HistorySearchTool), AddedTool<HistorySearchTool>>,
+    requests: Query<(Entity, &BrowserHistorySearchTool), AddedTool<BrowserHistorySearchTool>>,
 ) {
     for (entity, args) in &requests {
         let command = if args.query.trim().is_empty() {
@@ -182,13 +185,16 @@ fn history_search(
 
 fn snapshot(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &SnapshotTool), Added<SnapshotTool>>,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserSnapshotTool),
+        Added<BrowserSnapshotTool>,
+    >,
 ) {
     for (entity, anchor, args) in &requests {
         commands
             .entity(entity)
             .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
-                pane: SnapshotTool::normalize_pane(args.target.clone()),
+                pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
                 anchor: anchor.map(|anchor| anchor.0),
             })));
     }
@@ -196,14 +202,14 @@ fn snapshot(
 
 fn scroll(
     mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &ScrollTool), Added<ScrollTool>>,
+    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserScrollTool), Added<BrowserScrollTool>>,
 ) {
     for (entity, anchor, args) in &requests {
         let query = if args.to.is_some() == args.delta.is_some() {
             Err("browser_scroll requires exactly one of `to` or `delta`".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserScroll {
-                pane: SnapshotTool::normalize_pane(args.target.clone()),
+                pane: BrowserSnapshotTool::normalize_pane(args.target.clone()),
                 to: args.to.map(|target| target.as_str().to_string()),
                 delta: args.delta,
                 anchor: anchor.map(|anchor| anchor.0),

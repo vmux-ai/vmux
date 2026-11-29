@@ -25,15 +25,13 @@ pub(super) struct PromptWorkspace<'w, 's> {
 }
 
 impl PromptWorkspace<'_, '_> {
-    const TITLE_INSTRUCTION: &'static str = "Before answering, call set_conversation_title with a concise 3 to 7 word model-written title and a one-sentence summary of the user's goal and current outcome. Do not copy the user's prompt verbatim.";
-
     pub(super) fn prompt(
         policy: &AcpWorkspacePolicy,
         handoff: Option<String>,
         state: Option<AcpWorkspaceState>,
-        title_pending: bool,
+        include_cli_index: bool,
     ) -> Option<String> {
-        let policy = match state {
+        let workspace_policy = match state {
             Some(AcpWorkspaceState::Bound) | None => None,
             Some(AcpWorkspaceState::Unbound) => Some(policy.unbound.as_str()),
             Some(AcpWorkspaceState::PendingWorktree) => Some(policy.pending_worktree.as_str()),
@@ -42,14 +40,14 @@ impl PromptWorkspace<'_, '_> {
             }
         };
         let mut context = Vec::new();
-        if title_pending {
-            context.push(Self::TITLE_INSTRUCTION.to_string());
+        if include_cli_index && !policy.cli_index.trim().is_empty() {
+            context.push(policy.cli_index.clone());
         }
         if let Some(handoff) = handoff {
             context.push(handoff);
         }
-        if let Some(policy) = policy {
-            context.push(policy.to_string());
+        if let Some(workspace_policy) = workspace_policy {
+            context.push(workspace_policy.to_string());
         }
         (!context.is_empty()).then(|| context.join("\n\n"))
     }
