@@ -52,9 +52,15 @@ impl PluginGroup for ServerPlugins {
             .add(vmux_ecs::OperationPlugin)
             .add(vmux_ecs::ShutdownPlugin);
         #[cfg(feature = "http-server")]
-        let builder = builder.add(vmux_http::HttpServerPlugin);
+        let builder = builder
+            .add(vmux_http::TokioRuntimePlugin::default())
+            .add(vmux_http::HttpServerPlugin);
+        #[cfg(all(feature = "quic-server", not(feature = "http-server")))]
+        let builder = builder.add(vmux_quic::TokioRuntimePlugin::default());
         #[cfg(feature = "quic-server")]
         let builder = builder.add(vmux_quic::QuicServerPlugin);
+        #[cfg(feature = "runner")]
+        let builder = builder.add(vmux_runner::HeadlessRunnerPlugin::default());
         builder
     }
 }

@@ -154,7 +154,7 @@ app.add_plugins((
 app.update();
 ```
 
-For long-running background daemons and HTTP/QUIC web apps, compose `ServerPlugins` with `vmux_app::runner::HeadlessTokioRunner` (see `examples/clients/web_app.rs` and `examples/clients/service_daemon.rs`).
+For long-running background daemons and HTTP/QUIC web apps, add `ServerPlugins` (which manages `TokioRuntime` and `HeadlessRunnerPlugin` automatically) and call `.run()`—see `examples/clients/web_app.rs` and `examples/clients/service_daemon.rs`.
 
 ## Next steps
 
