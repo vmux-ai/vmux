@@ -30,6 +30,7 @@ use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
 
 const SETTINGS_SCROLL_ID: &str = "settings-scroll-viewport";
 
+#[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_api::page_location::PageLocationUiState, vmux_ui::theme::ThemeUiState, crate::state::SettingsUiState]
@@ -722,7 +723,7 @@ fn Kbd(text: String) -> Element {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     use dioxus::core::{Mutation, VirtualDom};

@@ -11,12 +11,13 @@ default = []
 contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_ecs/contracts"]
 geometry = ["dep:vmux_flex", "dep:bevy_transform"]
 store = ["vmux_ecs/store", "dep:moonshine-save"]
+settings = ["contracts", "dep:vmux_command"]
 host = ["vmux_feature/page",
-    "contracts", "geometry", "store", "vmux_ecs/host", "dep:vmux_job",
+    "contracts", "geometry", "store", "settings", "vmux_ecs/host", "vmux_command/host", "dep:vmux_job",
     "dep:vmux_page", "dep:vmux_path", "dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",
     "dep:bevy", "dep:bevy_asset", "dep:bevy_cef", "dep:bevy_cef_core", "dep:libc",
     "dep:raw-window-handle", "dep:rfd", "dep:ron", "dep:sha2", "dep:uuid",
-    "dep:vmux_command", "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool",
+    "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool",
     "dep:dioxus", "dep:qrcode",
     "dep:tempfile",
 ]
@@ -60,7 +61,7 @@ rfd = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 uuid = { workspace = true, optional = true }
-vmux_command = { path = "../vmux_command", optional = true }
+vmux_command = { path = "../vmux_command", default-features = false, optional = true }
 vmux_history = { path = "../vmux_history", optional = true }
 vmux_input = { path = "../vmux_input", optional = true }
 vmux_session = { path = "../vmux_session", default-features = false, features = ["app"], optional = true }
@@ -69,7 +70,7 @@ vmux_tool = { path = "../vmux_tool", optional = true }
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true, optional = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
-vmux_command = { path = "../vmux_command", optional = true }
+vmux_command = { path = "../vmux_command", default-features = false, optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dev-dependencies]
 tokio.workspace = true

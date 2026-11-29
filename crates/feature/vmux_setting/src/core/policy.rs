@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 
 use super::runtime::{AppSettings, SettingsSaveRequest, SpaceProject};
 
-pub(super) struct SettingsPolicyPlugin;
+pub struct SettingsPolicyPlugin;
 
 impl Plugin for SettingsPolicyPlugin {
     fn build(&self, app: &mut App) {
@@ -429,8 +430,8 @@ fn verify_space_settings_index(spaces: SpaceSettings) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::message::Messages;
+    use bevy_ecs::system::RunSystemOnce;
 
     struct PolicyFixture {
         app: App,
@@ -439,7 +440,7 @@ mod tests {
     impl PolicyFixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, SettingsPolicyPlugin))
+            app.add_plugins(SettingsPolicyPlugin)
                 .add_message::<SettingsSaveRequest>()
                 .init_resource::<AppSettings>();
             Self { app }

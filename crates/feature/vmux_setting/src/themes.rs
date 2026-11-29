@@ -1,5 +1,6 @@
-use bevy::prelude::Resource;
+use bevy_ecs::prelude::Resource;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 use vmux_api::terminal::{AnsiPalette, RgbColor};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -73,7 +74,7 @@ impl TerminalColorSchemes {
         if let Some(theme) = self.0.iter().find(|theme| theme.name == name) {
             return theme.clone();
         }
-        bevy::log::warn!("unknown terminal color scheme {name}; using the first registered scheme");
+        warn!("unknown terminal color scheme {name}; using the first registered scheme");
         self.0
             .first()
             .cloned()

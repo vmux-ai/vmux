@@ -1,9 +1,10 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_ui::i18n::Locale;
 
 use crate::state::SettingsSelectOption;
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 #[derive(Component, Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SettingsSchema {
@@ -13,6 +14,7 @@ pub(super) struct SettingsSchema {
     pub fields: Vec<FieldSpec>,
 }
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl SettingsSchema {
     pub fn field(&self, path: &str) -> Option<&FieldSpec> {
         if let Some(field) = self.fields.iter().find(|field| field.path == path) {
@@ -112,8 +114,10 @@ pub(super) enum SettingsOptionsSource {
     Locale,
 }
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 struct SettingsPath(String);
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl SettingsPath {
     fn matches(&self, path: &Self) -> bool {
         let pattern_segments = self.0.split('.').collect::<Vec<_>>();

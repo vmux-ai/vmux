@@ -5,23 +5,29 @@
 )]
 
 #[cfg(host)]
-pub use host::{
+pub use core::{
     AcpAgentConfig, ActivateSpaceProject, AgentSettings, AppSettings, AppearanceSettings,
     AssociateKnownProject, BookmarkDefaults, BookmarkFolderSettings, BrowserSettings, ColorScheme,
-    ColorSchemeChanged, DirSource, ForgetSpaceProject, KeyComboDef, KnownProject,
-    KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder, KnownProjectPath,
-    RememberSpaceProject, RenameKnownProject, ResolvedColorScheme, ResolvedScheme,
-    SearchEngineSetting, SettingToolPlugin, Settings, SettingsLoadSet, SettingsPlugin,
+    DirSource, ForgetSpaceProject, KeyComboDef, KnownProject, KnownProjectCheckout, KnownProjectId,
+    KnownProjectLabel, KnownProjectOrder, KnownProjectPath, RememberSpaceProject,
+    RenameKnownProject, SearchEngineSetting, SettingsLoadSet, SettingsPolicyPlugin,
     SettingsPolicySet, SettingsRuntimePlugin, SettingsSaveRequest, ShortcutDef, ShortcutEntry,
     ShortcutSettings, SpaceActiveProject, SpaceBindingCheckout, SpaceBindingOrder,
     SpaceBindingProject, SpaceBindingTarget, SpaceOverrides, SpaceProject, SpaceProjectBinding,
-    SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceStartupUrl, StartupDir, SystemAppearance,
-    TerminalSettings, TerminalTheme, UpdateChannel,
+    SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceStartupUrl, StartupDir, TerminalSettings,
+    TerminalTheme, UpdateChannel,
+};
+#[cfg(all(host, feature = "host"))]
+pub use host::{
+    ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SettingToolPlugin, Settings,
+    SettingsPlugin, SystemAppearance,
 };
 pub use state::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
 
+#[cfg(feature = "host")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
@@ -38,4 +44,7 @@ mod schema;
 pub mod ui;
 
 #[cfg(host)]
+mod core;
+
+#[cfg(all(host, feature = "host"))]
 mod host;

@@ -1,6 +1,14 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::{Resource, SystemSet};
 use serde::{Deserialize, Serialize};
 pub use vmux_command::ResolvedLocale;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LayoutStartupSet {
+    Window,
+    Store,
+    DefaultTab,
+    Post,
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Resource)]
 pub struct LayoutSettings {

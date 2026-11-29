@@ -21,11 +21,11 @@ pub enum UpdateCheckStatus {
 }
 
 #[cfg(host)]
-#[derive(bevy::prelude::Message, Clone, Copy, Debug, Default)]
+#[derive(bevy_ecs::prelude::Message, Clone, Copy, Debug, Default)]
 pub struct CheckForUpdatesRequest;
 
 #[cfg(host)]
-#[derive(bevy::prelude::Component, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(bevy_ecs::prelude::Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CurrentUpdateCheckStatus(pub UpdateCheckStatus);
 
 #[vmux_api::ui_event(Default, Eq, version = 2)]

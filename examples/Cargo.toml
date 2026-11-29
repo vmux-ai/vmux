@@ -75,6 +75,11 @@ feature-command = [
     "window",
     "vmux_app/command-core",
 ]
+feature-setting = [
+    "window",
+    "dep:serde_json",
+    "vmux_app/setting-core",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -87,6 +92,7 @@ dioxus-ssr = { version = "=0.7.9", optional = true }
 moonshine-save = { workspace = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 tempfile = "3"
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
@@ -245,3 +251,8 @@ required-features = ["feature-vault"]
 name = "feature_command"
 path = "features/command.rs"
 required-features = ["feature-command"]
+
+[[example]]
+name = "feature_setting"
+path = "features/setting.rs"
+required-features = ["feature-setting"]

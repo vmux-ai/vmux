@@ -1,10 +1,14 @@
-use std::path::{Path, PathBuf};
+#[cfg(feature = "host")]
+use std::path::Path;
+use std::path::PathBuf;
 
+use tracing::warn;
+#[cfg(feature = "host")]
 use vmux_ui::i18n::Locale;
 
 use super::runtime::{AppSettings, AppearanceSettings};
 
-pub(super) struct SettingsFileIo;
+pub(crate) struct SettingsFileIo;
 
 impl SettingsFileIo {
     pub(super) fn read_and_path(
@@ -19,7 +23,7 @@ impl SettingsFileIo {
                 Ok(text) => match AppSettings::parse_with_defaults(&text, defaults) {
                     Ok(settings) => settings,
                     Err(error) => {
-                        bevy::log::warn!(
+                        warn!(
                             "Ignoring invalid config {}: {error}; using feature defaults",
                             path.display()
                         );
@@ -42,7 +46,8 @@ impl SettingsFileIo {
         AppearanceSettings::parse_ron(&source)
     }
 
-    pub(super) fn load_locale(locale: &Locale, directory: Option<&Path>) {
+    #[cfg(feature = "host")]
+    pub(crate) fn load_locale(locale: &Locale, directory: Option<&Path>) {
         let Some(directory) = directory else {
             return;
         };

@@ -34,7 +34,6 @@ pub mod plugin;
 pub mod presentation;
 pub mod profile;
 pub mod projection;
-pub mod settings;
 pub mod side_sheet;
 pub mod snapshot;
 pub mod space;
@@ -59,14 +58,6 @@ mod webview_reveal;
 mod zoom;
 
 pub type LayoutUiStateUpdates = vmux_ecs::UiState<crate::state::LayoutUiState>;
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LayoutStartupSet {
-    Window,
-    Store,
-    DefaultTab,
-    Post,
-}
 
 #[derive(Component, Reflect, Default)]
 #[reflect(Component)]
