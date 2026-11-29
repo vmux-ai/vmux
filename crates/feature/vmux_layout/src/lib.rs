@@ -7,13 +7,29 @@
 #[cfg(feature = "geometry")]
 pub use geometry::PaneSplitGaps;
 pub use hierarchy::Hierarchy;
+pub use modal::{
+    CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, MoveOverlay, OpenOverlay, Overlay,
+    OverlayAlign, OverlayBehavior, OverlayBounds, OverlayClosed, OverlayEdge, OverlayId,
+    OverlayInset, OverlayLayer, OverlayOpen, OverlayPlacement, OverlayPlugin, OverlayPreviousFocus,
+    OverlaySet, OverlaySize, OverlayViewport, ResizeOverlay, ViewportAnchor,
+};
 #[cfg(feature = "store")]
 pub use pane_store::{Schema as PaneStore, StorePlugin};
 #[cfg(all(host, feature = "settings"))]
 pub use settings::LayoutStartupSet;
+pub use side_panel::{
+    ResizeSidePanel, SetSidePanelMode, SetSidePanelOpen, SidePanel, SidePanelChanged,
+    SidePanelEdge, SidePanelMode, SidePanelOpen, SidePanelPlugin, SidePanelSet, SidePanelSize,
+    ToggleSidePanel,
+};
 pub use topology::{
     LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest,
     SelectionChanged, SpawnSeq,
+};
+pub use workspace::{
+    SelectWorkspaceStack, SelectWorkspaceTab, TogglePaneZoom, WorkspacePlugin, WorkspaceSet,
+    WorkspaceStack, WorkspaceStackId, WorkspaceStackSelected, WorkspaceTab, WorkspaceTabId,
+    WorkspaceTabSelected, WorkspaceZoomed,
 };
 
 #[cfg(all(host, feature = "host"))]
@@ -37,9 +53,12 @@ pub const PANE_GAP_PX: f32 = 4.0;
 #[cfg(feature = "geometry")]
 mod geometry;
 mod hierarchy;
+pub mod modal;
 #[cfg(feature = "store")]
 mod pane_store;
+pub mod side_panel;
 mod topology;
+pub mod workspace;
 
 #[cfg(feature = "host")]
 pub(crate) struct Feature;

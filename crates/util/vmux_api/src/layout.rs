@@ -158,6 +158,64 @@ pub struct LayoutSnapshot {
     pub focused: Focus,
 }
 
+#[vmux_api::contract(Default)]
+pub struct OverlaySurfaceState {
+    pub id: String,
+    pub open: bool,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub layer: u32,
+    pub blocking: bool,
+    pub dismiss_on_outside: bool,
+}
+
+#[vmux_api::ui_state(Default)]
+pub struct OverlaysUiState {
+    pub overlays: Vec<OverlaySurfaceState>,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct OverlayDismissRequest {
+    pub id: String,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SidePanelEdgeContract {
+    #[default]
+    Left,
+    Right,
+    Bottom,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SidePanelModeContract {
+    #[default]
+    Docked,
+    Overlay,
+}
+
+#[vmux_api::ui_state(Default)]
+pub struct SidePanelUiState {
+    pub open: bool,
+    pub size: f32,
+    pub min: f32,
+    pub max: f32,
+    pub edge: SidePanelEdgeContract,
+    pub mode: SidePanelModeContract,
+}
+
+#[vmux_api::ui_event]
+pub struct SidePanelToggleRequest;
+
+#[vmux_api::ui_event(Default)]
+pub struct SidePanelResizeRequest {
+    pub size: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +349,37 @@ mod tests {
         let recovered: LayoutSnapshot =
             rkyv::from_bytes::<LayoutSnapshot, rkyv::rancor::Error>(&bytes).unwrap();
         assert_eq!(recovered, snapshot);
+    }
+
+    #[test]
+    fn overlay_and_side_panel_contracts_round_trip() {
+        let overlays = OverlaysUiState {
+            overlays: vec![OverlaySurfaceState {
+                id: "palette".into(),
+                open: true,
+                x: 120.0,
+                y: 48.0,
+                width: 480.0,
+                height: 260.0,
+                layer: 3,
+                blocking: true,
+                dismiss_on_outside: true,
+            }],
+        };
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&overlays).unwrap();
+        let decoded = rkyv::from_bytes::<OverlaysUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        assert_eq!(decoded, overlays);
+
+        let panel = SidePanelUiState {
+            open: true,
+            size: 320.0,
+            min: 180.0,
+            max: 520.0,
+            edge: SidePanelEdgeContract::Right,
+            mode: SidePanelModeContract::Overlay,
+        };
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&panel).unwrap();
+        let decoded = rkyv::from_bytes::<SidePanelUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        assert_eq!(decoded, panel);
     }
 }

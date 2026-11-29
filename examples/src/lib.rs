@@ -14,6 +14,7 @@ pub const EXAMPLES: &[&str] = &[
     "watch",
     "panes",
     "flex",
+    "workspace_overlays",
     "declarative_menu",
     "external_feature",
     "web_host",

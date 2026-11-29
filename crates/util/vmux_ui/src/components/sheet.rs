@@ -133,3 +133,49 @@ pub fn SheetSelectorRow(
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidePanelEdge {
+    #[default]
+    Left,
+    Right,
+    Bottom,
+}
+
+#[component]
+pub fn SidePanelSurface(
+    open: bool,
+    #[props(default)] edge: SidePanelEdge,
+    #[props(default = 260.0)] size: f32,
+    #[props(default)] overlay: bool,
+    #[props(default)] class: String,
+    children: Element,
+) -> Element {
+    if !open {
+        return rsx! {};
+    }
+    let position_class = match (overlay, edge) {
+        (true, SidePanelEdge::Left) => "fixed inset-y-0 left-0 z-[900] border-r border-border",
+        (true, SidePanelEdge::Right) => "fixed inset-y-0 right-0 z-[900] border-l border-border",
+        (true, SidePanelEdge::Bottom) => "fixed inset-x-0 bottom-0 z-[900] border-t border-border",
+        (false, SidePanelEdge::Left) => "relative h-full shrink-0 border-r border-border",
+        (false, SidePanelEdge::Right) => "relative h-full shrink-0 border-l border-border",
+        (false, SidePanelEdge::Bottom) => "relative w-full shrink-0 border-t border-border",
+    };
+    let panel_class = cn([
+        "flex min-w-0 flex-col bg-card text-foreground",
+        position_class,
+        class.as_str(),
+    ]);
+    let panel_style = match edge {
+        SidePanelEdge::Left | SidePanelEdge::Right => format!("width: {size}px;"),
+        SidePanelEdge::Bottom => format!("height: {size}px;"),
+    };
+    rsx! {
+        aside {
+            class: panel_class,
+            style: "{panel_style}",
+            {children}
+        }
+    }
+}

@@ -47,9 +47,17 @@ pub use vmux_job::{
 };
 #[cfg(feature = "layout")]
 pub use vmux_layout::{
-    Hierarchy as PaneHierarchy, LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit,
-    PaneSplitDirection, SelectRequest as PaneSelectRequest,
-    SelectionChanged as PaneSelectionChanged,
+    CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, Hierarchy as PaneHierarchy,
+    LayoutPlugin, MoveOverlay, OpenOverlay, Overlay, OverlayAlign, OverlayBehavior, OverlayBounds,
+    OverlayClosed, OverlayEdge, OverlayId, OverlayInset, OverlayLayer, OverlayOpen,
+    OverlayPlacement, OverlayPlugin, OverlayPreviousFocus, OverlaySet, OverlaySize,
+    OverlayViewport, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, ResizeOverlay,
+    ResizeSidePanel, SelectRequest as PaneSelectRequest, SelectWorkspaceStack, SelectWorkspaceTab,
+    SelectionChanged as PaneSelectionChanged, SetSidePanelMode, SetSidePanelOpen, SidePanel,
+    SidePanelChanged, SidePanelEdge, SidePanelMode, SidePanelOpen, SidePanelPlugin, SidePanelSet,
+    SidePanelSize, TogglePaneZoom, ToggleSidePanel, ViewportAnchor, WorkspacePlugin, WorkspaceSet,
+    WorkspaceStack, WorkspaceStackId, WorkspaceStackSelected, WorkspaceTab, WorkspaceTabId,
+    WorkspaceTabSelected, WorkspaceZoomed,
 };
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;

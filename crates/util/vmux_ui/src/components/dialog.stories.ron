@@ -3,7 +3,7 @@
     id: "dialog",
     title: "Dialog",
     category: "gallery-category-feedback",
-    components: ["DialogRoot", "DialogContent", "DialogTitle", "DialogDescription"],
+    components: ["DialogRoot", "DialogContent", "DialogTitle", "DialogDescription", "PositionedModal"],
     controls: ["disabled", "dialog_open"],
     defaults: (),
     presets: [

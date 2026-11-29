@@ -240,4 +240,79 @@ mod tests {
         assert_eq!(rows[0].2.0, std::path::PathBuf::from("/saved"));
         assert_eq!(rows[0].3.0, 4);
     }
+
+    #[test]
+    fn custom_app_composes_splits_side_panel_and_positioned_overlays_without_cef() {
+        use vmux_app::prelude::*;
+
+        let mut app = App::new();
+        app.add_plugins(VmuxPlugin::builder().layout(true).build());
+        let root = app
+            .world_mut()
+            .spawn((
+                Name::new("SDK Workspace"),
+                OverlayViewport {
+                    width: 1200.0,
+                    height: 800.0,
+                },
+            ))
+            .id();
+        let panel = app
+            .world_mut()
+            .spawn((
+                SidePanel,
+                SidePanelEdge::Right,
+                SidePanelMode::Docked,
+                SidePanelOpen(false),
+                SidePanelSize {
+                    current: 260.0,
+                    min: 180.0,
+                    max: 400.0,
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let modal = app
+            .world_mut()
+            .spawn((
+                Overlay,
+                OverlayId("corner-modal".into()),
+                OverlayOpen(false),
+                OverlayPlacement::Viewport {
+                    anchor: ViewportAnchor::BottomRight,
+                    inset: OverlayInset { x: 20.0, y: 20.0 },
+                },
+                OverlaySize {
+                    width: 300.0,
+                    height: 180.0,
+                },
+                OverlayBehavior::default(),
+                ChildOf(root),
+            ))
+            .id();
+
+        app.world_mut()
+            .write_message(ToggleSidePanel { panel });
+        app.world_mut().write_message(ResizeSidePanel {
+            panel,
+            size: 500.0,
+        });
+        app.world_mut().write_message(OpenOverlay {
+            overlay: modal,
+            previous_focus: Some(panel),
+        });
+        app.update();
+
+        assert!(app.world().get::<SidePanelOpen>(panel).unwrap().0);
+        assert_eq!(app.world().get::<SidePanelSize>(panel).unwrap().current, 400.0);
+        assert_eq!(
+            app.world().get::<OverlayBounds>(modal),
+            Some(&OverlayBounds {
+                x: 880.0,
+                y: 600.0,
+                width: 300.0,
+                height: 180.0,
+            })
+        );
+    }
 }

@@ -13,6 +13,15 @@ impl Plugin for LayoutPlugin {
         if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
             app.add_plugins(vmux_ecs::PrimitivesPlugin);
         }
+        if !app.is_plugin_added::<crate::OverlayPlugin>() {
+            app.add_plugins(crate::OverlayPlugin);
+        }
+        if !app.is_plugin_added::<crate::SidePanelPlugin>() {
+            app.add_plugins(crate::SidePanelPlugin);
+        }
+        if !app.is_plugin_added::<crate::WorkspacePlugin>() {
+            app.add_plugins(crate::WorkspacePlugin);
+        }
         app.register_types::<Self>()
             .add_message::<SelectRequest>()
             .add_message::<SelectionChanged>()
