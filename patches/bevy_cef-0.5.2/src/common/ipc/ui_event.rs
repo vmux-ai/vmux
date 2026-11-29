@@ -543,6 +543,11 @@ fn page_has_permission<'a>(
     page_url: &str,
     permission: &str,
 ) -> bool {
+    if permission == vmux_api::PageReady::PERMISSION {
+        return permissions
+            .into_iter()
+            .any(|page| page.answers_for(page_url));
+    }
     UiEventPermissions::allows_page(permissions, page_url, permission)
 }
 
@@ -1235,6 +1240,31 @@ mod tests {
             permissions.iter(),
             "vmux://allowed/",
             AlphaEvent::PERMISSION
+        ));
+    }
+
+    #[test]
+    fn page_ready_is_allowed_for_registered_page_with_empty_permissions() {
+        let permissions = [UiEventPermissions {
+            url: "vmux://registered/",
+            owns_subtree: false,
+            permissions: &[],
+        }];
+
+        assert!(page_has_permission(
+            permissions.iter(),
+            "vmux://registered/",
+            vmux_api::PageReady::PERMISSION
+        ));
+        assert!(!page_has_permission(
+            permissions.iter(),
+            "vmux://unknown/",
+            vmux_api::PageReady::PERMISSION
+        ));
+        assert!(!page_has_permission(
+            permissions.iter(),
+            "vmux://registered/",
+            RestrictedEvent::PERMISSION
         ));
     }
 }
