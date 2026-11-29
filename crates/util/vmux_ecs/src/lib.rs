@@ -102,7 +102,7 @@ pub use ui::{
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{
-    UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
+    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
 };
 pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host"))]

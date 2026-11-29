@@ -74,13 +74,15 @@ impl Plugin for CommandDemoPlugin {
             .init_resource::<PendingInvocations>()
             .add_plugins((
                 CommandRuntimePlugin,
-                UiStatePlugin::<CommandDemoUiState>::default(),
-                UiIpcEventPlugin::<(
-                    InvokeCommandEvent,
-                    ResolveShortcutEvent,
-                    ToggleEditorContextEvent,
-                    FilterCommandsEvent,
-                )>::default(),
+                UiPlugin::<
+                    CommandDemoUiState,
+                    (
+                        InvokeCommandEvent,
+                        ResolveShortcutEvent,
+                        ToggleEditorContextEvent,
+                        FilterCommandsEvent,
+                    ),
+                >::default(),
             ))
             .add_systems(Startup, seed_commands)
             .add_systems(

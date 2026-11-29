@@ -12,13 +12,65 @@ use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{
-    UiEventPermissions, UiState as UiStateContract, UiStateFrame, UiStateRegistrar, UiStateSet,
+    UiEventPermissions, UiEventSet, UiState as UiStateContract, UiStateFrame, UiStateRegistrar,
+    UiStateSet,
 };
 
 use crate::ui::{
-    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
-    UiIpcReady, UiPageActivated, UiPageReady,
+    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady,
 };
+
+pub struct UiPlugin<S = (), E = ()> {
+    post_update: bool,
+    marker: PhantomData<fn() -> (S, E)>,
+}
+
+impl<S, E> Default for UiPlugin<S, E> {
+    fn default() -> Self {
+        Self {
+            post_update: false,
+            marker: PhantomData,
+        }
+    }
+}
+
+impl UiPlugin<(), ()> {
+    pub fn state<S: UiStateSet>() -> UiPlugin<S, ()> {
+        UiPlugin::default()
+    }
+
+    pub fn events<E: UiEventSet>() -> UiPlugin<(), E> {
+        UiPlugin::default()
+    }
+}
+
+impl<S, E> UiPlugin<S, E> {
+    pub fn with_post_update_flush() -> Self {
+        Self {
+            post_update: true,
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<S: UiStateSet, E: UiEventSet> Plugin for UiPlugin<S, E> {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<UiIpcPlugin>() {
+            app.add_plugins(UiIpcPlugin);
+        }
+        if self.post_update {
+            app.add_plugins(UiStatePlugin::<S>::with_post_update_flush());
+        } else {
+            app.add_plugins(UiStatePlugin::<S>::default());
+        }
+        app.add_plugins(UiIpcEventPlugin::<E>::default());
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
 
 pub struct UiStatePlugin<S> {
     post_update: bool,
@@ -764,6 +816,73 @@ mod ui_ipc_tests {
             app.world().resource::<Recorded>().frames[1],
             UiStateFrame::Snapshot(CounterUiState { count: 4 })
         );
+    }
+
+    #[vmux_api::ui_state(Default, Eq)]
+    struct BannerUiState {
+        text: String,
+    }
+
+    #[vmux_api::ui_event(Eq)]
+    struct BumpEvent {
+        delta: i32,
+    }
+
+    #[derive(Resource, Default)]
+    struct Bumped(Vec<i32>);
+
+    fn on_bump(trigger: On<crate::ui::UiIpcInput<BumpEvent>>, mut bumped: ResMut<Bumped>) {
+        bumped.0.push(trigger.event().delta);
+    }
+
+    #[test]
+    fn ui_plugin_registers_states_and_events_together() {
+        let mut app = App::new();
+        app.add_plugins(UiPlugin::<(CounterUiState, BannerUiState), (BumpEvent,)>::default())
+            .init_resource::<Recorded>()
+            .init_resource::<Bumped>()
+            .add_observer(record_emit)
+            .add_observer(on_bump);
+        let page = app
+            .world_mut()
+            .spawn((
+                UiIpcGeneration(1),
+                UiIpcNavigationRevision(1),
+                UiIpcEpoch(1),
+                UiIpcReady,
+                crate::PageMetadata {
+                    url: "app://unified".into(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        app.world_mut().spawn(UiEventPermissions {
+            url: "app://unified",
+            owns_subtree: false,
+            permissions: &[
+                CounterUiState::PERMISSION,
+                BannerUiState::PERMISSION,
+                BumpEvent::PERMISSION,
+            ],
+        });
+        app.world_mut()
+            .trigger(UiStateWrite::<CounterUiState>::from_event(
+                page,
+                &CounterUiState { count: 9 },
+            ));
+        app.world_mut()
+            .write_message(crate::ui::UiReceiveRaw::from_event(
+                page,
+                "app://unified",
+                (1, 1, 1),
+                &BumpEvent { delta: 3 },
+            ));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Recorded>().frames,
+            vec![UiStateFrame::Snapshot(CounterUiState { count: 9 })]
+        );
+        assert_eq!(app.world().resource::<Bumped>().0, vec![3]);
     }
 }
 

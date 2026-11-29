@@ -51,13 +51,10 @@ struct KnowledgeDemoPlugin;
 
 impl Plugin for KnowledgeDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<KnowledgeUiState>::default(),
-            UiIpcEventPlugin::<SearchKnowledgeEvent>::default(),
-        ))
-        .add_systems(Startup, materialize_vault)
-        .add_observer(handle_search)
-        .add_systems(Update, publish_knowledge);
+        app.add_plugins(UiPlugin::<KnowledgeUiState, SearchKnowledgeEvent>::default())
+            .add_systems(Startup, materialize_vault)
+            .add_observer(handle_search)
+            .add_systems(Update, publish_knowledge);
     }
 }
 

@@ -27,8 +27,9 @@ pub use vmux_ecs::{
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
     UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration, UiIpcInput,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiReceiveRaw,
-    UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin,
+    UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite,
+    UiStateWriter,
 };
 #[cfg(feature = "editor")]
 pub use vmux_editor::EditorPlugin;

@@ -52,15 +52,14 @@ struct ExtensionDemoPlugin;
 
 impl Plugin for ExtensionDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<ExtensionsUiState>::default(),
-            UiIpcEventPlugin::<ToggleExtensionEvent>::default(),
-            UiIpcEventPlugin::<PinExtensionEvent>::default(),
-        ))
-        .add_systems(Startup, seed_catalog)
-        .add_observer(handle_toggle)
-        .add_observer(handle_pin)
-        .add_systems(Update, (commit_writes, publish_catalog).chain());
+        app.add_plugins(UiPlugin::<
+            ExtensionsUiState,
+            (ToggleExtensionEvent, PinExtensionEvent),
+        >::default())
+            .add_systems(Startup, seed_catalog)
+            .add_observer(handle_toggle)
+            .add_observer(handle_pin)
+            .add_systems(Update, (commit_writes, publish_catalog).chain());
     }
 }
 

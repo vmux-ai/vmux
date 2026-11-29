@@ -58,15 +58,14 @@ struct ProjectDemoPlugin;
 
 impl Plugin for ProjectDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<ProjectsUiState>::default(),
-            UiIpcEventPlugin::<RegisterProjectEvent>::default(),
-            UiIpcEventPlugin::<RenameProjectEvent>::default(),
-        ))
-        .add_systems(Startup, spawn_root)
-        .add_observer(handle_register)
-        .add_observer(handle_rename)
-        .add_systems(Update, (record_write_status, publish_projects).chain());
+        app.add_plugins(UiPlugin::<
+            ProjectsUiState,
+            (RegisterProjectEvent, RenameProjectEvent),
+        >::default())
+            .add_systems(Startup, spawn_root)
+            .add_observer(handle_register)
+            .add_observer(handle_rename)
+            .add_systems(Update, (record_write_status, publish_projects).chain());
     }
 }
 

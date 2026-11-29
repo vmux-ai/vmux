@@ -57,8 +57,7 @@ impl Plugin for NativePingPlugin {
         app.register_required_components::<FeatureManifestOwner<NativePing>, PingTotal>()
             .add_plugins((
                 FeaturePlugin::<NativePing>::default(),
-                UiStatePlugin::<WebHostUiState>::default(),
-                UiIpcEventPlugin::<PingRequest>::default(),
+                UiPlugin::<WebHostUiState, PingRequest>::default(),
             ))
             .add_message::<PingRequest>()
             .add_observer(forward_ui_ping)

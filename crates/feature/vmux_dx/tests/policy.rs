@@ -19307,7 +19307,8 @@ impl Inventory {
     fn framework_default_plugin(&self, target: &Declaration) -> bool {
         matches!(
             target.key.as_str(),
-            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
                 | "crates/feature/vmux_feature/src/manifest.rs||struct:FeaturePlugin"
                 | "crates/util/vmux_store/src/schema.rs||struct:SchemaPlugin"
                 | "crates/util/vmux_ecs/src/store.rs||struct:SchemaPlugin"
@@ -19411,8 +19412,15 @@ impl Inventory {
             return false;
         };
         if call.args.is_empty()
-            && method == "with_post_update_flush"
-            && owner.key == "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            && matches!(
+                method.as_str(),
+                "with_post_update_flush" | "state" | "events"
+            )
+            && matches!(
+                owner.key.as_str(),
+                "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                    | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            )
         {
             return true;
         }
@@ -20090,8 +20098,12 @@ impl Inventory {
                 {
                     return true;
                 }
-                if method == "with_post_update_flush"
-                    && owner.key == "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                if matches!(method, "with_post_update_flush" | "state" | "events")
+                    && matches!(
+                        owner.key.as_str(),
+                        "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                            | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                    )
                 {
                     return true;
                 }

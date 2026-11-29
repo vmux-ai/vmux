@@ -57,15 +57,14 @@ struct AccountDemoPlugin;
 
 impl Plugin for AccountDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<AccountsUiState>::default(),
-            UiIpcEventPlugin::<CreateProfileEvent>::default(),
-            UiIpcEventPlugin::<RenameProfileEvent>::default(),
-        ))
-        .add_systems(Startup, spawn_account_root)
-        .add_observer(handle_create)
-        .add_observer(handle_rename)
-        .add_systems(Update, (record_mutation, publish_accounts).chain());
+        app.add_plugins(UiPlugin::<
+            AccountsUiState,
+            (CreateProfileEvent, RenameProfileEvent),
+        >::default())
+            .add_systems(Startup, spawn_account_root)
+            .add_observer(handle_create)
+            .add_observer(handle_rename)
+            .add_systems(Update, (record_mutation, publish_accounts).chain());
     }
 }
 
