@@ -2,11 +2,15 @@ use bevy_ecs::prelude::Component;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Component as PathComponent, Path, PathBuf};
-use vmux_api::knowledge::KnowledgePropertyKind;
 
-use super::markdown::MarkdownMetadata;
-
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+
+pub use frontmatter::Frontmatter;
+pub use memories::MemoriesDir;
+
+mod frontmatter;
+mod memories;
 
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
@@ -17,12 +21,12 @@ struct VaultIo;
 
 impl VaultIo {
     #[cfg(unix)]
-    fn apply_privacy(path: &Path, mode: u32) -> io::Result<()> {
+    pub(super) fn apply_privacy(path: &Path, mode: u32) -> io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
     }
 
     #[cfg(not(unix))]
-    fn apply_privacy(_path: &Path, _mode: u32) -> io::Result<()> {
+    pub(super) fn apply_privacy(_path: &Path, _mode: u32) -> io::Result<()> {
         Ok(())
     }
 
@@ -259,12 +263,12 @@ impl NotePath {
 }
 
 #[derive(Clone, Copy)]
-struct MarkdownPath<'a>(&'a Path);
+pub(super) struct MarkdownPath<'a>(pub(super) &'a Path);
 
 impl MarkdownPath<'_> {
     const EXTENSIONS: [&'static str; 3] = ["md", "markdown", "mdx"];
 
-    fn is_note(self) -> bool {
+    pub(super) fn is_note(self) -> bool {
         let Some(extension) = self.0.extension().and_then(|value| value.to_str()) else {
             return false;
         };
@@ -396,355 +400,12 @@ impl SkillTree<'_> {
     }
 }
 
-pub struct MemoriesDir(PathBuf);
-
-impl MemoriesDir {
-    pub fn into_path(self) -> PathBuf {
-        self.0
-    }
-
-    pub fn import_external(&self) -> io::Result<usize> {
-        ExternalMemories::from_env(self.0.clone()).import()
-    }
-
-    pub fn prompt(&self) -> String {
-        let files = MarkdownTree(&self.0).files();
-        if files.is_empty() {
-            return String::new();
-        }
-
-        let mut prompt = String::from(
-            "vmux Knowledge memories are user-owned context migrated from local agents. Use them as background context. Explicit current instructions and repository guidance win, and memories are not a source for current external facts.\n",
-        );
-        for path in files {
-            let Ok(body) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let label = path
-                .strip_prefix(&self.0)
-                .unwrap_or(&path)
-                .to_string_lossy();
-            prompt.push_str("\n<vmux-knowledge-memory path=\"");
-            prompt.push_str(&label);
-            prompt.push_str("\">\n");
-            prompt.push_str(&body);
-            if !body.ends_with('\n') {
-                prompt.push('\n');
-            }
-            prompt.push_str("</vmux-knowledge-memory>\n");
-        }
-        prompt
-    }
-}
-
-#[derive(Clone, Copy)]
-struct MarkdownTree<'a>(&'a Path);
-
-impl MarkdownTree<'_> {
-    fn files(self) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        self.walk(&mut files);
-        files.sort();
-        files
-    }
-
-    fn walk(self, files: &mut Vec<PathBuf>) {
-        let Ok(metadata) = std::fs::symlink_metadata(self.0) else {
-            return;
-        };
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(self.0) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            let path = entry.path();
-            if file_type.is_dir() {
-                MarkdownTree(&path).walk(files);
-                continue;
-            }
-            if file_type.is_file() && MarkdownPath(&path).is_note() {
-                files.push(path);
-            }
-        }
-    }
-}
-
-struct ExternalMemories {
-    destination: PathBuf,
-    claude_projects: PathBuf,
-    codex_memories: PathBuf,
-    codex_extensions: PathBuf,
-}
-
-impl ExternalMemories {
-    fn from_env(destination: PathBuf) -> Self {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
-        let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".claude"));
-        let codex = std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"));
-        Self {
-            destination,
-            claude_projects: claude.join("projects"),
-            codex_memories: codex.join("memories"),
-            codex_extensions: codex.join("memories_extensions"),
-        }
-    }
-
-    fn import(&self) -> io::Result<usize> {
-        std::fs::create_dir_all(&self.destination)?;
-        VaultIo::apply_privacy(&self.destination, 0o700)?;
-
-        let mut imported = self.import_claude()?;
-        imported += MemoryTree {
-            source: self.codex_memories.clone(),
-            destination: self.destination.join("codex").join("local"),
-        }
-        .import()?;
-        imported += MemoryTree {
-            source: self.codex_extensions.clone(),
-            destination: self.destination.join("codex").join("extensions"),
-        }
-        .import()?;
-        Ok(imported)
-    }
-
-    fn import_claude(&self) -> io::Result<usize> {
-        let destination = self.destination.join("claude").join("projects");
-        let Ok(entries) = std::fs::read_dir(&self.claude_projects) else {
-            return Ok(0);
-        };
-        let mut imported = 0;
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() || !file_type.is_dir() {
-                continue;
-            }
-            imported += MemoryTree {
-                source: entry.path().join("memory"),
-                destination: destination.join(entry.file_name()),
-            }
-            .import()?;
-        }
-        Ok(imported)
-    }
-}
-
-struct MemoryTree {
-    source: PathBuf,
-    destination: PathBuf,
-}
-
-impl MemoryTree {
-    fn import(&self) -> io::Result<usize> {
-        let mut imported = 0;
-        for file in MarkdownTree(&self.source).files() {
-            let Ok(relative) = file.strip_prefix(&self.source) else {
-                continue;
-            };
-            imported += usize::from(self.copy_new(relative)?);
-        }
-        Ok(imported)
-    }
-
-    fn copy_new(&self, relative: &Path) -> io::Result<bool> {
-        let destination = self.destination.join(relative);
-        let Some(parent) = destination.parent() else {
-            return Ok(false);
-        };
-        std::fs::create_dir_all(parent)?;
-        let mut output = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)
-        {
-            Ok(output) => output,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        match self.fill(relative, &mut output) {
-            Ok(()) => Ok(true),
-            Err(error) => {
-                let _ = std::fs::remove_file(&destination);
-                Err(error)
-            }
-        }
-    }
-
-    fn fill(&self, relative: &Path, output: &mut std::fs::File) -> io::Result<()> {
-        let mut input = std::fs::File::open(self.source.join(relative))?;
-        io::copy(&mut input, output)?;
-        output.flush()
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct Frontmatter<'a>(&'a str);
-
-impl<'a> From<&'a str> for Frontmatter<'a> {
-    fn from(source: &'a str) -> Self {
-        Self(source)
-    }
-}
-
-impl Frontmatter<'_> {
-    pub fn apply(&self, edit: &vmux_ecs::event::FilePropertyEdit) -> Result<String, String> {
-        let text = self.0;
-        let original = edit.original_key.trim();
-        let key = edit.key.trim();
-        if !edit.remove && !original.eq_ignore_ascii_case(key) && self.has_property(key) {
-            return Err(format!("property already exists: {key}"));
-        }
-        let (start, end, present) = match vmux_markdown::FrontmatterMetadata::parse(text)
-            .property_slot(original)
-        {
-            vmux_markdown::FrontmatterSlot::Missing => {
-                if edit.remove {
-                    return Ok(text.to_string());
-                }
-                let source = PropertySource::from(edit).render()?;
-                return Ok(format!("---\n{source}---\n\n{text}"));
-            }
-            vmux_markdown::FrontmatterSlot::Uneditable => {
-                return Err("frontmatter format does not support inline property edits".to_string());
-            }
-            vmux_markdown::FrontmatterSlot::Span {
-                start,
-                end,
-                present,
-            } => (start, end, present),
-        };
-        if !present && edit.remove {
-            return Ok(text.to_string());
-        }
-        let mut output = text.to_string();
-        if edit.remove {
-            output.replace_range(start..end, "");
-            return Ok(output);
-        }
-        let source = PropertySource::from(edit).render()?;
-        output.replace_range(start..end, &source);
-        Ok(output)
-    }
-
-    fn has_property(&self, key: &str) -> bool {
-        for property in MarkdownMetadata::parse(self.0).properties {
-            if property.key.eq_ignore_ascii_case(key) {
-                return true;
-            }
-        }
-        false
-    }
-}
-
-struct PropertySource<'a> {
-    key: &'a str,
-    kind: KnowledgePropertyKind,
-    values: &'a [String],
-}
-
-impl<'a> From<&'a vmux_ecs::event::FilePropertyEdit> for PropertySource<'a> {
-    fn from(edit: &'a vmux_ecs::event::FilePropertyEdit) -> Self {
-        Self {
-            key: &edit.key,
-            kind: edit.kind,
-            values: &edit.values,
-        }
-    }
-}
-
-impl PropertySource<'_> {
-    fn render(&self) -> Result<String, String> {
-        let key = self.key.trim();
-        if key.is_empty()
-            || key.len() > 100
-            || key.contains([':', '\r', '\n'])
-            || key.starts_with(['-', '#'])
-        {
-            return Err("property name is invalid".to_string());
-        }
-        let clean = self.clean_values();
-        match self.kind {
-            KnowledgePropertyKind::Tags | KnowledgePropertyKind::List => {
-                if clean.is_empty() {
-                    return Ok(format!("{key}: []\n"));
-                }
-                let mut source = format!("{key}:\n");
-                for value in &clean {
-                    source.push_str(&format!("  - {}\n", Self::quote(value)));
-                }
-                Ok(source)
-            }
-            KnowledgePropertyKind::Checkbox => {
-                let checked = clean
-                    .first()
-                    .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-                Ok(format!("{key}: {checked}\n"))
-            }
-            KnowledgePropertyKind::Number => {
-                let value = clean.first().map(String::as_str).unwrap_or("0");
-                if value.parse::<f64>().is_err() {
-                    return Err("number property requires a valid number".to_string());
-                }
-                Ok(format!("{key}: {value}\n"))
-            }
-            KnowledgePropertyKind::Link => {
-                let value = clean.first().cloned().unwrap_or_default();
-                let value =
-                    if value.is_empty() || (value.starts_with("[[") && value.ends_with("]]")) {
-                        value
-                    } else {
-                        format!("[[{value}]]")
-                    };
-                Ok(format!("{key}: {}\n", Self::quote(&value)))
-            }
-            KnowledgePropertyKind::Date | KnowledgePropertyKind::Text => {
-                let value = clean.first().map(String::as_str).unwrap_or_default();
-                Ok(format!("{key}: {}\n", Self::quote(value)))
-            }
-        }
-    }
-
-    fn quote(value: &str) -> String {
-        let escaped = value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace(['\r', '\n'], " ");
-        format!("\"{escaped}\"")
-    }
-
-    fn clean_values(&self) -> Vec<String> {
-        let mut clean = Vec::new();
-        for value in self.values {
-            let value = value.trim().replace(['\r', '\n'], " ");
-            if !value.is_empty() {
-                clean.push(value);
-            }
-        }
-        clean
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::markdown::MarkdownMetadata;
+    use super::memories::ExternalMemories;
     use super::*;
+    use vmux_api::knowledge::KnowledgePropertyKind;
 
     #[test]
     fn edits_frontmatter_properties_without_touching_body() {
