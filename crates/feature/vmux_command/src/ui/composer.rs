@@ -10,7 +10,7 @@ use vmux_ui::components::project_picker::{BranchPicker, ProjectPicker};
 use vmux_ui::components::prompt_box::PromptPopupPlacement;
 use vmux_ui::hooks::send;
 
-use super::composer_driver::MenuSelection;
+use super::composer_controls::MenuSelection;
 
 #[component]
 pub fn CommandComposerMenus(

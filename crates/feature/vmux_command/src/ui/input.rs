@@ -1,4 +1,4 @@
-use super::readline_driver::Edited;
+use super::readline::Edited;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, OpenId};
 use vmux_ui::dom::{DomCaret, DomSelection};

@@ -49,4 +49,7 @@ mod palette_surface;
 mod core;
 
 #[cfg(all(host, feature = "host"))]
+mod driver;
+
+#[cfg(all(host, feature = "host"))]
 mod host;

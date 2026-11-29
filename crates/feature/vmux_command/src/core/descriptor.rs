@@ -11,7 +11,7 @@ use super::definition::{
     CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp, CommandMessage,
     CommandShortcut, CommandToolbar,
 };
-use super::shortcut_driver::{Binding, KeyCombo, Shortcut, Source, When};
+use super::shortcut::{Binding, KeyCombo, Keymap, Shortcut, Source, When};
 
 impl From<manifest::Shortcut> for CommandShortcut {
     fn from(shortcut: manifest::Shortcut) -> Self {
@@ -335,7 +335,7 @@ impl CommandDefinition {
         bindings
     }
 
-    pub fn extend_keymap(definitions: &[Self], keymap: &mut super::shortcut_driver::Keymap) {
+    pub fn extend_keymap(definitions: &[Self], keymap: &mut Keymap) {
         for definition in definitions {
             keymap.register(
                 std::iter::once(definition.id.as_str())
