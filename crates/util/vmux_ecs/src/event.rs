@@ -341,9 +341,9 @@ mod tests {
                 start_line: 0,
                 end_line: 1,
                 source: "# Title".into(),
-                block: MdBlock::Heading {
+                block: NoteBlockKind::Heading {
                     level: 1,
-                    inlines: vec![MdInline::Text("Title".into())],
+                    inlines: vec![NoteInline::Text("Title".into())],
                 },
             }],
             active: Some(0),

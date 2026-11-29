@@ -1,8 +1,8 @@
 use base64::Engine;
 use dioxus::prelude::*;
-use pulldown_cmark::{Event, Parser};
 use std::collections::HashMap;
 use vmux_api::chat::ChatItem;
+use vmux_markdown::HtmlRenderer;
 use vmux_ui::i18n::translate;
 
 use super::item::{ChatItemRow, UserBubble};
@@ -232,12 +232,7 @@ impl Excerpt {
             if line.trim().is_empty() {
                 continue;
             }
-            let mut label = String::new();
-            for event in Parser::new(line.trim()) {
-                if let Event::Text(text) | Event::Code(text) = event {
-                    label.push_str(&text);
-                }
-            }
+            let label = HtmlRenderer::plain_text(line.trim());
             if !label.is_empty() {
                 return label;
             }

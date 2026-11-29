@@ -170,6 +170,7 @@ jobs:
               - '.github/workflows/build-cef.yml'
             website:
               - 'website/**'
+              - 'crates/util/vmux_markdown/**'
               - 'docs/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/deploy-website.yml'

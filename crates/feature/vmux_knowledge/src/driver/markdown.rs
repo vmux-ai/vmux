@@ -1,13 +1,237 @@
-use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
+#[cfg(host)]
+use std::path::{Component as PathComponent, Path, PathBuf};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WikiLink {
-    pub start: usize,
-    pub end: usize,
-    pub note: String,
-    pub anchor: Option<String>,
-    pub label: Option<String>,
-    pub embed: bool,
+use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
+#[cfg(host)]
+use vmux_ecs::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
+#[cfg(host)]
+use vmux_markdown::{DocumentLink, LinkSyntax};
+use vmux_markdown::{FrontmatterMetadata, PropertyKind};
+#[cfg(host)]
+use vmux_path::PathIdentity;
+
+#[cfg(host)]
+pub(crate) struct LinkCodec;
+
+#[cfg(host)]
+impl LinkCodec {
+    pub(crate) fn markdown_candidates(root: &Path, source: &Path, target: &str) -> Vec<PathBuf> {
+        let Some(candidate) = Self::resolve_relative_path(root, source, target) else {
+            return Vec::new();
+        };
+        if candidate.extension().is_some() {
+            return vec![candidate];
+        }
+        let mut candidates = vec![candidate.clone()];
+        for extension in ["md", "markdown", "mdx"] {
+            let mut with_ext = candidate.clone();
+            with_ext.set_extension(extension);
+            candidates.push(with_ext);
+        }
+        candidates
+    }
+
+    pub(crate) fn resolve_relative_path(
+        root: &Path,
+        source: &Path,
+        target: &str,
+    ) -> Option<PathBuf> {
+        let decoded = Self::decode_percent(target.trim());
+        let relative = Path::new(&decoded);
+        if decoded.is_empty() || relative.is_absolute() {
+            return None;
+        }
+        let base = PathIdentity::resolve(source)
+            .into_path_buf()
+            .parent()
+            .unwrap_or(root)
+            .to_path_buf();
+        let mut normalized = base;
+        for component in relative.components() {
+            match component {
+                PathComponent::CurDir => {}
+                PathComponent::ParentDir => {
+                    if !normalized.pop() {
+                        return None;
+                    }
+                }
+                PathComponent::Normal(segment) => normalized.push(segment),
+                PathComponent::RootDir | PathComponent::Prefix(_) => return None,
+            }
+        }
+        normalized.starts_with(root).then_some(normalized)
+    }
+
+    pub(crate) fn safe_candidate(
+        root: &Path,
+        source: &Path,
+        syntax: LinkSyntax,
+        target: &str,
+    ) -> Option<PathBuf> {
+        if syntax == LinkSyntax::Markdown {
+            let mut path = Self::resolve_relative_path(root, source, target)?;
+            if path.extension().is_none() {
+                path.set_extension("md");
+            }
+            return path.starts_with(root).then_some(path);
+        }
+        let target = Path::new(target);
+        if target.is_absolute()
+            || target.components().any(|component| {
+                !matches!(component, PathComponent::Normal(_) | PathComponent::CurDir)
+            })
+        {
+            return None;
+        }
+        let base = if target.components().count() > 1 {
+            root.to_path_buf()
+        } else {
+            PathIdentity::resolve(source)
+                .into_path_buf()
+                .parent()
+                .unwrap_or(root)
+                .to_path_buf()
+        };
+        let mut path = base.join(target);
+        if path.extension().is_none() {
+            path.set_extension("md");
+        }
+        path.starts_with(root).then_some(path)
+    }
+
+    pub(crate) fn fallback_title(syntax: LinkSyntax, note: &str) -> String {
+        if syntax == LinkSyntax::Markdown {
+            Path::new(&Self::decode_percent(note.trim()))
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| note.trim().to_string())
+        } else {
+            note.trim().to_string()
+        }
+    }
+
+    pub(crate) fn decode_percent(input: &str) -> String {
+        let bytes = input.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%'
+                && index + 2 < bytes.len()
+                && let (Some(high), Some(low)) = (
+                    Self::hex_digit(bytes[index + 1]),
+                    Self::hex_digit(bytes[index + 2]),
+                )
+            {
+                decoded.push((high << 4) | low);
+                index += 3;
+                continue;
+            }
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+        String::from_utf8(decoded).unwrap_or_else(|_| input.to_string())
+    }
+
+    pub(crate) fn resolve_blocks<F>(blocks: &mut [NoteBlock], resolve: &mut F)
+    where
+        F: FnMut(LinkSyntax, &str, Option<&str>) -> (PathBuf, String, Option<u32>, bool),
+    {
+        for block in blocks {
+            Self::resolve_block(&mut block.block, resolve);
+        }
+    }
+
+    fn resolve_block<F>(block: &mut NoteBlockKind, resolve: &mut F)
+    where
+        F: FnMut(LinkSyntax, &str, Option<&str>) -> (PathBuf, String, Option<u32>, bool),
+    {
+        match block {
+            NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
+                Self::resolve_inlines(inlines, resolve);
+            }
+            NoteBlockKind::List { items, .. } => {
+                for item in items {
+                    for child in &mut item.blocks {
+                        Self::resolve_block(child, resolve);
+                    }
+                }
+            }
+            NoteBlockKind::BlockQuote { blocks } => {
+                for child in blocks {
+                    Self::resolve_block(child, resolve);
+                }
+            }
+            NoteBlockKind::Table { header, rows, .. } => {
+                for cell in header {
+                    Self::resolve_inlines(cell, resolve);
+                }
+                for row in rows {
+                    for cell in row {
+                        Self::resolve_inlines(cell, resolve);
+                    }
+                }
+            }
+            NoteBlockKind::CodeBlock { .. }
+            | NoteBlockKind::ThematicBreak
+            | NoteBlockKind::Html { .. } => {}
+        }
+    }
+
+    fn resolve_inlines<F>(inlines: &mut [NoteInline], resolve: &mut F)
+    where
+        F: FnMut(LinkSyntax, &str, Option<&str>) -> (PathBuf, String, Option<u32>, bool),
+    {
+        for inline in inlines {
+            match inline {
+                NoteInline::Strong(children)
+                | NoteInline::Emph(children)
+                | NoteInline::Strike(children) => Self::resolve_inlines(children, resolve),
+                NoteInline::Link {
+                    href,
+                    inlines: children,
+                    knowledge,
+                } => {
+                    Self::resolve_inlines(children, resolve);
+                    if let Some(target) = knowledge.as_mut() {
+                        let (note, anchor) = DocumentLink::split_target(&target.target);
+                        let (path, title, line, exists) =
+                            resolve(LinkSyntax::Wiki, &note, anchor.as_deref());
+                        target.path = path.to_string_lossy().into_owned();
+                        target.line = line;
+                        target.exists = exists;
+                        if children.is_empty() && !title.is_empty() {
+                            children.push(NoteInline::Text(title));
+                        }
+                    } else if DocumentLink::is_internal_markdown_href(href, false) {
+                        let (note, anchor) = DocumentLink::split_target(href);
+                        let (path, _, line, exists) =
+                            resolve(LinkSyntax::Markdown, &note, anchor.as_deref());
+                        *knowledge = Some(NoteLinkTarget {
+                            target: href.clone(),
+                            path: path.to_string_lossy().into_owned(),
+                            line,
+                            exists,
+                            embed: false,
+                        });
+                    }
+                }
+                NoteInline::Text(_)
+                | NoteInline::Code(_)
+                | NoteInline::Image { .. }
+                | NoteInline::SoftBreak
+                | NoteInline::HardBreak => {}
+            }
+        }
+    }
+
+    fn hex_digit(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,193 +244,38 @@ pub struct MarkdownMetadata {
 }
 
 impl MarkdownMetadata {
-    fn scalar(value: &str) -> String {
-        let value = value.trim();
-        value
-            .strip_prefix('"')
-            .and_then(|value| value.strip_suffix('"'))
-            .or_else(|| {
-                value
-                    .strip_prefix('\'')
-                    .and_then(|value| value.strip_suffix('\''))
-            })
-            .unwrap_or(value)
-            .to_string()
-    }
-
-    fn values(value: &str) -> Vec<String> {
-        let value = value.trim();
-        let values = value
-            .strip_prefix('[')
-            .and_then(|value| value.strip_suffix(']'))
-            .map(|value| value.split(',').collect::<Vec<_>>())
-            .unwrap_or_else(|| vec![value]);
-        values
-            .into_iter()
-            .map(Self::scalar)
-            .filter(|value| !value.is_empty())
-            .collect()
-    }
-
-    fn property_kind(key: &str, raw: &str, values: &[String], list: bool) -> KnowledgePropertyKind {
-        if key.eq_ignore_ascii_case("tag") || key.eq_ignore_ascii_case("tags") {
-            KnowledgePropertyKind::Tags
-        } else if list {
-            KnowledgePropertyKind::List
-        } else if matches!(raw.trim().to_ascii_lowercase().as_str(), "true" | "false") {
-            KnowledgePropertyKind::Checkbox
-        } else if raw.trim().parse::<f64>().is_ok() {
-            KnowledgePropertyKind::Number
-        } else if values.first().is_some_and(|value| {
-            let bytes = value.as_bytes();
-            bytes.len() >= 10
-                && bytes[4] == b'-'
-                && bytes[7] == b'-'
-                && bytes[..4].iter().all(u8::is_ascii_digit)
-                && bytes[5..7].iter().all(u8::is_ascii_digit)
-                && bytes[8..10].iter().all(u8::is_ascii_digit)
-        }) {
-            KnowledgePropertyKind::Date
-        } else if values
-            .first()
-            .is_some_and(|value| value.starts_with("[[") && value.ends_with("]]"))
-        {
-            KnowledgePropertyKind::Link
-        } else {
-            KnowledgePropertyKind::Text
+    pub fn from_frontmatter(frontmatter: FrontmatterMetadata) -> Self {
+        let mut properties = Vec::with_capacity(frontmatter.properties.len());
+        for property in frontmatter.properties {
+            properties.push(KnowledgeProperty {
+                key: property.key,
+                kind: Self::property_kind(property.kind),
+                values: property.values,
+            });
+        }
+        Self {
+            title: frontmatter.title,
+            aliases: frontmatter.aliases,
+            properties,
+            title_line: frontmatter.title_line,
+            body_offset: frontmatter.body_offset,
         }
     }
 
     pub fn parse(text: &str) -> Self {
-        let mut lines = text.split_inclusive('\n');
-        let Some(first) = lines.next() else {
-            return Self::default();
-        };
-        if first.trim_end_matches(['\r', '\n']) != "---" {
-            return Self::default();
-        }
-
-        let mut offset = first.len();
-        let frontmatter = lines.collect::<Vec<_>>();
-        let Some(close) = frontmatter
-            .iter()
-            .position(|line| line.trim_end_matches(['\r', '\n']) == "---")
-        else {
-            return Self::default();
-        };
-        let mut title = String::new();
-        let mut aliases = Vec::new();
-        let mut properties = Vec::new();
-        let mut title_line = None;
-        let mut index = 0;
-        while index < close {
-            let key_index = index;
-            let value = frontmatter[index].trim_end_matches(['\r', '\n']);
-            if value.trim().is_empty()
-                || value.trim_start().starts_with('#')
-                || value.starts_with(' ')
-            {
-                index += 1;
-                continue;
-            }
-            let Some((key, raw)) = value.split_once(':') else {
-                index += 1;
-                continue;
-            };
-            let key = key.trim();
-            if key.is_empty() {
-                index += 1;
-                continue;
-            }
-            let raw = raw.trim();
-            let mut values = Self::values(raw);
-            let inline_list = raw.starts_with('[') && raw.ends_with(']');
-            let mut block_list = false;
-            if raw.is_empty() {
-                let mut next = index + 1;
-                while next < close {
-                    let item = frontmatter[next].trim_end_matches(['\r', '\n']);
-                    let Some(item) = item.trim().strip_prefix('-').map(str::trim) else {
-                        break;
-                    };
-                    values.extend(Self::values(item));
-                    block_list = true;
-                    next += 1;
-                }
-                index = next.saturating_sub(1);
-            }
-            let kind = Self::property_kind(key, raw, &values, inline_list || block_list);
-            if kind == KnowledgePropertyKind::Tags {
-                values = values
-                    .into_iter()
-                    .map(|value| value.trim_start_matches('#').to_string())
-                    .filter(|value| !value.is_empty())
-                    .collect();
-            }
-            if title.is_empty() && key.eq_ignore_ascii_case("title") {
-                title = values.first().cloned().unwrap_or_default();
-                title_line = Some(key_index as u32 + 1);
-            }
-            if key.eq_ignore_ascii_case("alias") || key.eq_ignore_ascii_case("aliases") {
-                aliases.extend(values.iter().cloned());
-            }
-            properties.push(KnowledgeProperty {
-                key: key.to_string(),
-                kind,
-                values,
-            });
-            index += 1;
-        }
-        offset += frontmatter[..=close]
-            .iter()
-            .map(|line| line.len())
-            .sum::<usize>();
-        Self {
-            title,
-            aliases,
-            properties,
-            title_line,
-            body_offset: offset,
-        }
+        Self::from_frontmatter(FrontmatterMetadata::parse(text))
     }
-}
 
-impl WikiLink {
-    pub fn parse_all(text: &str) -> Vec<Self> {
-        let mut links = Vec::new();
-        let mut offset = 0;
-        while let Some(relative_start) = text[offset..].find("[[") {
-            let brackets = offset + relative_start;
-            let start = brackets.saturating_sub(1);
-            let embed = brackets > 0 && text.as_bytes()[brackets - 1] == b'!';
-            let start = if embed { start } else { brackets };
-            let content_start = brackets + 2;
-            let Some(relative_end) = text[content_start..].find("]]") else {
-                break;
-            };
-            let content_end = content_start + relative_end;
-            let content = text[content_start..content_end].trim();
-            if !content.is_empty() {
-                let (target, label) = content
-                    .split_once('|')
-                    .map(|(target, label)| (target.trim(), Some(label.trim().to_string())))
-                    .unwrap_or((content, None));
-                let (note, anchor) = target
-                    .split_once('#')
-                    .map(|(note, anchor)| (note.trim(), Some(anchor.trim().to_string())))
-                    .unwrap_or((target.trim(), None));
-                links.push(Self {
-                    start,
-                    end: content_end + 2,
-                    note: note.to_string(),
-                    anchor: anchor.filter(|anchor| !anchor.is_empty()),
-                    label: label.filter(|label| !label.is_empty()),
-                    embed,
-                });
-            }
-            offset = content_end + 2;
+    fn property_kind(kind: PropertyKind) -> KnowledgePropertyKind {
+        match kind {
+            PropertyKind::Text => KnowledgePropertyKind::Text,
+            PropertyKind::Number => KnowledgePropertyKind::Number,
+            PropertyKind::Checkbox => KnowledgePropertyKind::Checkbox,
+            PropertyKind::Date => KnowledgePropertyKind::Date,
+            PropertyKind::List => KnowledgePropertyKind::List,
+            PropertyKind::Link => KnowledgePropertyKind::Link,
+            PropertyKind::Tags => KnowledgePropertyKind::Tags,
         }
-        links
     }
 }
 

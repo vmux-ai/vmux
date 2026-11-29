@@ -1836,49 +1836,43 @@ impl LspRequestOperation {
     }
 
     fn markdown_to_hover_blocks(md: &str, dark: bool) -> Vec<HoverBlock> {
+        let document = vmux_markdown::MarkdownParser::parse_prose(md);
         let mut blocks = Vec::new();
-        let mut in_code = false;
-        let mut lang = String::new();
-        let mut buf = String::new();
-        let flush_prose = |buf: &mut String, blocks: &mut Vec<HoverBlock>| {
-            let t = buf.trim();
-            if !t.is_empty() {
-                blocks.push(HoverBlock {
-                    code: false,
-                    text: t.to_string(),
-                    lines: Vec::new(),
-                });
-            }
-            buf.clear();
-        };
-        for line in md.lines() {
-            if let Some(rest) = line.trim_start().strip_prefix("```") {
-                if in_code {
+        let mut prose = String::new();
+        for positioned in document.blocks {
+            match positioned.block {
+                vmux_markdown::Block::CodeBlock(code) => {
+                    let trimmed = prose.trim();
+                    if !trimmed.is_empty() {
+                        blocks.push(HoverBlock {
+                            code: false,
+                            text: trimmed.to_string(),
+                            lines: Vec::new(),
+                        });
+                    }
+                    prose.clear();
+                    let lang = code.lang.split_whitespace().next().unwrap_or_default();
                     blocks.push(HoverBlock {
                         code: true,
                         text: String::new(),
-                        lines: Highlighter::snippet(&buf, lang.trim(), dark),
+                        lines: Highlighter::snippet(&code.code, lang, dark),
                     });
-                    buf.clear();
-                    in_code = false;
-                } else {
-                    flush_prose(&mut buf, &mut blocks);
-                    in_code = true;
-                    lang = rest.trim().to_string();
                 }
-                continue;
+                _ => {
+                    if !prose.is_empty() {
+                        prose.push('\n');
+                    }
+                    prose.push_str(positioned.source.trim_end());
+                }
             }
-            buf.push_str(line);
-            buf.push('\n');
         }
-        if in_code {
+        let trimmed = prose.trim();
+        if !trimmed.is_empty() {
             blocks.push(HoverBlock {
-                code: true,
-                text: String::new(),
-                lines: Highlighter::snippet(&buf, lang.trim(), dark),
+                code: false,
+                text: trimmed.to_string(),
+                lines: Vec::new(),
             });
-        } else {
-            flush_prose(&mut buf, &mut blocks);
         }
         blocks
     }

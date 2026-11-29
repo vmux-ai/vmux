@@ -26,40 +26,15 @@ pub(crate) struct OutlineRows(Vec<OutlineRow>);
 
 impl OutlineRows {
     pub(crate) fn from_markdown(text: &str) -> Self {
-        let mut rows: Vec<OutlineRow> = Vec::new();
-        let mut in_fence = false;
-        for (line_index, line) in text.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("```") {
-                in_fence = !in_fence;
-                continue;
-            }
-            if in_fence {
-                continue;
-            }
-            let hashes = trimmed
-                .chars()
-                .take_while(|character| *character == '#')
-                .count();
-            if !(1..=6).contains(&hashes) || !trimmed[hashes..].starts_with(' ') {
-                continue;
-            }
-            let line = line_index as u32;
-            let depth = (hashes - 1) as u16;
-            for open in rows.iter_mut().rev() {
-                if open.depth < depth {
-                    break;
-                }
-                if open.end_line == OutlineRow::OPEN_END {
-                    open.end_line = line.saturating_sub(1);
-                }
-            }
+        let document = vmux_markdown::MarkdownParser::parse_document(text);
+        let mut rows = Vec::with_capacity(document.headings.len());
+        for heading in document.headings {
             rows.push(OutlineRow {
-                name: trimmed[hashes..].trim().to_string(),
+                name: heading.text,
                 kind: 15,
-                line,
-                end_line: OutlineRow::OPEN_END,
-                depth,
+                line: heading.line,
+                end_line: heading.end_line,
+                depth: heading.level.saturating_sub(1) as u16,
             });
         }
         Self(rows)

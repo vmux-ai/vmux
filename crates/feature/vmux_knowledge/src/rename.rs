@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::result::Result;
@@ -7,10 +8,11 @@ use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::{OperationState, Order};
+use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
-use crate::graph::KnowledgeNote;
-use crate::{KnowledgeGraph, WikiLink};
+use crate::KnowledgeGraph;
+use crate::driver::rename::RenameIo;
 
 pub struct KnowledgeRenamePlugin;
 
@@ -59,28 +61,22 @@ struct Replacement {
 }
 
 impl Replacement {
-    fn for_link(link: &WikiLink, note: &str, source: &str) -> Self {
-        let mut text = String::new();
-        if link.embed {
-            text.push('!');
-        }
-        text.push_str("[[");
-        text.push_str(note);
-        if let Some(anchor) = &link.anchor {
-            text.push('#');
-            text.push_str(anchor);
-        }
-        if let Some(label) = &link.label {
-            text.push('|');
-            text.push_str(label);
-        }
-        text.push_str("]]");
-        Self {
-            start: link.start,
-            end: link.end,
+    fn for_link(
+        link: &DocumentLink,
+        root: &Path,
+        new_source: &Path,
+        destination: &Path,
+        source: &str,
+        post_paths: &HashSet<PathBuf>,
+    ) -> Option<Self> {
+        let (start, end, text, expected) =
+            RenameIo::plan_link_rewrite(link, root, new_source, destination, source, post_paths)?;
+        Some(Self {
+            start,
+            end,
             text,
-            expected: source[link.start..link.end].to_string(),
-        }
+            expected,
+        })
     }
 }
 
@@ -98,7 +94,7 @@ impl NotePatch {
             .iter()
             .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
             .collect();
-        crate::driver::rename::RenameIo::apply(source, &replacements)
+        RenameIo::apply(source, &replacements)
     }
 }
 
@@ -124,13 +120,34 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
     };
     let old = PathIdentity::resolve(&request.old).into_path_buf();
     let new = PathIdentity::resolve(&request.new).into_path_buf();
+    commands.entity(request.entity).remove::<RewriteFailed>();
+    let mut post_paths = HashSet::new();
+    for (entity, note, _, _, parent) in &graph.resolver.notes {
+        if parent.parent() != request.entity {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<(NotePatch, RewriteSource, RewriteDone)>();
+        let relocated = match note.path.strip_prefix(&old) {
+            Ok(suffix) => new.join(suffix),
+            Err(_) => note.path.clone(),
+        };
+        post_paths.insert(relocated);
+    }
     for (entity, source, _, _, parent) in &graph.resolver.notes {
         if parent.parent() != request.entity {
             continue;
         }
         let mut replacements = Vec::new();
+        let mut seen_spans = HashSet::new();
         let Ok(children) = graph.children.get(entity) else {
             continue;
+        };
+        let source_moved = source.path.starts_with(&old);
+        let new_source = match source.path.strip_prefix(&old) {
+            Ok(suffix) => new.join(suffix),
+            Err(_) => source.path.clone(),
         };
         for link_entity in children.iter() {
             let Ok((link, _, order, target)) = graph.links.get(link_entity) else {
@@ -141,19 +158,29 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
             let Ok((_, target, _, _, _)) = graph.resolver.notes.get(target) else {
                 continue;
             };
-            if !target.path.starts_with(&old) {
+            let target_moved = target.path.starts_with(&old);
+            let affects_relative = source_moved && link.link.syntax == LinkSyntax::Markdown;
+            if !target_moved && !affects_relative {
                 continue;
             }
-            if link.link.note.is_empty() && source.path.starts_with(&old) {
+            if link.link.note.is_empty() && source_moved {
                 continue;
             }
-            let suffix = target.path.strip_prefix(&old).unwrap_or(Path::new(""));
-            let destination = new.join(suffix);
-            let note = KnowledgeNote::relative(root, &destination);
-            replacements.push((
-                order.0,
-                Replacement::for_link(&link.link, &note, &source.text),
-            ));
+            let destination = match target.path.strip_prefix(&old) {
+                Ok(suffix) => new.join(suffix),
+                Err(_) => target.path.clone(),
+            };
+            if let Some(replacement) = Replacement::for_link(
+                &link.link,
+                root,
+                &new_source,
+                &destination,
+                &source.text,
+                &post_paths,
+            ) && seen_spans.insert((replacement.start, replacement.end))
+            {
+                replacements.push((order.0, replacement));
+            }
         }
         replacements.sort_by_key(|(order, _)| *order);
         if !replacements.is_empty() {
@@ -295,6 +322,7 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::KnowledgeNote;
     use crate::{KnowledgeIndex, MaterializeKnowledge, RawSnapshot};
     use std::time::{Duration, Instant};
 
@@ -507,5 +535,101 @@ mod tests {
         let second =
             std::fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
         assert_eq!(second, "Other [[Alpha]] and [[Missing Note]].\n");
+    }
+
+    #[test]
+    fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_external_urls() {
+        let mut fixture = RenameFixture::new();
+        let root = fixture.directory.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("projects/source-a.md"),
+            "See [**the overview**](alpha.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("outside.md"),
+            "Outside [Alpha](projects/alpha.md#overview) and [Self](#top).\n",
+        )
+        .unwrap();
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.new = root.join("archive/renamed.md");
+        std::fs::create_dir_all(root.join("archive")).unwrap();
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        let source_a = std::fs::read_to_string(root.join("projects/source-a.md")).unwrap();
+        assert_eq!(
+            source_a,
+            "See [**the overview**](../archive/renamed.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n"
+        );
+        let outside = std::fs::read_to_string(root.join("outside.md")).unwrap();
+        assert_eq!(
+            outside,
+            "Outside [Alpha](archive/renamed.md#overview) and [Self](#top).\n"
+        );
+    }
+
+    #[test]
+    fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() {
+        let mut fixture = RenameFixture::new();
+        let root = fixture.directory.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("archive")).unwrap();
+        std::fs::write(root.join("projects/draft.markdown"), "# Draft\n").unwrap();
+        std::fs::write(root.join("archive/final.md"), "# Existing Final\n").unwrap();
+        std::fs::write(
+            root.join("projects/source-a.md"),
+            "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: alpha.md \"Guide\"\n",
+        )
+        .unwrap();
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.old = root.join("projects/alpha.md");
+        fixture.new = root.join("archive/renamed.md");
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+            "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
+        );
+
+        let draft_old = root.join("projects/draft.markdown");
+        let draft_new = root.join("archive/final.markdown");
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.old = draft_old;
+        fixture.new = draft_new;
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+            "See [One][g], [Two][g], and [Draft](../archive/final.markdown).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
+        );
     }
 }

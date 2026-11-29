@@ -612,12 +612,24 @@ impl Frontmatter<'_> {
         if !edit.remove && !original.eq_ignore_ascii_case(key) && self.has_property(key) {
             return Err(format!("property already exists: {key}"));
         }
-        let Some((start, end, present)) = self.slot(original) else {
-            if edit.remove {
-                return Ok(text.to_string());
+        let (start, end, present) = match vmux_markdown::FrontmatterMetadata::parse(text)
+            .property_slot(original)
+        {
+            vmux_markdown::FrontmatterSlot::Missing => {
+                if edit.remove {
+                    return Ok(text.to_string());
+                }
+                let source = PropertySource::from(edit).render()?;
+                return Ok(format!("---\n{source}---\n\n{text}"));
             }
-            let source = PropertySource::from(edit).render()?;
-            return Ok(format!("---\n{source}---\n\n{text}"));
+            vmux_markdown::FrontmatterSlot::Uneditable => {
+                return Err("frontmatter format does not support inline property edits".to_string());
+            }
+            vmux_markdown::FrontmatterSlot::Span {
+                start,
+                end,
+                present,
+            } => (start, end, present),
         };
         if !present && edit.remove {
             return Ok(text.to_string());
@@ -639,45 +651,6 @@ impl Frontmatter<'_> {
             }
         }
         false
-    }
-
-    fn slot(&self, key: &str) -> Option<(usize, usize, bool)> {
-        let mut lines = self.0.split_inclusive('\n');
-        let first = lines.next()?;
-        if first.trim_end_matches(['\r', '\n']) != "---" {
-            return None;
-        }
-        let mut offset = first.len();
-        let mut property_start = None;
-        let mut found = None;
-        for line in lines {
-            let value = line.trim_end_matches(['\r', '\n']);
-            if value == "---" {
-                if let Some(start) = property_start {
-                    found = Some((start, offset));
-                }
-                if key.is_empty() {
-                    return Some((offset, offset, false));
-                }
-                let Some((start, end)) = found else {
-                    return Some((offset, offset, false));
-                };
-                return Some((start, end, true));
-            }
-            if !value.starts_with([' ', '\t'])
-                && let Some((candidate, _)) = value.split_once(':')
-            {
-                if let Some(start) = property_start.take() {
-                    found = Some((start, offset));
-                }
-                if candidate.trim().eq_ignore_ascii_case(key.trim()) {
-                    property_start = Some(offset);
-                    found = None;
-                }
-            }
-            offset += line.len();
-        }
-        None
     }
 }
 
