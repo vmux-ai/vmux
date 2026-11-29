@@ -19,12 +19,9 @@ struct CounterPlugin;
 
 impl Plugin for CounterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<CounterUiState>::default(),
-            UiIpcEventPlugin::<CounterDelta>::default(),
-        ))
-        .add_observer(attach_counter)
-        .add_observer(apply_delta);
+        app.add_plugins(UiPlugin::<CounterUiState, CounterDelta>::default())
+            .add_observer(attach_counter)
+            .add_observer(apply_delta);
     }
 }
 

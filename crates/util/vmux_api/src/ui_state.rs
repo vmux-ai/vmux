@@ -42,6 +42,256 @@ pub trait UiStatePatch<T>: 'static {
     fn payload(&self) -> Option<&T>;
 }
 
+pub trait UiStateRegistrar {
+    fn register<S>(&mut self)
+    where
+        S: UiState,
+        UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
+                rkyv::api::high::HighSerializer<
+                    rkyv::util::AlignedVec,
+                    rkyv::ser::allocator::ArenaHandle<'a>,
+                    rkyv::rancor::Error,
+                >,
+            >;
+}
+
+pub trait UiStateSet: 'static {
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R);
+}
+
+impl<S> UiStateSet for S
+where
+    S: UiState,
+    UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
+            rkyv::api::high::HighSerializer<
+                rkyv::util::AlignedVec,
+                rkyv::ser::allocator::ArenaHandle<'a>,
+                rkyv::rancor::Error,
+            >,
+        >,
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        registrar.register::<S>();
+    }
+}
+
+impl UiStateSet for () {
+    fn register_all<R: UiStateRegistrar>(_registrar: &mut R) {}
+}
+
+impl<T0: UiStateSet> UiStateSet for (T0,) {
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+    }
+}
+
+impl<T0: UiStateSet, T1: UiStateSet> UiStateSet for (T0, T1) {
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+    }
+}
+
+impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet> UiStateSet for (T0, T1, T2) {
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+    }
+}
+
+impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet> UiStateSet
+    for (T0, T1, T2, T3)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+    }
+}
+
+impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet, T4: UiStateSet> UiStateSet
+    for (T0, T1, T2, T3, T4)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+    }
+}
+
+impl<T0: UiStateSet, T1: UiStateSet, T2: UiStateSet, T3: UiStateSet, T4: UiStateSet, T5: UiStateSet>
+    UiStateSet for (T0, T1, T2, T3, T4, T5)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+    T7: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+    T7: UiStateSet,
+    T8: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+    T7: UiStateSet,
+    T8: UiStateSet,
+    T9: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+    T7: UiStateSet,
+    T8: UiStateSet,
+    T9: UiStateSet,
+    T10: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+        T10::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiStateSet,
+    T1: UiStateSet,
+    T2: UiStateSet,
+    T3: UiStateSet,
+    T4: UiStateSet,
+    T5: UiStateSet,
+    T6: UiStateSet,
+    T7: UiStateSet,
+    T8: UiStateSet,
+    T9: UiStateSet,
+    T10: UiStateSet,
+    T11: UiStateSet,
+> UiStateSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
+{
+    fn register_all<R: UiStateRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+        T10::register_all(registrar);
+        T11::register_all(registrar);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

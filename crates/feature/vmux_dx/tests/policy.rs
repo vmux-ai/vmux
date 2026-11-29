@@ -17248,6 +17248,12 @@ impl Inventory {
     }
 
     fn collect_registered_jobs(&self, namespace: &str, ty: &Type, jobs: &mut BTreeSet<String>) {
+        if let Type::Tuple(tuple) = ty {
+            for elem in &tuple.elems {
+                self.collect_registered_jobs(namespace, elem, jobs);
+            }
+            return;
+        }
         let Type::Path(path) = ty else {
             return;
         };
@@ -19301,7 +19307,8 @@ impl Inventory {
     fn framework_default_plugin(&self, target: &Declaration) -> bool {
         matches!(
             target.key.as_str(),
-            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
                 | "crates/feature/vmux_feature/src/manifest.rs||struct:FeaturePlugin"
                 | "crates/util/vmux_store/src/schema.rs||struct:SchemaPlugin"
                 | "crates/util/vmux_ecs/src/store.rs||struct:SchemaPlugin"
@@ -19311,6 +19318,7 @@ impl Inventory {
                 | "crates/util/vmux_ecs/src/operation.rs||struct:OperationPlugin"
                 | "crates/util/vmux_runner/src/winit.rs||struct:WinitWakePlugin"
                 | "crates/util/vmux_app/src/plugin.rs||struct:VmuxEcsPlugin"
+                | "crates/util/vmux_ecs/src/ui.rs||struct:UiIpcEventPlugin"
                 | "patches/bevy_cef-0.5.2/src/common/ipc/ui_event.rs||struct:UiEventPlugin"
         )
     }
@@ -19404,8 +19412,15 @@ impl Inventory {
             return false;
         };
         if call.args.is_empty()
-            && method == "with_post_update_flush"
-            && owner.key == "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            && matches!(
+                method.as_str(),
+                "with_post_update_flush" | "state" | "events"
+            )
+            && matches!(
+                owner.key.as_str(),
+                "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                    | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+            )
         {
             return true;
         }
@@ -20083,8 +20098,12 @@ impl Inventory {
                 {
                     return true;
                 }
-                if method == "with_post_update_flush"
-                    && owner.key == "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                if matches!(method, "with_post_update_flush" | "state" | "events")
+                    && matches!(
+                        owner.key.as_str(),
+                        "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                            | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                    )
                 {
                     return true;
                 }
@@ -28273,4 +28292,38 @@ fn wave16_async_lock_copy_impl_reflect_values_app_ext_helpers_and_component_jobs
             "expected proved Wave 16 entry: {key}"
         );
     }
+}
+
+#[test]
+fn tuple_job_plugin_proves_every_listed_job_adapter() {
+    let mut inventory = Inventory::default();
+    inventory.source(
+        "crates/util/vmux_job/src/lib.rs",
+        "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub trait Job { type Output; fn run(self) -> Self::Output; } pub trait JobList: 'static { fn register(app: &mut App); } pub struct JobPlugin<J: JobList>(PhantomData<fn() -> J>); impl<J: JobList> Default for JobPlugin<J> { fn default() -> Self { Self(PhantomData) } } impl<J: JobList> Plugin for JobPlugin<J> { fn build(&self, app: &mut App) { let _ = app; } }",
+    );
+    inventory.source(
+        "crates/feature/demo/src/lib.rs",
+        "use bevy_app::{App, Plugin}; use vmux_job::{Job, JobPlugin}; struct FirstJob; impl Job for FirstJob { type Output = u32; fn run(self) -> u32 { 1 } } struct SecondJob; impl Job for SecondJob { type Output = u32; fn run(self) -> u32 { 2 } } struct UnregisteredJob; impl Job for UnregisteredJob { type Output = u32; fn run(self) -> u32 { 3 } } struct DemoPlugin; impl Plugin for DemoPlugin { fn build(&self, app: &mut App) { app.add_plugins(JobPlugin::<(FirstJob, SecondJob)>::default()); } }",
+    );
+    inventory.resolve_usage();
+    let policy = Policy::default();
+    for key in [
+        "crates/feature/demo/src/lib.rs||struct:FirstJob",
+        "crates/feature/demo/src/lib.rs||impl:Job for FirstJob",
+        "crates/feature/demo/src/lib.rs||struct:SecondJob",
+        "crates/feature/demo/src/lib.rs||impl:Job for SecondJob",
+    ] {
+        assert!(
+            inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),
+            "expected proved tuple job entry: {key}"
+        );
+    }
+    assert!(
+        !inventory.canonical(
+            &inventory.entries["crates/feature/demo/src/lib.rs||struct:UnregisteredJob"],
+            &policy,
+            &mut BTreeSet::new(),
+        ),
+        "unregistered job must remain rejected"
+    );
 }

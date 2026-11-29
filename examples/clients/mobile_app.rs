@@ -53,9 +53,7 @@ impl Plugin for MobileClientPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             MinimalPlugins,
-            UiIpcPlugin,
-            UiStatePlugin::<MobileShellUiState>::default(),
-            UiIpcEventPlugin::<SelectMobileTab>::default(),
+            UiPlugin::<MobileShellUiState, SelectMobileTab>::default(),
         ))
         .init_resource::<LastRenderedHtml>()
         .add_systems(Startup, spawn_mobile_screen)

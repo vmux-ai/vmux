@@ -45,8 +45,7 @@ impl Plugin for NotesPlugin {
                 IdentityIndexPlugin::<NoteId, Note>::default(),
                 SchemaPlugin::<NotesStore>::default(),
                 AutoSavePlugin::<NotesStore>::default(),
-                UiStatePlugin::<NotesUiState>::default(),
-                UiIpcEventPlugin::<AddNoteRequest>::default(),
+                UiPlugin::<NotesUiState, AddNoteRequest>::default(),
             ))
             .add_systems(Startup, seed_notes)
             .add_observer(add_note)

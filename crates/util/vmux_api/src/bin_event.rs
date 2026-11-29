@@ -13,6 +13,248 @@ pub trait HostEvent: BinEvent {}
 
 pub trait UiEvent: BinEvent {}
 
+pub trait UiEventRegistrar {
+    fn register<E>(&mut self)
+    where
+        E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'a> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
+            >;
+}
+
+pub trait UiEventSet: 'static {
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R);
+}
+
+impl<E> UiEventSet for E
+where
+    E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        registrar.register::<E>();
+    }
+}
+
+impl UiEventSet for () {
+    fn register_all<R: UiEventRegistrar>(_registrar: &mut R) {}
+}
+
+impl<T0: UiEventSet> UiEventSet for (T0,) {
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+    }
+}
+
+impl<T0: UiEventSet, T1: UiEventSet> UiEventSet for (T0, T1) {
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+    }
+}
+
+impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet> UiEventSet for (T0, T1, T2) {
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+    }
+}
+
+impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet> UiEventSet
+    for (T0, T1, T2, T3)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+    }
+}
+
+impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet, T4: UiEventSet> UiEventSet
+    for (T0, T1, T2, T3, T4)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+    }
+}
+
+impl<T0: UiEventSet, T1: UiEventSet, T2: UiEventSet, T3: UiEventSet, T4: UiEventSet, T5: UiEventSet>
+    UiEventSet for (T0, T1, T2, T3, T4, T5)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+    T7: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+    T7: UiEventSet,
+    T8: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+    T7: UiEventSet,
+    T8: UiEventSet,
+    T9: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+    T7: UiEventSet,
+    T8: UiEventSet,
+    T9: UiEventSet,
+    T10: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+        T10::register_all(registrar);
+    }
+}
+
+impl<
+    T0: UiEventSet,
+    T1: UiEventSet,
+    T2: UiEventSet,
+    T3: UiEventSet,
+    T4: UiEventSet,
+    T5: UiEventSet,
+    T6: UiEventSet,
+    T7: UiEventSet,
+    T8: UiEventSet,
+    T9: UiEventSet,
+    T10: UiEventSet,
+    T11: UiEventSet,
+> UiEventSet for (T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11)
+{
+    fn register_all<R: UiEventRegistrar>(registrar: &mut R) {
+        T0::register_all(registrar);
+        T1::register_all(registrar);
+        T2::register_all(registrar);
+        T3::register_all(registrar);
+        T4::register_all(registrar);
+        T5::register_all(registrar);
+        T6::register_all(registrar);
+        T7::register_all(registrar);
+        T8::register_all(registrar);
+        T9::register_all(registrar);
+        T10::register_all(registrar);
+        T11::register_all(registrar);
+    }
+}
+
 pub trait AgentRequestContract: BinEvent {
     const AGENT_ID: &'static str = Self::ID;
 }

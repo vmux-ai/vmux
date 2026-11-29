@@ -34,14 +34,13 @@ struct VaultDemoPlugin;
 
 impl Plugin for VaultDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<VaultDemoUiState>::default(),
-            UiIpcEventPlugin::<GenerateRecoveryEvent>::default(),
-            UiIpcEventPlugin::<CheckPathEvent>::default(),
-        ))
-        .add_observer(handle_generate_recovery)
-        .add_observer(handle_check_path)
-        .add_systems(Update, publish_vault);
+        app.add_plugins(UiPlugin::<
+            VaultDemoUiState,
+            (GenerateRecoveryEvent, CheckPathEvent),
+        >::default())
+            .add_observer(handle_generate_recovery)
+            .add_observer(handle_check_path)
+            .add_systems(Update, publish_vault);
     }
 }
 

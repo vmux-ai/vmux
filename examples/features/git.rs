@@ -96,8 +96,7 @@ impl Plugin for GitDemoPlugin {
         app.add_plugins((
             JobsPlugin,
             JobPlugin::<InspectGitJob>::default(),
-            UiStatePlugin::<GitInspectorUiState>::default(),
-            UiIpcEventPlugin::<RefreshGitEvent>::default(),
+            UiPlugin::<GitInspectorUiState, RefreshGitEvent>::default(),
         ))
         .add_systems(Startup, request_initial_refresh)
         .add_observer(handle_refresh)

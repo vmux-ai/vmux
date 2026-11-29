@@ -1,4 +1,6 @@
-pub use bin_event::{AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent};
+pub use bin_event::{
+    AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent, UiEventRegistrar, UiEventSet,
+};
 pub use icon::{BuiltinIcon, PageIcon};
 pub use json_schema::{JsonSchema, JsonSchemaType};
 #[cfg(feature = "bevy")]
@@ -11,7 +13,9 @@ pub use terminal::{
     FLAG_STRIKETHROUGH, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor, TermLine,
     TermSelectionRange, TermSpan,
 };
-pub use ui_state::{UiState, UiStateFrame, UiStatePatch, UiStateProjection};
+pub use ui_state::{
+    UiState, UiStateFrame, UiStatePatch, UiStateProjection, UiStateRegistrar, UiStateSet,
+};
 pub use vmux_macro::{
     agent, bidirectional_event, contract, host_event, service_message, ui_event, ui_event_variants,
     ui_state, ui_state_patch, variant_names,

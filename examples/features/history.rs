@@ -47,16 +47,15 @@ struct HistoryDemoPlugin;
 
 impl Plugin for HistoryDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<HistoryDemoUiState>::default(),
-            UiIpcEventPlugin::<RecordVisitEvent>::default(),
-            UiIpcEventPlugin::<FilterHistoryEvent>::default(),
-        ))
-        .init_resource::<HistoryFilter>()
-        .add_systems(Startup, seed_visits)
-        .add_observer(handle_record_visit)
-        .add_observer(handle_filter)
-        .add_systems(Update, publish_history);
+        app.add_plugins(UiPlugin::<
+            HistoryDemoUiState,
+            (RecordVisitEvent, FilterHistoryEvent),
+        >::default())
+            .init_resource::<HistoryFilter>()
+            .add_systems(Startup, seed_visits)
+            .add_observer(handle_record_visit)
+            .add_observer(handle_filter)
+            .add_systems(Update, publish_history);
     }
 }
 

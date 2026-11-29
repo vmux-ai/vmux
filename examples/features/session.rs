@@ -58,19 +58,21 @@ struct SessionDemoPlugin;
 
 impl Plugin for SessionDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiStatePlugin::<SessionsUiState>::default(),
-            UiIpcEventPlugin::<CreateSessionEvent>::default(),
-            UiIpcEventPlugin::<AdvanceStageEvent>::default(),
-            UiIpcEventPlugin::<EnqueuePromptEvent>::default(),
-            UiIpcEventPlugin::<PopPromptEvent>::default(),
-        ))
-        .add_systems(Startup, seed_session)
-        .add_observer(handle_create)
-        .add_observer(handle_stage)
-        .add_observer(handle_enqueue)
-        .add_observer(handle_pop)
-        .add_systems(Update, (attach_queues, publish_sessions).chain());
+        app.add_plugins(UiPlugin::<
+            SessionsUiState,
+            (
+                CreateSessionEvent,
+                AdvanceStageEvent,
+                EnqueuePromptEvent,
+                PopPromptEvent,
+            ),
+        >::default())
+            .add_systems(Startup, seed_session)
+            .add_observer(handle_create)
+            .add_observer(handle_stage)
+            .add_observer(handle_enqueue)
+            .add_observer(handle_pop)
+            .add_systems(Update, (attach_queues, publish_sessions).chain());
     }
 }
 
