@@ -10,7 +10,7 @@ impl Relay {
         Self { url: url.into() }
     }
 
-    pub(super) fn configured_from(from_env: Option<&str>, persisted: Option<&str>) -> Self {
+    pub(crate) fn configured_from(from_env: Option<&str>, persisted: Option<&str>) -> Self {
         if let Some(from_env) = from_env
             && let Some(relay) = Self::normalized(from_env)
         {

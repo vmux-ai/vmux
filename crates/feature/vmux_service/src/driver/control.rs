@@ -8,35 +8,35 @@ use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServicePr
 use vmux_transport::service_peer::LocalPeer;
 
 #[derive(Component)]
-pub(super) struct HelloInput {
+pub(crate) struct HelloInput {
     pub client: Option<u64>,
     pub request: Option<ControlHello>,
     pub reply: Option<oneshot::Sender<ControlReady>>,
 }
 
 #[derive(Component)]
-pub(super) struct OfferInput {
+pub(crate) struct OfferInput {
     pub client: Option<u64>,
     pub request: Option<CredentialOffer>,
     pub reply: Option<oneshot::Sender<CredentialReply>>,
 }
 
 #[derive(Component)]
-pub(super) struct WithdrawInput {
+pub(crate) struct WithdrawInput {
     pub client: Option<u64>,
     pub request: Option<CredentialWithdraw>,
     pub reply: Option<oneshot::Sender<CredentialReply>>,
 }
 
 #[derive(Component)]
-pub(super) struct Inbox {
+pub(crate) struct Inbox {
     pub hello: mpsc::Receiver<HelloInput>,
     pub offer: mpsc::Receiver<OfferInput>,
     pub withdraw: mpsc::Receiver<WithdrawInput>,
 }
 
 #[derive(Clone)]
-pub(super) struct Driver {
+pub(crate) struct Driver {
     hello: mpsc::Sender<HelloInput>,
     offer: mpsc::Sender<OfferInput>,
     withdraw: mpsc::Sender<WithdrawInput>,
@@ -44,7 +44,7 @@ pub(super) struct Driver {
 }
 
 impl Driver {
-    pub(super) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
+    pub(crate) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
         let (hello, hellos) = mpsc::channel(16);
         let (offer, offers) = mpsc::channel(16);
         let (withdraw, withdrawals) = mpsc::channel(16);

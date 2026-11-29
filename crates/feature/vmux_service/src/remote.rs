@@ -9,19 +9,11 @@ pub(crate) use server::RemotePlugin;
 #[cfg(host)]
 pub mod authorization;
 #[cfg(host)]
-mod authorization_driver;
-#[cfg(host)]
 pub mod client_operation;
 #[cfg(host)]
-mod client_operation_driver;
-#[cfg(host)]
-mod exposure_driver;
-#[cfg(host)]
-mod file_driver;
+mod exposure;
 #[cfg(host)]
 pub mod pairing;
-#[cfg(host)]
-mod pairing_driver;
 #[cfg(host)]
 pub mod quic;
 #[cfg(host)]

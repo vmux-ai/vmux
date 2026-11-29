@@ -49,7 +49,7 @@ impl DaemonBinary {
 
     #[cfg(unix)]
     pub(crate) fn spawn_detached(&self) -> std::io::Result<std::process::Child> {
-        super::service_io::ServiceFsIo::spawn_detached(self.path())
+        crate::driver::service::ServiceFsIo::spawn_detached(self.path())
     }
 
     pub fn identity(&self) -> std::io::Result<DaemonIdentity> {
@@ -57,7 +57,7 @@ impl DaemonBinary {
     }
 
     pub fn record_identity(&self) -> std::io::Result<()> {
-        super::service_io::ServiceFsIo::write(
+        crate::driver::service::ServiceFsIo::write(
             &ServicePaths::current().identity(),
             self.identity()?.as_str(),
         )

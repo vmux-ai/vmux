@@ -8,9 +8,9 @@ use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{Accepted, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
 
-use super::file_driver::PrivateFile;
 use super::quic::RemoteState;
 use crate::RemotePaths;
+use crate::driver::file::{PrivateFile, RemoteFs};
 use crate::pairing::Relay;
 
 impl RemoteState {
@@ -252,7 +252,7 @@ impl RegisteredDevice {
     }
 
     fn remove(path: &Path) {
-        match super::file_driver::RemoteFs::remove_file(path) {
+        match RemoteFs::remove_file(path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => tracing::warn!(

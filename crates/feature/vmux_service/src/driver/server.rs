@@ -8,7 +8,7 @@ use vmux_process::ProcessRuntime;
 use vmux_transport::service::{LocalProtocol, ServiceCodec, ServiceProtocolDriver};
 use vmux_transport::service_peer::LocalPeer;
 
-pub(super) struct Listener {
+pub(crate) struct Listener {
     listener: UnixListener,
     connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
     wake: mpsc::UnboundedSender<()>,
@@ -17,7 +17,7 @@ pub(super) struct Listener {
 }
 
 impl Listener {
-    pub(super) fn new(
+    pub(crate) fn new(
         listener: UnixListener,
         connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
         wake: mpsc::UnboundedSender<()>,
@@ -33,7 +33,7 @@ impl Listener {
         }
     }
 
-    pub(super) async fn run(mut self) {
+    pub(crate) async fn run(mut self) {
         loop {
             tokio::select! {
                 accepted = self.listener.accept() => {
@@ -62,7 +62,7 @@ impl Listener {
 }
 
 #[derive(Clone)]
-pub(super) struct ConnectionRuntime {
+pub(crate) struct ConnectionRuntime {
     processes: ProcessRuntime,
     protocols: Vec<Arc<dyn ServiceProtocolDriver>>,
     shutdown: mpsc::Sender<()>,
@@ -71,7 +71,7 @@ pub(super) struct ConnectionRuntime {
 }
 
 impl ConnectionRuntime {
-    pub(super) fn add_local(
+    pub(crate) fn add_local(
         &mut self,
         client: u64,
         protocol: Arc<dyn ServiceProtocolDriver>,
@@ -83,7 +83,7 @@ impl ConnectionRuntime {
         )));
     }
 
-    pub(super) fn new(
+    pub(crate) fn new(
         processes: ProcessRuntime,
         protocols: Vec<Arc<dyn ServiceProtocolDriver>>,
         shutdown: mpsc::Sender<()>,
@@ -98,7 +98,7 @@ impl ConnectionRuntime {
         }
     }
 
-    pub(super) fn observations(
+    pub(crate) fn observations(
         mut self,
         observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
     ) -> Self {
@@ -107,17 +107,17 @@ impl ConnectionRuntime {
     }
 }
 
-pub(super) struct Connection {
+pub(crate) struct Connection {
     stream: tokio::net::UnixStream,
     runtime: ConnectionRuntime,
 }
 
 impl Connection {
-    pub(super) fn new(stream: tokio::net::UnixStream, runtime: ConnectionRuntime) -> Self {
+    pub(crate) fn new(stream: tokio::net::UnixStream, runtime: ConnectionRuntime) -> Self {
         Self { stream, runtime }
     }
 
-    pub(super) async fn run(self) -> std::io::Result<()> {
+    pub(crate) async fn run(self) -> std::io::Result<()> {
         let Self { stream, runtime } = self;
         let ConnectionRuntime {
             processes,

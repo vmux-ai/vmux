@@ -16,7 +16,7 @@ impl LegacyRegistrations {
         if !dir.exists() {
             return Ok(Self(paths));
         }
-        for path in super::service_io::ServiceFsIo::read_dir_paths(dir)? {
+        for path in crate::driver::service::ServiceFsIo::read_dir_paths(dir)? {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
@@ -56,7 +56,7 @@ impl LegacyRegistrations {
     pub fn remove_files(self) -> std::io::Result<usize> {
         let count = self.0.len();
         for path in self.0 {
-            match super::service_io::ServiceFsIo::remove_file(&path) {
+            match crate::driver::service::ServiceFsIo::remove_file(&path) {
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
@@ -69,7 +69,7 @@ impl LegacyRegistrations {
     fn bootout(label: &str) {
         let uid = unsafe { libc::getuid() };
         let target = format!("gui/{uid}/{label}");
-        let _ = super::service_io::ServiceFsIo::run_launchctl(&[
+        let _ = crate::driver::service::ServiceFsIo::run_launchctl(&[
             std::ffi::OsStr::new("bootout"),
             std::ffi::OsStr::new(&target),
         ]);

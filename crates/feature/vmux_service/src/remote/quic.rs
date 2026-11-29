@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::authorization::RemoteAuthorizations;
-use super::file_driver::PrivateFile;
 use crate::AuthorizationOutcome;
 use crate::RemotePaths;
+use crate::driver::file::{PrivateFile, RemoteFs};
 use tokio::sync::{mpsc, watch};
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedMessage};
 use vmux_transport::DeviceId;
@@ -110,8 +110,8 @@ impl IdentityStore {
         let cert_path = self.0.certificate();
         let key_path = self.0.key();
         if let (Ok(certificate_pem), Ok(private_key_pem)) = (
-            super::file_driver::RemoteFs::read_to_string(&cert_path),
-            super::file_driver::RemoteFs::read_to_string(&key_path),
+            RemoteFs::read_to_string(&cert_path),
+            RemoteFs::read_to_string(&key_path),
         ) && !certificate_pem.trim().is_empty()
             && !private_key_pem.trim().is_empty()
         {
@@ -123,7 +123,7 @@ impl IdentityStore {
 
         let identity =
             SelfSignedIdentity::generate(Self::names()).map_err(std::io::Error::other)?;
-        super::file_driver::RemoteFs::write(&cert_path, &identity.certificate_pem)?;
+        RemoteFs::write(&cert_path, &identity.certificate_pem)?;
         PrivateFile::new(key_path).write(&identity.private_key_pem)?;
         self.persist_fingerprint(&identity.fingerprint)?;
         Ok(identity)
@@ -131,12 +131,10 @@ impl IdentityStore {
 
     fn persist_fingerprint(&self, fingerprint: &str) -> std::io::Result<()> {
         let path = self.0.fingerprint();
-        if super::file_driver::RemoteFs::read_to_string(&path)
-            .is_ok_and(|existing| existing.trim() == fingerprint)
-        {
+        if RemoteFs::read_to_string(&path).is_ok_and(|existing| existing.trim() == fingerprint) {
             return Ok(());
         }
-        super::file_driver::RemoteFs::write(&path, fingerprint)
+        RemoteFs::write(&path, fingerprint)
     }
 
     fn names() -> Vec<String> {

@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use super::file_driver::PrivateFile;
-use super::pairing::{PairingInfo, PersistedRelay, Relay};
+use super::file::PrivateFile;
 use crate::RemotePaths;
+use crate::remote::pairing::{PairingInfo, PersistedRelay, Relay};
 
 impl Relay {
     pub fn from_env() -> Self {

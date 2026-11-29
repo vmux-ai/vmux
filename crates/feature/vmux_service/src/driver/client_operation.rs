@@ -4,7 +4,7 @@ use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
 use vmux_transport::service::{RemoteFuture, RemoteOperationStore};
 
-use super::client_operation::ClientOperationOrder;
+use crate::remote::client_operation::ClientOperationOrder;
 
 #[derive(Clone)]
 pub(crate) struct ClientOperations {
@@ -80,22 +80,22 @@ impl RemoteOperationStore for ClientOperations {
     }
 }
 
-pub(super) struct ClientOperationReceivers {
-    pub(super) claims: mpsc::UnboundedReceiver<ClaimClientOperation>,
-    pub(super) releases: mpsc::UnboundedReceiver<ReleaseClientOperation>,
+pub(crate) struct ClientOperationReceivers {
+    pub(crate) claims: mpsc::UnboundedReceiver<ClaimClientOperation>,
+    pub(crate) releases: mpsc::UnboundedReceiver<ReleaseClientOperation>,
 }
 
 #[derive(Component)]
-pub(super) struct ClientOperationInbox(pub(super) ClientOperationReceivers);
+pub(crate) struct ClientOperationInbox(pub(crate) ClientOperationReceivers);
 
 #[derive(Component)]
-pub(super) struct ClaimClientOperation {
-    pub(super) id: ClientOpId,
-    pub(super) response: Option<oneshot::Sender<bool>>,
+pub(crate) struct ClaimClientOperation {
+    pub(crate) id: ClientOpId,
+    pub(crate) response: Option<oneshot::Sender<bool>>,
 }
 
 #[derive(Component)]
-pub(super) struct ReleaseClientOperation {
-    pub(super) id: ClientOpId,
-    pub(super) response: Option<oneshot::Sender<()>>,
+pub(crate) struct ReleaseClientOperation {
+    pub(crate) id: ClientOpId,
+    pub(crate) response: Option<oneshot::Sender<()>>,
 }
