@@ -1,0 +1,484 @@
+use std::time::Instant;
+
+use bevy_app::AppExit;
+use tokio::sync::oneshot;
+use vmux_ecs::{ShutdownRequest, ShutdownTimeout};
+use vmux_runner::HeadlessTokioRunner;
+use vmux_transport::quic::{ALPN, MessageType};
+
+use super::*;
+
+fn test_identity() -> SelfSignedIdentity {
+    SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap()
+}
+
+fn test_client(identity: &SelfSignedIdentity, addr: SocketAddr) -> Endpoint {
+    Trust::Desktop {
+        fingerprint: identity.fingerprint.clone(),
+    }
+    .endpoint(addr)
+    .unwrap()
+}
+
+#[derive(Resource)]
+struct BoundChannel(Option<oneshot::Sender<SocketAddr>>);
+
+fn publish_bound(
+    bound: Query<&QuicServerBound, Added<QuicServerBound>>,
+    mut channel: ResMut<BoundChannel>,
+) {
+    for bound in &bound {
+        if let Some(tx) = channel.0.take() {
+            let _ = tx.send(bound.addr());
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct PeerEvents {
+    connected: Vec<(Entity, SocketAddr)>,
+    disconnected: Vec<Entity>,
+    alpns: Vec<Option<Vec<u8>>>,
+    shutdown_on_disconnect: bool,
+}
+
+fn echo_frames(
+    mut connected: MessageReader<QuicPeerConnected>,
+    mut frames: MessageReader<QuicFrameReceived>,
+    mut disconnected: MessageReader<QuicPeerDisconnected>,
+    peers: Query<&QuicPeer>,
+    mut events: ResMut<PeerEvents>,
+    mut shutdown: MessageWriter<ShutdownRequest>,
+) {
+    for event in connected.read() {
+        events.connected.push((event.peer, event.remote_addr));
+        if let Ok(peer) = peers.get(event.peer) {
+            events.alpns.push(peer.alpn().map(|alpn| alpn.to_vec()));
+        }
+    }
+    for frame in frames.read() {
+        let Ok(peer) = peers.get(frame.peer) else {
+            continue;
+        };
+        if frame.payload.as_ref() == b"stop" {
+            assert!(peer.send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
+            shutdown.write(ShutdownRequest::success());
+        } else {
+            let mut reply = b"echo:".to_vec();
+            reply.extend_from_slice(&frame.payload);
+            assert!(peer.send_frame_on(frame.stream_id, Bytes::from(reply)));
+        }
+    }
+    for event in disconnected.read() {
+        events.disconnected.push(event.peer);
+        if events.shutdown_on_disconnect {
+            shutdown.write(ShutdownRequest::success());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
+    let identity = test_identity();
+    let server_config = identity.server_config().unwrap();
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let mut runner = HeadlessTokioRunner::new(Handle::current())
+        .with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.add_plugins((QuicServerPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .insert_resource(PeerEvents {
+            shutdown_on_disconnect: true,
+            ..Default::default()
+        })
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            echo_frames
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        );
+    app.world_mut().spawn(QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        server_config,
+    ));
+
+    let client_identity = identity.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+        let client = test_client(&client_identity, addr);
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        let codec = LengthPrefixed::new(1024 * 1024);
+
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        codec.write(&mut send, b"hello").await.unwrap();
+        let first = codec.read(&mut recv).await.unwrap().unwrap();
+        assert_eq!(first, b"echo:hello");
+
+        codec.write(&mut send, b"world").await.unwrap();
+        let second = codec.read(&mut recv).await.unwrap().unwrap();
+        assert_eq!(second, b"echo:world");
+
+        conn.close(0u32.into(), b"done");
+        client.wait_idle().await;
+    });
+
+    let started = Instant::now();
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    client_task.await.unwrap();
+
+    let events = app.world().resource::<PeerEvents>();
+    assert_eq!(events.connected.len(), 1);
+    assert_eq!(events.disconnected.len(), 1);
+    assert_eq!(events.connected[0].0, events.disconnected[0]);
+    assert_eq!(events.alpns, vec![Some(ALPN.to_vec())]);
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<QuicPeer>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
+    let identity = test_identity();
+    let server_spec = QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    )
+    .with_max_peers(0)
+    .with_handshake_timeout(Duration::from_secs(5))
+    .with_max_frame_bytes(64 * 1024);
+    assert_eq!(server_spec.max_peers(), 1);
+    assert_eq!(server_spec.handshake_timeout(), Duration::from_secs(5));
+    assert_eq!(server_spec.max_frame_bytes(), 64 * 1024);
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
+    runner = runner.with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.add_plugins(QuicServerPlugin)
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .init_resource::<PeerEvents>()
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            echo_frames
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        );
+    app.world_mut().spawn(server_spec);
+
+    let client_identity = identity.clone();
+    let driver_handle = handle.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+        let client_a = test_client(&client_identity, addr);
+        let conn_a = client_a.connect(addr, "localhost").unwrap().await.unwrap();
+        let codec = LengthPrefixed::new(64 * 1024);
+        let (mut send_a, mut recv_a) = conn_a.open_bi().await.unwrap();
+        codec.write(&mut send_a, b"first").await.unwrap();
+        assert_eq!(
+            codec.read(&mut recv_a).await.unwrap().unwrap(),
+            b"echo:first"
+        );
+
+        let client_b = test_client(&client_identity, addr);
+        let refused = client_b.connect(addr, "localhost").unwrap().await;
+        assert!(
+            refused.is_err(),
+            "second peer must be refused at max_peers=1"
+        );
+
+        conn_a.close(0u32.into(), b"bye");
+        client_a.wait_idle().await;
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let conn_c = loop {
+            let client_c = test_client(&client_identity, addr);
+            if let Ok(conn) = client_c.connect(addr, "localhost").unwrap().await {
+                break (client_c, conn);
+            }
+            assert!(Instant::now() < deadline, "peer slot never recovered");
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        };
+        let (mut send_c, mut recv_c) = conn_c.1.open_bi().await.unwrap();
+        codec.write(&mut send_c, b"recovered").await.unwrap();
+        assert_eq!(
+            codec.read(&mut recv_c).await.unwrap().unwrap(),
+            b"echo:recovered"
+        );
+        conn_c.1.close(0u32.into(), b"done");
+        conn_c.0.wait_idle().await;
+        driver_handle.shutdown();
+    });
+
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    client_task.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
+    let identity = test_identity();
+    let clock = Clock::fake(1_000);
+    let policy = RateLimitPolicy::per_second(2, 1);
+    let server_spec = QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    )
+    .with_rate_limit(policy);
+    assert_eq!(server_spec.rate_limit(), Some(policy));
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
+    runner = runner.with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.insert_resource(clock.clone())
+        .add_plugins(QuicServerPlugin)
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
+    app.world_mut().spawn(server_spec);
+
+    let client_identity = identity.clone();
+    let test_clock = clock.clone();
+    let driver_handle = handle.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+
+        let c1 = test_client(&client_identity, addr);
+        let conn1 = c1.connect(addr, "localhost").unwrap().await.unwrap();
+        let c2 = test_client(&client_identity, addr);
+        let conn2 = c2.connect(addr, "localhost").unwrap().await.unwrap();
+
+        let c3 = test_client(&client_identity, addr);
+        let limited = c3.connect(addr, "localhost").unwrap().await;
+        assert!(
+            limited.is_err(),
+            "third burst connection must be rate-limited"
+        );
+
+        test_clock.advance(Duration::from_secs(1));
+
+        let c4 = test_client(&client_identity, addr);
+        let conn4 = c4.connect(addr, "localhost").unwrap().await.unwrap();
+
+        conn1.close(0u32.into(), b"done");
+        conn2.close(0u32.into(), b"done");
+        conn4.close(0u32.into(), b"done");
+        c1.wait_idle().await;
+        c2.wait_idle().await;
+        c4.wait_idle().await;
+        driver_handle.shutdown();
+    });
+
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    client_task.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
+    let identity = test_identity();
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let mut runner = HeadlessTokioRunner::new(Handle::current())
+        .with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.add_plugins((ShutdownPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .init_resource::<PeerEvents>()
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            echo_frames
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        );
+    app.world_mut().spawn(QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    ));
+
+    let client_identity = identity.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+        let client = test_client(&client_identity, addr);
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        let codec = LengthPrefixed::new(1024 * 1024);
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        codec.write(&mut send, b"stop").await.unwrap();
+        let reply = codec.read(&mut recv).await.unwrap().unwrap();
+        assert_eq!(reply, b"bye");
+        conn.close(0u32.into(), b"done");
+        client.wait_idle().await;
+        addr
+    });
+
+    let started = Instant::now();
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let addr = client_task.await.unwrap();
+
+    let probe = test_client(&identity, addr);
+    let rejected = tokio::time::timeout(
+        Duration::from_millis(250),
+        probe.connect(addr, "localhost").unwrap(),
+    )
+    .await;
+    assert!(
+        rejected.is_err() || rejected.unwrap().is_err(),
+        "endpoint must reject connections after shutdown"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_timeout_force_closes_stalled_peer() {
+    let identity = test_identity();
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
+    runner = runner.with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.insert_resource(ShutdownTimeout::new(Duration::from_millis(80)))
+        .add_plugins((ShutdownPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
+    app.world_mut().spawn(QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    ));
+
+    let client_identity = identity.clone();
+    let driver_handle = handle.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+        let client = test_client(&client_identity, addr);
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        driver_handle.shutdown();
+        let closed = tokio::time::timeout(Duration::from_secs(2), conn.closed()).await;
+        assert!(
+            closed.is_ok(),
+            "stalled peer should be closed on shutdown timeout"
+        );
+    });
+
+    let started = Instant::now();
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    client_task.await.unwrap();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<QuicPeer>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+}
+
+#[derive(Component)]
+struct RawEchoStarted;
+
+fn serve_raw_connections(
+    peers: Query<(Entity, &QuicPeer), Without<RawEchoStarted>>,
+    runtime: Res<QuicRuntime>,
+    mut commands: Commands,
+) {
+    for (entity, peer) in &peers {
+        let connection = peer.connection().clone();
+        let task = TokioTask::spawn(runtime.handle(), async move {
+            let codec = FrameStream::new(64 * 1024);
+            let Ok((mut send, mut recv)) = connection.accept_bi().await else {
+                return;
+            };
+            if let Ok(frame) = codec.accept(&mut recv).await {
+                let response = Frame::new(MessageType::CONTROL_RESPONSE, frame.body);
+                let _ = codec.open(&mut send, &response).await;
+                let _ = send.finish();
+            }
+        });
+        commands.entity(entity).insert(RawEchoStarted);
+        commands.spawn((ChildOf(entity), task));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
+    let identity = test_identity();
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
+    runner = runner.with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.add_plugins(QuicServerPlugin)
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            serve_raw_connections
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        );
+    let server_spec = QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    )
+    .with_framed_streams(false);
+    assert!(!server_spec.framed_streams());
+    app.world_mut().spawn(server_spec);
+
+    let client_identity = identity.clone();
+    let driver_handle = handle.clone();
+    let client_task = tokio::spawn(async move {
+        let addr = addr_rx.await.unwrap();
+        let client = test_client(&client_identity, addr);
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        let codec = FrameStream::new(64 * 1024);
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        codec
+            .open(
+                &mut send,
+                &Frame::new(MessageType::CONTROL_REQUEST, b"raw-ping".to_vec()),
+            )
+            .await
+            .unwrap();
+        send.finish().unwrap();
+        let reply = codec.accept(&mut recv).await.unwrap();
+        assert_eq!(reply.message_type, MessageType::CONTROL_RESPONSE);
+        assert_eq!(reply.body, b"raw-ping");
+        conn.close(0u32.into(), b"done");
+        client.wait_idle().await;
+        driver_handle.shutdown();
+    });
+
+    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    client_task.await.unwrap();
+}
+
+#[test]
+fn missing_runtime_records_server_error() {
+    let identity = test_identity();
+    let mut app = App::new();
+    app.add_plugins(QuicServerPlugin);
+    let server = app
+        .world_mut()
+        .spawn(QuicServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            identity.server_config().unwrap(),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<QuicServerBound>(server).is_none());
+    let error = app.world().get::<QuicServerError>(server).unwrap();
+    assert!(error.message().contains("tokio runtime"));
+}

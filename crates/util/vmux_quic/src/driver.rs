@@ -1,0 +1,333 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+use std::time::Duration;
+
+use bevy_ecs::prelude::*;
+use bytes::Bytes;
+use quinn::crypto::rustls::HandshakeData;
+use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream};
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
+use vmux_channel::MessageSender;
+use vmux_task::TokioTask;
+use vmux_transport::framing::LengthPrefixed;
+
+use crate::peer::{HandshakeOutcome, IncomingAttempt, PeerClosed, PeerStreams, QuicFrameReceived};
+
+#[derive(Component)]
+pub(crate) struct ServerRuntime {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) runtime: Handle,
+    pub(crate) accept_task: Option<TokioTask>,
+    pub(crate) shutdown: watch::Sender<bool>,
+    pub(crate) active_tasks: Arc<AtomicUsize>,
+    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
+    pub(crate) max_peers: usize,
+    pub(crate) max_frame_bytes: usize,
+    pub(crate) handshake_timeout: Duration,
+    pub(crate) framed_streams: bool,
+}
+
+impl ServerRuntime {
+    pub(crate) fn active_tasks(&self) -> usize {
+        self.active_tasks.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bind_waker(&self, waker: &Waker) {
+        if let Ok(mut guard) = self.drain_waker.lock() {
+            *guard = Some(waker.clone());
+        }
+    }
+
+    pub(crate) fn stop_accepting(&mut self) {
+        let _ = self.shutdown.send(true);
+        if let Some(task) = self.accept_task.take() {
+            task.abort();
+        }
+        self.endpoint.set_server_config(None);
+    }
+
+    pub(crate) fn close_endpoint(&mut self) {
+        self.stop_accepting();
+        self.endpoint.close(0u32.into(), b"server stopped");
+    }
+
+    pub(crate) fn spawn_handshake(
+        &self,
+        server: Entity,
+        peer: Entity,
+        incoming: Incoming,
+        sender: MessageSender<HandshakeOutcome>,
+    ) -> TokioTask {
+        let guard = TaskGuard::new(&self.active_tasks, &self.drain_waker);
+        let timeout = self.handshake_timeout;
+        TokioTask::spawn(&self.runtime, async move {
+            let _guard = guard;
+            let result = match tokio::time::timeout(timeout, incoming).await {
+                Ok(Ok(connection)) => Ok(connection),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Err("QUIC handshake timed out".to_string()),
+            };
+            let _ = sender.send(HandshakeOutcome {
+                server,
+                peer,
+                result: Some(result),
+            });
+        })
+    }
+
+    pub(crate) fn spawn_peer_driver(
+        &self,
+        server: Entity,
+        peer: Entity,
+        connection: Connection,
+        streams: Arc<Mutex<PeerStreams>>,
+        frames: MessageSender<QuicFrameReceived>,
+        closed: MessageSender<PeerClosed>,
+    ) -> TokioTask {
+        let guard = TaskGuard::new(&self.active_tasks, &self.drain_waker);
+        if self.framed_streams {
+            let max_frame_bytes = self.max_frame_bytes;
+            TokioTask::spawn(
+                &self.runtime,
+                PeerDriver::drive_framed(
+                    server,
+                    peer,
+                    connection,
+                    streams,
+                    max_frame_bytes,
+                    frames,
+                    closed,
+                    guard,
+                ),
+            )
+        } else {
+            TokioTask::spawn(
+                &self.runtime,
+                PeerDriver::watch_close(server, peer, connection, closed, guard),
+            )
+        }
+    }
+}
+
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
+        self.close_endpoint();
+    }
+}
+
+struct TaskGuard {
+    active: Arc<AtomicUsize>,
+    waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl TaskGuard {
+    fn new(active: &Arc<AtomicUsize>, waker: &Arc<Mutex<Option<Waker>>>) -> Self {
+        active.fetch_add(1, Ordering::AcqRel);
+        Self {
+            active: Arc::clone(active),
+            waker: Arc::clone(waker),
+        }
+    }
+}
+
+impl Drop for TaskGuard {
+    fn drop(&mut self) {
+        if self.active.fetch_sub(1, Ordering::AcqRel) == 1
+            && let Ok(guard) = self.waker.lock()
+            && let Some(waker) = guard.as_ref()
+        {
+            waker.wake_by_ref();
+        }
+    }
+}
+
+pub(crate) struct PeerDriver;
+
+impl PeerDriver {
+    pub(crate) async fn accept_loop(
+        server: Entity,
+        endpoint: Endpoint,
+        sender: MessageSender<IncomingAttempt>,
+        mut shutdown: watch::Receiver<bool>,
+    ) {
+        loop {
+            tokio::select! {
+                biased;
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break;
+                    }
+                }
+                accepted = endpoint.accept() => {
+                    let Some(incoming) = accepted else {
+                        break;
+                    };
+                    if sender
+                        .send(IncomingAttempt {
+                            server,
+                            incoming: Some(incoming),
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn drive_framed(
+        server: Entity,
+        peer: Entity,
+        connection: Connection,
+        streams: Arc<Mutex<PeerStreams>>,
+        max_frame_bytes: usize,
+        frames: MessageSender<QuicFrameReceived>,
+        closed: MessageSender<PeerClosed>,
+        _guard: TaskGuard,
+    ) {
+        let mut tasks = JoinSet::new();
+        loop {
+            tokio::select! {
+                biased;
+                _ = connection.closed() => break,
+                accepted = connection.accept_bi() => {
+                    match accepted {
+                        Ok((send_stream, recv_stream)) => {
+                            let stream_id = u64::from(recv_stream.id());
+                            let (out_tx, out_rx) = mpsc::unbounded_channel();
+                            if let Ok(mut registry) = streams.lock() {
+                                registry.insert(stream_id, out_tx);
+                            }
+                            let write_streams = Arc::clone(&streams);
+                            let write_conn = connection.clone();
+                            tasks.spawn(Self::write_stream(
+                                stream_id,
+                                send_stream,
+                                out_rx,
+                                write_conn,
+                                write_streams,
+                                max_frame_bytes,
+                            ));
+                            tasks.spawn(Self::read_stream(
+                                server,
+                                peer,
+                                stream_id,
+                                recv_stream,
+                                max_frame_bytes,
+                                frames.clone(),
+                            ));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            }
+        }
+        if let Ok(mut registry) = streams.lock() {
+            registry.clear();
+        }
+        tasks.abort_all();
+        let _ = closed.send(PeerClosed {
+            server,
+            peer,
+            reason: Self::close_reason(&connection),
+        });
+    }
+
+    async fn watch_close(
+        server: Entity,
+        peer: Entity,
+        connection: Connection,
+        closed: MessageSender<PeerClosed>,
+        _guard: TaskGuard,
+    ) {
+        let error = connection.closed().await;
+        let _ = closed.send(PeerClosed {
+            server,
+            peer,
+            reason: error.to_string(),
+        });
+    }
+
+    async fn write_stream(
+        stream_id: u64,
+        mut send_stream: SendStream,
+        mut outbound: mpsc::UnboundedReceiver<Bytes>,
+        connection: Connection,
+        streams: Arc<Mutex<PeerStreams>>,
+        max_frame_bytes: usize,
+    ) {
+        let codec = LengthPrefixed::new(max_frame_bytes);
+        loop {
+            tokio::select! {
+                biased;
+                _ = connection.closed() => break,
+                frame = outbound.recv() => {
+                    let Some(payload) = frame else {
+                        let _ = send_stream.finish();
+                        break;
+                    };
+                    if codec.write(&mut send_stream, &payload).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Ok(mut registry) = streams.lock() {
+            registry.remove(stream_id);
+        }
+    }
+
+    async fn read_stream(
+        server: Entity,
+        peer: Entity,
+        stream_id: u64,
+        mut recv_stream: RecvStream,
+        max_frame_bytes: usize,
+        frames: MessageSender<QuicFrameReceived>,
+    ) {
+        let codec = LengthPrefixed::new(max_frame_bytes);
+        loop {
+            match codec.read(&mut recv_stream).await {
+                Ok(Some(body)) => {
+                    if frames
+                        .send(QuicFrameReceived {
+                            server,
+                            peer,
+                            stream_id,
+                            payload: Bytes::from(body),
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::debug!(%error, stream_id, "QUIC frame read failed");
+                    break;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn alpn_of(connection: &Connection) -> Option<Vec<u8>> {
+        connection
+            .handshake_data()?
+            .downcast::<HandshakeData>()
+            .ok()?
+            .protocol
+    }
+
+    fn close_reason(connection: &Connection) -> String {
+        connection
+            .close_reason()
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "closed".to_string())
+    }
+}
