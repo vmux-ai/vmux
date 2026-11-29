@@ -40,7 +40,7 @@ impl BrowserLocale {
         let directory = vmux_ecs::profile::ProfilePaths::current()
             .config()
             .join("locales");
-        crate::appearance_io::AppearanceIo::read_catalog(
+        crate::driver::appearance::AppearanceIo::read_catalog(
             &directory,
             [self.0.as_str(), self.0.split('-').next().unwrap_or(&self.0)],
         )

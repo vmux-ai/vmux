@@ -39,9 +39,9 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 }
 
 mod appearance;
-mod appearance_io;
 mod command;
 mod dom_snapshot;
+mod driver;
 mod frame_rate;
 mod history_swipe;
 mod host;
@@ -53,7 +53,6 @@ mod native_bridge;
 mod navigation;
 mod page;
 mod page_life;
-mod platform;
 mod present;
 mod scroll;
 mod snapshot;
@@ -185,7 +184,7 @@ impl Plugin for BrowserPlugin {
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
-            platform::BrowserPlatformPlugin,
+            driver::BrowserPlatformPlugin,
         ));
         for authority in BridgeOrigin::BUILTIN {
             app.world_mut().spawn(BridgeOrigin(authority));

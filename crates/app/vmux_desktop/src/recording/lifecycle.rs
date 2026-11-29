@@ -12,9 +12,9 @@ use vmux_input::{
 };
 use vmux_setting::AppSettings;
 
-use super::native::{CaptureHandle, CapturePorts, OpenRequest};
 use super::{GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS, RECORDING_MAX_EDGE, RecordingStatus};
 use crate::capture_output::{CaptureOutput, CaptureSize, CaptureSource, CropRect, ResolvedCapture};
+use crate::driver::recording::{CaptureHandle, CapturePorts, OpenRequest};
 
 pub(crate) struct RecordingPlugin;
 
@@ -1082,34 +1082,34 @@ struct Filesystem;
 
 impl Filesystem {
     fn ensure(path: &std::path::Path) -> std::io::Result<()> {
-        crate::fs_io::DesktopFsIo::create_dir_all(path)
+        crate::driver::fs::DesktopFsIo::create_dir_all(path)
     }
 
     fn reserve(path: &std::path::Path) -> std::io::Result<()> {
-        crate::fs_io::DesktopFsIo::create_dir(path)
+        crate::driver::fs::DesktopFsIo::create_dir(path)
     }
 
     fn relocate(source: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
-        crate::fs_io::DesktopFsIo::rename(source, target)
+        crate::driver::fs::DesktopFsIo::rename(source, target)
     }
 
     fn size(path: &std::path::Path) -> std::io::Result<u64> {
-        crate::fs_io::DesktopFsIo::file_size(path)
+        crate::driver::fs::DesktopFsIo::file_size(path)
     }
 
     fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
-        crate::fs_io::DesktopFsIo::remove_file(path)
+        crate::driver::fs::DesktopFsIo::remove_file(path)
     }
 
     fn remove_directory(path: &std::path::Path) -> std::io::Result<()> {
-        crate::fs_io::DesktopFsIo::remove_dir(path)
+        crate::driver::fs::DesktopFsIo::remove_dir(path)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::native::{CaptureControl, Completion, Encoded, OpenCapture, Opened};
     use super::*;
+    use crate::driver::recording::{CaptureControl, Completion, Encoded, OpenCapture, Opened};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

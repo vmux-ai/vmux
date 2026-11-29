@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 
 #[cfg(feature = "native")]
-pub use native::NativeMenuPlugin;
+pub use driver::NativeMenuPlugin;
 pub use vmux_macro::menu;
 
 #[doc(hidden)]
@@ -19,7 +19,7 @@ pub mod macro_support {
 }
 
 #[cfg(feature = "native")]
-mod native;
+mod driver;
 
 pub struct MenuPlugin;
 

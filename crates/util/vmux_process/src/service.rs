@@ -5,7 +5,7 @@ use vmux_ecs::service::{Protocols, Register};
 use vmux_transport::service::ServiceProtocolDriver;
 
 use crate::ProcessRuntime;
-use crate::service_driver::ProcessService;
+use crate::driver::service::ProcessService;
 
 pub struct ProcessServicePlugin;
 

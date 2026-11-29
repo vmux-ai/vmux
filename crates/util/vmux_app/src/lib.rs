@@ -89,6 +89,10 @@ pub mod bevy {
 }
 
 #[cfg(feature = "release-flags")]
+mod driver;
+#[cfg(feature = "release-flags")]
+mod feature_flag_identity;
+#[cfg(feature = "release-flags")]
 mod feature_flags;
 mod groups;
 #[cfg(feature = "daemon")]

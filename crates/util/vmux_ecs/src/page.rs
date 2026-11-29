@@ -14,7 +14,7 @@ use std::sync::{
 pub use vmux_api::PageReady;
 
 use crate::KeyboardOwner;
-use crate::page_driver::PageAssets;
+use crate::driver::page::PageAssets;
 
 #[derive(Component, Clone, Debug, PartialEq)]
 #[require(crate::address::EffectRevision)]
