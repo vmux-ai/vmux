@@ -1,98 +1,175 @@
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentBookmarkNode, AgentBookmarks, AgentSpace};
 
-use crate::driver::CliOutcome;
+use super::{
+    AgentCliSet, BookmarkListFormat, CliRenderedOutput, CliToolCompleted, CliToolRequest,
+    RunFormat, SettingsFormat, SpaceListFormat, UiListFormat,
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CliFormat {
-    Plain,
-    SpaceList,
-    BookmarkList,
-    UiList,
-    Run,
-    Settings,
+pub(super) struct FormatPlugin;
+
+impl Plugin for FormatPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                (
+                    image,
+                    command_ok,
+                    settings,
+                    run,
+                    spaces,
+                    bookmarks,
+                    ui_commands,
+                ),
+                bevy_ecs::schedule::ApplyDeferred,
+                plain,
+            )
+                .chain()
+                .in_set(AgentCliSet::Format),
+        );
+    }
 }
 
-pub(super) struct CliFormatter;
+type CompletedRequests<'w, 's, F = ()> = Query<
+    'w,
+    's,
+    (Entity, &'static CliToolRequest, &'static CliToolCompleted),
+    (Added<CliToolCompleted>, Without<CliRenderedOutput>, F),
+>;
 
-impl CliFormatter {
-    pub(super) fn error_json(message: &str) -> String {
-        json!({ "ok": false, "error": message }).to_string()
-    }
+type CompletedSettings<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliToolRequest,
+        &'static CliToolCompleted,
+        &'static SettingsFormat,
+    ),
+    (Added<CliToolCompleted>, Without<CliRenderedOutput>),
+>;
 
-    pub(super) fn render(
-        outcome: &CliOutcome,
-        format: CliFormat,
-        as_json: bool,
-        settings_path: Option<&str>,
-    ) -> Result<String, String> {
-        if let Some(image) = &outcome.image {
-            return Ok(Self::render_image(image, &outcome.text, as_json));
-        }
-        if outcome.command_ok {
-            return Ok(if as_json {
-                json!({ "ok": true }).to_string()
-            } else {
-                "ok".to_string()
-            });
-        }
-        if format == CliFormat::Settings
-            && let Some(path) = settings_path
-        {
-            return Self::render_settings_path(&outcome.text, path, as_json);
-        }
-        if as_json {
-            return Ok(Self::render_json(&outcome.text, format));
-        }
-        match format {
-            CliFormat::SpaceList => Ok(Self::render_spaces(&outcome.text)),
-            CliFormat::BookmarkList => Ok(Self::render_bookmarks(&outcome.text)),
-            CliFormat::UiList => Ok(Self::render_ui_commands(&outcome.text)),
-            CliFormat::Plain | CliFormat::Run | CliFormat::Settings => Ok(outcome.text.clone()),
-        }
-    }
-
-    fn render_image(
-        image: &vmux_api::protocol::AgentImage,
-        message: &str,
-        as_json: bool,
-    ) -> String {
-        if as_json {
-            return json!({
+fn image(requests: CompletedRequests, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        let Some(image) = &completed.0.image else {
+            continue;
+        };
+        let rendered = if request.json {
+            json!({
                 "path": image.path,
                 "width": image.width,
                 "height": image.height,
                 "bytes": image.png.len(),
-                "message": message,
+                "message": completed.0.text,
             })
-            .to_string();
-        }
-        format!(
-            "saved {} ({}x{}, {} bytes)",
-            image.path,
-            image.width,
-            image.height,
-            image.png.len()
-        )
+            .to_string()
+        } else {
+            format!(
+                "saved {} ({}x{}, {} bytes)",
+                image.path,
+                image.width,
+                image.height,
+                image.png.len()
+            )
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
+}
 
-    fn render_json(text: &str, format: CliFormat) -> String {
-        if format == CliFormat::Run {
-            return Self::parse_run_output(text).to_string();
+fn command_ok(requests: CompletedRequests, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if completed.0.image.is_some() || !completed.0.command_ok {
+            continue;
         }
-        if let Ok(value) = serde_json::from_str::<Value>(text) {
-            return value.to_string();
-        }
-        json!({ "ok": true, "result": text }).to_string()
+        let rendered = if request.json {
+            json!({ "ok": true }).to_string()
+        } else {
+            "ok".to_string()
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
+}
 
-    fn parse_run_output(text: &str) -> Value {
+fn settings(requests: CompletedSettings, mut commands: Commands) {
+    for (entity, request, completed, settings) in &requests {
+        if completed.0.image.is_some() || completed.0.command_ok {
+            continue;
+        }
+        let Some(path) = settings.0.as_deref() else {
+            continue;
+        };
+        let result = serde_json::from_str::<Value>(&completed.0.text)
+            .map_err(|error| format!("invalid settings snapshot: {error}"))
+            .and_then(|root| {
+                let mut current = &root;
+                for segment in path.split('.') {
+                    if segment.is_empty() {
+                        continue;
+                    }
+                    if let Some((field, bracket)) = segment.split_once('[') {
+                        if !field.is_empty() {
+                            let Some(next) = current.get(field) else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            current = next;
+                        }
+                        let mut rest = bracket;
+                        loop {
+                            let Some((index_str, tail)) = rest.split_once(']') else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            let Ok(index) = index_str.parse::<usize>() else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            let Some(next) = current.get(index) else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            current = next;
+                            if let Some(next_rest) = tail.strip_prefix('[') {
+                                rest = next_rest;
+                            } else if tail.is_empty() {
+                                break;
+                            } else {
+                                return Err(format!("setting path not found: {path}"));
+                            }
+                        }
+                    } else {
+                        let Some(next) = current.get(segment) else {
+                            return Err(format!("setting path not found: {path}"));
+                        };
+                        current = next;
+                    }
+                }
+                if request.json {
+                    return Ok(current.to_string());
+                }
+                match current {
+                    Value::String(text) => Ok(text.clone()),
+                    other => serde_json::to_string_pretty(other).map_err(|error| error.to_string()),
+                }
+            });
+        commands.entity(entity).insert(CliRenderedOutput(result));
+    }
+}
+
+fn run(requests: CompletedRequests<With<RunFormat>>, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if !request.json || completed.0.image.is_some() || completed.0.command_ok {
+            continue;
+        }
         let mut terminal = None;
         let mut exit = None;
         let mut note = None;
         let mut output = String::new();
         let mut in_output = false;
-        for line in text.lines() {
+        for line in completed.0.text.lines() {
             if in_output {
                 if !output.is_empty() {
                     output.push('\n');
@@ -110,134 +187,170 @@ impl CliFormatter {
                 in_output = true;
             }
         }
-        json!({
+        let rendered = json!({
             "terminal": terminal,
             "exit": exit,
             "note": note,
             "output": output,
         })
+        .to_string();
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
+}
 
-    fn render_spaces(raw: &str) -> String {
-        let Ok(spaces) = serde_json::from_str::<Vec<AgentSpace>>(raw) else {
-            return raw.to_string();
-        };
-        spaces
-            .iter()
-            .map(|space| {
-                let marker = if space.is_active { "*" } else { " " };
-                format!("{marker} {}\t{}\t({})", space.id, space.name, space.profile)
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    fn render_bookmarks(raw: &str) -> String {
-        let Ok(bookmarks) = serde_json::from_str::<AgentBookmarks>(raw) else {
-            return raw.to_string();
-        };
-        let mut lines = Vec::new();
-        for pin in &bookmarks.pins {
-            lines.push(format!("pin\t{}\t{}\t{}", pin.uuid, pin.title, pin.url));
+fn spaces(requests: CompletedRequests<With<SpaceListFormat>>, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if request.json || completed.0.image.is_some() || completed.0.command_ok {
+            continue;
         }
-        for node in &bookmarks.roots {
-            match node {
-                AgentBookmarkNode::Entry { bookmark } => {
-                    lines.push(format!(
-                        "bookmark\t{}\t{}\t{}",
-                        bookmark.uuid, bookmark.title, bookmark.url
-                    ));
+        let rendered = match serde_json::from_str::<Vec<AgentSpace>>(&completed.0.text) {
+            Ok(spaces) => spaces
+                .iter()
+                .map(|space| {
+                    let marker = if space.is_active { "*" } else { " " };
+                    format!("{marker} {}\t{}\t({})", space.id, space.name, space.profile)
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(_) => completed.0.text.clone(),
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
+    }
+}
+
+fn bookmarks(requests: CompletedRequests<With<BookmarkListFormat>>, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if request.json || completed.0.image.is_some() || completed.0.command_ok {
+            continue;
+        }
+        let rendered = match serde_json::from_str::<AgentBookmarks>(&completed.0.text) {
+            Ok(bookmarks) => {
+                let mut lines = Vec::new();
+                for pin in &bookmarks.pins {
+                    lines.push(format!("pin\t{}\t{}\t{}", pin.uuid, pin.title, pin.url));
                 }
-                AgentBookmarkNode::Folder {
-                    uuid,
-                    name,
-                    children,
-                    ..
-                } => {
-                    lines.push(format!("folder\t{uuid}\t{name}"));
-                    for child in children {
-                        lines.push(format!(
-                            "  bookmark\t{}\t{}\t{}",
-                            child.uuid, child.title, child.url
-                        ));
+                for node in &bookmarks.roots {
+                    match node {
+                        AgentBookmarkNode::Entry { bookmark } => {
+                            lines.push(format!(
+                                "bookmark\t{}\t{}\t{}",
+                                bookmark.uuid, bookmark.title, bookmark.url
+                            ));
+                        }
+                        AgentBookmarkNode::Folder {
+                            uuid,
+                            name,
+                            children,
+                            ..
+                        } => {
+                            lines.push(format!("folder\t{uuid}\t{name}"));
+                            for child in children {
+                                lines.push(format!(
+                                    "  bookmark\t{}\t{}\t{}",
+                                    child.uuid, child.title, child.url
+                                ));
+                            }
+                        }
                     }
                 }
+                lines.join("\n")
             }
-        }
-        lines.join("\n")
-    }
-
-    fn render_ui_commands(raw: &str) -> String {
-        let Ok(Value::Array(commands)) = serde_json::from_str::<Value>(raw) else {
-            return raw.to_string();
+            Err(_) => completed.0.text.clone(),
         };
-        let mut lines = Vec::with_capacity(commands.len());
-        for command in &commands {
-            let Some(name) = command.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let description = command
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            lines.push(format!("{name}\t{description}"));
-        }
-        lines.join("\n")
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
+}
 
-    fn render_settings_path(raw: &str, path: &str, as_json: bool) -> Result<String, String> {
-        let root: Value = serde_json::from_str(raw)
-            .map_err(|error| format!("invalid settings snapshot: {error}"))?;
-        let selected = Self::lookup_path(&root, path)
-            .ok_or_else(|| format!("setting path not found: {path}"))?;
-        if as_json {
-            return Ok(selected.to_string());
+fn ui_commands(requests: CompletedRequests<With<UiListFormat>>, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if request.json || completed.0.image.is_some() || completed.0.command_ok {
+            continue;
         }
-        match selected {
-            Value::String(text) => Ok(text.clone()),
-            other => serde_json::to_string_pretty(other).map_err(|error| error.to_string()),
-        }
+        let rendered = match serde_json::from_str::<Value>(&completed.0.text) {
+            Ok(Value::Array(items)) => {
+                let mut lines = Vec::with_capacity(items.len());
+                for item in &items {
+                    let Some(name) = item.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let description = item
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    lines.push(format!("{name}\t{description}"));
+                }
+                lines.join("\n")
+            }
+            _ => completed.0.text.clone(),
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
+}
 
-    fn lookup_path<'a>(mut current: &'a Value, path: &str) -> Option<&'a Value> {
-        for segment in path.split('.') {
-            if segment.is_empty() {
-                continue;
-            }
-            let mut rest = segment;
-            if let Some((field, bracket)) = rest.split_once('[') {
-                if !field.is_empty() {
-                    current = current.get(field)?;
-                }
-                rest = bracket;
-                loop {
-                    let (index_str, tail) = rest.split_once(']')?;
-                    let index = index_str.parse::<usize>().ok()?;
-                    current = current.get(index)?;
-                    if let Some(next) = tail.strip_prefix('[') {
-                        rest = next;
-                    } else if tail.is_empty() {
-                        break;
-                    } else {
-                        return None;
-                    }
-                }
-            } else {
-                current = current.get(rest)?;
-            }
+fn plain(requests: CompletedRequests, mut commands: Commands) {
+    for (entity, request, completed) in &requests {
+        if completed.0.image.is_some() || completed.0.command_ok {
+            continue;
         }
-        Some(current)
+        let rendered = if request.json {
+            match serde_json::from_str::<Value>(&completed.0.text) {
+                Ok(value) => value.to_string(),
+                Err(_) => json!({ "ok": true, "result": completed.0.text }).to_string(),
+            }
+        } else {
+            completed.0.text.clone()
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use vmux_api::protocol::AgentImage;
+
+    use super::*;
+    use crate::driver::CliOutcome;
+
+    fn render_entity(
+        outcome: CliOutcome,
+        json: bool,
+        extra: impl Bundle,
+    ) -> Result<String, String> {
+        let mut app = App::new();
+        app.add_plugins(FormatPlugin);
+        let entity = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: Entity::PLACEHOLDER,
+                    json,
+                    out_path: None,
+                },
+                CliToolCompleted(outcome),
+                extra,
+            ))
+            .id();
+        app.update();
+        app.world()
+            .get::<CliRenderedOutput>(entity)
+            .unwrap()
+            .0
+            .clone()
+    }
 
     #[test]
     fn screenshot_formatting_outputs_path_and_metadata_without_base64() {
-        let outcome = CliOutcome {
+        let outcome = || CliOutcome {
             text: "saved /tmp/shot.png (800×600)".into(),
             image: Some(AgentImage {
                 path: "/tmp/shot.png".into(),
@@ -247,10 +360,10 @@ mod tests {
             }),
             command_ok: false,
         };
-        let plain = CliFormatter::render(&outcome, CliFormat::Plain, false, None).unwrap();
+        let plain = render_entity(outcome(), false, ()).unwrap();
         assert_eq!(plain, "saved /tmp/shot.png (800x600, 4 bytes)");
 
-        let json_text = CliFormatter::render(&outcome, CliFormat::Plain, true, None).unwrap();
+        let json_text = render_entity(outcome(), true, ()).unwrap();
         let value: Value = serde_json::from_str(&json_text).unwrap();
         assert_eq!(value["path"], "/tmp/shot.png");
         assert_eq!(value["width"], 800);
@@ -262,28 +375,26 @@ mod tests {
 
     #[test]
     fn settings_dot_path_extracts_nested_array_items() {
-        let outcome = CliOutcome {
+        let outcome = || CliOutcome {
             text: r#"{"appearance":{"mode":"dark"},"terminal":{"themes":[{"font_size":14}]}}"#
                 .into(),
             image: None,
             command_ok: false,
         };
         assert_eq!(
-            CliFormatter::render(
-                &outcome,
-                CliFormat::Settings,
+            render_entity(
+                outcome(),
                 false,
-                Some("appearance.mode")
+                SettingsFormat(Some("appearance.mode".into())),
             )
             .unwrap(),
             "dark"
         );
         assert_eq!(
-            CliFormatter::render(
-                &outcome,
-                CliFormat::Settings,
+            render_entity(
+                outcome(),
                 true,
-                Some("terminal.themes[0].font_size"),
+                SettingsFormat(Some("terminal.themes[0].font_size".into())),
             )
             .unwrap(),
             "14"
@@ -292,17 +403,17 @@ mod tests {
 
     #[test]
     fn space_and_ui_list_formatting_produces_concise_default_and_raw_json() {
-        let spaces = CliOutcome {
+        let spaces = || CliOutcome {
             text: r#"[{"id":"s1","name":"Work","profile":"personal","is_active":true}]"#.into(),
             image: None,
             command_ok: false,
         };
         assert_eq!(
-            CliFormatter::render(&spaces, CliFormat::SpaceList, false, None).unwrap(),
+            render_entity(spaces(), false, SpaceListFormat).unwrap(),
             "* s1\tWork\t(personal)"
         );
         assert!(
-            CliFormatter::render(&spaces, CliFormat::SpaceList, true, None)
+            render_entity(spaces(), true, SpaceListFormat)
                 .unwrap()
                 .starts_with('[')
         );
@@ -313,7 +424,7 @@ mod tests {
             command_ok: false,
         };
         assert_eq!(
-            CliFormatter::render(&commands, CliFormat::UiList, false, None).unwrap(),
+            render_entity(commands, false, UiListFormat).unwrap(),
             "browser_reload\tReload"
         );
     }

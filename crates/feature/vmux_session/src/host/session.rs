@@ -629,22 +629,121 @@ fn finalize_conversation_title(
                 _ => {}
             }
         }
-        let Some(user_prompt) = first_user else {
+        let (Some(user_prompt), Some(assistant_reply)) = (first_user, first_assistant) else {
             continue;
         };
-        let Some(assistant_reply) = first_assistant else {
+        let Some(prompt_line) = first_prose_line(user_prompt) else {
             continue;
         };
-        let Some((title, summary)) =
-            AgentConversationTitle::summarize_conversation(user_prompt, Some(assistant_reply))
-        else {
+        let mut raw_title = prompt_line.as_str();
+        let lower = raw_title.to_ascii_lowercase();
+        for prefix in [
+            "please ",
+            "can you please ",
+            "could you please ",
+            "can you ",
+            "could you ",
+            "would you ",
+            "help me ",
+            "i want to ",
+            "i need to ",
+            "i would like to ",
+            "let's ",
+        ] {
+            if lower.starts_with(prefix) && raw_title.len() > prefix.len() {
+                raw_title = raw_title[prefix.len()..].trim();
+                break;
+            }
+        }
+        let clause = first_sentence(raw_title)
+            .trim_end_matches(['.', '!', '?', ':', ';', ','])
+            .trim();
+        if clause.is_empty() {
+            continue;
+        }
+        let truncated_title = truncate_words(clause, 72);
+        let mut chars = truncated_title.chars();
+        let Some(first) = chars.next() else {
             continue;
         };
+        let mut title = String::with_capacity(truncated_title.len());
+        for ch in first.to_uppercase() {
+            title.push(ch);
+        }
+        title.push_str(chars.as_str());
+        let summary_source =
+            first_prose_line(assistant_reply).unwrap_or_else(|| prompt_line.clone());
+        let summary = truncate_words(first_sentence(&summary_source).trim(), 240);
+        if summary.is_empty() {
+            continue;
+        }
         commands.queue(crate::mutation::Request::local(
             session_id.clone(),
             crate::mutation::Mutation::summarize(title, summary),
         ));
     }
+}
+
+fn first_prose_line(text: &str) -> Option<String> {
+    let mut in_fence = false;
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || trimmed.is_empty() {
+            continue;
+        }
+        let stripped = trimmed
+            .trim_start_matches(['#', '>', '-', '*', ' '])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !stripped.is_empty() {
+            return Some(stripped);
+        }
+    }
+    None
+}
+
+fn first_sentence(text: &str) -> &str {
+    for (index, ch) in text.char_indices() {
+        if matches!(ch, '.' | '!' | '?') {
+            let next = index + ch.len_utf8();
+            if text.len() == next || text[next..].starts_with(char::is_whitespace) {
+                return &text[..next];
+            }
+        }
+    }
+    text
+}
+
+fn truncate_words(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let budget = max_chars.saturating_sub(1);
+    let mut result = String::new();
+    for word in text.split_whitespace() {
+        let candidate_len = if result.is_empty() {
+            word.chars().count()
+        } else {
+            result.chars().count() + 1 + word.chars().count()
+        };
+        if candidate_len > budget {
+            break;
+        }
+        if !result.is_empty() {
+            result.push(' ');
+        }
+        result.push_str(word);
+    }
+    if result.is_empty() {
+        result = text.chars().take(budget).collect();
+    }
+    result.push('…');
+    result
 }
 
 fn resume_agent_choice(

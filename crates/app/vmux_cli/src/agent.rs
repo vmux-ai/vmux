@@ -4,22 +4,21 @@ use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use vmux_api::protocol::{AgentListCommands, AgentRequest};
+use vmux_api::protocol::ProcessId;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
-use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
-use vmux_mcp::protocol::{McpExecution, McpRequest};
+use vmux_ecs::{JsonArguments, ProcessAnchor};
+use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
-    ToolCall, ToolCommand, ToolCommandFallback, ToolDispatchError, ToolDispatchFlush,
-    ToolInvocation, ToolQuery, ToolRegistryPlugin, ToolResolveSet,
+    ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
+    ToolRegistryPlugin, ToolResolveSet,
 };
 
 use crate::driver::{CliIo, CliOutcome};
-use format::{CliFormat, CliFormatter};
-use spec::CliToolSpec;
 
 mod format;
-mod spec;
+mod route;
 
 pub(crate) struct AgentCliPlugin;
 
@@ -32,16 +31,22 @@ impl Plugin for AgentCliPlugin {
             Update,
             (
                 AgentCliSet::Route.before(ToolResolveSet),
+                AgentCliSet::RouteFlush
+                    .after(AgentCliSet::Route)
+                    .before(ToolResolveSet),
                 AgentCliSet::Start.after(ToolDispatchFlush),
-                AgentCliSet::Finish.after(AgentCliSet::Start),
+                AgentCliSet::Poll.after(AgentCliSet::Start),
+                AgentCliSet::PollFlush.after(AgentCliSet::Poll),
+                AgentCliSet::Format.after(AgentCliSet::PollFlush),
+                AgentCliSet::FormatFlush.after(AgentCliSet::Format),
+                AgentCliSet::Finish.after(AgentCliSet::FormatFlush),
             ),
         )
+        .add_plugins((route::RoutePlugin, format::FormatPlugin))
         .add_systems(PreStartup, spawn_runtime)
         .add_systems(
             Update,
-            (route, bevy_ecs::schedule::ApplyDeferred)
-                .chain()
-                .in_set(AgentCliSet::Route),
+            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::RouteFlush),
         )
         .add_systems(
             Update,
@@ -53,14 +58,28 @@ impl Plugin for AgentCliPlugin {
             )
                 .in_set(AgentCliSet::Start),
         )
-        .add_systems(Update, poll_tasks.in_set(AgentCliSet::Finish));
+        .add_systems(Update, poll_tasks.in_set(AgentCliSet::Poll))
+        .add_systems(
+            Update,
+            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::PollFlush),
+        )
+        .add_systems(
+            Update,
+            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::FormatFlush),
+        )
+        .add_systems(Update, emit_output.in_set(AgentCliSet::Finish));
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-enum AgentCliSet {
+pub(super) enum AgentCliSet {
     Route,
+    RouteFlush,
     Start,
+    Poll,
+    PollFlush,
+    Format,
+    FormatFlush,
     Finish,
 }
 
@@ -68,26 +87,45 @@ enum AgentCliSet {
 struct CliToolRuntime(tokio::runtime::Handle);
 
 #[derive(Component)]
-struct CliToolRequest {
-    invocation: Entity,
-    json: bool,
-    format: CliFormat,
-    out_path: Option<PathBuf>,
-    settings_path: Option<String>,
+pub(super) struct CliToolRequest {
+    pub(super) invocation: Entity,
+    pub(super) json: bool,
+    pub(super) out_path: Option<PathBuf>,
 }
 
 #[derive(Component)]
 struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
 
+#[derive(Component)]
+pub(super) struct CliToolCompleted(pub(super) CliOutcome);
+
+#[derive(Component)]
+pub(super) struct CliRenderedOutput(pub(super) Result<String, String>);
+
+#[derive(Component)]
+pub(super) struct SpaceListFormat;
+
+#[derive(Component)]
+pub(super) struct BookmarkListFormat;
+
+#[derive(Component)]
+pub(super) struct UiListFormat;
+
+#[derive(Component)]
+pub(super) struct RunFormat;
+
+#[derive(Component)]
+pub(super) struct SettingsFormat(pub(super) Option<String>);
+
 #[derive(SystemParam)]
-struct CliResponder<'w, 's> {
-    commands: Commands<'w, 's>,
+pub(super) struct CliResponder<'w, 's> {
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl CliResponder<'_, '_> {
-    fn fail(&mut self, invocation: Entity, json: bool, error: String) {
+    pub(super) fn fail(&mut self, invocation: Entity, json: bool, error: String) {
         if json {
-            println!("{}", CliFormatter::error_json(&error));
+            println!("{}", json!({ "ok": false, "error": error }));
             self.commands.entity(invocation).insert(CliResult(Ok(1)));
         } else {
             self.commands
@@ -95,22 +133,12 @@ impl CliResponder<'_, '_> {
                 .insert(CliResult(Err(error)));
         }
     }
-}
 
-fn spawn_runtime(world: &mut World) {
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
-    }
-}
-
-fn route(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation) in &invocations {
-        if !CliToolSpec::handles(&invocation.command) {
-            continue;
-        }
+    pub(super) fn prepare(
+        &mut self,
+        invocation_entity: Entity,
+        invocation: &CliInvocation,
+    ) -> Option<(bool, Option<ProcessId>)> {
         let json = invocation.flag("json");
         if let Some(profile) = invocation
             .value("profile")
@@ -119,48 +147,57 @@ fn route(
         {
             CliIo::set_profile(profile);
         }
-        let anchor = match CliToolSpec::resolve_anchor(invocation) {
-            Ok(anchor) => anchor,
-            Err(error) => {
-                responder.fail(entity, json, error);
-                continue;
-            }
+        let raw_anchor = invocation
+            .value("anchor")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| CliIo::env_var("VMUX_ANCHOR"));
+        let anchor = match raw_anchor {
+            Some(value) => match value.parse::<ProcessId>() {
+                Ok(parsed) => Some(parsed),
+                Err(_) => {
+                    self.fail(
+                        invocation_entity,
+                        json,
+                        format!("invalid anchor process ID: {value}"),
+                    );
+                    return None;
+                }
+            },
+            None => None,
         };
-        let spec = match CliToolSpec::from_invocation(invocation) {
-            Ok(spec) => spec,
-            Err(error) => {
-                responder.fail(entity, json, error);
-                continue;
-            }
-        };
-        let mut request = responder.commands.spawn(CliToolRequest {
-            invocation: entity,
-            json,
-            format: spec.format,
-            out_path: spec.out_path,
-            settings_path: spec.settings_path,
-        });
+        Some((json, anchor))
+    }
+
+    pub(super) fn spawn_tool(
+        &mut self,
+        invocation: Entity,
+        json: bool,
+        anchor: Option<ProcessId>,
+        tool: &str,
+        arguments: Value,
+    ) -> Entity {
+        let mut request = self.commands.spawn((
+            CliToolRequest {
+                invocation,
+                json,
+                out_path: None,
+            },
+            Name::new(tool.to_string()),
+            JsonArguments(arguments),
+            ToolInvocation,
+        ));
         if let Some(anchor) = anchor {
             request.insert(ProcessAnchor(anchor));
         }
-        if spec.list_ui_commands {
-            request.insert(ToolQuery(AgentRequest::encode(&AgentListCommands)));
-            continue;
-        }
-        request.insert((
-            Name::new(spec.tool),
-            JsonArguments(spec.arguments),
-            ToolInvocation,
-        ));
-        if spec.command_fallback {
-            request.insert(ToolCommandFallback);
-        }
-        if let Some(timeout) = spec.run_timeout {
-            request.insert(McpRequest::new(timeout));
-        }
-        if let Some(shell) = spec.host_shell {
-            request.insert(HostShell(shell));
-        }
+        request.id()
+    }
+}
+
+fn spawn_runtime(world: &mut World) {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
 }
 
@@ -306,14 +343,28 @@ fn poll_tasks(
                 Err("CLI tool task stopped before producing a response".to_string())
             }
         };
-        match outcome.and_then(|outcome| {
-            CliFormatter::render(
-                &outcome,
-                request.format,
-                request.json,
-                request.settings_path.as_deref(),
-            )
-        }) {
+        responder.commands.entity(entity).remove::<CliToolTask>();
+        match outcome {
+            Ok(outcome) => {
+                responder
+                    .commands
+                    .entity(entity)
+                    .insert(CliToolCompleted(outcome));
+            }
+            Err(error) => {
+                responder.fail(request.invocation, request.json, error);
+                responder.commands.entity(entity).despawn();
+            }
+        }
+    }
+}
+
+fn emit_output(
+    mut responder: CliResponder,
+    outputs: Query<(Entity, &CliToolRequest, &CliRenderedOutput), Added<CliRenderedOutput>>,
+) {
+    for (entity, request, output) in &outputs {
+        match &output.0 {
             Ok(rendered) => {
                 if !rendered.is_empty() {
                     println!("{rendered}");
@@ -324,7 +375,7 @@ fn poll_tasks(
                     .insert(CliResult::default());
             }
             Err(error) => {
-                responder.fail(request.invocation, request.json, error);
+                responder.fail(request.invocation, request.json, error.clone());
             }
         }
         responder.commands.entity(entity).despawn();
