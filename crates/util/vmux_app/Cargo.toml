@@ -74,7 +74,7 @@ desktop = [
     "terminal",
     "vault",
 ]
-mobile = ["session", "dep:vmux_start", "dep:vmux_team"]
+mobile = ["session", "dep:vmux_start", "dep:vmux_team", "vmux_team/host"]
 service-daemon = ["daemon"]
 daemon = [
     "dep:vmux_remote",
@@ -134,6 +134,7 @@ lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "project", "lsp", "dep:vmux_editor"]
 git-core = ["ecs", "dep:vmux_git"]
 git = ["git-core", "layout-runtime", "vmux_git/host"]
+acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
 acp = [
     "command",
     "editor",
@@ -153,10 +154,12 @@ history = ["history-core", "runtime", "vmux_history/host"]
 simulator = ["layout-runtime", "dep:vmux_simulator"]
 gallery = ["layout-runtime", "dep:vmux_gallery"]
 shortcut = ["runtime", "dep:vmux_shortcut"]
-team = ["runtime", "profile-account", "dep:vmux_team"]
+team-core = ["ecs", "dep:vmux_team"]
+team = ["team-core", "runtime", "profile-account", "vmux_team/host"]
 space = ["layout-runtime", "dep:vmux_space"]
 service = ["runtime", "dep:vmux_service"]
-remote = ["layout-runtime", "service", "dep:vmux_remote", "vmux_remote/host"]
+remote-core = ["ecs", "dep:vmux_remote"]
+remote = ["remote-core", "layout-runtime", "service", "vmux_remote/host"]
 start = ["runtime", "dep:vmux_start"]
 vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
@@ -204,7 +207,7 @@ vmux_test = { path = "../vmux_test", optional = true }
 vmux_page = { path = "../vmux_page", optional = true }
 vmux_ui = { path = "../vmux_ui", default-features = false, optional = true }
 vmux_window = { path = "../vmux_window", optional = true }
-vmux_team = { path = "../../feature/vmux_team", optional = true }
+vmux_team = { path = "../../feature/vmux_team", default-features = false, optional = true }
 vmux_terminal = { path = "../../feature/vmux_terminal", optional = true }
 vmux_tool = { path = "../../feature/vmux_tool", optional = true }
 vmux_vault = { path = "../../feature/vmux_vault", default-features = false, optional = true }

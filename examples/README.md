@@ -58,6 +58,9 @@ Each feature example boots its own interactive CEF-free desktop app with `Defaul
 | Command Registry | [`features/command.rs`](features/command.rs) | `DefaultPlugins` + `CommandRuntimePlugin` + `Keymap`: interactive command filtering, context-scoped shortcut resolution, and `CommandDispatch` log (zero CEF). | `cargo run -p vmux_examples --features feature-command --example feature_command` |
 | Settings Studio | [`features/setting.rs`](features/setting.rs) | `DefaultPlugins` + `SettingsRuntimePlugin`: interactive `AppSettings::apply_update`, debounced `settings.ron` persistence, and live RON diff preview (zero CEF). | `cargo run -p vmux_examples --features feature-setting --example feature_setting` |
 | Bookmarks Manager | [`features/bookmark.rs`](features/bookmark.rs) | `DefaultPlugins` + `BookmarkStorePlugin` + `UiPlugin`: interactive bookmarks, pin/unpin toggling, and auto-saved `bookmarks.ron` persistence (zero CEF). | `cargo run -p vmux_examples --features feature-bookmark --example feature_bookmark` |
+| Remote Admission | [`features/remote.rs`](features/remote.rs) | `DefaultPlugins` + `RemoteDomainPlugin` + `UiPlugin`: interactive `remote.live` cloud snapshot evaluation, kill-switch retention, and dev overrides (zero CEF). | `cargo run -p vmux_examples --features feature-remote --example feature_remote` |
+| Team Roster | [`features/team.rs`](features/team.rs) | `DefaultPlugins` + `RosterPlugin` + `UiPlugin`: interactive member updates and live `TeamUiState` agent subtitle projection (zero CEF). | `cargo run -p vmux_examples --features feature-team --example feature_team` |
+| ACP Approvals | [`features/acp.rs`](features/acp.rs) | `DefaultPlugins` + `ApprovalPlugin` + `UiPlugin`: interactive workspace-scoped tool approval grants and `Grants::allows` evaluation (zero CEF). | `cargo run -p vmux_examples --features feature-acp --example feature_acp` |
 
 ---
 
