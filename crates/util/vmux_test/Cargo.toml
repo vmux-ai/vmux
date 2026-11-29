@@ -1,19 +1,20 @@
 [package]
 name = "vmux_test"
-description = "Deterministic headless ECS and surface testing harness for Vmux Framework"
+description = "Deterministic headless Bevy ECS and UI surface testing harness for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
 repository.workspace = true
-publish = false
-
+keywords = ["bevy", "ecs", "testing", "harness", "vmux"]
+categories = ["development-tools::testing"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 rkyv = { workspace = true }
-vmux_api = { path = "../vmux_api", features = ["bevy"] }
-vmux_ecs = { path = "../vmux_ecs", features = ["ui"] }
-vmux_time = { path = "../vmux_time" }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
+vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 
 [dev-dependencies]
 serde = { workspace = true }

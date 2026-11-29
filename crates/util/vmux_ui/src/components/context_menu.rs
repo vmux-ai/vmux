@@ -1,8 +1,49 @@
 use crate::components::popup::{Dismissal, Surface};
 use dioxus::prelude::*;
-use dioxus_primitives::context_menu::{
-    ContextMenuContentProps, ContextMenuItemProps, ContextMenuProps, ContextMenuTriggerProps,
-};
+
+#[derive(Props, Clone, PartialEq)]
+pub struct ContextMenuProps {
+    #[props(default = ReadSignal::new(Signal::new(false)))]
+    pub disabled: ReadSignal<bool>,
+    pub open: ReadSignal<Option<bool>>,
+    #[props(default)]
+    pub default_open: bool,
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct ContextMenuTriggerProps {
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct ContextMenuContentProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct ContextMenuItemProps {
+    #[props(default = ReadSignal::new(Signal::new(false)))]
+    pub disabled: ReadSignal<bool>,
+    pub value: ReadSignal<String>,
+    pub index: ReadSignal<usize>,
+    #[props(default)]
+    pub on_select: Callback<String>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
 
 #[derive(Clone, Copy)]
 struct ContextMenuState {
@@ -210,9 +251,7 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
         {
             spawn(async move {
                 if let Err(error) = item.set_focus(true).await {
-                    dioxus::logger::tracing::warn!(
-                        "focusing a context menu item failed: {error:?}"
-                    );
+                    tracing::warn!("focusing a context menu item failed: {error:?}");
                 }
             });
         }

@@ -3,8 +3,11 @@ name = "vmux_http"
 description = "ECS-native HTTP server plugin bridged through wake-driven async channels"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "http", "server", "hyper"]
+categories = ["web-programming::http-server", "asynchronous"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
@@ -17,12 +20,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = "0.1"
-vmux_channel = { path = "../vmux_channel" }
-vmux_ecs = { path = "../vmux_ecs" }
-vmux_task = { path = "../vmux_task", features = ["tokio"] }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 
 [dev-dependencies]
-vmux_runner = { path = "../vmux_runner" }
+vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 
 [lints]
 workspace = true

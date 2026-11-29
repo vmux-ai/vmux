@@ -1,10 +1,13 @@
 [package]
 name = "vmux_task"
-description = "Entity-owned asynchronous tasks and guarded result application"
+description = "Entity-owned asynchronous tasks and guarded result application for Bevy ECS"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "async", "tasks"]
+categories = ["asynchronous", "concurrency"]
 [features]
 default = []
 tokio = ["dep:tokio"]

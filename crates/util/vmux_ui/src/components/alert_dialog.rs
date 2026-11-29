@@ -1,28 +1,108 @@
-use dioxus::prelude::*;
-use dioxus_primitives::alert_dialog::{
-    self, AlertDialogActionProps, AlertDialogActionsProps, AlertDialogCancelProps,
-    AlertDialogContentProps, AlertDialogDescriptionProps, AlertDialogRootProps,
-    AlertDialogTitleProps,
-};
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
-
 use crate::cn::cn;
 use crate::components::popup::Dismissal;
+use crate::primitives::Attributes;
+use dioxus::prelude::*;
+
+#[derive(Clone, Copy)]
+struct AlertDialogContext {
+    open: Memo<bool>,
+    set_open: Callback<bool>,
+    title_id: Signal<Option<String>>,
+    description_id: Signal<Option<String>>,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogRootProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(default)]
+    pub default_open: bool,
+    #[props(default)]
+    pub open: ReadSignal<Option<bool>>,
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogContentProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(default)]
+    pub class: Option<String>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogTitleProps {
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogDescriptionProps {
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogActionsProps {
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogActionProps {
+    #[props(default)]
+    pub on_click: Option<EventHandler<MouseEvent>>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct AlertDialogCancelProps {
+    #[props(default)]
+    pub on_click: Option<EventHandler<MouseEvent>>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
 
 #[component]
 pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
-    let (open, on_open_change) =
+    let (open, set_open) =
         Dismissal::use_open(props.open, props.default_open, props.on_open_change);
-    let controlled = use_memo(move || Some(open()));
+    let title_id = use_signal(|| None::<String>);
+    let description_id = use_signal(|| None::<String>);
+    use_context_provider(|| AlertDialogContext {
+        open,
+        set_open,
+        title_id,
+        description_id,
+    });
+    if !open() {
+        return rsx! {};
+    }
+    let merged = Attributes::new()
+        .class("group fixed inset-0 z-[1000] bg-scrim data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_150ms_ease-out_forwards]")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogRoot {
-            class: "group fixed inset-0 z-[1000] bg-scrim data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_150ms_ease-out_forwards]",
-            id: props.id,
-            default_open: props.default_open,
-            open: controlled,
-            on_open_change,
-            attributes: props.attributes,
+        div {
+            id: (props.id)(),
+            "data-state": "open",
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    set_open.call(false);
+                }
+            },
+            ..merged,
             {props.children}
         }
     }
@@ -30,15 +110,25 @@ pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
 
 #[component]
 pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
-    let merged = cn([
+    let context: AlertDialogContext = use_context();
+    if !(context.open)() {
+        return rsx! {};
+    }
+    let class = cn([
         "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-muted-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left",
         props.class.as_deref().unwrap_or_default(),
     ]);
+    let merged = Attributes::new().class(class).merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogContent {
-            id: props.id,
-            class: Some(merged),
-            attributes: props.attributes,
+        div {
+            id: (props.id)(),
+            role: "alertdialog",
+            aria_modal: true,
+            aria_labelledby: (context.title_id)(),
+            aria_describedby: (context.description_id)(),
+            "data-state": "open",
+            onclick: move |event| event.stop_propagation(),
+            ..merged,
             {props.children}
         }
     }
@@ -46,13 +136,19 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
 
 #[component]
 pub fn AlertDialogTitle(props: AlertDialogTitleProps) -> Element {
-    let base = attributes!(h2 {
-        class: "m-0 text-xl font-bold text-muted-foreground"
+    let mut context: AlertDialogContext = use_context();
+    let id = use_hook(|| format!("vmux-alert-title-{}", dioxus::core::current_scope_id().0));
+    let id_for_effect = id.clone();
+    use_effect(move || {
+        context.title_id.set(Some(id_for_effect.clone()));
     });
-    let merged = merge_attributes(vec![base, props.attributes]);
+    let merged = Attributes::new()
+        .class("m-0 text-xl font-bold text-muted-foreground")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogTitle {
-            attributes: merged,
+        h2 {
+            id,
+            ..merged,
             {props.children}
         }
     }
@@ -60,13 +156,19 @@ pub fn AlertDialogTitle(props: AlertDialogTitleProps) -> Element {
 
 #[component]
 pub fn AlertDialogDescription(props: AlertDialogDescriptionProps) -> Element {
-    let base = attributes!(p {
-        class: "m-0 text-base text-muted-foreground"
+    let mut context: AlertDialogContext = use_context();
+    let id = use_hook(|| format!("vmux-alert-desc-{}", dioxus::core::current_scope_id().0));
+    let id_for_effect = id.clone();
+    use_effect(move || {
+        context.description_id.set(Some(id_for_effect.clone()));
     });
-    let merged = merge_attributes(vec![base, props.attributes]);
+    let merged = Attributes::new()
+        .class("m-0 text-base text-muted-foreground")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogDescription {
-            attributes: merged,
+        p {
+            id,
+            ..merged,
             {props.children}
         }
     }
@@ -74,10 +176,12 @@ pub fn AlertDialogDescription(props: AlertDialogDescriptionProps) -> Element {
 
 #[component]
 pub fn AlertDialogActions(props: AlertDialogActionsProps) -> Element {
+    let merged = Attributes::new()
+        .class("flex flex-col-reverse gap-3 sm:flex-row sm:justify-end")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogActions {
-            class: "flex flex-col-reverse gap-3 sm:flex-row sm:justify-end",
-            attributes: props.attributes,
+        div {
+            ..merged,
             {props.children}
         }
     }
@@ -85,11 +189,20 @@ pub fn AlertDialogActions(props: AlertDialogActionsProps) -> Element {
 
 #[component]
 pub fn AlertDialogCancel(props: AlertDialogCancelProps) -> Element {
+    let context: AlertDialogContext = use_context();
+    let merged = Attributes::new()
+        .class("cursor-pointer rounded-md border border-border bg-background px-[18px] py-2 text-base text-muted-foreground transition-colors hover:bg-accent dark:bg-card")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogCancel {
-            on_click: props.on_click,
-            class: "cursor-pointer rounded-md border border-border bg-background px-[18px] py-2 text-base text-muted-foreground transition-colors hover:bg-accent dark:bg-card",
-            attributes: props.attributes,
+        button {
+            r#type: "button",
+            onclick: move |event| {
+                if let Some(handler) = props.on_click {
+                    handler.call(event);
+                }
+                context.set_open.call(false);
+            },
+            ..merged,
             {props.children}
         }
     }
@@ -97,11 +210,20 @@ pub fn AlertDialogCancel(props: AlertDialogCancelProps) -> Element {
 
 #[component]
 pub fn AlertDialogAction(props: AlertDialogActionProps) -> Element {
+    let context: AlertDialogContext = use_context();
+    let merged = Attributes::new()
+        .class("cursor-pointer rounded-md border border-destructive bg-destructive px-[18px] py-2 text-base text-primary-foreground transition-colors hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--ring)]")
+        .merge(props.attributes);
     rsx! {
-        alert_dialog::AlertDialogAction {
-            class: "cursor-pointer rounded-md border border-destructive bg-destructive px-[18px] py-2 text-base text-primary-foreground transition-colors hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--ring)]",
-            on_click: props.on_click,
-            attributes: props.attributes,
+        button {
+            r#type: "button",
+            onclick: move |event| {
+                if let Some(handler) = props.on_click {
+                    handler.call(event);
+                }
+                context.set_open.call(false);
+            },
+            ..merged,
             {props.children}
         }
     }

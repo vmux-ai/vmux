@@ -101,7 +101,7 @@ fn Mirror(
                 surface.set(Some(target.clone()));
                 spawn(async move {
                     if let Err(error) = target.set_focus(true).await {
-                        dioxus::logger::tracing::warn!("focusing the simulator failed: {error:?}");
+                        tracing::warn!("focusing the simulator failed: {error:?}");
                     }
                 });
             },
@@ -111,7 +111,7 @@ fn Mirror(
                 };
                 spawn(async move {
                     if let Err(error) = target.set_focus(true).await {
-                        dioxus::logger::tracing::warn!("focusing the simulator failed: {error:?}");
+                        tracing::warn!("focusing the simulator failed: {error:?}");
                     }
                 });
             },

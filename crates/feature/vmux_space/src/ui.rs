@@ -58,7 +58,7 @@ pub fn Page() -> Element {
             class: "flex h-full min-h-0 flex-col bg-background text-foreground outline-none",
             onmounted: move |event| async move {
                 if let Err(error) = event.set_focus(true).await {
-                    dioxus::logger::tracing::warn!("focusing the space page failed: {error:?}");
+                    tracing::warn!("focusing the space page failed: {error:?}");
                 }
             },
             onkeydown: move |event| keys.on_keydown(&event, |_| false),

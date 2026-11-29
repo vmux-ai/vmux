@@ -48,3 +48,20 @@ Enable capabilities on `vmux_app` via Cargo features, then install only the plug
 | Linux (CI) | Verified | Headless & compile-checked (native WebKitGTK planned) | Headless / CLI / Daemon |
 | iOS | Core verified | `vmux_page` Wry support | Verified (`vmux_mobile`) |
 | Windows / Android / Web | Unverified | Planned | Unverified |
+
+## Publishable SDK crates, licensing, and publish order
+
+Reusable SDK crates under `crates/util/*` are dual-licensed under `MIT OR Apache-2.0` (matching Bevy and Dioxus), while Vmux product applications, feature crates (`crates/app/*`, `crates/feature/*`), and product composition crates (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_vm`) remain `GPL-3.0-or-later` and `publish = false`.
+
+External consumers targeting crates.io should depend on `vmux_sdk` (or individual publishable crates below) rather than `vmux_app`.
+
+Exact topological crates.io publish order (enforced by `vmux dx test sdk --publish` and `deny.toml`):
+
+1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_task`, `vmux_flex`, `vmux_clipboard`, `vmux_path`, `vmux_markdown`, `vmux_syntax`, `vmux_spawn`
+2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_menu`, `vmux_store`, `vmux_watch`, `vmux_profile`
+3. **Layer 2**: `vmux_transport`
+4. **Layer 3**: `vmux_ecs`
+5. **Layer 4**: `vmux_job`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`
+6. **Layer 5**: `vmux_page`
+7. **Layer 6**: `vmux_window`
+8. **Layer 7**: `vmux_sdk`

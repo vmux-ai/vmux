@@ -2,6 +2,7 @@
 name = "vmux_app"
 version.workspace = true
 edition.workspace = true
+publish = false
 description = "Composable cross-platform vmux application framework"
 license.workspace = true
 homepage.workspace = true

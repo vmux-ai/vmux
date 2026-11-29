@@ -6,6 +6,7 @@ use crate::Result;
 use crate::consumer_graph::Graph;
 use crate::environment::Environment;
 use crate::execution::Execution;
+use crate::publish_audit::PublishRunner;
 use crate::temporary::Temporary;
 
 pub struct Consumer {
@@ -36,10 +37,13 @@ impl Consumer {
     }
 
     pub fn run(&self, args: &[OsString]) -> Result<()> {
+        if args == [OsString::from("--publish")] {
+            return PublishRunner::new(&self.root, &self.target, &self.environment).run();
+        }
         let host = args.iter().any(|arg| arg == "--host");
         let git = args.iter().any(|arg| arg == "--git");
         if args.len() != usize::from(host) + usize::from(git) {
-            return Err("usage: dx test sdk [--host] [--git]".into());
+            return Err("usage: dx test sdk [--host] [--git] [--publish]".into());
         }
         if host && !git {
             return self.host(&self.root.join("tests/sdk/host"), None);
@@ -48,48 +52,7 @@ impl Consumer {
             self.core()?;
             return self.workspace(&self.root.join("tests/sdk/core"), "sdk-core", None);
         }
-        let revision = self
-            .environment
-            .get("VMUX_SDK_REVISION")
-            .unwrap_or(std::ffi::OsStr::new("HEAD"))
-            .to_string_lossy();
-        let revision = self.git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
-        let repository = match self.environment.get("VMUX_SDK_REPOSITORY") {
-            Some(repository) => repository.to_string_lossy().into_owned(),
-            None => format!(
-                "file://{}",
-                self.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
-            ),
-        };
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-git-consumer")?;
-        let source = self.root.join(if host {
-            "tests/sdk/host"
-        } else {
-            "tests/sdk/core"
-        });
-        if !host {
-            Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
-        }
-        Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
-        crate::driver::fs::DxFsIo::copy(
-            &source.join("Cargo.lock"),
-            &temporary.path().join("Cargo.lock"),
-        )?;
-        let manifest = GitManifest::pin(
-            &crate::driver::fs::DxFsIo::read_to_string(&source.join("Cargo.toml"))?,
-            &repository,
-            &revision,
-        )?;
-        crate::driver::fs::DxFsIo::write(&temporary.path().join("Cargo.toml"), manifest)?;
-        let mut command = self.cargo(&["metadata", "--format-version", "1"]);
-        command
-            .arg("--manifest-path")
-            .arg(temporary.path().join("Cargo.toml"));
-        Execution::new(command).output(None)?;
-        if host {
-            return self.host(temporary.path(), Some(&revision));
-        }
-        self.workspace(temporary.path(), "sdk-core-git", Some(&revision))
+        GitConsumer(self).run(host)
     }
 
     fn host(&self, directory: &Path, revision: Option<&str>) -> Result<()> {
@@ -215,6 +178,60 @@ impl Consumer {
         command.current_dir(&self.root).args(args);
         let output = Execution::new(command).output(None)?;
         Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+    }
+}
+
+struct GitConsumer<'a>(&'a Consumer);
+
+impl GitConsumer<'_> {
+    fn run(&self, host: bool) -> Result<()> {
+        let revision = self
+            .0
+            .environment
+            .get("VMUX_SDK_REVISION")
+            .unwrap_or(std::ffi::OsStr::new("HEAD"))
+            .to_string_lossy();
+        let revision = self
+            .0
+            .git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
+        let repository = match self.0.environment.get("VMUX_SDK_REPOSITORY") {
+            Some(repository) => repository.to_string_lossy().into_owned(),
+            None => format!(
+                "file://{}",
+                self.0
+                    .git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+            ),
+        };
+        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-git-consumer")?;
+        let source = self.0.root.join(if host {
+            "tests/sdk/host"
+        } else {
+            "tests/sdk/core"
+        });
+        if !host {
+            Directory::copy(&source.join("src"), &temporary.path().join("src"))?;
+        }
+        Directory::copy(&source.join("tests"), &temporary.path().join("tests"))?;
+        crate::driver::fs::DxFsIo::copy(
+            &source.join("Cargo.lock"),
+            &temporary.path().join("Cargo.lock"),
+        )?;
+        let manifest = GitManifest::pin(
+            &crate::driver::fs::DxFsIo::read_to_string(&source.join("Cargo.toml"))?,
+            &repository,
+            &revision,
+        )?;
+        crate::driver::fs::DxFsIo::write(&temporary.path().join("Cargo.toml"), manifest)?;
+        let mut command = self.0.cargo(&["metadata", "--format-version", "1"]);
+        command
+            .arg("--manifest-path")
+            .arg(temporary.path().join("Cargo.toml"));
+        Execution::new(command).output(None)?;
+        if host {
+            return self.0.host(temporary.path(), Some(&revision));
+        }
+        self.0
+            .workspace(temporary.path(), "sdk-core-git", Some(&revision))
     }
 }
 

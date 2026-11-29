@@ -1,14 +1,17 @@
 [package]
 name = "vmux_job"
-description = "Bounded blocking thread pools and typed ECS job lifecycle"
+description = "Bounded blocking thread pools and typed Bevy ECS job lifecycle"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "jobs", "threadpool"]
+categories = ["concurrency", "asynchronous"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-vmux_ecs = { path = "../vmux_ecs" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,8 +1,7 @@
 use crate::cn::cn;
 use crate::components::icon::Icon;
+use crate::primitives::Attributes;
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
 
 const BUTTON_BASE: &str = "cursor-pointer inline-flex items-center justify-center rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50";
 
@@ -73,8 +72,7 @@ pub fn Button(
     children: Element,
 ) -> Element {
     let class = cn([BUTTON_BASE, size.classes(), variant.classes()]);
-    let base = attributes!(button { class });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new().class(class).merge(attributes);
 
     rsx! {
         button {

@@ -5,7 +5,6 @@ use std::{
 
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 #[cfg(test)]
 use vmux_session::SessionSummaryProjection;
@@ -34,6 +33,7 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_humanized, translate_with};
 use vmux_ui::icon::{BuiltinIconView, GitIconView, LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
+use vmux_ui::primitives::Attributes;
 
 use crate::event::{
     SessionRepositories, SessionRepository, SessionsDescriptionUpdate, SessionsStageChange,
@@ -858,9 +858,9 @@ fn SessionGroup(
     rsx! {
         section { class: "group/session-section {section_class}",
             ContextMenu {
-                attributes: attributes!(div { class: "contents" }),
+                attributes: Attributes::new().class("contents").into_vec(),
                 ContextMenuTrigger {
-                    attributes: attributes!(div { class: "contents", aria_label: translate_humanized(&stage.name) }),
+                    attributes: Attributes::new().class("contents").attr("aria-label", translate_humanized(&stage.name)).into_vec(),
             header { class: "sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background px-1 text-left",
                 div { class: "flex h-7 w-fit max-w-full min-w-0 items-center gap-1 px-1",
                     SheetHeaderChevron {
@@ -1534,7 +1534,7 @@ fn SessionGroupMenuItem(
     let value = use_signal(String::new);
     if context {
         return rsx! { ContextMenuItem {
-            index, value: Into::<ReadSignal<String>>::into(value), attributes: attributes!(div { aria_label: label.clone() }),
+            index, value: Into::<ReadSignal<String>>::into(value), attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
             on_select: move |_: String| on_select.call(()),
             LineIconView { icon, class: "mr-2 size-3.5" }
             "{label}"

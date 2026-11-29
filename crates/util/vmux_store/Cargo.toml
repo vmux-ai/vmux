@@ -1,18 +1,21 @@
 [package]
 name = "vmux_store"
-description = "Schema-driven ECS persistence, dirty tracking, and debounced auto-save"
+description = "Schema-driven Bevy ECS persistence, dirty tracking, and debounced auto-save"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "persistence", "serialization"]
+categories = ["database", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }
 moonshine-save = { workspace = true }
-vmux_macro = { path = "../vmux_macro" }
-vmux_time = { path = "../vmux_time" }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
+vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 web-time = { workspace = true }
 
 [lints]

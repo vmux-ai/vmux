@@ -1,12 +1,13 @@
 [package]
 name = "vmux_menu"
-description = "Declarative ECS menu bars, submenus, and native OS context menus"
+description = "Declarative Bevy ECS menu bars, submenus, and native OS context menus"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
 repository.workspace = true
-publish = false
-
+keywords = ["bevy", "ecs", "menu", "gui", "muda"]
+categories = ["gui", "os"]
 [features]
 default = []
 native = ["dep:muda", "dep:objc2-foundation"]
@@ -16,7 +17,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 crossbeam-channel = { workspace = true }
 muda = { version = "0.19", optional = true }
-vmux_macro = { path = "../vmux_macro" }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["std"], optional = true }

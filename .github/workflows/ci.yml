@@ -665,6 +665,9 @@ jobs:
       - name: Framework
         if: matrix.reuse == '' && matrix.key == 'test-framework'
         run: vmux-ci sdk-test ${{ matrix.key }}
+      - name: SDK publish dry-run
+        if: matrix.reuse == '' && matrix.key == 'test-framework'
+        run: vmux dx test sdk --publish
       - name: Git framework consumer
         if: matrix.reuse == '' && matrix.key == 'test-framework' && github.event_name != 'pull_request'
         run: vmux dx test sdk --git

@@ -111,6 +111,13 @@ fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
             ("test-sdk-ecs", "vmux_ecs", "contracts", true),
             ("test-sdk-ecs", "vmux_ecs", "store", true),
             ("test-sdk-ecs", "vmux_job", "", true),
+            ("test-sdk-ecs", "vmux_sdk", "ecs", true),
+            (
+                "test-sdk-ecs",
+                "vmux_sdk",
+                "window,http-server,quic-server,runner",
+                true,
+            ),
             (
                 "test-sdk-project",
                 "vmux_project",
@@ -357,14 +364,16 @@ mod tests {
             .run("sdk-test", &["test-framework"])
             .unwrap();
         let calls = fixture.calls();
-        assert_eq!(calls.len(), 18);
+        assert_eq!(calls.len(), 20);
         assert_eq!(
-            calls[..12],
+            calls[..14],
             [
                 "test --locked -p vmux_ecs --no-default-features --lib",
                 "test --locked -p vmux_ecs --no-default-features --features contracts --lib",
                 "test --locked -p vmux_ecs --no-default-features --features store --lib",
                 "test --locked -p vmux_job --no-default-features --lib",
+                "test --locked -p vmux_sdk --no-default-features --features ecs --lib",
+                "test --locked -p vmux_sdk --no-default-features --features window,http-server,quic-server,runner --lib",
                 "test --locked -p vmux_project --no-default-features --features contracts,filesystem --lib",
                 "test --locked -p vmux_extension --no-default-features --features filesystem --lib",
                 "test --locked -p vmux_flex --no-default-features",
@@ -375,7 +384,7 @@ mod tests {
                 "test --locked -p vmux_lsp --no-default-features --lib",
             ]
         );
-        let consumers: Vec<_> = calls[12..]
+        let consumers: Vec<_> = calls[14..]
             .iter()
             .map(|call| {
                 call.split_whitespace()
@@ -417,12 +426,12 @@ mod tests {
             (
                 format!("{framework}bevy_cef v1\n"),
                 "vmux_app v1\nvmux_profile v1\n",
-                14,
+                16,
             ),
             (
                 framework.into(),
                 "vmux_app v1\nvmux_profile v1\nvmux_ecs v1\n",
-                18,
+                20,
             ),
         ] {
             let fixture = SdkFixture::new(&tree, "");

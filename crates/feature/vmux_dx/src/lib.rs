@@ -1,11 +1,11 @@
 pub use ci::CiPlugin;
 
 #[cfg(feature = "development")]
-use std::ffi::OsString;
-#[cfg(feature = "development")]
-use std::sync::{Arc, Mutex, mpsc};
-#[cfg(feature = "development")]
-use std::thread;
+use std::{
+    ffi::OsString,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
 
 #[cfg(feature = "development")]
 use bevy_app::{App, Update};
@@ -13,30 +13,29 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
 use bevy_ecs::system::SystemParam;
 #[cfg(feature = "development")]
-use vmux_ecs::cli::{CliInvocation, CliResult};
-#[cfg(feature = "development")]
-use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
+use vmux_ecs::{
+    CreatedAt, Cwd, Operation, OperationState,
+    cli::{CliInvocation, CliResult},
+};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 
 use environment::Environment;
 #[cfg(feature = "development")]
-use execution::Failure;
-#[cfg(feature = "development")]
-use repository::Checkout;
-#[cfg(feature = "development")]
-use steps::{
-    BinaryenStep, CliCompileStep, CliPackageStep, ConfiguredToolPath, ConsumerStep, CssStep,
-    DesktopPackageStep, DioxusStep, DoctorStep, FlattenWebStep, HelperStep, InternalStep,
-    MissingArtifact, NativeInputsStep, NativeToolsStep, PackageToolsStep, ProducedArtifacts,
-    ReleaseIosStep, ResetLayoutStep, ResolvedExecutable, ResolvedIdentity, ResourcesIosStep,
-    ScopeStep, SeedStep, SimulatorStep, StorageCheckStep, StorageCleanStep, StorageFinishStep,
-    StoragePreflightStep, StorageStatusStep, TailwindStep, VerifyIosStep,
+use {
+    execution::Failure,
+    repository::Checkout,
+    steps::{
+        BinaryenStep, CliCompileStep, CliPackageStep, ConfiguredToolPath, ConsumerStep, CssStep,
+        DesktopPackageStep, DioxusStep, DoctorStep, FlattenWebStep, HelperStep, InternalStep,
+        MissingArtifact, NativeInputsStep, NativeToolsStep, PackageToolsStep, ProducedArtifacts,
+        ReleaseIosStep, ResetLayoutStep, ResolvedExecutable, ResolvedIdentity, ResourcesIosStep,
+        ScopeStep, SeedStep, SimulatorStep, StorageCheckStep, StorageCleanStep, StorageFinishStep,
+        StoragePreflightStep, StorageStatusStep, TailwindStep, VerifyIosStep,
+    },
+    storage::Storage,
+    target_lock::TargetLock,
 };
-#[cfg(feature = "development")]
-use storage::Storage;
-#[cfg(feature = "development")]
-use target_lock::TargetLock;
 
 #[cfg(feature = "development")]
 mod cargo;
@@ -69,6 +68,7 @@ mod process_observation;
 mod product;
 #[cfg(feature = "development")]
 mod publication;
+pub mod publish_audit;
 #[cfg(feature = "development")]
 pub mod repository;
 #[cfg(feature = "development")]

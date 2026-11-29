@@ -1,9 +1,13 @@
 [package]
 name = "vmux_spawn"
+description = "Cross-platform subprocess spawning primitives for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["process", "spawn", "subprocess", "vmux"]
+categories = ["os"]
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

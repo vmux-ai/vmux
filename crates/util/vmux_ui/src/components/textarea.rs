@@ -1,6 +1,5 @@
+use crate::primitives::Attributes;
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
 
 #[derive(Copy, Clone, PartialEq, Default)]
 #[non_exhaustive]
@@ -66,12 +65,11 @@ pub fn Textarea(
     attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(textarea {
-        class: variant.tw_classes(),
-        "data-slot": "textarea",
-        "data-style": variant.class(),
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class(variant.tw_classes())
+        .attr("data-slot", "textarea")
+        .attr("data-style", variant.class())
+        .merge(attributes);
     rsx! {
         textarea {
             oninput: move |event| _ = oninput.map(|callback| callback(event)),

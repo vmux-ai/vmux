@@ -1,10 +1,13 @@
 [package]
 name = "vmux_clipboard"
-description = "The system clipboard, isolated by platform"
+description = "Platform-isolated system clipboard adapter for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["clipboard", "macos", "gui", "vmux"]
+categories = ["gui", "os"]
 [lib]
 path = "src/lib.rs"
 

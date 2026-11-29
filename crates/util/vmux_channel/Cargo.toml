@@ -1,14 +1,17 @@
 [package]
 name = "vmux_channel"
-description = "Typed wake-driven external-to-ECS async channels"
+description = "Typed wake-driven external-to-ECS async channels for Bevy"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "channel", "async"]
+categories = ["asynchronous", "concurrency"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-vmux_macro = { path = "../vmux_macro" }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
 [lints]
 workspace = true

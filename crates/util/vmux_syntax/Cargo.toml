@@ -1,10 +1,13 @@
 [package]
 name = "vmux_syntax"
-description = "Shared source-code syntax themes"
+description = "Shared source-code syntax highlighting themes for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["syntax", "highlighting", "syntect", "themes"]
+categories = ["text-processing", "visualization"]
 [lib]
 path = "src/lib.rs"
 

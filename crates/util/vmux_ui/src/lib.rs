@@ -66,7 +66,8 @@ pub mod script;
 #[cfg(ui)]
 pub mod text_run;
 
+pub mod primitives;
+
 pub mod dioxus_ext {
-    pub use dioxus_primitives::dioxus_attributes::attributes;
-    pub use dioxus_primitives::merge_attributes;
+    pub use crate::primitives::Attributes;
 }

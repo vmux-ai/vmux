@@ -1,0 +1,76 @@
+#[cfg(feature = "window")]
+pub use groups::DefaultPlugins;
+#[cfg(feature = "ecs")]
+pub use groups::MinimalPlugins;
+#[cfg(any(feature = "http-server", feature = "quic-server"))]
+pub use groups::ServerPlugins;
+
+#[cfg(feature = "contracts")]
+pub use vmux_api as api;
+#[cfg(feature = "ecs")]
+pub use vmux_channel as channel;
+#[cfg(feature = "clipboard")]
+pub use vmux_clipboard as clipboard;
+#[cfg(feature = "ecs")]
+pub use vmux_ecs as ecs;
+#[cfg(feature = "flex")]
+pub use vmux_flex as flex;
+#[cfg(feature = "http-server")]
+pub use vmux_http as http;
+#[cfg(feature = "jobs")]
+pub use vmux_job as job;
+#[cfg(feature = "lsp")]
+pub use vmux_lsp as lsp;
+#[cfg(feature = "markdown")]
+pub use vmux_markdown as markdown;
+#[cfg(feature = "page")]
+pub use vmux_page as page;
+#[cfg(feature = "path")]
+pub use vmux_path as path;
+#[cfg(feature = "host")]
+pub use vmux_profile as host;
+#[cfg(feature = "quic-server")]
+pub use vmux_quic as quic;
+#[cfg(feature = "runner")]
+pub use vmux_runner as runner;
+#[cfg(feature = "spawn")]
+pub use vmux_spawn as spawn;
+#[cfg(feature = "store")]
+pub use vmux_store as store;
+#[cfg(feature = "syntax")]
+pub use vmux_syntax as syntax;
+#[cfg(feature = "ecs")]
+pub use vmux_task as task;
+#[cfg(feature = "test-harness")]
+pub use vmux_test as testing;
+#[cfg(feature = "ecs")]
+pub use vmux_time as time;
+#[cfg(feature = "transport")]
+pub use vmux_transport as transport;
+#[cfg(feature = "ui")]
+pub use vmux_ui as ui;
+#[cfg(feature = "watch")]
+pub use vmux_watch as watch;
+#[cfg(feature = "window")]
+pub use vmux_window as window;
+
+pub mod bevy {
+    pub use bevy_app as app;
+    #[cfg(feature = "ecs")]
+    pub use vmux_ecs::bevy_ecs as ecs;
+}
+
+#[cfg(feature = "menu")]
+pub mod menu {
+    pub use vmux_macro::app_menu as menu;
+    #[cfg(feature = "menu-native")]
+    pub use vmux_menu::NativeMenuPlugin;
+    pub use vmux_menu::{
+        About, ContextMenu, Entry, EventSender, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin,
+        MenuSet, MenuWake, Predefined, Selected, Selection, Separator, Submenu, Transient,
+        macro_support,
+    };
+}
+
+mod groups;
+pub mod prelude;

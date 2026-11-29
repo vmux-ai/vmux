@@ -1,9 +1,13 @@
 [package]
 name = "vmux_macro"
+description = "Attribute macros for Vmux ECS contracts, pages, menus, stores, channels, and app plugins"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "macros", "vmux"]
+categories = ["development-tools::procedural-macro-helpers"]
 [lib]
 proc-macro = true
 
