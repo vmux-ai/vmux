@@ -1,0 +1,131 @@
+use super::super::tests::base_settings;
+use super::*;
+use bevy_ecs::message::Messages;
+
+#[test]
+fn request_settings_save_sets_due() {
+    let mut app = App::new();
+    app.add_message::<SettingsSaveRequest>()
+        .add_systems(Update, request_settings_save);
+    app.world_mut().spawn(SettingsSaveDebounce::default());
+    app.world_mut()
+        .resource_mut::<Messages<SettingsSaveRequest>>()
+        .write(SettingsSaveRequest);
+    app.update();
+    let due = app
+        .world_mut()
+        .query::<&SettingsSaveDebounce>()
+        .single(app.world())
+        .unwrap()
+        .due;
+    assert!(due.is_some());
+}
+
+#[test]
+fn flush_writes_after_due_elapses() {
+    let mut app = App::new();
+    app.insert_resource(base_settings())
+        .init_resource::<SettingsDefaults>()
+        .add_message::<SettingsWriteRequest>()
+        .add_systems(Update, flush_settings_save);
+    app.world_mut().spawn(SettingsSaveDebounce {
+        due: Some(Instant::now() - Duration::from_secs(1)),
+    });
+    app.update();
+    let writes = app
+        .world_mut()
+        .resource_mut::<Messages<SettingsWriteRequest>>()
+        .drain()
+        .count();
+    assert_eq!(writes, 1);
+    let due = app
+        .world_mut()
+        .query::<&SettingsSaveDebounce>()
+        .single(app.world())
+        .unwrap()
+        .due;
+    assert!(due.is_none());
+}
+
+#[test]
+fn flush_skips_before_due() {
+    let mut app = App::new();
+    app.insert_resource(base_settings())
+        .init_resource::<SettingsDefaults>()
+        .add_message::<SettingsWriteRequest>()
+        .add_systems(Update, flush_settings_save);
+    app.world_mut().spawn(SettingsSaveDebounce {
+        due: Some(Instant::now() + Duration::from_secs(60)),
+    });
+    app.update();
+    let writes = app
+        .world_mut()
+        .resource_mut::<Messages<SettingsWriteRequest>>()
+        .drain()
+        .count();
+    assert_eq!(writes, 0);
+    let due = app
+        .world_mut()
+        .query::<&SettingsSaveDebounce>()
+        .single(app.world())
+        .unwrap()
+        .due;
+    assert!(due.is_some());
+}
+
+#[test]
+fn reload_settings_reacts_only_to_matching_watch_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    std::fs::write(&config, r#"(browser: (search_engine: "duckduckgo"))"#).unwrap();
+    let other = tempfile::tempdir().unwrap();
+
+    let mut app = App::new();
+    app.add_message::<FileWatchEvent>()
+        .insert_resource(SettingsDefaults(AppSettings::test_embedded_defaults()))
+        .insert_resource(AppSettings::test_embedded_defaults())
+        .insert_resource(LayoutSettings::default())
+        .insert_resource(ConfirmCloseSettings { enabled: true })
+        .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(None)))
+        .add_systems(Update, reload_settings_on_change);
+    let runtime = app
+        .world_mut()
+        .spawn((SettingsPath(config.clone()), LastSelfWriteHash::default()))
+        .id();
+
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![other.path().join("settings.ron")],
+        FileWatchEventKind::Modified,
+    ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<AppSettings>().browser.search_engine,
+        "google"
+    );
+
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![config.clone()],
+        FileWatchEventKind::Renamed,
+    ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<AppSettings>().browser.search_engine,
+        "duckduckgo"
+    );
+
+    let self_written = r#"(browser: (search_engine: "bing"))"#;
+    std::fs::write(&config, self_written).unwrap();
+    app.world_mut()
+        .get_mut::<LastSelfWriteHash>(runtime)
+        .unwrap()
+        .0 = Some(LastSelfWriteHash::compute(self_written.as_bytes()));
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![config],
+        FileWatchEventKind::Modified,
+    ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<AppSettings>().browser.search_engine,
+        "duckduckgo"
+    );
+}
