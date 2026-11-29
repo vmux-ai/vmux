@@ -8,18 +8,7 @@ use vmux_app::session::{
     SessionDomainPlugin, SessionId, Stage, StageChangeRequest, StageId,
 };
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct SessionRow {
     id: String,
     name: String,
@@ -168,14 +157,7 @@ fn publish_sessions(
         })
         .collect();
     rows.sort_by(|left, right| left.name.cmp(&right.name));
-    for page in &pages {
-        writer.push(
-            page,
-            SessionsUiState {
-                sessions: rows.clone(),
-            },
-        );
-    }
+    writer.sync_all(pages, &SessionsUiState { sessions: rows });
 }
 
 #[component]
@@ -273,17 +255,15 @@ fn SessionsPageView() -> Element {
     }
 }
 
-static SESSIONS_PAGE: Page = Page {
-    permissions: &[
+static SESSIONS_PAGE: Page = Page::pane("app://feature-session/", SessionsPageView)
+    .titled("Sessions")
+    .with_permissions(&[
         SessionsUiState::PERMISSION,
         CreateSessionEvent::PERMISSION,
         AdvanceStageEvent::PERMISSION,
         EnqueuePromptEvent::PERMISSION,
         PopPromptEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-session/", SessionsPageView).titled("Sessions")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:10px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.card{border:1px solid #1f2937;border-radius:10px;padding:12px;margin:10px 0;background:#181b22}.header{display:flex;justify-content:space-between;margin-bottom:8px}.badge{padding:2px 8px;border-radius:999px;background:#1e293b;color:#93c5fd;font-size:12px}.actions{display:flex;gap:8px}button{padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}";
 

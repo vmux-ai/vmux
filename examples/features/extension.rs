@@ -10,18 +10,7 @@ use vmux_app::prelude::*;
 const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SECOND_ID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Default, Eq)]
 struct ExtensionRow {
     id: String,
     name: String,
@@ -170,14 +159,7 @@ fn publish_catalog(
             pinned: entry.pinned_for("personal"),
         })
         .collect();
-    for page in &pages {
-        writer.push(
-            page,
-            ExtensionsUiState {
-                extensions: rows.clone(),
-            },
-        );
-    }
+    writer.sync_all(pages, &ExtensionsUiState { extensions: rows });
 }
 
 #[component]
@@ -227,15 +209,13 @@ fn ExtensionsPageView() -> Element {
     }
 }
 
-static EXTENSIONS_PAGE: Page = Page {
-    permissions: &[
+static EXTENSIONS_PAGE: Page = Page::pane("app://feature-extension/", ExtensionsPageView)
+    .titled("Extensions")
+    .with_permissions(&[
         ExtensionsUiState::PERMISSION,
         ToggleExtensionEvent::PERMISSION,
         PinExtensionEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-extension/", ExtensionsPageView).titled("Extensions")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #1f2937}.actions{display:flex;gap:8px}button{padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}";
 

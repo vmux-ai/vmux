@@ -130,38 +130,13 @@ fn on_adjust_radius(
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_settings(
     settings: Res<AppSettings>,
     status: Res<SettingsDemoStatus>,
     search: Query<&SearchEngineSetting>,
-    changed_search: Query<(), Changed<SearchEngineSetting>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<SettingsDemoUiState>,
 ) {
-    if !settings.is_changed()
-        && !status.is_changed()
-        && changed_search.is_empty()
-        && updated_pages.is_empty()
-    {
-        return;
-    }
     let color_scheme = match settings.appearance.mode {
         ColorScheme::Device => "device",
         ColorScheme::Light => "light",
@@ -177,19 +152,17 @@ fn publish_settings(
         .sparse_with_defaults(&AppSettings::default())
         .unwrap_or_else(|error| format!("Serialize error: {error}"));
 
-    for page in &pages {
-        writer.push(
-            page,
-            SettingsDemoUiState {
-                config_path: status.config_path.clone(),
-                color_scheme: color_scheme.clone(),
-                search_engine: search_engine.clone(),
-                layout_radius: layout_radius.clone(),
-                ron_preview: ron_preview.clone(),
-                status: status.status.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &SettingsDemoUiState {
+            config_path: status.config_path.clone(),
+            color_scheme,
+            search_engine,
+            layout_radius,
+            ron_preview,
+            status: status.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -251,16 +224,14 @@ fn SettingsPageView() -> Element {
     }
 }
 
-static SETTINGS_PAGE: Page = Page {
-    permissions: &[
+static SETTINGS_PAGE: Page = Page::pane("app://feature-setting/", SettingsPageView)
+    .titled("Settings")
+    .with_permissions(&[
         SettingsDemoUiState::PERMISSION,
         SetColorSchemeEvent::PERMISSION,
         SetSearchEngineEvent::PERMISSION,
         AdjustRadiusEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-setting/", SettingsPageView).titled("Settings")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;align-items:center;margin:12px 0}.label{min-width:220px}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.ron{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;white-space:pre-wrap}.meta{color:#94a3b8;font-size:13px}";
 

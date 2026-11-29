@@ -1,22 +1,9 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use serde::{Deserialize, Serialize};
 use vmux_app::gallery::Story;
 use vmux_app::prelude::*;
 
-#[derive(
-    Archive,
-    RkyvSerialize,
-    RkyvDeserialize,
-    Serialize,
-    Deserialize,
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-)]
+#[contract(Default, Eq)]
 struct StoryRowView {
     index: usize,
     name: String,
@@ -75,31 +62,11 @@ fn on_select(trigger: On<UiIpcInput<SelectStoryEvent>>, mut state: ResMut<Galler
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_gallery(
     state: Res<GalleryDemoState>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<GalleryDemoUiState>,
 ) {
-    if !state.is_changed() && updated_pages.is_empty() {
-        return;
-    }
     let needle = state.filter.trim().to_ascii_lowercase();
     let stories: Vec<StoryRowView> = Story::ALL
         .iter()
@@ -118,19 +85,17 @@ fn publish_gallery(
         .collect();
     let current = Story::ALL[state.selected.min(Story::ALL.len().saturating_sub(1))];
 
-    for page in &pages {
-        writer.push(
-            page,
-            GalleryDemoUiState {
-                filter: state.filter.clone(),
-                total_stories: Story::ALL.len(),
-                stories: stories.clone(),
-                selected_name: current.name().to_string(),
-                selected_category: current.category().to_string(),
-                metadata_ron: current.metadata_source().to_string(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &GalleryDemoUiState {
+            filter: state.filter.clone(),
+            total_stories: Story::ALL.len(),
+            stories,
+            selected_name: current.name().to_string(),
+            selected_category: current.category().to_string(),
+            metadata_ron: current.metadata_source().to_string(),
+        },
+    );
 }
 
 #[component]
@@ -173,15 +138,13 @@ fn GalleryPageView() -> Element {
     }
 }
 
-static GALLERY_PAGE: Page = Page {
-    permissions: &[
+static GALLERY_PAGE: Page = Page::pane("app://feature-gallery/", GalleryPageView)
+    .titled("Gallery")
+    .with_permissions(&[
         GalleryDemoUiState::PERMISSION,
         FilterStoriesEvent::PERMISSION,
         SelectStoryEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-gallery/", GalleryPageView).titled("Gallery")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.grid{display:grid;grid-template-columns:240px 1fr;gap:16px}ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}.story{width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid #1f2937;background:#181b22;color:#f3f4f6;cursor:pointer}.story.active{border-color:#3b82f6;background:#1e3a8a}.ron{margin:0;background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;white-space:pre-wrap;max-height:420px;overflow:auto}.meta{color:#94a3b8;font-size:13px}";
 

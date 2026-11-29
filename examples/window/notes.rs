@@ -131,28 +131,14 @@ fn default_notes_path() -> PathBuf {
     std::env::temp_dir().join("vmux-examples-notes.txt")
 }
 
-type ChangedNotes<'w, 's> = Query<'w, 's, (), (With<Note>, Or<(Added<Note>, Changed<Name>)>)>;
-
 fn publish_notes(
     notes: Query<&Name, With<Note>>,
-    changed: ChangedNotes,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    new_pages: Query<(), (With<HostedPage>, Added<UiIpcReady>)>,
     mut writer: UiStateWriter<NotesUiState>,
 ) {
-    if changed.is_empty() && new_pages.is_empty() {
-        return;
-    }
     let mut titles: Vec<String> = notes.iter().map(|name| name.as_str().to_string()).collect();
     titles.sort();
-    for page in &pages {
-        writer.push(
-            page,
-            NotesUiState {
-                titles: titles.clone(),
-            },
-        );
-    }
+    writer.sync_all(pages, &NotesUiState { titles });
 }
 
 #[component]
@@ -189,14 +175,9 @@ fn NotesPageView() -> Element {
     }
 }
 
-static NOTES_PAGE: Page = Page {
-    permissions: &[
-        NotesUiState::PERMISSION,
-        AddNoteRequest::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://notes/", NotesPageView).titled("Notes")
-};
+static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
+    .titled("Notes")
+    .with_permissions(&[NotesUiState::PERMISSION, AddNoteRequest::PERMISSION]);
 
 fn main() {
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();

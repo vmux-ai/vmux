@@ -2,19 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::prelude::*;
 
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[contract(Copy, Default, Eq)]
 enum MobileTab {
     #[default]
     Home,
@@ -71,21 +59,12 @@ fn spawn_mobile_screen(mut writer: UiStateWriter<MobileShellUiState>, mut comman
                 connected_host: String::from("workstation.local"),
                 session_count: 3,
             },
-            vmux_app::ecs::PageMetadata {
-                title: String::from("Mobile Shell"),
-                url: String::from("mobile://shell/"),
-                icon: vmux_app::api::PageIcon::None,
-                bg_color: None,
-            },
-            UiEventPermissions {
-                url: "mobile://shell/",
-                owns_subtree: true,
-                permissions: &[MobileShellUiState::PERMISSION, SelectMobileTab::PERMISSION],
-            },
-            UiIpcReady,
-            UiIpcGeneration(1),
-            UiIpcNavigationRevision(1),
-            UiIpcEpoch(1),
+            UiSurface::new(
+                "mobile://shell/",
+                "Mobile Shell",
+                &[MobileShellUiState::PERMISSION, SelectMobileTab::PERMISSION],
+            )
+            .owning_subtree(),
         ))
         .id();
     writer.push(

@@ -1,25 +1,12 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use serde::{Deserialize, Serialize};
 use vmux_app::command::{
     CommandDefinition, CommandDispatch, CommandInvocation, CommandRuntimePlugin, KeyCombo,
     KeyContext, Keymap, WriteCommandRequests,
 };
 use vmux_app::prelude::*;
 
-#[derive(
-    Archive,
-    RkyvSerialize,
-    RkyvDeserialize,
-    Serialize,
-    Deserialize,
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-)]
+#[contract(Default, Eq)]
 struct CommandItemView {
     id: String,
     label: String,
@@ -210,33 +197,12 @@ fn on_command_dispatch(
     state.dispatch_log.truncate(12);
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_commands(
     state: Res<CommandDemoState>,
     definitions: Query<&CommandDefinition>,
-    changed_definitions: Query<(), Changed<CommandDefinition>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<CommandDemoUiState>,
 ) {
-    if !state.is_changed() && changed_definitions.is_empty() && updated_pages.is_empty() {
-        return;
-    }
     let needle = state.filter.trim().to_lowercase();
     let mut commands: Vec<CommandItemView> = definitions
         .iter()
@@ -255,18 +221,16 @@ fn publish_commands(
         .collect();
     commands.sort_by(|a, b| a.id.cmp(&b.id));
 
-    for page in &pages {
-        writer.push(
-            page,
-            CommandDemoUiState {
-                editor_context: state.editor_context,
-                filter: state.filter.clone(),
-                commands: commands.clone(),
-                last_resolution: state.last_resolution.clone(),
-                dispatch_log: state.dispatch_log.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &CommandDemoUiState {
+            editor_context: state.editor_context,
+            filter: state.filter.clone(),
+            commands,
+            last_resolution: state.last_resolution.clone(),
+            dispatch_log: state.dispatch_log.clone(),
+        },
+    );
 }
 
 #[component]
@@ -338,17 +302,15 @@ fn CommandPageView() -> Element {
     }
 }
 
-static COMMAND_PAGE: Page = Page {
-    permissions: &[
+static COMMAND_PAGE: Page = Page::pane("app://feature-command/", CommandPageView)
+    .titled("Commands")
+    .with_permissions(&[
         CommandDemoUiState::PERMISSION,
         InvokeCommandEvent::PERMISSION,
         ResolveShortcutEvent::PERMISSION,
         ToggleEditorContextEvent::PERMISSION,
         FilterCommandsEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-command/", CommandPageView).titled("Commands")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:10px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}li{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}.meta{color:#94a3b8;font-size:13px}";
 

@@ -436,6 +436,47 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
         }
     }
 
+    pub fn sync(&mut self, webview: Entity, state: S) -> bool
+    where
+        S: UiStateContract<Update = S> + PartialEq,
+    {
+        let key = self
+            .metadata
+            .get(webview)
+            .ok()
+            .and_then(UiStateCache::<S>::key);
+        if let Ok(existing) = self.updates.get(webview)
+            && existing.key == key
+        {
+            let already_queued = existing
+                .updates
+                .last()
+                .is_some_and(|current| *current == state);
+            let already_retained = existing.updates.is_empty()
+                && (existing.synced || existing.delivery_attempts < 3)
+                && existing
+                    .retained
+                    .as_ref()
+                    .is_some_and(|current| *current == state);
+            if already_queued || already_retained {
+                return false;
+            }
+        }
+        self.push(webview, state);
+        true
+    }
+
+    pub fn sync_all(&mut self, webviews: impl IntoIterator<Item = Entity>, state: &S) -> bool
+    where
+        S: UiStateContract<Update = S> + PartialEq,
+    {
+        let mut pushed = false;
+        for webview in webviews {
+            pushed |= self.sync(webview, state.clone());
+        }
+        pushed
+    }
+
     pub fn restore(
         &mut self,
         webview: Entity,
@@ -883,6 +924,106 @@ mod ui_ipc_tests {
             vec![UiStateFrame::Snapshot(CounterUiState { count: 9 })]
         );
         assert_eq!(app.world().resource::<Bumped>().0, vec![3]);
+    }
+
+    #[derive(Resource)]
+    struct DesiredCount(i32);
+
+    fn sync_counter(
+        desired: bevy_ecs::prelude::Res<DesiredCount>,
+        pages: Query<Entity, With<UiIpcReady>>,
+        mut writer: UiStateWriter<CounterUiState>,
+    ) {
+        writer.sync_all(pages, &CounterUiState { count: desired.0 });
+    }
+
+    #[test]
+    fn sync_skips_unchanged_snapshots_and_pushes_on_change() {
+        let mut app = App::new();
+        app.add_plugins(UiPlugin::<CounterUiState>::default())
+            .init_resource::<Recorded>()
+            .add_observer(record_emit);
+        app.world_mut().spawn(crate::ui::UiSurface::new(
+            "app://sync",
+            "Sync",
+            &[CounterUiState::PERMISSION],
+        ));
+
+        app.insert_resource(DesiredCount(1))
+            .add_systems(bevy_app::Update, sync_counter);
+        app.update();
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Recorded>().frames.len(), 1);
+        assert_eq!(
+            app.world().resource::<Recorded>().frames[0],
+            UiStateFrame::Snapshot(CounterUiState { count: 1 })
+        );
+
+        app.world_mut().resource_mut::<DesiredCount>().0 = 2;
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Recorded>().frames.len(), 2);
+        assert_eq!(
+            app.world().resource::<Recorded>().frames[1],
+            UiStateFrame::Updates(vec![CounterUiState { count: 2 }])
+        );
+    }
+
+    #[derive(Resource, Default)]
+    struct ToggleDelivery {
+        accept: bool,
+        attempts: usize,
+        delivered: Vec<UiStateFrame<CounterUiState, CounterUiState>>,
+    }
+
+    fn record_toggle_emit(trigger: On<UiEmitEvent>, mut state: ResMut<ToggleDelivery>) {
+        if trigger.event().id != CounterUiState::id() {
+            return;
+        }
+        state.attempts += 1;
+        if state.accept {
+            trigger.event().receipt.mark_delivered();
+            let frame = rkyv::from_bytes::<
+                UiStateFrame<CounterUiState, CounterUiState>,
+                rkyv::rancor::Error,
+            >(&trigger.event().payload)
+            .unwrap();
+            state.delivered.push(frame);
+        }
+    }
+
+    #[test]
+    fn sync_rearms_delivery_after_retry_exhaustion() {
+        let mut app = App::new();
+        app.add_plugins(UiPlugin::<CounterUiState>::default())
+            .init_resource::<ToggleDelivery>()
+            .insert_resource(DesiredCount(5))
+            .add_observer(record_toggle_emit)
+            .add_systems(bevy_app::Update, sync_counter);
+        app.world_mut().spawn(crate::ui::UiSurface::new(
+            "app://retry",
+            "Retry",
+            &[CounterUiState::PERMISSION],
+        ));
+
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<ToggleDelivery>().attempts, 3);
+        assert!(
+            app.world()
+                .resource::<ToggleDelivery>()
+                .delivered
+                .is_empty()
+        );
+
+        app.world_mut().resource_mut::<ToggleDelivery>().accept = true;
+        app.update();
+        assert_eq!(
+            app.world().resource::<ToggleDelivery>().delivered,
+            vec![UiStateFrame::Snapshot(CounterUiState { count: 5 })]
+        );
     }
 }
 

@@ -156,10 +156,12 @@ fn render_html(counter: &WebCounter) -> HttpResponse {
     let body = dioxus_ssr::render_element(rsx! {
         WebAppPage { count: counter.count, requests: counter.requests }
     });
-    HttpResponse::ok(format!(
-        "<!doctype html><html><head><title>Vmux Web Client</title></head><body>{body}</body></html>"
-    ))
-    .with_header("content-type", "text/html; charset=utf-8")
+    HttpResponse::html(
+        StatusCode::OK,
+        format!(
+            "<!doctype html><html><head><title>Vmux Web Client</title></head><body>{body}</body></html>"
+        ),
+    )
 }
 
 async fn send_raw_http(addr: SocketAddr, request: &str) -> String {

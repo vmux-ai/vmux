@@ -68,14 +68,9 @@ fn CounterPageView() -> Element {
     }
 }
 
-static COUNTER_PAGE: Page = Page {
-    permissions: &[
-        CounterUiState::PERMISSION,
-        CounterDelta::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://counter/", CounterPageView).titled("Counter")
-};
+static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
+    .titled("Counter")
+    .with_permissions(&[CounterUiState::PERMISSION, CounterDelta::PERMISSION]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif}.root{text-align:center}.controls{display:flex;gap:16px;align-items:center;justify-content:center;margin-top:16px}button{padding:8px 18px;font-size:18px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;cursor:pointer}.value{font-size:28px;min-width:48px;font-variant-numeric:tabular-nums}";
 

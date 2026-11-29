@@ -126,31 +126,10 @@ fn resolve_scope_requests(
     }
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
-#[derive(Resource, Default)]
-struct LastAcpProjection(Option<AcpDemoUiState>);
-
 fn publish_acp(
     state: Res<AcpDemoState>,
     grants: Grants,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
-    mut last: ResMut<LastAcpProjection>,
     mut writer: UiStateWriter<AcpDemoUiState>,
 ) {
     let (grant_count, checked_allowed) = match state.session {
@@ -160,21 +139,17 @@ fn publish_acp(
         ),
         None => (0, false),
     };
-    let next = AcpDemoUiState {
-        agent: String::from("claude"),
-        workspace: state.workspace.display().to_string(),
-        grant_count,
-        checked_tool: state.checked_tool.clone(),
-        checked_allowed,
-        status: state.status.clone(),
-    };
-    if last.0.as_ref() == Some(&next) && updated_pages.is_empty() {
-        return;
-    }
-    last.0 = Some(next.clone());
-    for page in &pages {
-        writer.push(page, next.clone());
-    }
+    writer.sync_all(
+        pages,
+        &AcpDemoUiState {
+            agent: String::from("claude"),
+            workspace: state.workspace.display().to_string(),
+            grant_count,
+            checked_tool: state.checked_tool.clone(),
+            checked_allowed,
+            status: state.status.clone(),
+        },
+    );
 }
 
 #[component]
@@ -214,15 +189,13 @@ fn AcpPageView() -> Element {
     }
 }
 
-static ACP_PAGE: Page = Page {
-    permissions: &[
+static ACP_PAGE: Page = Page::pane("app://feature-acp/", AcpPageView)
+    .titled("ACP Approvals")
+    .with_permissions(&[
         AcpDemoUiState::PERMISSION,
         GrantToolEvent::PERMISSION,
         CheckToolEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-acp/", AcpPageView).titled("ACP Approvals")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.card{background:#181b22;border:1px solid #1f2937;border-radius:10px;padding:16px;margin:12px 0}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.meta{color:#94a3b8;font-size:13px}";
 
@@ -236,7 +209,6 @@ fn main() {
     }
 
     App::new()
-        .init_resource::<LastAcpProjection>()
         .add_plugins((
             DefaultPlugins.set(WindowHostPlugin::new(config)),
             AcpDemoPlugin,

@@ -134,14 +134,9 @@ fn WebHostPageView() -> Element {
     }
 }
 
-static WEB_HOST_PAGE: Page = Page {
-    permissions: &[
-        WebHostUiState::PERMISSION,
-        PingRequest::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://web-host/", WebHostPageView).titled("Hosted Web App")
-};
+static WEB_HOST_PAGE: Page = Page::pane("app://web-host/", WebHostPageView)
+    .titled("Hosted Web App")
+    .with_permissions(&[WebHostUiState::PERMISSION, PingRequest::PERMISSION]);
 
 fn main() {
     let mut config = WindowHostConfig::new("Vmux Web Host")

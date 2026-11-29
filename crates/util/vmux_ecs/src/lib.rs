@@ -98,7 +98,7 @@ pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 pub use ui::{
     UiEmitEvent, UiEmitReceipt, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
     UiIpcInput, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated,
-    UiPageReady, UiReceiveRaw,
+    UiPageReady, UiReceiveRaw, UiSurface,
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{

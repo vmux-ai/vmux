@@ -64,44 +64,22 @@ fn handle_check_path(trigger: On<UiIpcInput<CheckPathEvent>>, mut state: ResMut<
     state.managed_check = format!("{relative} -> managed={managed}");
 }
 
-type ReadyOrUpdatedPages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<HostedPage>,
-        With<UiIpcReady>,
-        Or<(
-            Added<UiIpcReady>,
-            Changed<UiIpcGeneration>,
-            Changed<UiIpcNavigationRevision>,
-            Changed<UiIpcEpoch>,
-        )>,
-    ),
->;
-
 fn publish_vault(
     state: Res<VaultDemoState>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    updated_pages: ReadyOrUpdatedPages,
     mut writer: UiStateWriter<VaultDemoUiState>,
 ) {
-    if !state.is_changed() && updated_pages.is_empty() {
-        return;
-    }
-    for page in &pages {
-        writer.push(
-            page,
-            VaultDemoUiState {
-                root: state.storage.root().display().to_string(),
-                initialized: state.status.initialized,
-                encrypted: state.status.encrypted,
-                unlocked: state.status.unlocked,
-                managed_check: state.managed_check.clone(),
-                recovery_preview: state.recovery_preview.clone(),
-            },
-        );
-    }
+    writer.sync_all(
+        pages,
+        &VaultDemoUiState {
+            root: state.storage.root().display().to_string(),
+            initialized: state.status.initialized,
+            encrypted: state.status.encrypted,
+            unlocked: state.status.unlocked,
+            managed_check: state.managed_check.clone(),
+            recovery_preview: state.recovery_preview.clone(),
+        },
+    );
 }
 
 #[component]
@@ -141,15 +119,13 @@ fn VaultPageView() -> Element {
     }
 }
 
-static VAULT_PAGE: Page = Page {
-    permissions: &[
+static VAULT_PAGE: Page = Page::pane("app://feature-vault/", VaultPageView)
+    .titled("Vault")
+    .with_permissions(&[
         VaultDemoUiState::PERMISSION,
         GenerateRecoveryEvent::PERMISSION,
         CheckPathEvent::PERMISSION,
-        vmux_app::api::PageReady::PERMISSION,
-    ],
-    ..Page::pane("app://feature-vault/", VaultPageView).titled("Vault")
-};
+    ]);
 
 const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.key{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;word-break:break-all}.meta{color:#94a3b8}";
 
