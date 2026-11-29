@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin};
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 use bevy_ecs::prelude::NonSendMut;
 use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Res, With};
 use vmux_api::UiEventPermissions;
@@ -43,7 +43,7 @@ fn deliver(
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+    #[cfg(native_host)] renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -62,13 +62,13 @@ fn deliver(
         return;
     }
     let delivered = {
-        #[cfg(all(feature = "native", target_os = "macos"))]
+        #[cfg(native_host)]
         if mode.0 {
             renderer.deliver(entity, event.id, &event.payload)
         } else {
             true
         }
-        #[cfg(not(all(feature = "native", target_os = "macos")))]
+        #[cfg(not(native_host))]
         {
             let _ = &mode;
             true
@@ -84,7 +84,7 @@ fn evaluate_script(
     trigger: On<PageScriptRequest>,
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+    #[cfg(native_host)] renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -93,13 +93,13 @@ fn evaluate_script(
         return;
     };
     let evaluated = {
-        #[cfg(all(feature = "native", target_os = "macos"))]
+        #[cfg(native_host)]
         if mode.0 {
             renderer.evaluate_script(request.page, &request.script)
         } else {
             true
         }
-        #[cfg(not(all(feature = "native", target_os = "macos")))]
+        #[cfg(not(native_host))]
         {
             let _ = &mode;
             true
@@ -114,7 +114,7 @@ fn focus(
     trigger: On<PageFocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+    #[cfg(native_host)] renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -122,7 +122,7 @@ fn focus(
     if !pages.contains(entity) {
         return;
     }
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(native_host)]
     if mode.0 {
         renderer.focus(entity);
     }
@@ -133,7 +133,7 @@ fn block(
     trigger: On<Add, UiIpcBlocked>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+    #[cfg(native_host)] mut renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -141,7 +141,7 @@ fn block(
     let Ok(mut epoch) = epochs.get_mut(entity) else {
         return;
     };
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(native_host)]
     if mode.0 {
         if let Some(next) = renderer.set_interactive(entity, false) {
             epoch.0 = next;
@@ -156,7 +156,7 @@ fn restore(
     trigger: On<Remove, UiIpcBlocked>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+    #[cfg(native_host)] mut renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -164,7 +164,7 @@ fn restore(
     let Ok(mut epoch) = epochs.get_mut(entity) else {
         return;
     };
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(native_host)]
     if mode.0 {
         if let Some(next) = renderer.set_interactive(entity, true) {
             epoch.0 = next;

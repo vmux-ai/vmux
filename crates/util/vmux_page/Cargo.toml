@@ -17,7 +17,13 @@ host = [
     "dep:vmux_ecs",
     "dep:vmux_flex",
 ]
-native = ["host", "dep:bevy_winit", "dep:vmux_runner"]
+native = [
+    "host",
+    "dep:bevy_winit",
+    "dep:vmux_runner",
+    "dep:wry",
+    "dep:gtk",
+]
 hot-reload = ["host", "dep:vmux_watch"]
 
 [dependencies]
@@ -35,8 +41,10 @@ dioxus-interpreter-js = { version = "=0.7.9", features = [
 ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 tracing = "0.1"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"], optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
@@ -54,9 +62,14 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
     "objc2-core-foundation",
     "objc2-core-graphics",
 ] }
-tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
-vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
 wry = { version = "0.53", features = ["transparent"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+wry = { version = "0.53", features = ["transparent", "x11"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", default-features = false, features = ["std"] }

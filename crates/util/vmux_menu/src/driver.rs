@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use muda::ContextMenu as MudaContextMenu;
 use muda::accelerator::Accelerator;
 use muda::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu as MudaSubmenu};
@@ -11,8 +11,8 @@ use muda::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu
 use objc2_foundation::MainThreadMarker;
 
 use crate::{
-    About, ContextMenu, Entry, EventSender, MenuBar, MenuPlugin, Predefined, Separator, Submenu,
-    Transient,
+    About, ContextMenu, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuWindow, Predefined,
+    Separator, Submenu, Transient,
 };
 
 pub struct NativeMenuPlugin;
@@ -34,7 +34,7 @@ struct NativeMenu {
     menu_bar: Option<Menu>,
     submenus: HashMap<Entity, MudaSubmenu>,
     items: HashMap<Entity, MenuItem>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     context_menu: Option<Menu>,
     handler_installed: bool,
 }
@@ -45,7 +45,11 @@ impl NativeMenu {
         {
             MainThreadMarker::new().is_some()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            gtk::is_initialized()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             true
         }
@@ -174,7 +178,13 @@ impl MenuTree<'_, '_> {
         }
     }
 
-    fn rebuild_bar(&mut self, native: &mut NativeMenu, bar_entity: Entity, children: &[Entity]) {
+    fn rebuild_bar(
+        &mut self,
+        native: &mut NativeMenu,
+        bar_entity: Entity,
+        window: Option<NativeMenuWindow>,
+        children: &[Entity],
+    ) {
         native.clear_bar();
         let menu = Menu::new();
         for &child in children {
@@ -203,7 +213,18 @@ impl MenuTree<'_, '_> {
             }
         }
         #[cfg(target_os = "macos")]
-        menu.init_for_nsapp();
+        {
+            let _ = window;
+            menu.init_for_nsapp();
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(NativeMenuWindow(hwnd)) = window
+            && hwnd != 0
+        {
+            let _ = unsafe { menu.init_for_hwnd(hwnd) };
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let _ = window;
         native.root_entity = Some(bar_entity);
         native.menu_bar = Some(menu);
     }
@@ -303,6 +324,17 @@ impl MenuTree<'_, '_> {
 type ChangedTreeChildren<'w, 's> =
     Query<'w, 's, (), (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>;
 
+type MenuBarQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static Children>,
+        Option<&'static NativeMenuWindow>,
+        Ref<'static, MenuBar>,
+    ),
+>;
+
 fn install_handler(mut native: NonSendMut<NativeMenu>, sender: Res<EventSender>) {
     native.ensure_handler(&sender);
 }
@@ -310,12 +342,12 @@ fn install_handler(mut native: NonSendMut<NativeMenu>, sender: Res<EventSender>)
 fn sync_bar(
     mut native: NonSendMut<NativeMenu>,
     sender: Res<EventSender>,
-    bars: Query<(Entity, Option<&Children>, Ref<MenuBar>)>,
+    bars: MenuBarQuery,
     changed_children: ChangedTreeChildren,
     mut tree: MenuTree,
 ) {
     native.ensure_handler(&sender);
-    let Some((bar_entity, children, bar)) = bars.iter().next() else {
+    let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
         if native.root_entity.is_some() {
             native.clear_bar();
         }
@@ -328,7 +360,7 @@ fn sync_bar(
             .map(|list| list.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         if NativeMenu::available() {
-            tree.rebuild_bar(&mut native, bar_entity, &root_children);
+            tree.rebuild_bar(&mut native, bar_entity, window.copied(), &root_children);
         } else {
             native.root_entity = Some(bar_entity);
             tree.mark_headless_tree(&root_children);
@@ -382,7 +414,18 @@ fn present_context(
                 }
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            native.context_menu = Some(menu);
+            if !context.view().is_null()
+                && let Some(menu) = native.context_menu.as_ref()
+            {
+                unsafe {
+                    menu.show_context_menu_for_hwnd(context.view() as isize, None);
+                }
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = (context, menu);
     }
 }

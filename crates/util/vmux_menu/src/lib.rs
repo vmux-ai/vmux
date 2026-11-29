@@ -98,6 +98,9 @@ struct EventInbox(Receiver<String>);
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuBar;
 
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeMenuWindow(pub isize);
+
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Submenu {
     title: String,

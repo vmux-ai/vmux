@@ -1,12 +1,12 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 use bevy_ecs::prelude::NonSendMut;
 use bevy_ecs::prelude::{
     Changed, ChildOf, Commands, Entity, Has, IntoScheduleConfigs, MessageWriter, Query, Res,
     ResMut, With, Without,
 };
 use vmux_api::UiEventPermissions;
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 use vmux_ecs::UiPageReady;
 use vmux_ecs::{
     FilePath, PageMetadata, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
@@ -49,7 +49,7 @@ impl Plugin for PageHostPlugin {
             app.add_plugins(WindowViewportPlugin);
         }
         let native_enabled =
-            self.mode == PageHostMode::Auto && cfg!(all(feature = "native", target_os = "macos"));
+            self.mode == PageHostMode::Auto && cfg!(native_host);
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
             .add_plugins(PageHostInteractionPlugin)
@@ -74,7 +74,7 @@ impl Plugin for PageHostPlugin {
                     .chain()
                     .in_set(PageHostSet::Present),
             );
-        #[cfg(all(feature = "native", target_os = "macos"))]
+        #[cfg(native_host)]
         app.init_non_send::<crate::driver::NativeRenderer>();
     }
 }
@@ -142,10 +142,10 @@ fn mount(
     mut pages: UnmountedPages,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] proxy: Option<
+    #[cfg(native_host)] proxy: Option<
         Res<bevy_winit::EventLoopProxyWrapper>,
     >,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+    #[cfg(native_host)] mut renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
     mut commands: Commands,
@@ -184,7 +184,7 @@ fn mount(
                 height: 600.0,
             });
         let next_generation = generation.0.wrapping_add(1).max(1);
-        #[cfg(all(feature = "native", target_os = "macos"))]
+        #[cfg(native_host)]
         if native {
             if renderer.contains(entity) {
                 continue;
@@ -233,7 +233,7 @@ fn mount(
     }
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 fn unmount_retired(
     live: Query<(Option<&ChildOf>, Has<PageRoot>), With<HostedPage>>,
     windows: TargetWindows,
@@ -264,7 +264,7 @@ fn unmount_retired(
     }
 }
 
-#[cfg(not(all(feature = "native", target_os = "macos")))]
+#[cfg(not(native_host))]
 fn unmount_retired(_mode: Res<BackendMode>) {}
 
 type BoundsQuery<'w, 's> = Query<
@@ -284,7 +284,7 @@ fn sync_bounds(
     mut pages: BoundsQuery,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+    #[cfg(native_host)] mut renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
@@ -302,7 +302,7 @@ fn sync_bounds(
         };
         if *bounds != next {
             *bounds = next;
-            #[cfg(all(feature = "native", target_os = "macos"))]
+            #[cfg(native_host)]
             if mode.0 {
                 renderer.set_bounds(entity, next);
             }
@@ -321,12 +321,12 @@ type ChangedAppearanceQuery<'w, 's> = Query<
 fn sync_appearance(
     pages: ChangedAppearanceQuery,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] mut renderer: NonSendMut<
+    #[cfg(native_host)] mut renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
     for (entity, appearance) in &pages {
-        #[cfg(all(feature = "native", target_os = "macos"))]
+        #[cfg(native_host)]
         if mode.0 {
             renderer.set_appearance(entity, *appearance);
         }
@@ -337,11 +337,11 @@ fn sync_appearance(
 fn render(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(all(feature = "native", target_os = "macos"))] renderer: NonSendMut<
+    #[cfg(native_host)] renderer: NonSendMut<
         crate::driver::NativeRenderer,
     >,
 ) {
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(native_host)]
     if mode.0 {
         renderer.render_all();
     }
@@ -351,7 +351,7 @@ fn render(
     }
 }
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 fn drain_events(
     mode: Res<BackendMode>,
     renderer: NonSendMut<crate::driver::NativeRenderer>,
@@ -397,7 +397,7 @@ fn drain_events(
     }
 }
 
-#[cfg(not(all(feature = "native", target_os = "macos")))]
+#[cfg(not(native_host))]
 fn drain_events(
     _mode: Res<BackendMode>,
     _raw_events: MessageWriter<UiReceiveRaw>,

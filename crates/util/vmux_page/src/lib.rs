@@ -13,13 +13,13 @@ pub use page_dom::{PageComponent, PageDom};
 pub use registration::{PageClaimDirty, PagePlacement, PagePlugin, PageRegistration};
 pub use shell::InterpreterShell;
 pub use vmux_macro::page;
-#[cfg(ui)]
+#[cfg(native_webview)]
 pub use webview::{
     Appearance, AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox,
     SiblingOrder, Wake, WebView,
 };
 
-#[cfg(all(feature = "native", target_os = "macos"))]
+#[cfg(native_host)]
 mod driver;
 mod event_request;
 mod history_swipe;
@@ -34,5 +34,5 @@ mod page_dom_converter;
 mod registration;
 mod shell;
 
-#[cfg(ui)]
+#[cfg(native_webview)]
 mod webview;
