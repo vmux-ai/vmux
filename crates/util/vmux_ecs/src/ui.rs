@@ -16,7 +16,9 @@ use rkyv::api::high::HighSerializer;
 use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{BinEvent, HostEvent, PageReady, UiEvent, UiEventPermissions};
+use vmux_api::{
+    BinEvent, HostEvent, PageReady, UiEvent, UiEventPermissions, UiEventRegistrar, UiEventSet,
+};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UiIpcSet {
@@ -51,24 +53,39 @@ impl<E> Default for UiIpcEventPlugin<E> {
     }
 }
 
-impl<E> Plugin for UiIpcEventPlugin<E>
-where
-    E: UiEvent + rkyv::Archive + Send + Sync + 'static,
-    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
-{
+impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
-        let existing = app
+        let mut registrar = EventAppRegistrar(app);
+        E::register_all(&mut registrar);
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+struct EventAppRegistrar<'a>(&'a mut App);
+
+impl UiEventRegistrar for EventAppRegistrar<'_> {
+    fn register<E>(&mut self)
+    where
+        E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+    {
+        let existing = self
+            .0
             .world()
             .resource::<UiEventDispatchers>()
             .0
             .contains_key(E::id());
         if !existing {
-            let system = app.register_system(deliver::<E>);
-            app.world_mut()
+            let system = self.0.register_system(deliver::<E>);
+            self.0
+                .world_mut()
                 .resource_mut::<UiEventDispatchers>()
                 .0
                 .insert(E::id(), system);
@@ -550,5 +567,45 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Received>().0, vec![10]);
         assert_eq!(app.world().resource::<ReadyCount>().0, 1);
+    }
+
+    #[test]
+    fn tuple_ui_ipc_event_plugin_dispatches_all_listed_events() {
+        let mut app = App::new();
+        app.add_plugins(UiIpcEventPlugin::<(IncrementEvent, LabelEvent)>::default())
+            .init_resource::<OrderedLog>()
+            .add_observer(on_increment_log)
+            .add_observer(on_label_log);
+        let page = app
+            .world_mut()
+            .spawn((
+                UiIpcGeneration(1),
+                UiIpcNavigationRevision(1),
+                UiIpcEpoch(1),
+            ))
+            .id();
+        app.world_mut().spawn(UiEventPermissions {
+            url: "app://tuple",
+            owns_subtree: false,
+            permissions: &[IncrementEvent::PERMISSION, LabelEvent::PERMISSION],
+        });
+
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            "app://tuple",
+            (1, 1, 1),
+            &IncrementEvent { delta: 4 },
+        ));
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            "app://tuple",
+            (1, 1, 1),
+            &LabelEvent { text: "ok".into() },
+        ));
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrderedLog>().0,
+            vec!["inc:4", "label:ok"]
+        );
     }
 }

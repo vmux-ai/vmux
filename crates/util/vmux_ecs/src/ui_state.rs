@@ -11,7 +11,9 @@ use bevy_ecs::system::{Command, SystemParam};
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_api::{
+    UiEventPermissions, UiState as UiStateContract, UiStateFrame, UiStateRegistrar, UiStateSet,
+};
 
 use crate::ui::{
     UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
@@ -47,12 +49,10 @@ impl<S> Default for UiStatePlugin<S> {
     }
 }
 
-impl<S> Plugin for UiStatePlugin<S>
-where
-    S: UiStateContract,
-    UiStateFrame<S, S::Update>:
-        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
-{
+#[derive(Resource)]
+struct RegisteredUiStatePostUpdate<S>(PhantomData<fn() -> S>);
+
+impl<S: UiStateSet> Plugin for UiStatePlugin<S> {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
@@ -61,21 +61,56 @@ where
         if !app.is_plugin_added::<crate::cef_bridge::CefUiBridgePlugin>() {
             app.add_plugins(crate::cef_bridge::CefUiBridgePlugin);
         }
-        app.init_resource::<UiStateCache<S>>()
-            .init_resource::<UiStateDirty<S>>()
-            .add_observer(collect::<S>)
-            .add_observer(replay::<S>)
-            .add_observer(replay_activated::<S>)
-            .add_observer(retry_ready::<S>)
-            .add_observer(retry_unblocked::<S>)
-            .add_observer(retry_permission::<S>)
-            .add_observer(cache_removed::<S>)
-            .add_systems(Last, emit::<S>.in_set(UiStateEmitSet));
-        if self.post_update {
-            app.add_systems(
-                PostUpdate,
-                (emit::<S>, ApplyDeferred).chain().in_set(UiStateFlushSet),
-            );
+        let mut registrar = StateAppRegistrar {
+            app,
+            post_update: self.post_update,
+        };
+        S::register_all(&mut registrar);
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+struct StateAppRegistrar<'a> {
+    app: &'a mut App,
+    post_update: bool,
+}
+
+impl UiStateRegistrar for StateAppRegistrar<'_> {
+    fn register<S>(&mut self)
+    where
+        S: UiStateContract,
+        UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
+                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
+            >,
+    {
+        if !self.app.world().contains_resource::<UiStateCache<S>>() {
+            self.app
+                .init_resource::<UiStateCache<S>>()
+                .init_resource::<UiStateDirty<S>>()
+                .add_observer(collect::<S>)
+                .add_observer(replay::<S>)
+                .add_observer(replay_activated::<S>)
+                .add_observer(retry_ready::<S>)
+                .add_observer(retry_unblocked::<S>)
+                .add_observer(retry_permission::<S>)
+                .add_observer(cache_removed::<S>)
+                .add_systems(Last, emit::<S>.in_set(UiStateEmitSet));
+        }
+        if self.post_update
+            && !self
+                .app
+                .world()
+                .contains_resource::<RegisteredUiStatePostUpdate<S>>()
+        {
+            self.app
+                .insert_resource(RegisteredUiStatePostUpdate::<S>(PhantomData))
+                .add_systems(
+                    PostUpdate,
+                    (emit::<S>, ApplyDeferred).chain().in_set(UiStateFlushSet),
+                );
         }
     }
 }
