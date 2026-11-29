@@ -1,0 +1,60 @@
+use objc2::rc::Retained;
+use objc2::{runtime::Sel, sel};
+use objc2_app_kit::{NSApplication, NSMenuItem};
+use objc2_foundation::MainThreadMarker;
+use vmux_browser::{HostFocusIntent, HostFocusTarget};
+
+#[derive(Default)]
+pub(super) struct EditMenuHandles {
+    pub(super) items: Vec<Retained<NSMenuItem>>,
+}
+
+impl EditMenuHandles {
+    pub(super) fn collect() -> Vec<Retained<NSMenuItem>> {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Vec::new();
+        };
+        let Some(main_menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
+            return Vec::new();
+        };
+        let selectors: [Sel; 6] = [
+            sel!(undo:),
+            sel!(redo:),
+            sel!(cut:),
+            sel!(copy:),
+            sel!(paste:),
+            sel!(selectAll:),
+        ];
+        let mut items = Vec::new();
+        for top in 0..main_menu.numberOfItems() {
+            let Some(submenu) = main_menu.itemAtIndex(top).and_then(|item| item.submenu()) else {
+                continue;
+            };
+            let mut found = false;
+            for idx in 0..submenu.numberOfItems() {
+                let Some(item) = submenu.itemAtIndex(idx) else {
+                    continue;
+                };
+                if item
+                    .action()
+                    .is_some_and(|selector| selectors.contains(&selector))
+                {
+                    items.push(item);
+                    found = true;
+                }
+            }
+            if found {
+                submenu.setAutoenablesItems(false);
+            }
+        }
+        items
+    }
+}
+
+pub(super) fn edit_menu_items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
+    match intent.kind() {
+        HostFocusTarget::WinitHost => false,
+        HostFocusTarget::HostedPane => !binds_chords,
+        HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
+    }
+}

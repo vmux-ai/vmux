@@ -1,0 +1,243 @@
+use std::time::Instant;
+
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::message::MessageWriter;
+use bevy_ecs::query::With;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::{Commands, Query};
+use vmux_api::session::{RemoteEvent, RemoteStatus};
+use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_session::host::{Models, Reported};
+
+use super::{
+    ModelPollState, ModelsReadOp, MountInterest, MountInterestKind, PromptSendOp, ScopedActionOp,
+};
+use crate::connection::{
+    ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
+};
+use crate::io::{
+    ApproveCallReceipt, CancelChatReceipt, ReadModelsJob, ReadModelsReceipt,
+    SelectRemoteModelReceipt, SendPromptReceipt, SetRemoteEffortReceipt,
+};
+use crate::remote::ApiError;
+use crate::session::{SelectedSession, SessionGeneration};
+use crate::{DecideSet, MaterializeSet};
+
+pub(super) struct ActionsReceiptsPlugin;
+
+impl BevyPlugin for ActionsReceiptsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (adopt_prompt_send, adopt_simple, adopt_models).in_set(MaterializeSet),
+        )
+        .add_systems(PreUpdate, poll_models.in_set(DecideSet));
+    }
+}
+
+fn adopt_prompt_send(
+    ops: Query<(Entity, &PromptSendOp, &SendPromptReceipt)>,
+    roots: Query<&SessionGeneration, With<MobileRoot>>,
+    sources: Query<&SourceEpoch, With<ConnectionSource>>,
+    mut reported: MessageWriter<Reported>,
+    mut commands: Commands,
+) {
+    let current_epoch = sources.single().map(|epoch| epoch.0).ok();
+    let current_generation = roots.single().map(|generation| generation.0).ok();
+    for (entity, op, receipt) in &ops {
+        commands
+            .entity(entity)
+            .remove::<SendPromptReceipt>()
+            .remove::<PromptSendOp>()
+            .remove::<OperationRetained>();
+        let valid = current_epoch == Some(op.source_epoch)
+            && current_generation == Some(op.session_generation);
+        if valid && let Err(ApiError::Message(message)) = &receipt.0 {
+            reported.write(Reported(RemoteEvent::Status {
+                status: RemoteStatus::Errored(message.clone()),
+            }));
+        }
+        let state = if receipt.0.is_ok() {
+            OperationState::Succeeded
+        } else {
+            OperationState::Failed
+        };
+        commands.entity(entity).insert(state);
+    }
+}
+
+fn adopt_simple(
+    cancels: Query<(Entity, &CancelChatReceipt), With<ScopedActionOp>>,
+    approves: Query<(Entity, &ApproveCallReceipt), With<ScopedActionOp>>,
+    models: Query<(Entity, &SelectRemoteModelReceipt), With<ScopedActionOp>>,
+    efforts: Query<(Entity, &SetRemoteEffortReceipt), With<ScopedActionOp>>,
+    mut commands: Commands,
+) {
+    for (entity, receipt) in &cancels {
+        if let Err(error) = &receipt.0 {
+            tracing::warn!("cancelling failed: {error:?}");
+        }
+        commands
+            .entity(entity)
+            .remove::<CancelChatReceipt>()
+            .remove::<ScopedActionOp>()
+            .remove::<OperationRetained>()
+            .insert(if receipt.0.is_ok() {
+                OperationState::Succeeded
+            } else {
+                OperationState::Failed
+            });
+    }
+    for (entity, receipt) in &approves {
+        if let Err(error) = &receipt.0 {
+            tracing::warn!("approving failed: {error:?}");
+        }
+        commands
+            .entity(entity)
+            .remove::<ApproveCallReceipt>()
+            .remove::<ScopedActionOp>()
+            .remove::<OperationRetained>()
+            .insert(if receipt.0.is_ok() {
+                OperationState::Succeeded
+            } else {
+                OperationState::Failed
+            });
+    }
+    for (entity, receipt) in &models {
+        if let Err(error) = &receipt.0 {
+            tracing::warn!("selecting the model failed: {error:?}");
+        }
+        commands
+            .entity(entity)
+            .remove::<SelectRemoteModelReceipt>()
+            .remove::<ScopedActionOp>()
+            .remove::<OperationRetained>()
+            .insert(if receipt.0.is_ok() {
+                OperationState::Succeeded
+            } else {
+                OperationState::Failed
+            });
+    }
+    for (entity, receipt) in &efforts {
+        if let Err(error) = &receipt.0 {
+            tracing::warn!("setting the effort failed: {error:?}");
+        }
+        commands
+            .entity(entity)
+            .remove::<SetRemoteEffortReceipt>()
+            .remove::<ScopedActionOp>()
+            .remove::<OperationRetained>()
+            .insert(if receipt.0.is_ok() {
+                OperationState::Succeeded
+            } else {
+                OperationState::Failed
+            });
+    }
+}
+
+fn poll_models(
+    mut roots: Query<
+        (
+            &SessionGeneration,
+            Option<&SelectedSession>,
+            &mut ModelPollState,
+        ),
+        With<MobileRoot>,
+    >,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    interests: Query<&MountInterest>,
+    mut commands: Commands,
+) {
+    let has_chat_interest = interests
+        .iter()
+        .any(|interest| interest.kind == MountInterestKind::Chat);
+    if !has_chat_interest {
+        return;
+    }
+    let Ok((generation, selected, mut poll)) = roots.single_mut() else {
+        return;
+    };
+    let Some(selected) = selected else {
+        return;
+    };
+    if poll.completed || poll.in_flight || poll.attempts_remaining == 0 {
+        return;
+    }
+    if Instant::now() < poll.next_at {
+        return;
+    }
+    let Ok((source, epoch, active_handle)) = sources.single() else {
+        return;
+    };
+    let Some(handle) = active_handle.0.clone() else {
+        return;
+    };
+    poll.attempts_remaining -= 1;
+    poll.in_flight = true;
+    commands.spawn((
+        Operation::bundle("mobile.chat.models").unwrap().running(),
+        OperationRetained,
+        ModelsReadOp {
+            source,
+            source_epoch: epoch.0,
+            session_generation: generation.0,
+        },
+        ReadModelsJob {
+            handle,
+            sid: selected.session_id.clone(),
+        },
+    ));
+}
+
+fn adopt_models(
+    ops: Query<(Entity, &ModelsReadOp, &ReadModelsReceipt)>,
+    mut roots: Query<(&SessionGeneration, &mut ModelPollState), With<MobileRoot>>,
+    sources: Query<&SourceEpoch, With<ConnectionSource>>,
+    mut models_writer: MessageWriter<Models>,
+    mut unauthorized: MessageWriter<SourceUnauthorized>,
+    mut commands: Commands,
+) {
+    for (entity, op, receipt) in &ops {
+        commands
+            .entity(entity)
+            .remove::<ReadModelsReceipt>()
+            .remove::<ModelsReadOp>()
+            .remove::<OperationRetained>();
+        let Ok((generation, mut poll)) = roots.single_mut() else {
+            commands.entity(entity).insert(OperationState::Canceled);
+            continue;
+        };
+        let valid_source = sources
+            .get(op.source)
+            .is_ok_and(|epoch| epoch.0 == op.source_epoch);
+        if !valid_source || generation.0 != op.session_generation {
+            commands.entity(entity).insert(OperationState::Canceled);
+            continue;
+        }
+        poll.in_flight = false;
+        match &receipt.error {
+            None => {
+                poll.completed = true;
+                models_writer.write(Models(receipt.to_state()));
+                commands.entity(entity).insert(OperationState::Succeeded);
+            }
+            Some(ApiError::Unauthorized) => {
+                poll.completed = true;
+                unauthorized.write(SourceUnauthorized {
+                    source: op.source,
+                    epoch: op.source_epoch,
+                });
+                commands.entity(entity).insert(OperationState::Failed);
+            }
+            Some(ApiError::NotFound) => {
+                poll.completed = true;
+                commands.entity(entity).insert(OperationState::Failed);
+            }
+            Some(ApiError::Message(_)) => {
+                poll.next_at = Instant::now() + ModelPollState::RETRY_INTERVAL;
+                commands.entity(entity).insert(OperationState::Failed);
+            }
+        }
+    }
+}

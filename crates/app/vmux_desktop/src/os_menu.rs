@@ -1,36 +1,31 @@
-use std::collections::HashMap;
-
 use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 #[cfg(target_os = "macos")]
-use objc2::rc::Retained;
-#[cfg(target_os = "macos")]
-use objc2::{runtime::Sel, sel};
-#[cfg(target_os = "macos")]
-use objc2_app_kit::{NSApplication, NSMenuItem};
-#[cfg(target_os = "macos")]
-use objc2_foundation::MainThreadMarker;
+use vmux_browser::HostFocusIntent;
 use vmux_browser::OpenRequest;
-#[cfg(target_os = "macos")]
-use vmux_browser::{HostFocusIntent, HostFocusTarget};
 #[cfg(target_os = "macos")]
 use vmux_command::ReadCommandRequests;
 use vmux_command::{
-    BindCommands, CommandDefinition, CommandInvocation, DispatchCommandInvocations,
-    WriteCommandRequests,
+    CommandDefinition, CommandInvocation, DispatchCommandInvocations, WriteCommandRequests,
 };
 #[cfg(target_os = "macos")]
 use vmux_ecs::page::BindsEditingChords;
 use vmux_ecs::team::User;
 use vmux_layout::stack::CloseRequest;
 use vmux_layout::tab::TabClosed;
-use vmux_menu::{
-    About, Entry, MenuBar, MenuPlugin, MenuSet, MenuWake, NativeMenuPlugin, Predefined, Selection,
-    Separator, Submenu,
-};
+use vmux_menu::{Entry, MenuPlugin, MenuSet, MenuWake, NativeMenuPlugin, Selection};
 use vmux_runner::WinitWake;
-use vmux_setting::{AppSettings, SettingsLoadSet};
-use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
+use vmux_ui::i18n::Locale;
+
+use entries::OsMenuEntriesPlugin;
+#[cfg(target_os = "macos")]
+use macos::{EditMenuHandles, edit_menu_items_enabled};
+
+mod entries;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(test)]
+mod tests;
 
 pub struct OsMenuPlugin;
 
@@ -42,7 +37,8 @@ impl Plugin for OsMenuPlugin {
         if !app.is_plugin_added::<NativeMenuPlugin>() {
             app.add_plugins(NativeMenuPlugin);
         }
-        app.add_systems(PreStartup, spawn_state)
+        app.add_plugins(OsMenuEntriesPlugin)
+            .add_systems(PreStartup, spawn_state)
             .add_systems(PreUpdate, sync_wake)
             .add_message::<WindowCloseRequested>()
             .add_message::<crate::runtime::HideAllWindowsRequest>()
@@ -56,11 +52,9 @@ impl Plugin for OsMenuPlugin {
                     .chain()
                     .in_set(WriteCommandRequests),
             )
-            .add_systems(Startup, setup.after(SettingsLoadSet).after(BindCommands))
             .add_systems(
                 Update,
                 (
-                    sync_locale,
                     remember_stack_close_commands.after(DispatchCommandInvocations),
                     remember_page_open.after(DispatchCommandInvocations),
                     hide_window_on_close_request
@@ -120,87 +114,6 @@ struct HideWindowsMenuEntry;
 #[derive(Component)]
 struct CommandMenuEntry(Entity);
 
-#[derive(Component)]
-struct LocalizedSubmenu(&'static str);
-
-impl LocalizedSubmenu {
-    fn message_id(title: &str, locale: &Locale) -> Option<&'static str> {
-        let english = Locale::from(DEFAULT_LOCALE);
-        [
-            "menu-scene",
-            "menu-layout",
-            "menu-terminal",
-            "menu-browser",
-            "menu-service",
-            "menu-bookmark",
-            "menu-edit",
-            "command-group-interactive-mode",
-            "command-group-window",
-            "command-group-tab",
-            "command-group-pane",
-            "command-group-stack",
-            "command-group-space",
-            "command-group-navigation",
-            "command-group-open",
-            "command-group-view",
-            "command-group-bar",
-        ]
-        .into_iter()
-        .find(|message_id| {
-            title == locale.translate(message_id) || title == english.translate(message_id)
-        })
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[derive(Default)]
-struct EditMenuHandles {
-    items: Vec<Retained<NSMenuItem>>,
-}
-
-#[cfg(target_os = "macos")]
-impl EditMenuHandles {
-    fn collect() -> Vec<Retained<NSMenuItem>> {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return Vec::new();
-        };
-        let Some(main_menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
-            return Vec::new();
-        };
-        let selectors: [Sel; 6] = [
-            sel!(undo:),
-            sel!(redo:),
-            sel!(cut:),
-            sel!(copy:),
-            sel!(paste:),
-            sel!(selectAll:),
-        ];
-        let mut items = Vec::new();
-        for top in 0..main_menu.numberOfItems() {
-            let Some(submenu) = main_menu.itemAtIndex(top).and_then(|item| item.submenu()) else {
-                continue;
-            };
-            let mut found = false;
-            for idx in 0..submenu.numberOfItems() {
-                let Some(item) = submenu.itemAtIndex(idx) else {
-                    continue;
-                };
-                if item
-                    .action()
-                    .is_some_and(|selector| selectors.contains(&selector))
-                {
-                    items.push(item);
-                    found = true;
-                }
-            }
-            if found {
-                submenu.setAutoenablesItems(false);
-            }
-        }
-        items
-    }
-}
-
 fn spawn_state(mut commands: Commands) {
     commands.spawn((Name::new("OS menu runtime"), OsMenuState::default()));
 }
@@ -226,170 +139,6 @@ fn sync_wake(
         return;
     }
     commands.insert_resource(MenuWake(waker));
-}
-
-fn close_product_label(locale: &Locale) -> String {
-    locale.translate_with(
-        "menu-close-product",
-        &[(
-            "product",
-            TranslationValue::String(vmux_profile::Product::name()),
-        )],
-    )
-}
-
-fn localized_command_leaf(definition: &CommandDefinition, locale: &Locale) -> String {
-    let localized = definition.localized_name(locale.as_str());
-    localized
-        .rsplit(" > ")
-        .next()
-        .unwrap_or(&localized)
-        .to_string()
-}
-
-fn setup(
-    mut commands: Commands,
-    definitions: Query<(Entity, &CommandDefinition)>,
-    settings: Option<Res<AppSettings>>,
-    mut state: Single<&mut OsMenuState>,
-) {
-    let locale = settings
-        .as_deref()
-        .map(|settings| Locale::requested(Some(&settings.appearance.locale)))
-        .unwrap_or_else(Locale::preferred);
-    let english = Locale::from(DEFAULT_LOCALE);
-    state.locale = locale.clone();
-
-    let bar = commands
-        .spawn((Name::new("Application menu bar"), MenuBar))
-        .id();
-    spawn_application_menu(&mut commands, bar, &locale);
-    spawn_command_menus(&mut commands, bar, &definitions, &english, &locale);
-    spawn_standard_edit_menu(&mut commands, bar, &locale);
-}
-
-fn spawn_application_menu(commands: &mut Commands, bar: Entity, locale: &Locale) {
-    let app_name = env!("VMUX_BUILD_TITLE").to_string();
-    let version = match env!("VMUX_BUILD_PROFILE") {
-        "local" | "dev" => format!("v{} ({})", env!("CARGO_PKG_VERSION"), env!("VMUX_GIT_HASH")),
-        _ => format!("v{}", env!("CARGO_PKG_VERSION")),
-    };
-    commands.spawn((
-        Submenu::new(app_name),
-        ChildOf(bar),
-        children![
-            (
-                Predefined::About,
-                About {
-                    version: Some(version),
-                    copyright: Some(String::new()),
-                    ..default()
-                },
-            ),
-            Separator,
-            (
-                Name::new("Close Vmux menu item"),
-                Entry::new(close_product_label(locale), true)
-                    .with_id("app_quit")
-                    .with_accelerator("super+q"),
-                HideWindowsMenuEntry,
-            ),
-        ],
-    ));
-}
-
-fn spawn_command_menus(
-    commands: &mut Commands,
-    bar: Entity,
-    definitions: &Query<(Entity, &CommandDefinition)>,
-    english: &Locale,
-    locale: &Locale,
-) {
-    let mut submenus = HashMap::<(Entity, String), Entity>::new();
-    for (command_entity, definition) in definitions {
-        if definition.hidden || !definition.native_menu {
-            continue;
-        }
-        let mut parent = bar;
-        let mut has_group = false;
-        for segment in definition.group.split(" > ") {
-            if segment.is_empty() {
-                continue;
-            }
-            has_group = true;
-            let key = (parent, segment.to_string());
-            parent = if let Some(&existing) = submenus.get(&key) {
-                existing
-            } else {
-                let message_id = LocalizedSubmenu::message_id(segment, english);
-                let title = message_id
-                    .map(|id| locale.translate(id))
-                    .unwrap_or_else(|| segment.to_string());
-                let entity = commands.spawn((Submenu::new(title), ChildOf(parent))).id();
-                if let Some(id) = message_id {
-                    commands.entity(entity).insert(LocalizedSubmenu(id));
-                }
-                submenus.insert(key, entity);
-                entity
-            };
-        }
-        if !has_group {
-            continue;
-        }
-        let mut entry =
-            Entry::new(localized_command_leaf(definition, locale), true).with_id(&definition.id);
-        if let Some(accelerator) = definition.native_menu_accelerator() {
-            entry = entry.with_accelerator(accelerator);
-        }
-        commands.spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
-    }
-}
-
-fn spawn_standard_edit_menu(commands: &mut Commands, bar: Entity, locale: &Locale) {
-    commands.spawn((
-        Submenu::standard_edit(locale.translate("menu-edit")),
-        LocalizedSubmenu("menu-edit"),
-        ChildOf(bar),
-    ));
-}
-
-fn sync_locale(
-    settings: Option<Res<AppSettings>>,
-    mut state: Single<&mut OsMenuState>,
-    mut submenus: Query<(&mut Submenu, &LocalizedSubmenu)>,
-    mut close_entries: Query<&mut Entry, (With<HideWindowsMenuEntry>, Without<CommandMenuEntry>)>,
-    mut command_entries: Query<(&mut Entry, &CommandMenuEntry), Without<HideWindowsMenuEntry>>,
-    definitions: Query<&CommandDefinition>,
-) {
-    let Some(settings) = settings else {
-        return;
-    };
-    let locale = Locale::requested(Some(&settings.appearance.locale));
-    if state.locale == locale {
-        return;
-    }
-    for (mut submenu, localized) in &mut submenus {
-        submenu.set_title(locale.translate(localized.0));
-    }
-    let close_label = close_product_label(&locale);
-    for mut entry in &mut close_entries {
-        entry.set_label(close_label.clone());
-    }
-    for (mut entry, command_entry) in &mut command_entries {
-        if let Ok(definition) = definitions.get(command_entry.0) {
-            entry.set_label(localized_command_leaf(definition, &locale));
-        }
-    }
-    state.locale = locale;
-}
-
-#[cfg(target_os = "macos")]
-fn edit_menu_items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
-    match intent.kind() {
-        HostFocusTarget::WinitHost => false,
-        HostFocusTarget::HostedPane => !binds_chords,
-        HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -539,358 +288,5 @@ fn hide_window_on_close_request(
         if let Ok(mut window) = windows.get_mut(event.window) {
             window.visible = false;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::Waker;
-
-    use super::*;
-    use bevy::ecs::message::Messages;
-    use bevy::window::Window;
-    use vmux_command::CommandPlugin;
-    use vmux_layout::settings::{
-        FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-    };
-    use vmux_menu::EventSender;
-    use vmux_setting::{AgentSettings, AppSettings, BrowserSettings, ShortcutSettings};
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
-        let pane = HostFocusIntent::hosted_pane(Entity::PLACEHOLDER);
-        let cases = [
-            (pane, true, false),
-            (pane, false, true),
-            (HostFocusIntent::windowed(Entity::PLACEHOLDER), false, true),
-            (HostFocusIntent::layout_view(), false, true),
-            (HostFocusIntent::winit_host(), false, false),
-        ];
-
-        for (intent, binds_chords, want) in cases {
-            assert_eq!(
-                edit_menu_items_enabled(intent, binds_chords),
-                want,
-                "{intent:?} with binds_chords={binds_chords}"
-            );
-        }
-    }
-
-    fn test_settings() -> AppSettings {
-        AppSettings {
-            browser: BrowserSettings {
-                startup_url: "about:blank".to_string(),
-                ..Default::default()
-            },
-            layout: LayoutSettings {
-                radius: 0.0,
-                window: WindowSettings { padding: 0.0 },
-                pane: PaneSettings::default(),
-                side_sheet: SideSheetSettings::default(),
-                focus_ring: FocusRingSettings::default(),
-            },
-            shortcuts: ShortcutSettings::default(),
-            terminal: None,
-            auto_update: false,
-            update_channel: Default::default(),
-            agent: AgentSettings::default(),
-            spaces: Default::default(),
-            projects: Default::default(),
-            recording: Default::default(),
-            editor: Default::default(),
-            appearance: Default::default(),
-        }
-    }
-
-    #[test]
-    fn root_menu_titles_use_requested_locale() {
-        let mut app = App::new();
-        let mut settings = test_settings();
-        settings.appearance.locale = "en-US".to_string();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .insert_resource(settings);
-        app.world_mut().run_schedule(PreStartup);
-        for (id, group) in [
-            ("layout_cmd", "Layout"),
-            ("terminal_cmd", "Terminal"),
-            ("browser_cmd", "Browser"),
-            ("service_cmd", "Service"),
-            ("bookmark_cmd", "Bookmark"),
-        ] {
-            app.world_mut().spawn(CommandDefinition::new(id, id, group));
-        }
-        app.world_mut().run_schedule(Startup);
-
-        app.world_mut()
-            .resource_mut::<AppSettings>()
-            .appearance
-            .locale = "ja".to_string();
-        app.world_mut().run_schedule(Update);
-
-        let world = app.world_mut();
-        let mut titles = world
-            .query_filtered::<&Submenu, With<LocalizedSubmenu>>()
-            .iter(world)
-            .map(|submenu| submenu.title().to_string())
-            .collect::<Vec<_>>();
-        titles.sort();
-        let mut expected = vec![
-            "レイアウト".to_string(),
-            "ターミナル".to_string(),
-            "ブラウザ".to_string(),
-            "サービス".to_string(),
-            "ブックマーク".to_string(),
-            "編集".to_string(),
-        ];
-        expected.sort();
-        assert_eq!(titles, expected);
-    }
-
-    #[test]
-    fn command_menu_selection_emits_command_invocation() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-        let command = app
-            .world_mut()
-            .spawn(CommandDefinition::new(
-                "terminal_next",
-                "Next Terminal",
-                "Terminal",
-            ))
-            .id();
-
-        app.world_mut().write_message(Selection::new(command));
-        app.world_mut().run_schedule(Update);
-
-        let invocations = app
-            .world_mut()
-            .resource_mut::<Messages<CommandInvocation>>()
-            .drain()
-            .collect::<Vec<_>>();
-        assert_eq!(
-            invocations,
-            vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]
-        );
-    }
-
-    #[test]
-    fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
-        struct WakeCount(AtomicUsize);
-
-        impl std::task::Wake for WakeCount {
-            fn wake(self: Arc<Self>) {
-                self.0.fetch_add(1, Ordering::AcqRel);
-            }
-
-            fn wake_by_ref(self: &Arc<Self>) {
-                self.0.fetch_add(1, Ordering::AcqRel);
-            }
-        }
-
-        let mut app = App::new();
-        let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .insert_resource(test_settings())
-            .insert_resource(vmux_ecs::JobWake(Waker::from(Arc::clone(&wakes))));
-        app.world_mut().run_schedule(PreStartup);
-        app.world_mut().spawn(CommandDefinition::new(
-            "terminal_next",
-            "Next Terminal",
-            "Terminal",
-        ));
-        app.world_mut().run_schedule(Startup);
-        app.world_mut().run_schedule(PreUpdate);
-        app.world_mut().run_schedule(PreUpdate);
-
-        let sender = app.world().resource::<EventSender>().clone();
-        sender.send("terminal_next");
-        assert_eq!(wakes.0.load(Ordering::Acquire), 1);
-
-        app.world_mut().run_schedule(Update);
-        let invocations = app
-            .world_mut()
-            .resource_mut::<Messages<CommandInvocation>>()
-            .drain()
-            .collect::<Vec<_>>();
-        assert_eq!(
-            invocations,
-            vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]
-        );
-        let world = app.world_mut();
-        let state = world.query::<&OsMenuState>().single(world).unwrap();
-        assert!(state.last_menu_command_at.is_some());
-    }
-
-    #[test]
-    fn close_menu_selection_emits_hide_windows_request() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-        let close = app.world_mut().spawn(HideWindowsMenuEntry).id();
-
-        app.world_mut().write_message(Selection::new(close));
-        app.world_mut().run_schedule(Update);
-
-        let requests = app
-            .world_mut()
-            .resource_mut::<Messages<crate::runtime::HideAllWindowsRequest>>()
-            .drain()
-            .count();
-        assert_eq!(requests, 1);
-    }
-
-    #[test]
-    fn unsuppressed_window_close_hides_window() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<vmux_browser::OpenRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        app.world_mut()
-            .resource_mut::<Messages<WindowCloseRequested>>()
-            .write(WindowCloseRequested { window });
-
-        app.world_mut().run_schedule(Update);
-
-        assert!(!app.world().get::<Window>(window).unwrap().visible);
-    }
-
-    #[test]
-    fn window_close_request_after_stack_close_command_is_suppressed() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        app.world_mut()
-            .resource_mut::<Messages<CloseRequest>>()
-            .write(CloseRequest);
-        app.world_mut()
-            .resource_mut::<Messages<WindowCloseRequested>>()
-            .write(WindowCloseRequested { window });
-
-        app.world_mut().run_schedule(Update);
-
-        assert!(app.world().get::<Window>(window).unwrap().visible);
-    }
-
-    #[test]
-    fn window_close_request_after_tab_close_is_suppressed() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        app.world_mut().trigger(vmux_layout::tab::TabClosed);
-        app.world_mut()
-            .resource_mut::<Messages<WindowCloseRequested>>()
-            .write(WindowCloseRequested { window });
-
-        app.world_mut().run_schedule(Update);
-
-        assert!(app.world().get::<Window>(window).unwrap().visible);
-    }
-
-    #[test]
-    fn window_close_request_after_hosted_page_open_is_suppressed() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        app.world_mut()
-            .resource_mut::<Messages<vmux_browser::OpenRequest>>()
-            .write(vmux_browser::OpenRequest::focused(Some(
-                "vmux://terminal".to_string(),
-            )));
-        app.world_mut()
-            .resource_mut::<Messages<WindowCloseRequested>>()
-            .write(WindowCloseRequested { window });
-
-        app.world_mut().run_schedule(Update);
-
-        assert!(app.world().get::<Window>(window).unwrap().visible);
-    }
-
-    #[test]
-    fn delayed_window_close_request_after_hosted_page_open_is_suppressed() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        {
-            let world = app.world_mut();
-            let mut state = world.query::<&mut OsMenuState>();
-            state.single_mut(world).unwrap().last_hosted_page_open_at =
-                Some(std::time::Instant::now() - std::time::Duration::from_millis(1000));
-        }
-        app.world_mut()
-            .resource_mut::<Messages<WindowCloseRequested>>()
-            .write(WindowCloseRequested { window });
-
-        app.world_mut().run_schedule(Update);
-
-        assert!(app.world().get::<Window>(window).unwrap().visible);
-    }
-
-    #[test]
-    fn close_menu_item_disabled_when_all_windows_hidden() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-            .add_message::<CloseRequest>()
-            .add_message::<WindowCloseRequested>()
-            .insert_resource(test_settings());
-        app.world_mut().run_schedule(PreStartup);
-        app.world_mut().run_schedule(Startup);
-
-        let window = app.world_mut().spawn(Window::default()).id();
-        app.world_mut().run_schedule(Update);
-        let enabled = {
-            let world = app.world_mut();
-            let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-            entries.single(world).unwrap().enabled()
-        };
-        assert!(enabled, "a visible window means Close is enabled");
-
-        app.world_mut().get_mut::<Window>(window).unwrap().visible = false;
-        app.world_mut().run_schedule(Update);
-        let enabled = {
-            let world = app.world_mut();
-            let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-            entries.single(world).unwrap().enabled()
-        };
-        assert!(!enabled, "all windows hidden means Close is disabled");
-
-        app.world_mut().get_mut::<Window>(window).unwrap().visible = true;
-        app.world_mut().run_schedule(Update);
-        let enabled = {
-            let world = app.world_mut();
-            let mut entries = world.query_filtered::<&Entry, With<HideWindowsMenuEntry>>();
-            entries.single(world).unwrap().enabled()
-        };
-        assert!(enabled, "showing a window re-enables Close");
     }
 }

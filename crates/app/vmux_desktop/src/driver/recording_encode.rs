@@ -1,0 +1,255 @@
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use crossbeam_channel::{Receiver, Sender};
+use objc2::AllocAnyThread;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_av_foundation::{
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVFileTypeMPEG4,
+    AVMediaTypeVideo, AVVideoAverageBitRateKey, AVVideoCodecKey, AVVideoCodecTypeH264,
+    AVVideoCompressionPropertiesKey, AVVideoHeightKey, AVVideoWidthKey,
+};
+use objc2_core_media::{CMSampleBuffer, CMTime};
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
+    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+};
+use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+
+use crate::capture_output::CaptureSize;
+use crate::recording::{BgraFrame, GifSampling};
+
+pub(crate) struct SendCell<T>(pub(crate) T);
+unsafe impl<T> Send for SendCell<T> {}
+unsafe impl<T> Sync for SendCell<T> {}
+
+pub(crate) type GifMsg = (Vec<u8>, u32, u32);
+
+pub(crate) struct EncodeState {
+    pub(crate) writer: SendCell<Retained<AVAssetWriter>>,
+    pub(crate) input: SendCell<Retained<AVAssetWriterInput>>,
+    adaptor: SendCell<Retained<AVAssetWriterInputPixelBufferAdaptor>>,
+    started_session: bool,
+    pub(crate) start: Instant,
+    last_gif_ms: Option<u64>,
+    pub(crate) gif_tx: Option<Sender<GifMsg>>,
+    gif_fps: u32,
+    gif_max_edge: u32,
+    pub(crate) appended: u64,
+    pub(crate) paused: bool,
+    pause_anchor: Option<CMTime>,
+    pts_offset: CMTime,
+}
+
+impl EncodeState {
+    pub(crate) fn new(
+        temp_mp4: &Path,
+        width: u32,
+        height: u32,
+        bitrate: i32,
+        start: Instant,
+        gif_tx: Option<Sender<GifMsg>>,
+        gif_fps: u32,
+        gif_max_edge: u32,
+    ) -> Result<Self, String> {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&temp_mp4.to_string_lossy()));
+        let file_type = unsafe { AVFileTypeMPEG4 }.ok_or("AVFileTypeMPEG4 unavailable")?;
+        let writer = unsafe {
+            AVAssetWriter::initWithURL_fileType_error(AVAssetWriter::alloc(), &url, file_type)
+        }
+        .map_err(|error| format!("AVAssetWriter init failed: {error:?}"))?;
+
+        let codec_key = unsafe { AVVideoCodecKey }.ok_or("AVVideoCodecKey unavailable")?;
+        let codec_h264 =
+            unsafe { AVVideoCodecTypeH264 }.ok_or("AVVideoCodecTypeH264 unavailable")?;
+        let width_key = unsafe { AVVideoWidthKey }.ok_or("AVVideoWidthKey unavailable")?;
+        let height_key = unsafe { AVVideoHeightKey }.ok_or("AVVideoHeightKey unavailable")?;
+        let compression_key = unsafe { AVVideoCompressionPropertiesKey }
+            .ok_or("AVVideoCompressionPropertiesKey unavailable")?;
+        let bitrate_key =
+            unsafe { AVVideoAverageBitRateKey }.ok_or("AVVideoAverageBitRateKey unavailable")?;
+
+        let bitrate_number = NSNumber::new_i32(bitrate);
+        let compression = NSDictionary::<NSString, AnyObject>::from_slices(
+            &[bitrate_key],
+            &[AsRef::<AnyObject>::as_ref(&bitrate_number)],
+        );
+        let width_number = NSNumber::new_i32(width as i32);
+        let height_number = NSNumber::new_i32(height as i32);
+        let keys: [&NSString; 4] = [codec_key, width_key, height_key, compression_key];
+        let objects: [&AnyObject; 4] = [
+            AsRef::<AnyObject>::as_ref(codec_h264),
+            AsRef::<AnyObject>::as_ref(&width_number),
+            AsRef::<AnyObject>::as_ref(&height_number),
+            AsRef::<AnyObject>::as_ref(&compression),
+        ];
+        let settings = NSDictionary::<NSString, AnyObject>::from_slices(&keys, &objects);
+
+        let media_type = unsafe { AVMediaTypeVideo }.ok_or("AVMediaTypeVideo unavailable")?;
+        let input = unsafe {
+            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
+                media_type,
+                Some(&settings),
+            )
+        };
+        unsafe { input.setExpectsMediaDataInRealTime(true) };
+        let adaptor = unsafe {
+            AVAssetWriterInputPixelBufferAdaptor::initWithAssetWriterInput_sourcePixelBufferAttributes(
+                AVAssetWriterInputPixelBufferAdaptor::alloc(),
+                &input,
+                None,
+            )
+        };
+
+        unsafe {
+            writer.addInput(&input);
+            if !writer.startWriting() {
+                return Err("AVAssetWriter.startWriting failed".to_string());
+            }
+        }
+        Ok(Self {
+            writer: SendCell(writer),
+            input: SendCell(input),
+            adaptor: SendCell(adaptor),
+            started_session: false,
+            start,
+            last_gif_ms: None,
+            gif_tx,
+            gif_fps,
+            gif_max_edge,
+            appended: 0,
+            paused: false,
+            pause_anchor: None,
+            pts_offset: unsafe { CMTime::new(0, 1) },
+        })
+    }
+
+    pub(crate) fn append_sample(&mut self, sample: &CMSampleBuffer) {
+        let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
+            return;
+        };
+        let pts = unsafe { sample.presentation_time_stamp() };
+
+        if self.paused {
+            if self.pause_anchor.is_none() {
+                self.pause_anchor = Some(pts);
+            }
+            return;
+        }
+        if let Some(anchor) = self.pause_anchor.take() {
+            let gap = unsafe { pts.subtract(anchor) };
+            self.pts_offset = unsafe { self.pts_offset.add(gap) };
+        }
+        let adj = unsafe { pts.subtract(self.pts_offset) };
+
+        if !self.started_session {
+            unsafe { self.writer.0.startSessionAtSourceTime(adj) };
+            self.started_session = true;
+        }
+        if unsafe { self.input.0.isReadyForMoreMediaData() } {
+            let appended = unsafe {
+                self.adaptor
+                    .0
+                    .appendPixelBuffer_withPresentationTime(&image_buffer, adj)
+            };
+            if appended {
+                self.appended += 1;
+            }
+        }
+
+        if let Some(gif_tx) = self.gif_tx.clone() {
+            let elapsed_ms = self.start.elapsed().as_millis() as u64;
+            if GifSampling::new(elapsed_ms, self.last_gif_ms, self.gif_fps).should_sample() {
+                self.last_gif_ms = Some(elapsed_ms);
+                if let Some(frame) = CaptureFrame::rgba(&image_buffer, self.gif_max_edge) {
+                    let _ = gif_tx.try_send(frame);
+                }
+            }
+        }
+    }
+}
+
+struct CaptureFrame;
+
+impl CaptureFrame {
+    fn rgba(pixel_buffer: &CVPixelBuffer, max_edge: u32) -> Option<(Vec<u8>, u32, u32)> {
+        unsafe {
+            CVPixelBufferLockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
+            let width = CVPixelBufferGetWidth(pixel_buffer) as u32;
+            let height = CVPixelBufferGetHeight(pixel_buffer) as u32;
+            let stride = CVPixelBufferGetBytesPerRow(pixel_buffer);
+            let base = CVPixelBufferGetBaseAddress(pixel_buffer) as *const u8;
+            if base.is_null() || width == 0 || height == 0 {
+                CVPixelBufferUnlockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
+                return None;
+            }
+            let row_bytes = width as usize * 4;
+            let mut bgra = vec![0u8; row_bytes * height as usize];
+            for row in 0..height as usize {
+                let src = base.add(row * stride);
+                let dst = bgra.as_mut_ptr().add(row * row_bytes);
+                std::ptr::copy_nonoverlapping(src, dst, row_bytes);
+            }
+            CVPixelBufferUnlockBaseAddress(pixel_buffer, CVPixelBufferLockFlags::ReadOnly);
+
+            let rgba = BgraFrame::new(bgra).rgba();
+            let image = image::RgbaImage::from_raw(width, height, rgba)?;
+            let size = CaptureSize::new(image.width(), image.height()).downscaled(max_edge);
+            let scaled = if (size.width, size.height) == image.dimensions() {
+                image
+            } else {
+                image::imageops::resize(
+                    &image,
+                    size.width,
+                    size.height,
+                    image::imageops::FilterType::Triangle,
+                )
+            };
+            let (width, height) = scaled.dimensions();
+            Some((scaled.into_raw(), width, height))
+        }
+    }
+}
+
+pub(crate) struct GifEncoder;
+
+impl GifEncoder {
+    pub(crate) fn run(path: PathBuf, rx: Receiver<GifMsg>, fps: u32) -> Result<(), String> {
+        let mut encoder: Option<gif::Encoder<std::io::BufWriter<std::fs::File>>> = None;
+        let delay = (100 / fps.max(1)) as u16;
+        while let Ok((rgba, width, height)) = rx.recv() {
+            if encoder.is_none() {
+                let file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
+                let writer = std::io::BufWriter::new(file);
+                let mut value = gif::Encoder::new(writer, width as u16, height as u16, &[])
+                    .map_err(|error| error.to_string())?;
+                value
+                    .set_repeat(gif::Repeat::Infinite)
+                    .map_err(|error| error.to_string())?;
+                encoder = Some(value);
+            }
+            let Some(encoder) = encoder.as_mut() else {
+                return Err("GIF encoder unavailable".into());
+            };
+            let quantizer = color_quant::NeuQuant::new(10, 256, &rgba);
+            let indices = rgba
+                .chunks_exact(4)
+                .map(|pixel| quantizer.index_of(pixel) as u8)
+                .collect();
+            let mut frame = gif::Frame {
+                width: width as u16,
+                height: height as u16,
+                delay,
+                ..Default::default()
+            };
+            frame.buffer = std::borrow::Cow::Owned(indices);
+            frame.palette = Some(quantizer.color_map_rgb());
+            encoder
+                .write_frame(&frame)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
