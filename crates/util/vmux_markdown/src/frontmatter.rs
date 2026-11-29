@@ -27,6 +27,17 @@ pub struct FrontmatterProperty {
     pub end: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrontmatterSlot {
+    Missing,
+    Uneditable,
+    Span {
+        start: usize,
+        end: usize,
+        present: bool,
+    },
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrontmatterMetadata {
     pub title: String,
@@ -36,6 +47,7 @@ pub struct FrontmatterMetadata {
     pub body_offset: usize,
     pub block_range: Option<Range<usize>>,
     pub content_end: Option<usize>,
+    pub editable: bool,
 }
 
 struct ParsedEntry {
@@ -161,8 +173,9 @@ impl FrontmatterMetadata {
             return Self::default();
         };
         let yaml = &source[yaml_start..yaml_end];
-        let entries = Self::parse_yaml_entries(yaml);
+        let (entries, yaml_valid) = Self::parse_yaml_entries(yaml);
         let yaml_line_starts = Self::line_starts(yaml, yaml_start);
+        let editable = Self::is_block_editable(yaml, &entries, yaml_valid);
         let mut title = String::new();
         let mut aliases = Vec::new();
         let mut properties = Vec::new();
@@ -173,18 +186,23 @@ impl FrontmatterMetadata {
             if key.is_empty() {
                 continue;
             }
-            let start = yaml_line_starts
-                .get(entry.key_line.saturating_sub(1))
-                .copied()
-                .unwrap_or(yaml_start);
-            let end = entries
-                .get(index + 1)
-                .and_then(|next| {
-                    yaml_line_starts
-                        .get(next.key_line.saturating_sub(1))
-                        .copied()
-                })
-                .unwrap_or(yaml_end);
+            let (start, end) = if editable {
+                let start = yaml_line_starts
+                    .get(entry.key_line.saturating_sub(1))
+                    .copied()
+                    .unwrap_or(yaml_start);
+                let end = entries
+                    .get(index + 1)
+                    .and_then(|next| {
+                        yaml_line_starts
+                            .get(next.key_line.saturating_sub(1))
+                            .copied()
+                    })
+                    .unwrap_or(yaml_end);
+                (start, end)
+            } else {
+                (yaml_start, yaml_start)
+            };
             let kind = Self::infer_kind(
                 key,
                 entry.plain_scalar.as_deref(),
@@ -222,20 +240,54 @@ impl FrontmatterMetadata {
             body_offset,
             block_range: Some(block_range),
             content_end: Some(yaml_end),
+            editable,
         }
     }
 
-    pub fn property_slot(&self, key: &str) -> Option<(usize, usize, bool)> {
-        let content_end = self.content_end?;
+    pub fn property_slot(&self, key: &str) -> FrontmatterSlot {
+        let Some(content_end) = self.content_end else {
+            return FrontmatterSlot::Missing;
+        };
+        if !self.editable {
+            return FrontmatterSlot::Uneditable;
+        }
         if key.trim().is_empty() {
-            return Some((content_end, content_end, false));
+            return FrontmatterSlot::Span {
+                start: content_end,
+                end: content_end,
+                present: false,
+            };
         }
         for property in &self.properties {
             if property.key.eq_ignore_ascii_case(key.trim()) {
-                return Some((property.start, property.end, true));
+                return FrontmatterSlot::Span {
+                    start: property.start,
+                    end: property.end,
+                    present: true,
+                };
             }
         }
-        Some((content_end, content_end, false))
+        FrontmatterSlot::Span {
+            start: content_end,
+            end: content_end,
+            present: false,
+        }
+    }
+
+    fn is_block_editable(yaml: &str, entries: &[ParsedEntry], yaml_valid: bool) -> bool {
+        if !yaml_valid {
+            return false;
+        }
+        let trimmed = yaml.trim_start();
+        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            return false;
+        }
+        for pair in entries.windows(2) {
+            if pair[0].key_line >= pair[1].key_line {
+                return false;
+            }
+        }
+        true
     }
 
     pub(crate) fn detect_bounds(source: &str) -> Option<(usize, usize, usize, Range<usize>)> {
@@ -282,26 +334,26 @@ impl FrontmatterMetadata {
         Some((yaml_start, yaml_end, body_offset, 0..body_offset))
     }
 
-    fn parse_yaml_entries(yaml: &str) -> Vec<ParsedEntry> {
+    fn parse_yaml_entries(yaml: &str) -> (Vec<ParsedEntry>, bool) {
         let mut collector = YamlCollector::default();
         if YamlParser::new(yaml.chars())
             .load(&mut collector, false)
             .is_ok()
         {
-            return collector.entries;
+            return (collector.entries, true);
         }
         let quoted = Self::quote_inline_hash_tags(yaml);
         if quoted == yaml {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let mut retry = YamlCollector::default();
         if YamlParser::new(quoted.chars())
             .load(&mut retry, false)
             .is_ok()
         {
-            retry.entries
+            (retry.entries, true)
         } else {
-            Vec::new()
+            (Vec::new(), false)
         }
     }
 
@@ -478,5 +530,19 @@ mod tests {
         let fallback = FrontmatterMetadata::parse(broken);
         assert!(fallback.properties.is_empty());
         assert_eq!(&broken[fallback.body_offset..], "\nBody\n");
+        assert_eq!(fallback.property_slot("title"), FrontmatterSlot::Uneditable);
+
+        let flow = "---\n{title: Old, aliases: [Alias]}\n---\n\nBody\n";
+        let flow_meta = FrontmatterMetadata::parse(flow);
+        assert_eq!(flow_meta.title, "Old");
+        assert_eq!(flow_meta.aliases, ["Alias"]);
+        assert_eq!(
+            flow_meta.property_slot("title"),
+            FrontmatterSlot::Uneditable
+        );
+        assert_eq!(
+            flow_meta.property_slot("aliases"),
+            FrontmatterSlot::Uneditable
+        );
     }
 }

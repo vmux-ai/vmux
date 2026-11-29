@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::ops::Range;
+
 use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
@@ -258,13 +261,33 @@ impl MarkdownDocument {
         let frontmatter = FrontmatterMetadata::parse(source);
         let body = &source[frontmatter.body_offset..];
         let line_starts = Self::line_start_offsets(source);
-        let mut builder = DocumentBuilder::new(source, frontmatter.body_offset, &line_starts);
-        for (event, range) in Parser::new_ext(body, options).into_offset_iter() {
+        let parser = Parser::new_ext(body, options).into_offset_iter();
+        let ref_defs = Self::collect_ref_defs(source, frontmatter.body_offset, &parser);
+        let mut builder = DocumentBuilder::new(source, &line_starts, ref_defs);
+        for (event, range) in parser {
             let start = frontmatter.body_offset + range.start;
             let end = frontmatter.body_offset + range.end;
             builder.handle_event(event, start, end);
         }
         builder.finish(frontmatter)
+    }
+
+    fn collect_ref_defs(
+        source: &str,
+        body_offset: usize,
+        parser: &pulldown_cmark::OffsetIter<'_>,
+    ) -> HashMap<String, Range<usize>> {
+        let mut defs = HashMap::new();
+        for (label, def) in parser.reference_definitions().iter() {
+            let start = body_offset + def.span.start;
+            let end = body_offset + def.span.end;
+            if let Some((dest_start, dest_end)) =
+                DocumentBuilder::find_reference_destination(source, start, end)
+            {
+                defs.insert(label.to_ascii_lowercase(), dest_start..dest_end);
+            }
+        }
+        defs
     }
 
     pub fn internal_links(&self) -> Vec<DocumentLink> {
@@ -367,6 +390,7 @@ enum Frame {
         syntax: LinkSyntax,
         link_type: LinkType,
         href: String,
+        ref_id: String,
         embed: bool,
         has_pothole: bool,
         start: usize,
@@ -376,6 +400,7 @@ enum Frame {
     },
     Image {
         src: String,
+        ref_id: String,
         alt: String,
         start: usize,
         end: usize,
@@ -400,6 +425,7 @@ enum Frame {
 struct DocumentBuilder<'a> {
     source: &'a str,
     line_starts: &'a [usize],
+    ref_defs: HashMap<String, Range<usize>>,
     stack: Vec<Frame>,
     ranges: Vec<(usize, usize)>,
     top_start: Option<usize>,
@@ -409,10 +435,15 @@ struct DocumentBuilder<'a> {
 }
 
 impl<'a> DocumentBuilder<'a> {
-    fn new(source: &'a str, _body_offset: usize, line_starts: &'a [usize]) -> Self {
+    fn new(
+        source: &'a str,
+        line_starts: &'a [usize],
+        ref_defs: HashMap<String, Range<usize>>,
+    ) -> Self {
         Self {
             source,
             line_starts,
+            ref_defs,
             stack: vec![Frame::Doc(Vec::new())],
             ranges: Vec::new(),
             top_start: None,
@@ -592,53 +623,29 @@ impl<'a> DocumentBuilder<'a> {
             Tag::Link {
                 link_type,
                 dest_url,
+                id,
                 ..
-            } => {
-                let (syntax, has_pothole) = match link_type {
-                    LinkType::WikiLink { has_pothole } => (LinkSyntax::Wiki, has_pothole),
-                    _ => (LinkSyntax::Markdown, false),
-                };
-                self.stack.push(Frame::Link {
-                    syntax,
-                    link_type,
-                    href: dest_url.to_string(),
-                    embed: false,
-                    has_pothole,
-                    start,
-                    end,
-                    last_child_end: start,
-                    inlines: Vec::new(),
-                });
-            }
+            } => self.start_link(
+                link_type,
+                dest_url.to_string(),
+                id.to_string(),
+                false,
+                start,
+                end,
+            ),
             Tag::Image {
                 link_type,
                 dest_url,
+                id,
                 ..
-            } => match link_type {
-                LinkType::WikiLink { has_pothole } => {
-                    self.stack.push(Frame::Link {
-                        syntax: LinkSyntax::Wiki,
-                        link_type,
-                        href: dest_url.to_string(),
-                        embed: true,
-                        has_pothole,
-                        start,
-                        end,
-                        last_child_end: start,
-                        inlines: Vec::new(),
-                    });
-                }
-                _ => {
-                    self.stack.push(Frame::Image {
-                        src: dest_url.to_string(),
-                        alt: String::new(),
-                        start,
-                        end,
-                        last_child_end: start,
-                        link_type,
-                    });
-                }
-            },
+            } => self.start_link(
+                link_type,
+                dest_url.to_string(),
+                id.to_string(),
+                true,
+                start,
+                end,
+            ),
             Tag::Table(aligns) => {
                 let mut mapped = Vec::with_capacity(aligns.len());
                 for align in aligns {
@@ -762,80 +769,115 @@ impl<'a> DocumentBuilder<'a> {
                     self.push_inline(Inline::Strikethrough(inlines));
                 }
             }
-            TagEnd::Link => {
-                if let Some(Frame::Link {
+            TagEnd::Link | TagEnd::Image => self.end_link_or_image(),
+            _ => {}
+        }
+    }
+
+    fn start_link(
+        &mut self,
+        link_type: LinkType,
+        dest_url: String,
+        ref_id: String,
+        embed: bool,
+        start: usize,
+        end: usize,
+    ) {
+        if embed && !matches!(link_type, LinkType::WikiLink { .. }) {
+            self.stack.push(Frame::Image {
+                src: dest_url,
+                ref_id,
+                alt: String::new(),
+                start,
+                end,
+                last_child_end: start,
+                link_type,
+            });
+            return;
+        }
+        let (syntax, has_pothole) = match link_type {
+            LinkType::WikiLink { has_pothole } => (LinkSyntax::Wiki, has_pothole),
+            _ => (LinkSyntax::Markdown, false),
+        };
+        self.stack.push(Frame::Link {
+            syntax,
+            link_type,
+            href: dest_url,
+            ref_id,
+            embed,
+            has_pothole,
+            start,
+            end,
+            last_child_end: start,
+            inlines: Vec::new(),
+        });
+    }
+
+    fn end_link_or_image(&mut self) {
+        match self.stack.pop() {
+            Some(Frame::Link {
+                syntax,
+                link_type,
+                href,
+                ref_id,
+                embed,
+                has_pothole,
+                start,
+                end,
+                last_child_end,
+                inlines,
+            }) => {
+                self.advance_parent_link_end(end);
+                self.finish_link(
                     syntax,
                     link_type,
                     href,
+                    ref_id,
                     embed,
                     has_pothole,
                     start,
                     end,
                     last_child_end,
                     inlines,
-                }) = self.stack.pop()
-                {
-                    self.finish_link(
-                        syntax,
-                        link_type,
-                        href,
-                        embed,
-                        has_pothole,
-                        start,
-                        end,
-                        last_child_end,
-                        inlines,
-                    );
-                }
+                );
             }
-            TagEnd::Image => match self.stack.pop() {
-                Some(Frame::Link {
-                    syntax,
-                    link_type,
-                    href,
-                    embed,
-                    has_pothole,
-                    start,
-                    end,
-                    last_child_end,
-                    inlines,
-                }) => {
-                    self.finish_link(
-                        syntax,
-                        link_type,
-                        href,
-                        embed,
-                        has_pothole,
+            Some(Frame::Image {
+                src,
+                ref_id,
+                alt,
+                start,
+                end,
+                last_child_end,
+                link_type,
+            }) => {
+                self.advance_parent_link_end(end);
+                if DocumentLink::is_internal_markdown_href(&src, true) {
+                    self.record_markdown_link(
+                        &src,
+                        &ref_id,
+                        Some(alt.clone()),
+                        true,
                         start,
                         end,
                         last_child_end,
-                        inlines,
+                        link_type,
                     );
                 }
-                Some(Frame::Image {
-                    src,
-                    alt,
-                    start,
-                    end,
-                    last_child_end,
-                    link_type,
-                }) => {
-                    if DocumentLink::is_internal_markdown_href(&src, true) {
-                        self.record_markdown_link(
-                            &src,
-                            Some(alt.clone()),
-                            true,
-                            start,
-                            end,
-                            last_child_end,
-                            link_type,
-                        );
-                    }
-                    self.push_inline(Inline::Image { src, alt });
+                self.push_inline(Inline::Image { src, alt });
+            }
+            _ => {}
+        }
+    }
+
+    fn advance_parent_link_end(&mut self, child_end: usize) {
+        for frame in self.stack.iter_mut().rev() {
+            match frame {
+                Frame::Link { last_child_end, .. } | Frame::Image { last_child_end, .. } => {
+                    *last_child_end = (*last_child_end).max(child_end);
+                    break;
                 }
                 _ => {}
-            },
-            _ => {}
+            }
         }
     }
 
@@ -845,6 +887,7 @@ impl<'a> DocumentBuilder<'a> {
         syntax: LinkSyntax,
         link_type: LinkType,
         href: String,
+        ref_id: String,
         embed: bool,
         has_pothole: bool,
         start: usize,
@@ -894,6 +937,7 @@ impl<'a> DocumentBuilder<'a> {
                 let label = (!label_text.trim().is_empty()).then_some(label_text);
                 self.record_markdown_link(
                     &href,
+                    &ref_id,
                     label,
                     embed,
                     start,
@@ -910,6 +954,7 @@ impl<'a> DocumentBuilder<'a> {
     fn record_markdown_link(
         &mut self,
         href: &str,
+        ref_id: &str,
         label: Option<String>,
         embed: bool,
         start: usize,
@@ -917,11 +962,19 @@ impl<'a> DocumentBuilder<'a> {
         last_child_end: usize,
         link_type: LinkType,
     ) {
-        let (destination_start, destination_end) = if link_type == LinkType::Inline {
-            Self::find_inline_destination(self.source, start, end, last_child_end)
-                .unwrap_or((start, end))
-        } else {
-            (start, end)
+        let (destination_start, destination_end) = match link_type {
+            LinkType::Inline => {
+                Self::find_inline_destination(self.source, start, end, last_child_end)
+                    .unwrap_or((0, 0))
+            }
+            LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
+                let key = ref_id.trim().to_ascii_lowercase();
+                self.ref_defs
+                    .get(&key)
+                    .map(|range| (range.start, range.end))
+                    .unwrap_or((0, 0))
+            }
+            _ => (0, 0),
         };
         let (note, anchor) = DocumentLink::split_target(href);
         let line = MarkdownDocument::offset_to_line(self.line_starts, start);
@@ -944,6 +997,47 @@ impl<'a> DocumentBuilder<'a> {
             label,
             embed,
         });
+    }
+
+    fn find_reference_destination(
+        source: &str,
+        start: usize,
+        end: usize,
+    ) -> Option<(usize, usize)> {
+        if start >= end || end > source.len() {
+            return None;
+        }
+        let slice = &source[start..end];
+        let colon_rel = slice.find("]:")?;
+        let mut cursor = start + colon_rel + 2;
+        let bytes = source.as_bytes();
+        while cursor < end && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= end {
+            return None;
+        }
+        if bytes[cursor] == b'<' {
+            let dest_start = cursor + 1;
+            let mut pos = dest_start;
+            while pos < end {
+                if bytes[pos] == b'\\' && pos + 1 < end {
+                    pos += 2;
+                    continue;
+                }
+                if bytes[pos] == b'>' {
+                    return Some((dest_start, pos));
+                }
+                pos += 1;
+            }
+            return None;
+        }
+        let dest_start = cursor;
+        let mut pos = dest_start;
+        while pos < end && !bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        (pos > dest_start).then_some((dest_start, pos))
     }
 
     fn find_inline_destination(
@@ -1216,5 +1310,25 @@ mod tests {
         assert_eq!(doc.block_anchors.len(), 1);
         assert_eq!(doc.block_anchors[0].id, "block-id");
         assert_eq!(doc.block_anchors[0].line, 1);
+    }
+
+    #[test]
+    fn image_inside_link_label_and_reference_links_record_exact_destinations() {
+        let source = "Click [![x](pic.png)](note.md#sec) and [Read][guide] plus [Again][guide].\n\n[guide]: guide.md \"Tip\"\n";
+        let doc = MarkdownParser::parse_document(source);
+        let internal = doc.internal_links();
+        assert_eq!(internal.len(), 3);
+        assert_eq!(
+            &source[internal[0].destination_start..internal[0].destination_end],
+            "note.md#sec"
+        );
+        assert_eq!(
+            &source[internal[1].destination_start..internal[1].destination_end],
+            "guide.md"
+        );
+        assert_eq!(
+            (internal[1].destination_start, internal[1].destination_end),
+            (internal[2].destination_start, internal[2].destination_end)
+        );
     }
 }

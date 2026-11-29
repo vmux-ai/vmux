@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
 use std::result::Result;
@@ -66,6 +67,7 @@ impl Replacement {
         new_source: &Path,
         destination: &Path,
         source: &str,
+        post_paths: &HashSet<PathBuf>,
     ) -> Option<Self> {
         match link.syntax {
             LinkSyntax::Wiki => {
@@ -107,14 +109,18 @@ impl Replacement {
                     .to_string();
                 let source_dir = new_source.parent().unwrap_or(root);
                 let mut relative = Self::relative_path(source_dir, destination);
-                if Path::new(&link.note).extension().is_none() {
+                let strip_extension = Path::new(&link.note).extension().is_none()
+                    && !Self::extensionless_collides(destination, post_paths);
+                if strip_extension {
                     relative.set_extension("");
                 }
                 let mut rendered = relative.to_string_lossy().replace('\\', "/");
                 if link.note.starts_with("./") && !rendered.starts_with("../") {
                     rendered = format!("./{rendered}");
                 }
-                if !source[link.start..link.destination_start].ends_with('<') {
+                let bracketed = link.destination_start > 0
+                    && source.as_bytes().get(link.destination_start - 1) == Some(&b'<');
+                if !bracketed {
                     rendered = rendered.replace(' ', "%20");
                 }
                 if let Some(anchor) = &link.anchor {
@@ -132,6 +138,23 @@ impl Replacement {
                 })
             }
         }
+    }
+
+    fn extensionless_collides(destination: &Path, post_paths: &HashSet<PathBuf>) -> bool {
+        let Some(ext) = destination.extension().and_then(|value| value.to_str()) else {
+            return false;
+        };
+        for candidate in ["md", "markdown", "mdx"] {
+            if candidate.eq_ignore_ascii_case(ext) {
+                break;
+            }
+            let mut shadowed = destination.to_path_buf();
+            shadowed.set_extension(candidate);
+            if post_paths.contains(&shadowed) {
+                return true;
+            }
+        }
+        false
     }
 
     fn relative_path(from_dir: &Path, to_file: &Path) -> PathBuf {
@@ -195,11 +218,27 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
     };
     let old = PathIdentity::resolve(&request.old).into_path_buf();
     let new = PathIdentity::resolve(&request.new).into_path_buf();
+    commands.entity(request.entity).remove::<RewriteFailed>();
+    let mut post_paths = HashSet::new();
+    for (entity, note, _, _, parent) in &graph.resolver.notes {
+        if parent.parent() != request.entity {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<(NotePatch, RewriteSource, RewriteDone)>();
+        let relocated = match note.path.strip_prefix(&old) {
+            Ok(suffix) => new.join(suffix),
+            Err(_) => note.path.clone(),
+        };
+        post_paths.insert(relocated);
+    }
     for (entity, source, _, _, parent) in &graph.resolver.notes {
         if parent.parent() != request.entity {
             continue;
         }
         let mut replacements = Vec::new();
+        let mut seen_spans = HashSet::new();
         let Ok(children) = graph.children.get(entity) else {
             continue;
         };
@@ -229,8 +268,14 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
                 Ok(suffix) => new.join(suffix),
                 Err(_) => target.path.clone(),
             };
-            if let Some(replacement) =
-                Replacement::for_link(&link.link, root, &new_source, &destination, &source.text)
+            if let Some(replacement) = Replacement::for_link(
+                &link.link,
+                root,
+                &new_source,
+                &destination,
+                &source.text,
+                &post_paths,
+            ) && seen_spans.insert((replacement.start, replacement.end))
             {
                 replacements.push((order.0, replacement));
             }
@@ -627,6 +672,61 @@ mod tests {
         assert_eq!(
             outside,
             "Outside [Alpha](archive/renamed.md#overview) and [Self](#top).\n"
+        );
+    }
+
+    #[test]
+    fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() {
+        let mut fixture = RenameFixture::new();
+        let root = fixture.directory.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("archive")).unwrap();
+        std::fs::write(root.join("projects/draft.markdown"), "# Draft\n").unwrap();
+        std::fs::write(root.join("archive/final.md"), "# Existing Final\n").unwrap();
+        std::fs::write(
+            root.join("projects/source-a.md"),
+            "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: alpha.md \"Guide\"\n",
+        )
+        .unwrap();
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.old = root.join("projects/alpha.md");
+        fixture.new = root.join("archive/renamed.md");
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+            "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
+        );
+
+        let draft_old = root.join("projects/draft.markdown");
+        let draft_new = root.join("archive/final.markdown");
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.old = draft_old;
+        fixture.new = draft_new;
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+            "See [One][g], [Two][g], and [Draft](../archive/final.markdown).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
         );
     }
 }

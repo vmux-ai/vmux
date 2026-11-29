@@ -612,12 +612,24 @@ impl Frontmatter<'_> {
         if !edit.remove && !original.eq_ignore_ascii_case(key) && self.has_property(key) {
             return Err(format!("property already exists: {key}"));
         }
-        let Some((start, end, present)) = self.slot(original) else {
-            if edit.remove {
-                return Ok(text.to_string());
+        let (start, end, present) = match vmux_markdown::FrontmatterMetadata::parse(text)
+            .property_slot(original)
+        {
+            vmux_markdown::FrontmatterSlot::Missing => {
+                if edit.remove {
+                    return Ok(text.to_string());
+                }
+                let source = PropertySource::from(edit).render()?;
+                return Ok(format!("---\n{source}---\n\n{text}"));
             }
-            let source = PropertySource::from(edit).render()?;
-            return Ok(format!("---\n{source}---\n\n{text}"));
+            vmux_markdown::FrontmatterSlot::Uneditable => {
+                return Err("frontmatter format does not support inline property edits".to_string());
+            }
+            vmux_markdown::FrontmatterSlot::Span {
+                start,
+                end,
+                present,
+            } => (start, end, present),
         };
         if !present && edit.remove {
             return Ok(text.to_string());
@@ -639,10 +651,6 @@ impl Frontmatter<'_> {
             }
         }
         false
-    }
-
-    fn slot(&self, key: &str) -> Option<(usize, usize, bool)> {
-        vmux_markdown::FrontmatterMetadata::parse(self.0).property_slot(key)
     }
 }
 

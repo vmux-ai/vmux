@@ -148,7 +148,7 @@ impl<'a> InlineSource<'a> {
         for (event, range) in
             Parser::new_ext(self.source, MarkdownParser::document_options()).into_offset_iter()
         {
-            let text = match event {
+            let (text, is_inline_code) = match event {
                 Event::Start(Tag::CodeBlock(_)) => {
                     code_block = true;
                     continue;
@@ -165,8 +165,9 @@ impl<'a> InlineSource<'a> {
                     plain_image = false;
                     continue;
                 }
-                Event::Text(text) | Event::Code(text) | Event::Html(text) => text,
-                Event::SoftBreak => " ".into(),
+                Event::Code(text) => (text, true),
+                Event::Text(text) | Event::Html(text) => (text, false),
+                Event::SoftBreak => (" ".into(), false),
                 _ => continue,
             };
             if plain_image {
@@ -177,19 +178,59 @@ impl<'a> InlineSource<'a> {
                 if code_block && matches!(character, '\n' | '\r') {
                     continue;
                 }
-                let position = self.source[cursor..range.end]
-                    .find(character)
-                    .map(|index| cursor + index)
-                    .unwrap_or(cursor);
+                let matched = Self::find_rendered_char(
+                    self.source,
+                    cursor,
+                    range.end,
+                    character,
+                    is_inline_code,
+                );
+                let position = matched.map_or(cursor, |(pos, _)| pos);
                 if offset == target {
                     return self.source[..position].chars().count() as u32;
                 }
                 offset = offset.saturating_add(1);
-                cursor = position.saturating_add(character.len_utf8()).min(range.end);
+                if let Some((_, next)) = matched {
+                    cursor = next.min(range.end);
+                }
                 source_end = cursor;
             }
         }
         self.source[..source_end].chars().count() as u32
+    }
+
+    fn find_rendered_char(
+        source: &str,
+        cursor: usize,
+        end: usize,
+        character: char,
+        is_inline_code: bool,
+    ) -> Option<(usize, usize)> {
+        if cursor >= end || end > source.len() {
+            return None;
+        }
+        let slice = &source[cursor..end];
+        if is_inline_code && character == ' ' {
+            for (rel, ch) in slice.char_indices() {
+                if ch == ' ' || ch == '\n' {
+                    let pos = cursor + rel;
+                    return Some((pos, pos + ch.len_utf8()));
+                }
+                if ch == '\r' {
+                    let pos = cursor + rel;
+                    let step = if slice[rel..].starts_with("\r\n") {
+                        2
+                    } else {
+                        1
+                    };
+                    return Some((pos, pos + step));
+                }
+            }
+            return None;
+        }
+        let rel = slice.find(character)?;
+        let pos = cursor + rel;
+        Some((pos, pos + character.len_utf8()))
     }
 
     pub fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
@@ -596,6 +637,17 @@ mod tests {
             "## 日本語 **太字** *文字*"
         );
         assert_eq!(live_preview(source, Some(2), 5), "## 日本語 太字 *文字*");
+    }
+
+    #[test]
+    fn rendered_char_offset_stays_on_utf8_boundaries_for_multiline_code_spans_with_emoji() {
+        let source = "`a\né 😀`";
+        for target in 0..8 {
+            let mapped = InlineSource::new(source).rendered_char_offset(target);
+            assert!(mapped as usize <= source.chars().count());
+        }
+        assert_eq!(InlineSource::new(source).rendered_char_offset(2), 3);
+        assert_eq!(InlineSource::new(source).rendered_char_offset(4), 5);
     }
 
     #[test]

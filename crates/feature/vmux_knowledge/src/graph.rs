@@ -43,7 +43,10 @@ impl KnowledgeIndex {
 pub struct LiveKnowledge;
 
 #[derive(Component, Default)]
-struct Lookup(HashMap<String, Vec<Entity>>);
+struct Lookup {
+    keys: HashMap<String, Vec<Entity>>,
+    paths: HashMap<PathBuf, Entity>,
+}
 
 #[derive(Component)]
 pub(crate) struct KnowledgeNote {
@@ -312,8 +315,9 @@ fn rebuild(
     ordered.sort_by_key(|(order, _, _, _)| *order);
     let mut lookup = Lookup::default();
     for (_, entity, note, name) in ordered {
+        lookup.paths.insert(note.path.clone(), entity);
         for key in note.keys(name.as_str()) {
-            lookup.0.entry(key).or_default().push(entity);
+            lookup.keys.entry(key).or_default().push(entity);
         }
     }
     commands.entity(trigger.entity).insert(lookup);
@@ -372,7 +376,7 @@ impl KnowledgeResolver<'_, '_> {
             return self.note_entity_markdown(owner, source, target);
         }
         let lookup = self.lookups.get(owner).ok()?;
-        let candidates = lookup.0.get(&KnowledgeNote::normalized(target))?;
+        let candidates = lookup.keys.get(&KnowledgeNote::normalized(target))?;
         let mut found = None;
         for entity in candidates {
             let Ok((_, note, _, _, parent)) = self.notes.get(*entity) else {
@@ -411,12 +415,8 @@ impl KnowledgeResolver<'_, '_> {
     }
 
     fn find_note_by_path(&self, owner: Entity, path: &Path) -> Option<Entity> {
-        for (entity, note, _, _, parent) in &self.notes {
-            if parent.parent() == owner && note.path == path {
-                return Some(entity);
-            }
-        }
-        None
+        let lookup = self.lookups.get(owner).ok()?;
+        lookup.paths.get(path).copied()
     }
 
     pub(crate) fn resolve(
