@@ -78,6 +78,7 @@ mod dotfile_ops;
 #[cfg(host)]
 mod dotfile_staging;
 mod dotfiles;
+mod driver;
 #[cfg(ui)]
 mod extension;
 mod homebrew;

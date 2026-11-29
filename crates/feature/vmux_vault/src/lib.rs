@@ -17,6 +17,8 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 #[cfg(all(host, feature = "host"))]
 mod agent;
 #[cfg(all(host, feature = "host"))]
+mod driver;
+#[cfg(all(host, feature = "host"))]
 mod host;
 pub mod state;
 #[cfg(host)]

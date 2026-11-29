@@ -8,6 +8,7 @@ use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{Generation, SequenceCounter};
 use vmux_path::PathIdentity;
 
+use crate::driver::vault::ActiveVaultOperation;
 use crate::state::{VaultOperationKind, VaultRepository, VaultSnapshot, VaultSyncRequest};
 
 use super::{
@@ -157,7 +158,7 @@ fn start_scan(
     scans: Query<(), With<VaultScanTask>>,
     requests: Query<(), With<VaultScanRequest>>,
     tasks: Query<(), With<VaultOperationTask>>,
-    active: Query<(), With<super::vault_io::ActiveVaultOperation>>,
+    active: Query<(), With<ActiveVaultOperation>>,
     ready: Query<(), With<ReadyVaultOperation>>,
     pending: Query<(), With<PendingVaultOperation>>,
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
@@ -374,10 +375,7 @@ fn queue_auto_sync(
     tasks: Query<
         (),
         (
-            Or<(
-                With<VaultOperationTask>,
-                With<super::vault_io::ActiveVaultOperation>,
-            )>,
+            Or<(With<VaultOperationTask>, With<ActiveVaultOperation>)>,
             With<VaultOperationRequest<VaultSyncRequest>>,
         ),
     >,

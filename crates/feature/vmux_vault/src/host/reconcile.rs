@@ -8,10 +8,11 @@ use bevy::prelude::*;
 use bevy::tasks::{Task, futures_lite::future};
 use vmux_ecs::{Operation, OperationRetained, OperationTarget};
 
+use crate::driver::reconcile::ReconcileIo;
+use crate::driver::vault::VaultWake;
 use crate::storage::{EntryKind, LocalEntry, LocalFingerprint, RonMap, SnapshotPath};
 
 use super::key::KeyCanceled;
-use super::vault_io::VaultWake;
 
 pub(super) struct ReconcilePlugin;
 
@@ -1199,7 +1200,7 @@ impl TextMergeTask {
         remote: &[u8],
         strategy_flag: &str,
     ) -> Result<Vec<u8>, String> {
-        super::reconcile_io::ReconcileIo::merge_text(baseline, local, remote, strategy_flag)
+        ReconcileIo::merge_text(baseline, local, remote, strategy_flag)
     }
 }
 
@@ -1589,7 +1590,7 @@ fn submit_verify_fingerprints(
 
 impl VerifyFingerprintsTask {
     fn verify(root: &Path, expected: &[(String, Option<LocalFingerprint>)]) -> Result<(), String> {
-        super::reconcile_io::ReconcileIo::verify_fingerprints(root, expected)
+        ReconcileIo::verify_fingerprints(root, expected)
     }
 }
 
@@ -1679,7 +1680,7 @@ fn submit_apply_mutation(
 
 impl ApplyMutationTask {
     fn apply(root: &Path, relative: &str, entry: Option<&LocalEntry>) -> Result<(), String> {
-        super::reconcile_io::ReconcileIo::apply_mutation(root, relative, entry)
+        ReconcileIo::apply_mutation(root, relative, entry)
     }
 }
 

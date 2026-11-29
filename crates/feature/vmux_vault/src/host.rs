@@ -15,13 +15,10 @@ use crate::state::{
 
 mod connect;
 pub(crate) mod key;
-mod key_io;
 mod operation;
 mod reconcile;
-mod reconcile_io;
 mod runtime;
 mod sync;
-mod vault_io;
 mod workflow;
 
 struct OperationPlugin;
@@ -229,7 +226,7 @@ struct VaultOperationTask {
     canceled: Arc<AtomicBool>,
 }
 
-struct VaultOperationOutput {
+pub(crate) struct VaultOperationOutput {
     message: String,
     pending_upload: bool,
     generated_recovery_key: Option<GeneratedRecoveryKey>,

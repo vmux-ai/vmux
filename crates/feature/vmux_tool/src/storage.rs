@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
+use crate::driver;
 use crate::{ToolStore, ToolsManifest};
 pub(crate) use file::{FileReadRequest, FileReadResult};
 pub(crate) use read::{ReadRequest, ReadResult};
@@ -10,7 +11,6 @@ pub(crate) use write::{
 
 mod file;
 mod migration;
-mod native;
 mod read;
 mod write;
 
@@ -22,12 +22,12 @@ impl Plugin for StoragePlugin {
             vmux_runner::WinitWakePlugin,
             IoTaskPlugin::<(
                 StoreLease,
-                native::Probe,
-                native::Moved,
-                native::ManifestBytes,
-                native::Brewfile,
-                native::ManifestWritten,
-                native::BrewfileWritten,
+                driver::Probe,
+                driver::Moved,
+                driver::ManifestBytes,
+                driver::Brewfile,
+                driver::ManifestWritten,
+                driver::BrewfileWritten,
                 file::FileBytes,
             )>::default(),
             file::FileReadPlugin,
@@ -64,12 +64,12 @@ struct RetainedHere;
 
 type Idle = (
     Without<IoTask<StoreLease>>,
-    Without<IoTask<native::Probe>>,
-    Without<IoTask<native::Moved>>,
-    Without<IoTask<native::ManifestBytes>>,
-    Without<IoTask<native::Brewfile>>,
-    Without<IoTask<native::ManifestWritten>>,
-    Without<IoTask<native::BrewfileWritten>>,
+    Without<IoTask<driver::Probe>>,
+    Without<IoTask<driver::Moved>>,
+    Without<IoTask<driver::ManifestBytes>>,
+    Without<IoTask<driver::Brewfile>>,
+    Without<IoTask<driver::ManifestWritten>>,
+    Without<IoTask<driver::BrewfileWritten>>,
     Without<IoTask<file::FileBytes>>,
 );
 

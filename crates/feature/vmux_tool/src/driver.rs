@@ -5,16 +5,16 @@ use std::path::PathBuf;
 use crate::ToolStore;
 
 #[derive(Component, Clone)]
-pub(super) struct Paths {
-    pub(super) root: PathBuf,
+pub(crate) struct Paths {
+    pub(crate) root: PathBuf,
 }
 
 impl Paths {
-    pub(super) fn from_store(store: &ToolStore) -> Self {
+    pub(crate) fn from_store(store: &ToolStore) -> Self {
         Self { root: store.root() }
     }
 
-    pub(super) fn read_manifest(&self) -> Result<ManifestBytes, String> {
+    pub(crate) fn read_manifest(&self) -> Result<ManifestBytes, String> {
         match crate::io::fs::LocalFs::read_to_string(&self.root.join("tools.toml")) {
             Ok(source) => Ok(ManifestBytes(Some(source))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ManifestBytes(None)),
@@ -22,7 +22,7 @@ impl Paths {
         }
     }
 
-    pub(super) fn read_brewfile(&self) -> Result<Brewfile, String> {
+    pub(crate) fn read_brewfile(&self) -> Result<Brewfile, String> {
         let path = self.root.join("Brewfile");
         Ok(Brewfile {
             exists: path.exists(),
@@ -32,10 +32,10 @@ impl Paths {
         })
     }
 
-    pub(super) fn write_manifest(
+    pub(crate) fn write_manifest(
         &self,
         source: String,
-        receipt: super::write::ManifestReceipt,
+        receipt: crate::storage::ManifestReceipt,
     ) -> Result<ManifestWritten, String> {
         let publication =
             vmux_path::AtomicFile::write_observed(self.root.join("tools.toml"), source.as_bytes());
@@ -48,7 +48,7 @@ impl Paths {
             .map_err(|error| error.to_string())
     }
 
-    pub(super) fn write_brewfile(&self, source: String) -> Result<BrewfileWritten, String> {
+    pub(crate) fn write_brewfile(&self, source: String) -> Result<BrewfileWritten, String> {
         vmux_path::AtomicFile::write(self.root.join("Brewfile"), source.as_bytes())
             .map(|_| BrewfileWritten)
             .map_err(|error| error.to_string())
@@ -56,20 +56,20 @@ impl Paths {
 }
 
 #[derive(Component, Clone)]
-pub(super) struct MovePaths {
-    pub(super) source: PathBuf,
-    pub(super) destination: PathBuf,
+pub(crate) struct MovePaths {
+    pub(crate) source: PathBuf,
+    pub(crate) destination: PathBuf,
 }
 
 impl MovePaths {
-    pub(super) fn probe(&self) -> Result<Probe, String> {
+    pub(crate) fn probe(&self) -> Result<Probe, String> {
         Ok(Probe {
             source: self.source.symlink_metadata().is_ok(),
             destination: self.destination.symlink_metadata().is_ok(),
         })
     }
 
-    pub(super) fn rename(&self) -> Result<Moved, String> {
+    pub(crate) fn rename(&self) -> Result<Moved, String> {
         crate::io::fs::LocalFs::rename(&self.source, &self.destination)
             .map(|_| Moved)
             .map_err(|error| error.to_string())
@@ -77,32 +77,32 @@ impl MovePaths {
 }
 
 #[derive(Component)]
-pub(super) struct Probe {
-    pub(super) source: bool,
-    pub(super) destination: bool,
+pub(crate) struct Probe {
+    pub(crate) source: bool,
+    pub(crate) destination: bool,
 }
 
 #[derive(Component)]
-pub(super) struct Moved;
+pub(crate) struct Moved;
 
 #[derive(Component)]
-pub(super) struct ManifestBytes(pub(super) Option<String>);
+pub(crate) struct ManifestBytes(pub(crate) Option<String>);
 
 #[derive(Component)]
-pub(super) struct ManifestWritten;
+pub(crate) struct ManifestWritten;
 
 #[derive(Component)]
-pub(super) struct BrewfileWritten;
+pub(crate) struct BrewfileWritten;
 
 #[derive(Component)]
-pub(super) struct Brewfile {
-    pub(super) exists: bool,
-    pub(super) is_file: bool,
-    pub(super) source: Result<String, String>,
+pub(crate) struct Brewfile {
+    pub(crate) exists: bool,
+    pub(crate) is_file: bool,
+    pub(crate) source: Result<String, String>,
 }
 
 impl Brewfile {
-    pub(super) fn merge(&self, formulae: &[String], casks: &[String]) -> String {
+    pub(crate) fn merge(&self, formulae: &[String], casks: &[String]) -> String {
         let desired_formulae = formulae.iter().map(String::as_str).collect::<BTreeSet<_>>();
         let desired_casks = casks.iter().map(String::as_str).collect::<BTreeSet<_>>();
         let mut seen_formulae = BTreeSet::new();
