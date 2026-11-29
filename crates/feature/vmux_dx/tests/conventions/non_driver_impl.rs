@@ -204,7 +204,12 @@ fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(
             walk_production_sources(&path, root, visit_file);
             continue;
         }
-        if path.extension().and_then(|value| value.to_str()) != Some("rs") || name == "build.rs" {
+        if path.extension().and_then(|value| value.to_str()) != Some("rs")
+            || name == "build.rs"
+            || name == "tests.rs"
+            || name.ends_with("_test.rs")
+            || name.ends_with("_tests.rs")
+        {
             continue;
         }
         let Ok(rel) = path.strip_prefix(root) else {

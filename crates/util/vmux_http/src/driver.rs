@@ -1,0 +1,259 @@
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+use std::time::Duration;
+
+use bevy_ecs::prelude::*;
+use bytes::Bytes;
+use http::StatusCode;
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use tokio::net::TcpListener as TokioTcpListener;
+use tokio::runtime::Handle;
+use tokio::sync::{Semaphore, oneshot, watch};
+use vmux_channel::SpawnSender;
+use vmux_task::TokioTask;
+
+use crate::{HttpRequest, HttpResponder, HttpResponse, IncomingRequest};
+
+#[derive(Component)]
+pub(crate) struct ServerRuntime {
+    pub(crate) accept_task: Option<TokioTask>,
+    pub(crate) shutdown: watch::Sender<bool>,
+    pub(crate) active_connections: Arc<AtomicUsize>,
+    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl ServerRuntime {
+    pub(crate) fn active_connections(&self) -> usize {
+        self.active_connections.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bind_waker(&self, waker: &Waker) {
+        if let Ok(mut guard) = self.drain_waker.lock() {
+            *guard = Some(waker.clone());
+        }
+    }
+
+    pub(crate) fn stop_accepting(&mut self) {
+        let _ = self.shutdown.send(true);
+        if let Some(task) = self.accept_task.take() {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
+        self.stop_accepting();
+    }
+}
+
+struct ConnectionGuard {
+    active: Arc<AtomicUsize>,
+    waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl ConnectionGuard {
+    fn new(active: Arc<AtomicUsize>, waker: Arc<Mutex<Option<Waker>>>) -> Self {
+        active.fetch_add(1, Ordering::AcqRel);
+        Self { active, waker }
+    }
+}
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        if self.active.fetch_sub(1, Ordering::AcqRel) == 1
+            && let Ok(guard) = self.waker.lock()
+            && let Some(waker) = guard.as_ref()
+        {
+            waker.wake_by_ref();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct AcceptConfig {
+    pub(crate) server_entity: Entity,
+    pub(crate) sender: SpawnSender<IncomingRequest>,
+    pub(crate) max_body_bytes: usize,
+    pub(crate) connection_limit: Option<Arc<Semaphore>>,
+    pub(crate) request_timeout: Option<Duration>,
+    pub(crate) header_read_timeout: Option<Duration>,
+    pub(crate) shutdown: watch::Receiver<bool>,
+    pub(crate) active_connections: Arc<AtomicUsize>,
+    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl AcceptConfig {
+    pub(crate) async fn run_accept_loop(mut self, listener: TokioTcpListener, handle: Handle) {
+        loop {
+            tokio::select! {
+                biased;
+                changed = self.shutdown.changed() => {
+                    if changed.is_err() || *self.shutdown.borrow() {
+                        break;
+                    }
+                }
+                accepted = listener.accept() => {
+                    match accepted {
+                        Ok((stream, peer_addr)) => {
+                            let permit = match &self.connection_limit {
+                                Some(semaphore) => match Arc::clone(semaphore).try_acquire_owned() {
+                                    Ok(permit) => Some(permit),
+                                    Err(_) => {
+                                        tracing::debug!(
+                                            %peer_addr,
+                                            "HTTP connection rejected: max connections reached"
+                                        );
+                                        drop(stream);
+                                        continue;
+                                    }
+                                },
+                                None => None,
+                            };
+                            let config = self.clone();
+                            let guard = ConnectionGuard::new(
+                                Arc::clone(&self.active_connections),
+                                Arc::clone(&self.drain_waker),
+                            );
+                            handle.spawn(async move {
+                                let _permit = permit;
+                                let _guard = guard;
+                                config.serve_connection(stream, peer_addr).await;
+                            });
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "HTTP accept failed");
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn serve_connection(mut self, stream: tokio::net::TcpStream, peer_addr: SocketAddr) {
+        let io = TokioIo::new(stream);
+        let server_entity = self.server_entity;
+        let sender = self.sender.clone();
+        let max_body_bytes = self.max_body_bytes;
+        let request_timeout = self.request_timeout;
+        let service = service_fn(move |request: hyper::Request<Incoming>| {
+            let sender = sender.clone();
+            async move {
+                Ok::<_, Infallible>(
+                    Self::dispatch_request(
+                        server_entity,
+                        sender,
+                        max_body_bytes,
+                        request_timeout,
+                        peer_addr,
+                        request,
+                    )
+                    .await,
+                )
+            }
+        });
+        let mut builder = http1::Builder::new();
+        if let Some(timeout) = self.header_read_timeout {
+            builder
+                .timer(TokioTimer::new())
+                .header_read_timeout(timeout);
+        }
+        let mut conn = pin!(builder.serve_connection(io, service));
+        tokio::select! {
+            result = &mut conn => {
+                if let Err(error) = result {
+                    tracing::debug!(%error, %peer_addr, "HTTP connection ended with error");
+                }
+            }
+            draining = Self::wait_draining(&mut self.shutdown) => {
+                if draining {
+                    conn.as_mut().graceful_shutdown();
+                    if let Err(error) = conn.await {
+                        tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
+                    }
+                }
+            }
+        }
+    }
+
+    async fn wait_draining(shutdown: &mut watch::Receiver<bool>) -> bool {
+        shutdown.wait_for(|draining| *draining).await.is_ok()
+    }
+
+    async fn dispatch_request(
+        server_entity: Entity,
+        sender: SpawnSender<IncomingRequest>,
+        max_body_bytes: usize,
+        request_timeout: Option<Duration>,
+        peer_addr: SocketAddr,
+        request: hyper::Request<Incoming>,
+    ) -> hyper::Response<Full<Bytes>> {
+        let (parts, body) = request.into_parts();
+        let read_body = Limited::new(body, max_body_bytes).collect();
+        let body_result = match request_timeout {
+            Some(timeout) => match tokio::time::timeout(timeout, read_body).await {
+                Ok(result) => result,
+                Err(_) => {
+                    return HttpResponse::text(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "request body timed out",
+                    )
+                    .into_hyper();
+                }
+            },
+            None => read_body.await,
+        };
+        let collected = match body_result {
+            Ok(collected) => collected.to_bytes().to_vec(),
+            Err(error) => {
+                if error.downcast_ref::<LengthLimitError>().is_some() {
+                    return HttpResponse::text(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "request body too large",
+                    )
+                    .into_hyper();
+                }
+                return HttpResponse::text(StatusCode::BAD_REQUEST, "failed to read request body")
+                    .into_hyper();
+            }
+        };
+        let http_request = HttpRequest {
+            method: parts.method,
+            uri: parts.uri,
+            headers: parts.headers,
+            body: collected,
+            remote_addr: Some(peer_addr),
+        };
+        let (tx, rx) = oneshot::channel();
+        if sender
+            .send((ChildOf(server_entity), http_request, HttpResponder::new(tx)))
+            .is_err()
+        {
+            return HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
+                .into_hyper();
+        }
+        let response = match request_timeout {
+            Some(timeout) => match tokio::time::timeout(timeout, rx).await {
+                Ok(result) => result,
+                Err(_) => {
+                    return HttpResponse::text(StatusCode::GATEWAY_TIMEOUT, "request timed out")
+                        .into_hyper();
+                }
+            },
+            None => rx.await,
+        };
+        match response {
+            Ok(response) => response.into_hyper(),
+            Err(_) => HttpResponse::internal_error("request dropped without response").into_hyper(),
+        }
+    }
+}

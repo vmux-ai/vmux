@@ -9,5 +9,6 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 }
 
 mod cli;
+mod driver;
 pub mod host_quote;
 pub mod protocol;

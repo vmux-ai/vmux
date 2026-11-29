@@ -1,0 +1,88 @@
+use serde_json::Value;
+use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage, ProcessId, ServiceMessage};
+use vmux_transport::service::ServiceConnection;
+
+use crate::protocol::McpResponse;
+
+pub(crate) struct AgentBridge;
+
+impl AgentBridge {
+    pub(crate) async fn command(
+        request: AgentRequest,
+        anchor: Option<ProcessId>,
+    ) -> Result<Value, String> {
+        let request_id = AgentRequestId::new();
+        let connection = ServiceConnection::connect()
+            .await
+            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+        connection
+            .send(&ClientMessage::AgentRequest {
+                request_id,
+                anchor,
+                request,
+            })
+            .await
+            .map_err(|error| format!("cannot send agent command: {error}"))?;
+
+        loop {
+            let Some(message) = connection
+                .recv()
+                .await
+                .map_err(|error| format!("cannot read service response: {error}"))?
+            else {
+                return Err("vmux_service disconnected".to_string());
+            };
+            match message {
+                ServiceMessage::AgentCommandResult {
+                    request_id: received,
+                    result,
+                } if received == request_id => {
+                    return McpResponse::command_result(result);
+                }
+                ServiceMessage::Error { message } => return Err(message),
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) async fn query(query: AgentRequest) -> Result<Value, String> {
+        let connection = ServiceConnection::connect()
+            .await
+            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+        let response = Self::query_with(&connection, query).await?;
+        Ok(McpResponse::query_response(response))
+    }
+
+    pub(crate) async fn query_with(
+        connection: &ServiceConnection,
+        query: AgentRequest,
+    ) -> Result<ServiceMessage, String> {
+        let request_id = AgentRequestId::new();
+        connection
+            .send(&ClientMessage::AgentQuery { request_id, query })
+            .await
+            .map_err(|error| format!("cannot send query: {error}"))?;
+        loop {
+            let Some(message) = connection
+                .recv()
+                .await
+                .map_err(|error| format!("cannot read query response: {error}"))?
+            else {
+                return Err("vmux_service disconnected".to_string());
+            };
+            if Self::response_request_id(&message) == Some(request_id) {
+                return Ok(message);
+            }
+            if let ServiceMessage::Error { message } = message {
+                return Err(message);
+            }
+        }
+    }
+
+    fn response_request_id(message: &ServiceMessage) -> Option<AgentRequestId> {
+        match message {
+            ServiceMessage::AgentQueryResult(result) => Some(result.request_id),
+            _ => None,
+        }
+    }
+}

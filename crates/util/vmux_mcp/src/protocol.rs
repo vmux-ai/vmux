@@ -1,3 +1,4 @@
+use base64::Engine;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
@@ -8,8 +9,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 use std::time::Duration;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentListCommands, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
-    ServiceMessage,
+    AgentCommandResult, AgentListCommands, AgentRequest, ProcessId, ServiceMessage,
 };
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
@@ -19,7 +19,7 @@ use vmux_tool::{
 };
 use vmux_transport::service::ServiceConnection;
 
-use base64::Engine;
+use crate::driver::AgentBridge;
 
 pub struct McpPlugin;
 
@@ -182,86 +182,6 @@ impl McpResponse {
                 }
             ]
         })
-    }
-}
-
-struct AgentBridge;
-
-impl AgentBridge {
-    async fn command(request: AgentRequest, anchor: Option<ProcessId>) -> Result<Value, String> {
-        let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect()
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        connection
-            .send(&ClientMessage::AgentRequest {
-                request_id,
-                anchor,
-                request,
-            })
-            .await
-            .map_err(|error| format!("cannot send agent command: {error}"))?;
-
-        loop {
-            let Some(message) = connection
-                .recv()
-                .await
-                .map_err(|error| format!("cannot read service response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentCommandResult {
-                    request_id: received,
-                    result,
-                } if received == request_id => {
-                    return McpResponse::command_result(result);
-                }
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
-            }
-        }
-    }
-
-    async fn query(query: AgentRequest) -> Result<Value, String> {
-        let connection = ServiceConnection::connect()
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        let response = Self::query_with(&connection, query).await?;
-        Ok(McpResponse::query_response(response))
-    }
-
-    async fn query_with(
-        connection: &ServiceConnection,
-        query: AgentRequest,
-    ) -> Result<ServiceMessage, String> {
-        let request_id = AgentRequestId::new();
-        connection
-            .send(&ClientMessage::AgentQuery { request_id, query })
-            .await
-            .map_err(|error| format!("cannot send query: {error}"))?;
-        loop {
-            let Some(message) = connection
-                .recv()
-                .await
-                .map_err(|error| format!("cannot read query response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            if Self::response_request_id(&message) == Some(request_id) {
-                return Ok(message);
-            }
-            if let ServiceMessage::Error { message } = message {
-                return Err(message);
-            }
-        }
-    }
-
-    fn response_request_id(message: &ServiceMessage) -> Option<AgentRequestId> {
-        match message {
-            ServiceMessage::AgentQueryResult(result) => Some(result.request_id),
-            _ => None,
-        }
     }
 }
 
@@ -623,6 +543,7 @@ fn build_error_responses(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::protocol::AgentRequestId;
 
     #[test]
     fn newline_framing_reads_single_json_message() {

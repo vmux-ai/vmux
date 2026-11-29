@@ -1,0 +1,274 @@
+use std::any::TypeId;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::Waker;
+
+use bevy_ecs::prelude::*;
+use web_time::{Duration, Instant};
+
+const COALESCE_WINDOW: Duration = Duration::from_millis(1);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Slot {
+    Deadline,
+    Debounce,
+    Retry,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Key {
+    entity: Entity,
+    kind: TypeId,
+    slot: Slot,
+}
+
+impl Key {
+    pub(crate) fn deadline<T: Send + Sync + 'static>(entity: Entity) -> Self {
+        Self {
+            entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Deadline,
+        }
+    }
+
+    pub(crate) fn debounce<T: Send + Sync + 'static>(entity: Entity) -> Self {
+        Self {
+            entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Debounce,
+        }
+    }
+
+    pub(crate) fn retry<T: Send + Sync + 'static>(entity: Entity) -> Self {
+        Self {
+            entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Retry,
+        }
+    }
+}
+
+#[derive(Resource, Clone, Default)]
+pub struct DeadlineScheduler(Arc<WakeDriver>);
+
+#[derive(Default)]
+struct WakeDriver {
+    shared: Arc<(Mutex<ScheduleState>, Condvar)>,
+}
+
+#[derive(Default)]
+struct ScheduleState {
+    deadlines: BTreeMap<Instant, BTreeSet<Key>>,
+    owners: HashMap<Key, Instant>,
+    waker: Option<Waker>,
+    #[cfg(not(target_family = "wasm"))]
+    worker: Option<std::thread::JoinHandle<()>>,
+    stopped: bool,
+}
+
+impl ScheduleState {
+    fn remove(&mut self, key: Key) {
+        let Some(at) = self.owners.remove(&key) else {
+            return;
+        };
+        let Some(entries) = self.deadlines.get_mut(&at) else {
+            return;
+        };
+        entries.remove(&key);
+        if entries.is_empty() {
+            self.deadlines.remove(&at);
+        }
+    }
+}
+
+impl DeadlineScheduler {
+    pub fn pending_count(&self) -> usize {
+        self.0
+            .shared
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .owners
+            .len()
+    }
+
+    pub fn earliest(&self) -> Option<Instant> {
+        self.0
+            .shared
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .deadlines
+            .keys()
+            .next()
+            .copied()
+    }
+
+    pub(crate) fn has_waker(&self) -> bool {
+        self.0
+            .shared
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .waker
+            .is_some()
+    }
+
+    pub(crate) fn set_waker(&self, waker: Option<Waker>, allow_worker: bool) {
+        let (mutex, wake) = &*self.0.shared;
+        let mut state = mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.waker = waker;
+        let has_work = state.waker.is_some() && !state.deadlines.is_empty();
+        if has_work {
+            wake.notify_one();
+        }
+        if allow_worker && has_work && !state.stopped {
+            WakeDriver::ensure_worker(&self.0.shared, &mut state);
+        }
+    }
+
+    pub(crate) fn schedule(&self, key: Key, at: Instant, allow_worker: bool) {
+        let (mutex, wake) = &*self.0.shared;
+        let mut state = mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.stopped {
+            return;
+        }
+        if state.owners.get(&key) == Some(&at) {
+            return;
+        }
+        let earliest = state.deadlines.keys().next().copied();
+        state.remove(key);
+        state.deadlines.entry(at).or_default().insert(key);
+        state.owners.insert(key, at);
+        if earliest.is_none_or(|earliest| at < earliest) {
+            wake.notify_one();
+        }
+        if allow_worker && state.waker.is_some() {
+            WakeDriver::ensure_worker(&self.0.shared, &mut state);
+        }
+    }
+
+    pub(crate) fn cancel(&self, key: Key) {
+        let (state, wake) = &*self.0.shared;
+        let mut state = state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let earliest = state.deadlines.keys().next().copied();
+        state.remove(key);
+        if state.deadlines.keys().next().copied() != earliest {
+            wake.notify_one();
+        }
+    }
+}
+
+impl WakeDriver {
+    #[cfg(not(target_family = "wasm"))]
+    fn ensure_worker(shared: &Arc<(Mutex<ScheduleState>, Condvar)>, state: &mut ScheduleState) {
+        if state.worker.is_some() {
+            return;
+        }
+        let shared = Arc::clone(shared);
+        if let Ok(handle) = std::thread::Builder::new()
+            .name("vmux-time-wake".to_string())
+            .spawn(move || Self::run(shared))
+        {
+            state.worker = Some(handle);
+        }
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn ensure_worker(_shared: &Arc<(Mutex<ScheduleState>, Condvar)>, _state: &mut ScheduleState) {}
+
+    #[cfg(not(target_family = "wasm"))]
+    fn run(shared: Arc<(Mutex<ScheduleState>, Condvar)>) {
+        let (mutex, wake) = &*shared;
+        let mut state = mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if state.stopped {
+                return;
+            }
+            let Some(deadline) = state.deadlines.keys().next().copied() else {
+                state = wake
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                continue;
+            };
+            let wake_at = deadline + COALESCE_WINDOW;
+            let delay = wake_at.saturating_duration_since(Instant::now());
+            if !delay.is_zero() {
+                let (next, timeout) = wake
+                    .wait_timeout(state, delay)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                state = next;
+                if state.stopped {
+                    return;
+                }
+                if !timeout.timed_out() || state.deadlines.keys().next().copied() != Some(deadline)
+                {
+                    continue;
+                }
+            }
+            let now = Instant::now();
+            while state
+                .deadlines
+                .first_key_value()
+                .is_some_and(|(at, _)| *at <= now)
+            {
+                let Some((at, keys)) = state.deadlines.pop_first() else {
+                    break;
+                };
+                for key in keys {
+                    if state.owners.get(&key) == Some(&at) {
+                        state.owners.remove(&key);
+                    }
+                }
+            }
+            let waker = state.waker.clone();
+            drop(state);
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+            state = mutex
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+}
+
+impl Drop for WakeDriver {
+    fn drop(&mut self) {
+        let (mutex, wake) = &*self.shared;
+        #[cfg(not(target_family = "wasm"))]
+        let worker = {
+            let mut state = mutex
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.stopped = true;
+            state.deadlines.clear();
+            state.owners.clear();
+            state.waker = None;
+            state.worker.take()
+        };
+        #[cfg(target_family = "wasm")]
+        {
+            let mut state = mutex
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.stopped = true;
+            state.deadlines.clear();
+            state.owners.clear();
+            state.waker = None;
+        }
+        wake.notify_all();
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
+    }
+}

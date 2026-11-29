@@ -1,14 +1,14 @@
 extern crate self as vmux_menu;
 
 use std::ffi::c_void;
-use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
-use bevy_app::{App, Plugin, PreUpdate, Startup, Update};
+use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 
+pub use action::{MenuAction, MenuActionPlugin, Selected};
 #[cfg(feature = "native")]
 pub use driver::NativeMenuPlugin;
 pub use vmux_macro::menu;
@@ -18,6 +18,7 @@ pub mod macro_support {
     pub use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity};
 }
 
+mod action;
 #[cfg(feature = "native")]
 mod driver;
 
@@ -44,73 +45,6 @@ impl Plugin for MenuPlugin {
                     cleanup_transient.in_set(MenuSet::Cleanup),
                 ),
             );
-    }
-}
-
-pub trait MenuAction: Component + Copy + Send + Sync + 'static {
-    fn id(self) -> &'static str;
-
-    fn spawn(commands: &mut Commands, about: Option<About>) -> Entity;
-}
-
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selected<A: MenuAction>(pub A);
-
-pub struct MenuActionPlugin<A: MenuAction> {
-    auto_spawn: bool,
-    about: Option<About>,
-    marker: PhantomData<fn() -> A>,
-}
-
-impl<A: MenuAction> Default for MenuActionPlugin<A> {
-    fn default() -> Self {
-        Self {
-            auto_spawn: true,
-            about: None,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<A: MenuAction> MenuActionPlugin<A> {
-    pub fn with_about(mut self, about: About) -> Self {
-        self.about = Some(about);
-        self
-    }
-
-    pub fn manual_spawn(mut self) -> Self {
-        self.auto_spawn = false;
-        self
-    }
-}
-
-impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
-    fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<MenuPlugin>() {
-            app.add_plugins(MenuPlugin);
-        }
-        app.add_message::<Selected<A>>().add_systems(
-            Update,
-            forward_actions::<A>
-                .in_set(MenuSet::Forward)
-                .after(forward_events),
-        );
-        if self.auto_spawn {
-            if let Some(about) = &self.about {
-                app.world_mut()
-                    .spawn((ActionAbout::<A>::default(), about.clone()));
-            }
-            app.add_systems(Startup, spawn_actions::<A>);
-        }
-    }
-}
-
-#[derive(Component)]
-struct ActionAbout<A: MenuAction>(PhantomData<fn() -> A>);
-
-impl<A: MenuAction> Default for ActionAbout<A> {
-    fn default() -> Self {
-        Self(PhantomData)
     }
 }
 
@@ -356,7 +290,7 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
     sender.bind_waker(&wake.0);
 }
 
-fn forward_events(
+pub(crate) fn forward_events(
     inbox: Res<EventInbox>,
     entries: Query<(Entity, &Entry)>,
     mut selections: MessageWriter<Selection>,
@@ -367,30 +301,6 @@ fn forward_events(
             .find_map(|(entity, entry)| entry.matches(&event_id).then_some(entity));
         if let Some(entity) = selected {
             selections.write(Selection::new(entity));
-        }
-    }
-}
-
-fn spawn_actions<A: MenuAction>(
-    mut commands: Commands,
-    abouts: Query<(Entity, &About), With<ActionAbout<A>>>,
-) {
-    let mut about = None;
-    for (entity, metadata) in &abouts {
-        about = Some(metadata.clone());
-        commands.entity(entity).despawn();
-    }
-    A::spawn(&mut commands, about);
-}
-
-fn forward_actions<A: MenuAction>(
-    mut selections: MessageReader<Selection>,
-    actions: Query<&A>,
-    mut selected: MessageWriter<Selected<A>>,
-) {
-    for selection in selections.read() {
-        if let Ok(&action) = actions.get(selection.target()) {
-            selected.write(Selected(action));
         }
     }
 }
