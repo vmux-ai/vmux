@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::task::Wake;
 
-use crate::host::fold_io::{FileWake, FilesystemPlugin};
+use crate::driver::fold::{FileWake, FilesystemPlugin};
 use crate::host::fold_preferences::{
     Collapsed, FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State,
     Ticket, UpdateRequest,
@@ -218,9 +218,9 @@ fn report(roots: Query<(&Root, &State), Changed<State>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::driver::fold::FileStore;
     use crate::host::edit::{EditMode, highlight_cache::HighlightCache};
     use crate::host::fold::{FoldRegion, FoldState};
-    use crate::host::fold_io::FileStore;
     use crate::host::fold_preferences::{LoadRequest, Snapshot};
     use bevy::app::Plugin as BevyPlugin;
     use bevy::prelude::{App, Commands, Component, Entity, Query, World};

@@ -43,7 +43,7 @@ impl Buffers<'_, '_> {
             return;
         };
         let path = edit.core.buffer.path.clone();
-        let modified = super::file_loading_io::Inspect::modified_at(&path);
+        let modified = crate::driver::file_loading::Inspect::modified_at(&path);
         let mut entries = Vec::new();
         let mut existing = None;
         if let Ok(children) = self.children.get(owner) {
@@ -163,7 +163,7 @@ impl Buffers<'_, '_> {
             }
         }
         let (entity, dirty, modified) = selected?;
-        if !dirty && modified != super::file_loading_io::Inspect::modified_at(path) {
+        if !dirty && modified != crate::driver::file_loading::Inspect::modified_at(path) {
             self.commands.entity(entity).despawn();
             return None;
         }

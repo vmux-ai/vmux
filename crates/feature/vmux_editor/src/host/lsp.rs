@@ -7,6 +7,8 @@ use bevy::prelude::{App, Commands, Component, Plugin};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::ToolProviderBinding;
 
+pub use crate::driver::lsp_activation as activation_io;
+pub use crate::driver::lsp_install as install_io;
 pub use vmux_lsp::{
     DiagnosticsInbox as LspDiagnosticsInbox, DiagnosticsSender as LspDiagnosticsSender,
     ReceivedDiagnostics as PathDiagnostics,
@@ -14,15 +16,12 @@ pub use vmux_lsp::{
 pub use vmux_lsp::{Document as OpenDoc, ServerKey};
 
 pub mod activation;
-pub mod activation_io;
 pub mod archive;
 pub mod catalog;
-mod catalog_io;
 mod catalog_runtime;
 pub mod client;
 pub mod download;
 pub mod framing;
-pub mod install_io;
 mod install_runtime;
 mod inventory;
 pub mod lint;

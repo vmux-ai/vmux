@@ -17,11 +17,11 @@ use super::explorer::{
 };
 pub(super) use super::file_loading::FileLoadTask;
 use super::file_watch::EditorFileWatchPlugin;
-pub(super) use super::file_write_io::SelfWrites;
 use super::file_writes::{FileWritesPlugin, WriteReceipts};
 use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
+pub(super) use crate::driver::file_write::SelfWrites;
 
 pub(super) struct FileLifecyclePlugin;
 

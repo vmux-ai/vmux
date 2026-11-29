@@ -95,14 +95,14 @@ impl TarLink {
 
     fn create(self, destination: &Path) -> Result<(), String> {
         if let Some(parent) = self.output.parent() {
-            crate::host::fs_io::EditorFsIo::create_dir_all(parent)
+            crate::driver::fs::EditorFsIo::create_dir_all(parent)
                 .map_err(|error| error.to_string())?;
         }
         match self.kind {
             TarLinkKind::Symbolic => {
                 #[cfg(unix)]
                 {
-                    crate::host::fs_io::EditorFsIo::symlink(&self.target.0, &self.output)
+                    crate::driver::fs::EditorFsIo::symlink(&self.target.0, &self.output)
                         .map_err(|error| error.to_string())
                 }
                 #[cfg(not(unix))]
@@ -110,11 +110,10 @@ impl TarLink {
                     Err("symbolic links are unsupported on this platform".to_string())
                 }
             }
-            TarLinkKind::Hard => crate::host::fs_io::EditorFsIo::hard_link(
-                self.target.join(destination),
-                self.output,
-            )
-            .map_err(|error| error.to_string()),
+            TarLinkKind::Hard => {
+                crate::driver::fs::EditorFsIo::hard_link(self.target.join(destination), self.output)
+                    .map_err(|error| error.to_string())
+            }
         }
     }
 }
@@ -165,20 +164,20 @@ impl ArchiveKind {
     }
 
     pub fn extract(self, file: &Path, destination: &Path, single_name: &str) -> Result<(), String> {
-        crate::host::fs_io::EditorFsIo::create_dir_all(destination)
+        crate::driver::fs::EditorFsIo::create_dir_all(destination)
             .map_err(|error| error.to_string())?;
         match self {
             Self::Gz => {
                 let relative = ArchivePath::parse(Path::new(single_name))?;
-                let file = crate::host::fs_io::EditorFsIo::open(file)
-                    .map_err(|error| error.to_string())?;
+                let file =
+                    crate::driver::fs::EditorFsIo::open(file).map_err(|error| error.to_string())?;
                 let decoder = flate2::read::GzDecoder::new(file);
                 let output = relative.join(destination);
                 if let Some(parent) = output.parent() {
-                    crate::host::fs_io::EditorFsIo::create_dir_all(parent)
+                    crate::driver::fs::EditorFsIo::create_dir_all(parent)
                         .map_err(|error| error.to_string())?;
                 }
-                let output = crate::host::fs_io::EditorFsIo::create(output)
+                let output = crate::driver::fs::EditorFsIo::create(output)
                     .map_err(|error| error.to_string())?;
                 ExpandedSize::copy(decoder, output)
             }
@@ -186,14 +185,14 @@ impl ArchiveKind {
             Self::Zip => Self::extract_zip(file, destination),
             Self::Raw => {
                 let relative = ArchivePath::parse(Path::new(single_name))?;
-                let input = crate::host::fs_io::EditorFsIo::open(file)
-                    .map_err(|error| error.to_string())?;
+                let input =
+                    crate::driver::fs::EditorFsIo::open(file).map_err(|error| error.to_string())?;
                 let output_path = relative.join(destination);
                 if let Some(parent) = output_path.parent() {
-                    crate::host::fs_io::EditorFsIo::create_dir_all(parent)
+                    crate::driver::fs::EditorFsIo::create_dir_all(parent)
                         .map_err(|error| error.to_string())?;
                 }
-                let output = crate::host::fs_io::EditorFsIo::create(output_path)
+                let output = crate::driver::fs::EditorFsIo::create(output_path)
                     .map_err(|error| error.to_string())?;
                 ExpandedSize::copy(input, output)
             }
@@ -201,7 +200,7 @@ impl ArchiveKind {
     }
 
     fn extract_tar_gz(file: &Path, destination: &Path) -> Result<(), String> {
-        let file = crate::host::fs_io::EditorFsIo::open(file).map_err(|error| error.to_string())?;
+        let file = crate::driver::fs::EditorFsIo::open(file).map_err(|error| error.to_string())?;
         let decoder = flate2::read::GzDecoder::new(file);
         let mut archive = tar::Archive::new(decoder);
         let entries = archive.entries().map_err(|error| error.to_string())?;
@@ -240,7 +239,7 @@ impl ArchiveKind {
                 continue;
             }
             if kind.is_dir() {
-                crate::host::fs_io::EditorFsIo::create_dir_all(&output)
+                crate::driver::fs::EditorFsIo::create_dir_all(&output)
                     .map_err(|error| error.to_string())?;
                 continue;
             }
@@ -249,7 +248,7 @@ impl ArchiveKind {
             }
             expanded.add(entry.header().size().map_err(|error| error.to_string())?)?;
             if let Some(parent) = output.parent() {
-                crate::host::fs_io::EditorFsIo::create_dir_all(parent)
+                crate::driver::fs::EditorFsIo::create_dir_all(parent)
                     .map_err(|error| error.to_string())?;
             }
             entry.unpack(&output).map_err(|error| error.to_string())?;
@@ -262,8 +261,8 @@ impl ArchiveKind {
 
     fn extract_zip(file: &Path, destination: &Path) -> Result<(), String> {
         let mut headers =
-            crate::host::fs_io::EditorFsIo::open(file).map_err(|error| error.to_string())?;
-        let file = crate::host::fs_io::EditorFsIo::open(file).map_err(|error| error.to_string())?;
+            crate::driver::fs::EditorFsIo::open(file).map_err(|error| error.to_string())?;
+        let file = crate::driver::fs::EditorFsIo::open(file).map_err(|error| error.to_string())?;
         let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
         if archive.len() > Self::MAX_ENTRIES {
             return Err(format!(
@@ -287,22 +286,22 @@ impl ArchiveKind {
                 continue;
             }
             if entry.is_dir() {
-                crate::host::fs_io::EditorFsIo::create_dir_all(&output)
+                crate::driver::fs::EditorFsIo::create_dir_all(&output)
                     .map_err(|error| error.to_string())?;
                 continue;
             }
             expanded.add(entry.size())?;
             if let Some(parent) = output.parent() {
-                crate::host::fs_io::EditorFsIo::create_dir_all(parent)
+                crate::driver::fs::EditorFsIo::create_dir_all(parent)
                     .map_err(|error| error.to_string())?;
             }
-            let mut output_file = crate::host::fs_io::EditorFsIo::create(&output)
+            let mut output_file = crate::driver::fs::EditorFsIo::create(&output)
                 .map_err(|error| error.to_string())?;
             std::io::copy(&mut entry, &mut output_file).map_err(|error| error.to_string())?;
             output_file.flush().map_err(|error| error.to_string())?;
             #[cfg(unix)]
             if let Some(mode) = mode.0 {
-                crate::host::fs_io::EditorFsIo::set_permissions(
+                crate::driver::fs::EditorFsIo::set_permissions(
                     &output,
                     std::fs::Permissions::from_mode(mode & 0o777),
                 )

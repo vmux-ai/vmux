@@ -1,6 +1,6 @@
-use super::activation_io::{Activate, Backup, EnsurePackages, Restore};
 use super::package_path::PackageName;
 use super::store::PackageStore;
+use crate::driver::lsp_activation::{Activate, Backup, EnsurePackages, Restore};
 use bevy::prelude::*;
 use std::path::PathBuf;
 use vmux_ecs::OperationState;

@@ -25,7 +25,7 @@ use crate::host::explorer::{
 use crate::host::panel::{
     FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest, FilePanelPreviousRequest,
 };
-use crate::host::picker_driver::EditorPicks;
+use crate::host::picker::EditorPicks;
 use crate::host::shape::BufferShape;
 use crate::picker::EditorPicker;
 use vmux_ui::i18n::Locale;

@@ -1,5 +1,5 @@
-use super::package_path::PackageName;
-use super::store::PackageStore;
+use crate::host::lsp::package_path::PackageName;
+use crate::host::lsp::store::PackageStore;
 use bevy::prelude::Component;
 use std::path::PathBuf;
 use vmux_job::{BlockingCancellation, Job};
