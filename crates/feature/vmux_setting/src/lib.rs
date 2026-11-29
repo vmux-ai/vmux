@@ -45,6 +45,8 @@ pub mod ui;
 
 #[cfg(host)]
 mod core;
+#[cfg(host)]
+mod driver;
 
 #[cfg(all(host, feature = "host"))]
 mod host;

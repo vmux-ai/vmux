@@ -1,11 +1,11 @@
 use super::device::{Axe, SimulatorDevice};
-use super::hid_driver::{HidBroker, HidRequest};
 use super::{
     ActiveSimulatorView, DevicePixels, DevicePoints, HardwareButtonRequest, SimulatorButton,
     SimulatorButtonPressRequest, SimulatorClipboardRequest, SimulatorControlResponse,
     SimulatorInputSet, SimulatorKeyPressRequest, SimulatorSoftwareKeyboardRequest,
     SimulatorSwipeRequest, SimulatorTapRequest, SimulatorTypeTextRequest,
 };
+use crate::driver::hid::{HidBroker, HidRequest};
 use crate::event::{
     HardwareButton, SimulatorClipboardCopyRequest, SimulatorClipboardCutRequest,
     SimulatorClipboardOperation, SimulatorClipboardPasteRequest,

@@ -58,7 +58,7 @@ impl Plugin for KeyboardPlugin {
             .add_systems(PostUpdate, release_capture)
             .add_systems(Last, publish_suppression.in_set(KeyboardPublishSet));
         #[cfg(target_os = "macos")]
-        app.add_plugins(crate::keyboard_native::KeyboardNativePlugin);
+        app.add_plugins(crate::driver::KeyboardNativePlugin);
     }
 }
 

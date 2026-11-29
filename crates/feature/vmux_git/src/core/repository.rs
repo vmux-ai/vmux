@@ -1342,7 +1342,7 @@ impl GitRepository {
     }
 
     fn separate_diff_spool(output: &mut std::fs::File) -> Result<(), GitError> {
-        super::git_io::GitFsIo::separate_diff_spool(output)
+        crate::driver::GitFsIo::separate_diff_spool(output)
     }
 
     fn append_untracked_diff(
@@ -1425,7 +1425,7 @@ impl GitRepository {
         if !parent.starts_with(&root) {
             return Err(GitError("branch diff path escapes repository".to_string()));
         }
-        match super::git_io::GitFsIo::read_regular_file(&absolute, GitCommand::MAX_DIFF_FILE_BYTES)?
+        match crate::driver::GitFsIo::read_regular_file(&absolute, GitCommand::MAX_DIFF_FILE_BYTES)?
         {
             Ok(bytes) => Ok(DiffFileContent::from_text(
                 String::from_utf8_lossy(&bytes).into_owned(),
@@ -2050,7 +2050,7 @@ impl GitCommand {
         if vmux_job::blocking::BlockingCancellation::canceled() {
             return Err(GitError("git command canceled".to_string()));
         }
-        let mut child = GitChild::new(super::git_io::GitFsIo::clone_and_spawn(command, file)?);
+        let mut child = GitChild::new(crate::driver::GitFsIo::clone_and_spawn(command, file)?);
         let stderr = child
             .child
             .stderr

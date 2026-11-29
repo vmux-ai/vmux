@@ -14,7 +14,7 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
 
+mod driver;
 #[cfg(feature = "host")]
 mod host;
 mod store;
-mod store_io;

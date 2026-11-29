@@ -10,8 +10,8 @@ use vmux_ecs::{Operation, PageMetadata, Revision, UiStatePlugin, UiStateWrite};
 use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::administration::{Capabilities, Publication, Snapshot};
+use crate::driver::native::{self, Endpoint};
 use crate::flag::{Configuration, Value};
-use crate::native::{self, Endpoint};
 use crate::state::*;
 
 pub(crate) struct FeatureHostPlugin;

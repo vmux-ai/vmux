@@ -14,13 +14,13 @@ use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 use crate::control::{
     Changed, Finished, RemoveContainers, RestartContainers, StartContainers, StopContainers, Target,
 };
+use crate::driver::inventory::Cache;
 use crate::event::{
     ContainerChangeOperationRequests, ContainerChangeRemoveRequest, ContainerChangeRestartRequest,
     ContainerChangeStartRequest, ContainerChangeStopRequest, ContainerEntry,
     ContainerInspectRequest, ContainerPort,
 };
 use crate::host::{ContainerSet, EngineView, Observed, PageView};
-use crate::inventory_io::Cache;
 
 pub(crate) struct InventoryPlugin;
 

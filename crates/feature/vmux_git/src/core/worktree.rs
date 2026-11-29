@@ -373,7 +373,7 @@ impl RepositoryWorktreeLock {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
-        Ok(Self(super::git_io::GitFsIo::open_worktree_lock(&path)?))
+        Ok(Self(crate::driver::GitFsIo::open_worktree_lock(&path)?))
     }
 }
 
@@ -938,15 +938,15 @@ impl RepoLabel {
     }
 
     fn git_dir_of(dir: &Path) -> Option<PathBuf> {
-        super::git_io::GitFsIo::git_dir_of(dir)
+        crate::driver::GitFsIo::git_dir_of(dir)
     }
 
     fn common_dir_of(git_dir: &Path) -> PathBuf {
-        super::git_io::GitFsIo::common_dir_of(git_dir)
+        crate::driver::GitFsIo::common_dir_of(git_dir)
     }
 
     fn branch_in(git_dir: &Path) -> Option<String> {
-        super::git_io::GitFsIo::branch_in(git_dir)
+        crate::driver::GitFsIo::branch_in(git_dir)
     }
 }
 

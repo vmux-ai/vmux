@@ -19,10 +19,10 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 }
 
 mod capture;
+#[cfg(target_os = "macos")]
+mod driver;
 #[cfg(all(host, any(target_os = "macos", test)))]
 mod keyboard;
-#[cfg(target_os = "macos")]
-mod keyboard_native;
 mod native_key;
 mod pointer;
 mod wheel;

@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-pub(super) struct SpaceFsIo;
+pub(crate) struct SpaceFsIo;
 
 impl SpaceFsIo {
-    pub(super) fn read_dir_entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
+    pub(crate) fn read_dir_entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
@@ -18,19 +18,19 @@ impl SpaceFsIo {
         out
     }
 
-    pub(super) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
         std::fs::read(path)
     }
 
-    pub(super) fn read_to_string(path: &Path) -> std::io::Result<String> {
+    pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
         std::fs::read_to_string(path)
     }
 
-    pub(super) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
         std::fs::write(path, contents)
     }
 
-    pub(super) fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
+    pub(crate) fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -43,7 +43,7 @@ impl SpaceFsIo {
         Ok(())
     }
 
-    pub(super) fn backup_for_reset(
+    pub(crate) fn backup_for_reset(
         path: &Path,
         store_version_path: &Path,
         schema_version: u32,

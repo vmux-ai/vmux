@@ -14,14 +14,14 @@ use vmux_git::state::CheckedOutBranch;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_job::{JobRequest, JobResult};
 
+use crate::driver;
 use crate::worktree::{TabWorktreeActivation, WorktreeName};
 
-pub(crate) use io::{Canonicalize, Identify, Inspect};
+pub(crate) use driver::checkout::{Canonicalize, Identify, Inspect};
 pub use recovery::{CheckoutRecoveryComplete, RecoverCheckouts};
 
 mod cleanup;
 mod custody;
-mod io;
 mod lease;
 mod recovery;
 
@@ -34,7 +34,7 @@ impl Plugin for CheckoutPlugin {
         }
         app.add_plugins((
             DeadlinePlugin::<CheckoutRetry>::default(),
-            io::IoPlugin,
+            driver::checkout::IoPlugin,
             cleanup::CleanupPlugin,
             custody::CustodyPlugin,
             recovery::RecoveryPlugin,
@@ -871,7 +871,7 @@ fn repository(
 
 fn lock(
     operations: Query<(Entity, &RepositoryIdentity, &Progress, Option<&Job>), With<Operation>>,
-    completed: Query<&JobResult<io::Acquire>>,
+    completed: Query<&JobResult<driver::checkout::Acquire>>,
     mut effects: Effects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -882,7 +882,10 @@ fn lock(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
+            let task = effects.request(
+                operation,
+                driver::checkout::Acquire(repository.0.common_dir.clone()),
+            );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -1651,7 +1654,7 @@ fn destination(
 
 fn storage(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::CreateDirectory>>,
+    completed: Query<&JobResult<driver::checkout::CreateDirectory>>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -1662,7 +1665,10 @@ fn storage(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::CreateDirectory(storage.0.clone()));
+            let task = effects.request(
+                operation,
+                driver::checkout::CreateDirectory(storage.0.clone()),
+            );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -1856,7 +1862,7 @@ fn inspect_destination(
 
 fn journal_directory(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::CreateDirectory>>,
+    completed: Query<&JobResult<driver::checkout::CreateDirectory>>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -1868,7 +1874,7 @@ fn journal_directory(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::CreateDirectory(path));
+            let task = effects.request(operation, driver::checkout::CreateDirectory(path));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -1998,7 +2004,7 @@ fn normalize_recovery(
         Option<&RecoveryRegistration>,
     )>,
     registrations: Query<(&Cwd, Option<&CheckedOutBranch>, &ChildOf), With<Registration>>,
-    completed: Query<&JobResult<io::CanonicalParent>>,
+    completed: Query<&JobResult<driver::checkout::CanonicalParent>>,
     mut effects: Effects,
 ) {
     for (operation, destination, storage, expected, progress, job, pruned, authorized) in
@@ -2018,7 +2024,10 @@ fn normalize_recovery(
                 ));
                 continue;
             }
-            let task = effects.request(operation, io::CanonicalParent(destination.0.clone()));
+            let task = effects.request(
+                operation,
+                driver::checkout::CanonicalParent(destination.0.clone()),
+            );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -2084,7 +2093,7 @@ fn journal(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: Query<&JobResult<io::WriteJournal>>,
+    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
     mut effects: Effects,
 ) {
     for (
@@ -2127,7 +2136,7 @@ fn journal(
             };
             let task = effects.request(
                 operation,
-                io::WriteJournal {
+                driver::checkout::WriteJournal {
                     path: path.clone(),
                     staging: directory.0.join(format!("{}.staging", id.0)),
                     bytes,
@@ -2206,7 +2215,7 @@ fn add(
             }
             let task = effects.request(
                 operation,
-                io::Create {
+                driver::checkout::Create {
                     command: vmux_git::worktree::WorktreeCommand {
                         directory: repository.0.root.clone(),
                         arguments,
@@ -2225,7 +2234,7 @@ fn add(
 
 fn created(
     operations: Query<(Entity, &Job, &LeaseCheckout, &Progress)>,
-    completed: Query<&JobResult<io::Create>>,
+    completed: Query<&JobResult<driver::checkout::Create>>,
     mut effects: Effects,
 ) {
     for (operation, job, checkout, progress) in &operations {
@@ -2967,7 +2976,7 @@ fn evidence(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: Query<&JobResult<io::WriteJournal>>,
+    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -3008,7 +3017,7 @@ fn evidence(
             };
             let task = effects.request(
                 operation,
-                io::WriteJournal {
+                driver::checkout::WriteJournal {
                     path: journal.0.clone(),
                     staging: journal.0.with_extension("staging"),
                     bytes,
@@ -3030,7 +3039,7 @@ fn evidence(
 
 fn cleanup_journal(
     operations: Query<(Entity, &JournalPath, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::RemoveJournal>>,
+    completed: Query<&JobResult<driver::checkout::RemoveJournal>>,
     mut effects: Effects,
 ) {
     for (operation, path, progress, job) in &operations {
@@ -3038,7 +3047,7 @@ fn cleanup_journal(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, io::RemoveJournal(path.0.clone()));
+            let task = effects.request(operation, driver::checkout::RemoveJournal(path.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };

@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use vmux_git::worktree::CheckoutInfo;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct PathFingerprint {
+pub(crate) struct PathFingerprint {
     len: u64,
     modified: Option<SystemTime>,
     #[cfg(unix)]
@@ -16,7 +16,7 @@ pub(super) struct PathFingerprint {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CheckoutFingerprint {
+pub(crate) struct CheckoutFingerprint {
     dot_git: PathFingerprint,
     admin_dir: PathBuf,
     common_dir: PathBuf,
@@ -26,7 +26,7 @@ pub(super) struct CheckoutFingerprint {
 }
 
 impl PathFingerprint {
-    pub(super) fn read(path: &Path) -> Option<Self> {
+    pub(crate) fn read(path: &Path) -> Option<Self> {
         let metadata = std::fs::symlink_metadata(path).ok()?;
         Some(Self {
             len: metadata.len(),
@@ -40,7 +40,7 @@ impl PathFingerprint {
 }
 
 impl CheckoutFingerprint {
-    pub(super) fn read(info: &CheckoutInfo) -> Option<Self> {
+    pub(crate) fn read(info: &CheckoutInfo) -> Option<Self> {
         let dot_git_path = info.root.join(".git");
         let dot_git = PathFingerprint::read(&dot_git_path)?;
         let admin_dir = Self::git_admin_dir(&info.root)?;

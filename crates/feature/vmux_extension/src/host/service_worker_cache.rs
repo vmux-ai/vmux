@@ -27,7 +27,7 @@ impl ServiceWorkerCache {
         let marker = self
             .default_dir
             .join(ServiceWorkerCache::RUNTIME_FINGERPRINT);
-        if crate::fs_io::ExtensionFsIo::read_to_string(&marker)
+        if crate::driver::fs::ExtensionFsIo::read_to_string(&marker)
             .ok()
             .as_deref()
             == Some(fingerprint.as_str())
@@ -35,13 +35,14 @@ impl ServiceWorkerCache {
             return Ok(());
         }
         self.clear()?;
-        crate::fs_io::ExtensionFsIo::create_dir_all(&self.default_dir)
+        crate::driver::fs::ExtensionFsIo::create_dir_all(&self.default_dir)
             .map_err(|error| error.to_string())?;
-        let _ = crate::fs_io::ExtensionFsIo::remove_file(
+        let _ = crate::driver::fs::ExtensionFsIo::remove_file(
             self.default_dir
                 .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER),
         );
-        crate::fs_io::ExtensionFsIo::write(&marker, fingerprint).map_err(|error| error.to_string())
+        crate::driver::fs::ExtensionFsIo::write(&marker, fingerprint)
+            .map_err(|error| error.to_string())
     }
 
     fn fingerprint(prepared: &[PreparedRuntime]) -> String {
@@ -65,12 +66,12 @@ impl ServiceWorkerCache {
             Self::SERVICE_WORKER_DIR,
             uuid::Uuid::new_v4()
         ));
-        crate::fs_io::ExtensionFsIo::rename(&service_workers, &stale)
+        crate::driver::fs::ExtensionFsIo::rename(&service_workers, &stale)
             .map_err(|error| error.to_string())?;
         let _ = std::thread::Builder::new()
             .name("extension-cache-cleanup".into())
             .spawn(move || {
-                let _ = crate::fs_io::ExtensionFsIo::remove_dir_all(stale);
+                let _ = crate::driver::fs::ExtensionFsIo::remove_dir_all(stale);
             });
         Ok(())
     }

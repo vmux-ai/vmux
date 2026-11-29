@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
 use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::local_io::Database;
+use crate::driver::Database;
 use crate::{
     Commit, Loaded, Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure,
     WriteRequest,

@@ -98,7 +98,7 @@ impl NotePatch {
             .iter()
             .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
             .collect();
-        crate::rename_io::RenameIo::apply(source, &replacements)
+        crate::driver::rename::RenameIo::apply(source, &replacements)
     }
 }
 

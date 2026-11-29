@@ -1,4 +1,4 @@
-use super::device::{Axe, SimulatorDevice};
+use crate::host::{Axe, SimulatorDevice};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder, File, OpenOptions};

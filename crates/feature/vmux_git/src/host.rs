@@ -1,4 +1,4 @@
-pub(crate) use crate::core::{git_io, repository, worktree};
+pub(crate) use crate::core::{repository, worktree};
 use crate::event::{
     GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
     GitBranchSubmitRequest, GitCommitDraftRequest, GitCommitSubmitRequest, GitConfigEditRequest,

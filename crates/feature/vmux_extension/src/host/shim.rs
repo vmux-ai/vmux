@@ -31,7 +31,7 @@ impl ExtensionShim {
         runtime_file: &str,
     ) -> Result<String, String> {
         let manifest_path = directory.join("manifest.json");
-        let raw = crate::fs_io::ExtensionFsIo::read_to_string(&manifest_path)
+        let raw = crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
             .map_err(|error| error.to_string())?;
         let mut manifest: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         let background = manifest
@@ -63,12 +63,12 @@ impl ExtensionShim {
                 Self::PATCH_FILE
             )
         };
-        crate::fs_io::ExtensionFsIo::write(directory.join(Self::PATCH_FILE), patch_source)
+        crate::driver::fs::ExtensionFsIo::write(directory.join(Self::PATCH_FILE), patch_source)
             .map_err(|error| error.to_string())?;
-        crate::fs_io::ExtensionFsIo::write(directory.join(&loader_file), loader)
+        crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
             .map_err(|error| error.to_string())?;
         background.insert("service_worker".into(), Value::String(loader_file.clone()));
-        crate::fs_io::ExtensionFsIo::write(
+        crate::driver::fs::ExtensionFsIo::write(
             manifest_path,
             serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?,
         )
@@ -85,7 +85,7 @@ impl ExtensionShim {
             return Err("manifest popup path is invalid".into());
         }
         let path = directory.join(popup);
-        let html = crate::fs_io::ExtensionFsIo::read_to_string(&path)
+        let html = crate::driver::fs::ExtensionFsIo::read_to_string(&path)
             .map_err(|error| error.to_string())?;
         if html.contains(Self::PAGE_LOADER) {
             return Ok(());
@@ -96,7 +96,7 @@ impl ExtensionShim {
         } else {
             format!("{}{html}", Self::PAGE_LOADER)
         };
-        crate::fs_io::ExtensionFsIo::write(path, patched).map_err(|error| error.to_string())
+        crate::driver::fs::ExtensionFsIo::write(path, patched).map_err(|error| error.to_string())
     }
 }
 

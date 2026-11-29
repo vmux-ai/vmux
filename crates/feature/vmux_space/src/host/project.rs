@@ -614,7 +614,7 @@ impl ExpandedProjectDirs {
 
     fn children_of(&self, dir: &std::path::Path, depth: u32) -> Vec<ProjectRow> {
         let mut rows = Vec::new();
-        for (name, entry_path, is_dir) in super::space_io::SpaceFsIo::read_dir_entries(dir) {
+        for (name, entry_path, is_dir) in crate::driver::SpaceFsIo::read_dir_entries(dir) {
             if Self::UNLISTED_DIRS.contains(&name.as_str()) {
                 continue;
             }

@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
-pub(super) struct MediaFsIo;
+pub(crate) struct MediaFsIo;
 
 impl MediaFsIo {
-    pub(super) fn walk_composer_files(
+    pub(crate) fn walk_composer_files(
         root: &Path,
         max_scan: usize,
     ) -> Vec<(PathBuf, String, bool)> {
@@ -40,12 +40,12 @@ impl MediaFsIo {
         results
     }
 
-    pub(super) fn file_size(path: &Path) -> Option<u64> {
+    pub(crate) fn file_size(path: &Path) -> Option<u64> {
         let metadata = std::fs::metadata(path).ok()?;
         metadata.is_file().then_some(metadata.len())
     }
 
-    pub(super) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
+    pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         std::fs::read(path).ok()
     }
 }

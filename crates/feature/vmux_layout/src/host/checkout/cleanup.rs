@@ -1,8 +1,9 @@
 use super::{
     CleanupFinished, CleanupHold, Destination, Effects, Job, JournalPath, KeepCheckout,
     LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch,
-    RetainedReason, custody, io, lease,
+    RetainedReason, custody, lease,
 };
+use crate::driver;
 use bevy::prelude::*;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
@@ -87,7 +88,7 @@ fn lock(
         Has<CleanupHold>,
     )>,
     leases: lease::Leases,
-    completed: Query<&JobResult<io::Acquire>>,
+    completed: Query<&JobResult<driver::checkout::Acquire>>,
     durable: Query<(), With<lease::Durable>>,
     mut effects: Effects,
 ) {
@@ -131,7 +132,10 @@ fn lock(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
+            let task = effects.request(
+                operation,
+                driver::checkout::Acquire(repository.0.common_dir.clone()),
+            );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -240,7 +244,7 @@ fn identity(
         Option<&Job>,
     )>,
     identities: Query<(&lease::Identity, Has<lease::DirectoryGuard>)>,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: Query<&JobResult<driver::checkout::Inspect>>,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -256,7 +260,7 @@ fn identity(
             continue;
         };
         let Some(job) = job else {
-            let task = effects.request(operation, io::Inspect(destination.0.clone()));
+            let task = effects.request(operation, driver::checkout::Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
@@ -473,7 +477,7 @@ fn references(
         if job.is_none() {
             let task = effects.request(
                 operation,
-                io::References {
+                driver::checkout::References {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "-n".into(),
@@ -494,7 +498,7 @@ fn references(
 fn reference_results(
     operations: Query<(Entity, &LeaseCheckout, &Progress, &Job)>,
     directories: Query<&lease::DirectoryGuard>,
-    completed: Query<&JobResult<io::References>>,
+    completed: Query<&JobResult<driver::checkout::References>>,
     mut effects: Effects,
 ) {
     for (operation, checkout, progress, job) in &operations {

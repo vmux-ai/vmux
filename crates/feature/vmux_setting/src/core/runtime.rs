@@ -499,10 +499,10 @@ impl AppearanceSettings {
     }
 
     pub fn from_disk() -> Self {
-        super::settings_io::SettingsFileIo::read_appearance()
+        crate::driver::SettingsFileIo::read_appearance()
     }
 
-    pub(super) fn parse_ron(source: &str) -> Self {
+    pub(crate) fn parse_ron(source: &str) -> Self {
         ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str::<PartialAppSettings>(source)
@@ -1438,7 +1438,7 @@ fn load_settings(
         migrate_projects = partial.needs_project_ids();
     }
     let (settings, config_path) = match config_path {
-        Some(path) => super::settings_io::SettingsFileIo::read_and_path(&defaults.0, path),
+        Some(path) => crate::driver::SettingsFileIo::read_and_path(&defaults.0, path),
         None => (defaults.0.clone(), None),
     };
     if migrate_projects {
@@ -1561,7 +1561,7 @@ fn sync_search_engine(
 }
 
 impl AppSettings {
-    pub(super) fn parse_with_defaults(
+    pub(crate) fn parse_with_defaults(
         text: &str,
         defaults: &AppSettings,
     ) -> Result<AppSettings, ron::error::SpannedError> {

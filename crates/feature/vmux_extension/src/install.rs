@@ -111,7 +111,7 @@ impl Drop for StagingDirectory {
         let path = self.0.clone();
         IoTaskPool::get()
             .spawn(async move {
-                if let Err(error) = crate::fs_io::ExtensionFsIo::remove_dir_all(&path)
+                if let Err(error) = driver::fs::ExtensionFsIo::remove_dir_all(&path)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
                     warn!(path = %path.display(), %error, "failed to remove extension staging");
@@ -206,7 +206,7 @@ impl Job for UnpackJob {
         {
             return Err("downloaded extension context changed".into());
         }
-        let bytes = crate::fs_io::ExtensionFsIo::read(&self.downloaded.crx_path)
+        let bytes = driver::fs::ExtensionFsIo::read(&self.downloaded.crx_path)
             .map_err(|error| error.to_string())?;
         PackageInstaller {
             id: self.request.id,
@@ -244,7 +244,7 @@ impl ResolvedInstall {
     }
 
     fn download(self, progress: impl FnMut(u64, Option<u64>)) -> Result<DownloadedInstall, String> {
-        crate::fs_io::ExtensionFsIo::create_dir_all(self.staging.path())
+        driver::fs::ExtensionFsIo::create_dir_all(self.staging.path())
             .map_err(|error| error.to_string())?;
         download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
@@ -269,7 +269,7 @@ impl PackageInstaller {
         let unpack_dir = self.staging.path().join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
-            crate::fs_io::ExtensionFsIo::read_to_string(unpack_dir.join("manifest.json"))
+            driver::fs::ExtensionFsIo::read_to_string(unpack_dir.join("manifest.json"))
                 .map_err(|error| error.to_string())?;
         let manifest = driver::ExtensionManifest::parse(&manifest_json)?;
         let name = manifest.resolve_name(&unpack_dir);
@@ -312,7 +312,7 @@ impl PackageInstaller {
     }
 
     fn icon_data_url(&self, directory: &Path, relative: &str) -> Option<String> {
-        let bytes = crate::fs_io::ExtensionFsIo::read(directory.join(relative)).ok()?;
+        let bytes = driver::fs::ExtensionFsIo::read(directory.join(relative)).ok()?;
         let mime = if relative.ends_with(".svg") {
             "image/svg+xml"
         } else {

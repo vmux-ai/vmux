@@ -2,12 +2,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 
-use super::device::{Axe, SimulatorDevice};
+use crate::host::{Axe, SimulatorDevice};
 
-pub(super) struct SimulatorDeviceDriver;
+pub(crate) struct SimulatorDeviceDriver;
 
 impl SimulatorDeviceDriver {
-    pub(super) fn pixel_size(device: &SimulatorDevice, axe: &Axe) -> Option<(u32, u32)> {
+    pub(crate) fn pixel_size(device: &SimulatorDevice, axe: &Axe) -> Option<(u32, u32)> {
         let path = std::env::temp_dir().join(format!(
             "vmux-simulator-{}-{}.png",
             std::process::id(),
@@ -30,7 +30,7 @@ impl SimulatorDeviceDriver {
         SimulatorDevice::png_size(&bytes.ok()?)
     }
 
-    pub(super) fn screenshot(
+    pub(crate) fn screenshot(
         device: &SimulatorDevice,
         axe: &Axe,
         path: &Path,

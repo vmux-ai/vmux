@@ -102,7 +102,7 @@ impl RepositoryStaging {
         let parent = destination
             .parent()
             .ok_or_else(|| "repository destination has no parent".to_string())?;
-        let directory = super::git_io::GitFsIo::create_staging_dir(parent)?;
+        let directory = crate::driver::GitFsIo::create_staging_dir(parent)?;
         Ok(Self {
             destination: destination.to_path_buf(),
             directory,

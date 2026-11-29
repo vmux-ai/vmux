@@ -11,7 +11,7 @@ use std::process::{Child, Command};
 
 use vmux_ecs::event::FileDirEntry;
 
-use super::repository::GitError;
+use crate::core::repository::GitError;
 
 pub(crate) struct GitFsIo;
 
