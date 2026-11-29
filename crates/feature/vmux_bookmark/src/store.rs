@@ -1,10 +1,14 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin, Startup};
+#[cfg(test)]
+use bevy_app::{PostUpdate, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_reflect::Reflect;
 use moonshine_save::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
+use tracing::{error, warn};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_ecs::profile::SessionEnvironment;
@@ -24,10 +28,16 @@ use vmux_layout::LayoutStartupSet;
 use vmux_setting::AppSettings;
 use vmux_setting::BookmarkDefaults;
 
-pub(super) struct BookmarkStorePlugin;
+pub struct BookmarkStorePlugin;
 
 impl Plugin for BookmarkStorePlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<bevy_app::TaskPoolPlugin>() {
+            app.add_plugins(bevy_app::TaskPoolPlugin::default());
+        }
+        if !app.is_plugin_added::<bevy_asset::AssetPlugin>() {
+            app.add_plugins(bevy_asset::AssetPlugin::default());
+        }
         if !app.is_plugin_added::<StatusPlugin>() {
             app.add_plugins(StatusPlugin);
         }
@@ -35,6 +45,7 @@ impl Plugin for BookmarkStorePlugin {
             SchemaPlugin::<BookmarkStore>::default(),
             AutoSavePlugin::<BookmarkStore>::default(),
         ))
+        .init_resource::<BookmarkDefaults>()
         .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(save_on::<SaveWorld<BookmarkFilter>>)
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
@@ -737,8 +748,9 @@ mod tests {
         std::fs::write(&path, body).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_asset::AssetPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
         ))
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
@@ -767,8 +779,9 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((
-                MinimalPlugins,
-                bevy::asset::AssetPlugin::default(),
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_asset::AssetPlugin::default(),
+                vmux_ecs::time::TimePlugin,
                 vmux_ecs::PrimitivesPlugin,
             ))
             .add_plugins(BookmarkStorePlugin);
@@ -814,13 +827,16 @@ mod tests {
 
         let mut save_app = App::new();
         save_app
-            .add_plugins(MinimalPlugins)
-            .add_plugins(bevy::asset::AssetPlugin::default())
-            .add_plugins(vmux_ecs::PrimitivesPlugin)
+            .add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_asset::AssetPlugin::default(),
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+            ))
             .add_plugins(SchemaPlugin::<BookmarkStore>::default())
             .insert_resource(OfferedBookmarkDefaults {
                 urls: vec!["vmux://start/".into()],
-                ..default()
+                ..Default::default()
             })
             .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
         save_app.world_mut().spawn((
@@ -860,10 +876,14 @@ mod tests {
 
         let mut load_app = App::new();
         load_app
-            .add_plugins(MinimalPlugins)
-            .add_plugins(bevy::asset::AssetPlugin::default())
-            .add_plugins(vmux_ecs::PrimitivesPlugin)
+            .add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_asset::AssetPlugin::default(),
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+            ))
             .add_plugins(SchemaPlugin::<BookmarkStore>::default())
+            .init_resource::<BookmarkDefaults>()
             .init_resource::<OfferedBookmarkDefaults>()
             .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
         let p2 = path.clone();
@@ -940,11 +960,13 @@ mod tests {
         std::fs::write(&path, body).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_asset::AssetPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
         ))
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
+        .init_resource::<BookmarkDefaults>()
         .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
         let load = BookmarkStore::load(&path).unwrap();
@@ -976,8 +998,9 @@ mod tests {
             vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()];
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_asset::AssetPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             BookmarkStorePlugin,
         ))
@@ -986,7 +1009,7 @@ mod tests {
         .insert_resource(OfferedBookmarkDefaults {
             urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
             pin_order_revision: 5,
-            ..default()
+            ..Default::default()
         });
         app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
         for (order, url) in ["vmux://vm/", "vmux://vm/docker/containers"]
@@ -999,7 +1022,7 @@ mod tests {
                 BookmarkOrder(order as u32),
                 PageMetadata {
                     url: url.into(),
-                    ..default()
+                    ..Default::default()
                 },
             ));
         }
@@ -1027,8 +1050,9 @@ mod tests {
         settings.browser.bookmarks = vec!["vmux://simulator/".into(), "vmux://vm/".into()];
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_asset::AssetPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
         ))
         .add_plugins(BookmarkStorePlugin)
@@ -1037,7 +1061,7 @@ mod tests {
         .insert_resource(OfferedBookmarkDefaults {
             urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
             pin_order_revision: 4,
-            ..default()
+            ..Default::default()
         });
         app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
         let mut container = Entity::PLACEHOLDER;
@@ -1058,7 +1082,7 @@ mod tests {
                     BookmarkOrder(order as u32),
                     PageMetadata {
                         url: url.into(),
-                        ..default()
+                        ..Default::default()
                     },
                 ))
                 .id();
@@ -1122,8 +1146,9 @@ mod tests {
         }];
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_asset::AssetPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             BookmarkStorePlugin,
         ))
@@ -1132,7 +1157,7 @@ mod tests {
         .insert_resource(OfferedBookmarkDefaults {
             urls: vec!["vmux://simulator/".into()],
             pin_order_revision: 4,
-            ..default()
+            ..Default::default()
         });
         app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
         app.world_mut().spawn((
@@ -1141,7 +1166,7 @@ mod tests {
             BookmarkOrder(0),
             PageMetadata {
                 url: "vmux://simulator/".into(),
-                ..default()
+                ..Default::default()
             },
         ));
         let bookmark = app
@@ -1153,7 +1178,7 @@ mod tests {
                 BookmarkOrder(1),
                 PageMetadata {
                     url: "https://example.test/".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -1181,9 +1206,12 @@ mod tests {
         let path = dir.path().join("bookmarks.ron");
         let mut save_app = App::new();
         save_app
-            .add_plugins(MinimalPlugins)
-            .add_plugins(bevy::asset::AssetPlugin::default())
-            .add_plugins(vmux_ecs::PrimitivesPlugin)
+            .add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_asset::AssetPlugin::default(),
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+            ))
             .add_plugins(SchemaPlugin::<BookmarkStore>::default())
             .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
         save_app.world_mut().spawn((
@@ -1225,12 +1253,16 @@ mod tests {
             .spawn((AutoSave::<BookmarkStore>::default(), Loading))
             .id();
         load_app
-            .add_plugins(MinimalPlugins)
-            .add_plugins(bevy::asset::AssetPlugin::default())
-            .add_plugins(vmux_ecs::PrimitivesPlugin)
+            .add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_asset::AssetPlugin::default(),
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::PrimitivesPlugin,
+            ))
             .insert_resource(BookmarkDefaults::from(&settings))
             .insert_resource(settings)
             .add_plugins(SchemaPlugin::<BookmarkStore>::default())
+            .init_resource::<BookmarkDefaults>()
             .init_resource::<OfferedBookmarkDefaults>()
             .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
             .add_observer(seed_defaults)

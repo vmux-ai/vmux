@@ -19,6 +19,8 @@ pub use tool::VmuxToolPlugin;
 pub use vmux_account as account;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
+#[cfg(any(feature = "bookmark", feature = "bookmark-core"))]
+pub use vmux_bookmark as bookmark;
 #[cfg(any(feature = "command", feature = "command-core"))]
 pub use vmux_command as command;
 #[cfg(feature = "ecs")]

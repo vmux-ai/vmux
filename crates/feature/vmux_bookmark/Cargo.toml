@@ -5,27 +5,50 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+default = ["host"]
+host = [
+    "vmux_ecs/host",
+    "vmux_layout/host",
+    "vmux_setting/host",
+    "dep:bevy",
+    "dep:raw-window-handle",
+    "dep:rkyv",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:vmux_menu",
+    "dep:vmux_page",
+    "dep:vmux_shortcut",
+    "dep:vmux_tool",
+    "dep:vmux_ui",
+]
+
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
-bevy = { workspace = true }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true }
+bevy_asset = "0.19"
+bevy_ecs = { workspace = true }
+bevy_reflect = { workspace = true }
 moonshine-save = { workspace = true }
-raw-window-handle = "0.6"
-rkyv = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
+raw-window-handle = { version = "0.6", optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tracing = "0.1"
 uuid = { workspace = true }
 vmux_api = { path = "../../util/vmux_api" }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
-vmux_layout = { path = "../vmux_layout", features = ["host"] }
-vmux_menu = { path = "../../util/vmux_menu" }
-vmux_page = { path = "../../util/vmux_page" }
-vmux_setting = { path = "../vmux_setting" }
-vmux_shortcut = { path = "../vmux_shortcut" }
-vmux_tool = { path = "../vmux_tool" }
-vmux_ui = { path = "../../util/vmux_ui", default-features = false }
+vmux_ecs = { path = "../../util/vmux_ecs", default-features = false, features = ["headless-host"] }
+vmux_layout = { path = "../vmux_layout", default-features = false, features = ["settings"] }
+vmux_menu = { path = "../../util/vmux_menu", optional = true }
+vmux_page = { path = "../../util/vmux_page", optional = true }
+vmux_setting = { path = "../vmux_setting", default-features = false }
+vmux_shortcut = { path = "../vmux_shortcut", optional = true }
+vmux_tool = { path = "../vmux_tool", optional = true }
+vmux_ui = { path = "../../util/vmux_ui", default-features = false, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

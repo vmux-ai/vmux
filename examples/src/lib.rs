@@ -37,4 +37,5 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("feature-vault", "feature_vault"),
     ("feature-command", "feature_command"),
     ("feature-setting", "feature_setting"),
+    ("feature-bookmark", "feature_bookmark"),
 ];
