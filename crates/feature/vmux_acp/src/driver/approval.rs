@@ -13,7 +13,7 @@ use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::approval::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
 
-pub(super) struct ApprovalIoPlugin;
+pub(crate) struct ApprovalIoPlugin;
 
 impl bevy::prelude::Plugin for ApprovalIoPlugin {
     fn build(&self, app: &mut App) {

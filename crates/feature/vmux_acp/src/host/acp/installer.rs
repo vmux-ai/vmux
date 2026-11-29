@@ -66,7 +66,7 @@ impl AcpLaunch {
         let shell = settings
             .map(AppSettings::shell)
             .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_default());
-        let mcp = crate::mcp_driver::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
+        let mcp = crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
             .resolve()
             .inspect_err(|error| {
                 bevy::log::warn!(

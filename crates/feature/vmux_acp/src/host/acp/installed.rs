@@ -12,10 +12,10 @@ use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::ReadFile;
 
 use super::AcpPackageChanged;
-use super::installer_driver::ResolvedAgent;
+use super::installer::ResolvedAgent;
 use super::package::{InspectRequest, Lease};
-use super::package_io::{Exists, FileExists};
 use super::registry::{Catalog, CatalogSource, RegistryAgent, Runtime};
+use crate::driver::package::{Exists, FileExists};
 
 pub(super) struct InstalledPlugin;
 

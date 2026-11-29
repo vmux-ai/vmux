@@ -1,11 +1,10 @@
+use crate::driver::acp::{
+    AcpApprovalCommand, AcpConfigCommand, AcpConfigStateInput, AcpDriver, AcpMcpServers,
+    AcpProjectionSenders, AcpPromptCommand, AcpSelectedConfigInput, AcpShared,
+};
 use bevy::prelude::{
     App, ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, On, Query, Single,
     Update,
-};
-pub(crate) use catalog_driver::{CatalogDriver, CatalogRequest};
-use driver::{
-    AcpApprovalCommand, AcpConfigCommand, AcpConfigStateInput, AcpMcpServers, AcpProjectionSenders,
-    AcpPromptCommand, AcpSelectedConfigInput, AcpShared,
 };
 use projection::{
     AcpProjectionOrder, AcpProjectionPlugin, AcpTranscripts, ApprovalDetailsRequest,
@@ -31,12 +30,10 @@ use vmux_process::ProcessRuntime;
 use vmux_session::SessionId;
 
 use agent_client_protocol::schema::v1::SessionUpdate;
-mod agent_process;
-mod catalog_driver;
-mod driver;
-mod projection;
-mod session_driver;
-mod workspace_driver;
+pub(crate) mod agent_process;
+pub(crate) mod projection;
+mod session;
+pub(crate) mod workspace;
 
 pub(crate) struct AcpRuntimePlugin;
 
@@ -62,7 +59,7 @@ impl bevy::prelude::Plugin for AcpRuntimePlugin {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-struct AcpSessionConfigs(Vec<AcpSessionConfig>);
+pub(crate) struct AcpSessionConfigs(pub(crate) Vec<AcpSessionConfig>);
 
 impl AcpSessionConfigs {
     fn apply_state(&mut self, input: AcpConfigStateInput) -> bool {
@@ -113,14 +110,14 @@ impl AcpSessionConfigs {
 }
 
 #[derive(Clone, Default)]
-struct AcpSelectionSnapshot {
-    configs: Vec<AcpSessionConfig>,
+pub(crate) struct AcpSelectionSnapshot {
+    pub(crate) configs: Vec<AcpSessionConfig>,
 }
 
-pub(super) struct AcpWake(mpsc::UnboundedSender<()>);
+pub(crate) struct AcpWake(mpsc::UnboundedSender<()>);
 
 impl AcpWake {
-    pub(super) fn waker(wake: mpsc::UnboundedSender<()>) -> Waker {
+    pub(crate) fn waker(wake: mpsc::UnboundedSender<()>) -> Waker {
         Waker::from(Arc::new(Self(wake)))
     }
 }
@@ -278,10 +275,10 @@ struct AcpCancelInput(mpsc::UnboundedSender<()>);
 struct AcpCloseInput(mpsc::UnboundedSender<()>);
 
 #[derive(Component)]
-struct AcpSessionShared(Arc<AcpShared>);
+pub(crate) struct AcpSessionShared(pub(crate) Arc<AcpShared>);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-struct AcpSessionCwd(PathBuf);
+pub(crate) struct AcpSessionCwd(pub(crate) PathBuf);
 
 impl AcpSessionCwd {
     fn rebind(&mut self, cwd: PathBuf) -> Result<PathBuf, String> {
@@ -302,7 +299,7 @@ struct AcpStartupReady;
 #[derive(Component)]
 struct AcpStartupFailed;
 
-enum AcpProjectionEvent {
+pub(crate) enum AcpProjectionEvent {
     BeginHistoryReplay,
     SessionUpdate(Box<SessionUpdate>),
     FinishHistoryReplay { loaded: bool },
@@ -319,10 +316,10 @@ enum AcpProjectionEvent {
 }
 
 #[derive(Component, Default)]
-struct AcpAgentName(Option<String>);
+pub(crate) struct AcpAgentName(pub(crate) Option<String>);
 
 #[derive(Component)]
-struct AcpRunState(AgentRunStatus);
+pub(crate) struct AcpRunState(pub(crate) AgentRunStatus);
 
 impl AcpRunState {
     fn apply(
@@ -347,7 +344,7 @@ impl AcpRunState {
 }
 
 #[derive(Component, Default)]
-struct AcpApprovalState(Option<RemoteApproval>);
+pub(crate) struct AcpApprovalState(pub(crate) Option<RemoteApproval>);
 
 impl AcpApprovalState {
     fn request(&mut self, sid: &str, next: RemoteApproval, shared: &AcpShared) {
@@ -376,8 +373,8 @@ impl AcpApprovalState {
 }
 
 #[derive(Component, Default)]
-struct AcpHistoryReplay {
-    active: bool,
+pub(crate) struct AcpHistoryReplay {
+    pub(crate) active: bool,
 }
 
 #[derive(Component)]
@@ -424,7 +421,7 @@ fn spawn(
                 projection,
             ));
             let replay_pending = request.resume.is_some();
-            let task = runtime.0.spawn(driver::AcpDriver::run(
+            let task = runtime.0.spawn(AcpDriver::run(
                 std::mem::take(&mut request.command),
                 std::mem::take(&mut request.args),
                 std::mem::take(&mut request.env),
@@ -1024,7 +1021,7 @@ mod tests {
             let (wake, wake_rx) = mpsc::unbounded_channel();
             let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
             let (service, native) =
-                crate::service_driver::AcpService::new(Handle::current(), wake.clone(), processes);
+                crate::driver::service::AcpService::new(Handle::current(), wake.clone(), processes);
             let (driver, inbox) = service.remote_driver(wake.clone());
             let operations = Arc::new(ScriptedOperations {
                 replies: std::sync::Mutex::new(replies.iter().copied().collect()),
@@ -1123,7 +1120,7 @@ mod tests {
                 if self
                     .app
                     .world_mut()
-                    .query::<&crate::remote_io::Accepted>()
+                    .query::<&crate::driver::remote_task::Accepted>()
                     .iter(self.app.world())
                     .next()
                     .is_none()
@@ -1277,7 +1274,10 @@ mod tests {
             if fixture
                 .app
                 .world_mut()
-                .query::<(&crate::remote_io::Accepted, &crate::remote_io::Joined)>()
+                .query::<(
+                    &crate::driver::remote_task::Accepted,
+                    &crate::driver::remote_task::Joined,
+                )>()
                 .iter(fixture.app.world())
                 .next()
                 .is_some()
@@ -1304,7 +1304,7 @@ mod tests {
             fixture
                 .app
                 .world_mut()
-                .query::<&crate::remote_io::Accepted>()
+                .query::<&crate::driver::remote_task::Accepted>()
                 .iter(fixture.app.world())
                 .count(),
             0
@@ -1326,7 +1326,7 @@ mod tests {
             fixture
                 .app
                 .world_mut()
-                .query::<&crate::remote_io::Accepted>()
+                .query::<&crate::driver::remote_task::Accepted>()
                 .iter(fixture.app.world())
                 .count(),
             1

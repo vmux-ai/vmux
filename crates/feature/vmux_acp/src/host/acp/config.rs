@@ -22,7 +22,7 @@ use vmux_session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEff
 use vmux_session::host::{ChatModeStateChanged, ChatModelStateChanged, SessionView, SessionViews};
 use vmux_session::{AgentId, Session, SessionId};
 
-use super::config_driver::AcpConfigProjection;
+use super::config_projection::AcpConfigProjection;
 use vmux_session::Route as SessionRoute;
 
 pub(in crate::host) struct ConfigPlugin;

@@ -19,7 +19,7 @@ use vmux_ui::i18n::translate;
 use super::acp::installed::{Checked, InstalledAgent};
 use super::acp::registry::RegistryAgent;
 use super::attach::AcpAgentAttachment;
-use super::attach_driver::{AcpResume, DeferredAttachmentPrompt};
+use super::attachment::{AcpResume, DeferredAttachmentPrompt};
 use crate::AcpSessionId;
 
 #[derive(SystemParam)]

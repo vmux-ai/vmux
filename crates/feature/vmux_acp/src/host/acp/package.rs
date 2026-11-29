@@ -11,13 +11,12 @@ use vmux_job::{JobPlugin, JobRequest, JobResult};
 use vmux_tool::io::{Get, InspectLink, ReadFile, WriteFile};
 
 use super::InstallState;
-use super::installer_driver::ResolvedAgent;
-use super::package_io::{
-    CloseStaging, CreateStaging, Download, Exists, Extract, MakeExecutable, Staging,
-    StagingTransfer, Unlink, WriteReceipt,
-};
-use super::package_io::{Remove as RemovePackage, Transferred};
+use super::installer::ResolvedAgent;
 use super::registry::{RegistryAgent, Runtime};
+use crate::driver::package::{
+    CloseStaging, CreateStaging, Download, Exists, Extract, MakeExecutable,
+    Remove as RemovePackage, Staging, StagingTransfer, Transferred, Unlink, WriteReceipt,
+};
 use vmux_editor::lsp::activation::{
     self, Completed as ActivationComplete, Request as Activation, RestoreFailed,
 };

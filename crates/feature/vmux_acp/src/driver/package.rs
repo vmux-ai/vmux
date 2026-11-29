@@ -5,17 +5,17 @@ use std::path::PathBuf;
 use bevy::prelude::Component;
 use vmux_editor::lsp::archive::ArchiveKind;
 use vmux_editor::lsp::download::{self, RemoteArtifact};
-pub(super) use vmux_editor::lsp::install_io::{Remove, Unlink};
+pub(crate) use vmux_editor::lsp::install_io::{Remove, Unlink};
 use vmux_editor::lsp::store::Receipt;
 use vmux_job::{BlockingCancellation, Job};
-pub(super) use vmux_tool::io::{
+pub(crate) use vmux_tool::io::{
     CloseTemporary as CloseStaging, CreateTemporary as CreateStaging,
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
 
 #[derive(Clone)]
-pub(super) struct Exists {
-    pub(super) path: PathBuf,
+pub(crate) struct Exists {
+    pub(crate) path: PathBuf,
 }
 
 impl Job for Exists {
@@ -35,20 +35,20 @@ impl Job for Exists {
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct FileExists(pub(super) bool);
+pub(crate) struct FileExists(pub(crate) bool);
 
 #[derive(Clone)]
-pub(super) struct Download {
-    pub(super) artifact: RemoteArtifact,
-    pub(super) staging: Staging,
-    pub(super) filename: String,
-    pub(super) progress: crossbeam_channel::Sender<Transferred>,
-    pub(super) wake: Option<std::task::Waker>,
+pub(crate) struct Download {
+    pub(crate) artifact: RemoteArtifact,
+    pub(crate) staging: Staging,
+    pub(crate) filename: String,
+    pub(crate) progress: crossbeam_channel::Sender<Transferred>,
+    pub(crate) wake: Option<std::task::Waker>,
 }
 
-pub(super) struct Transferred {
-    pub(super) bytes: u64,
-    pub(super) total: Option<u64>,
+pub(crate) struct Transferred {
+    pub(crate) bytes: u64,
+    pub(crate) total: Option<u64>,
 }
 
 impl Job for Download {
@@ -79,11 +79,11 @@ impl Job for Download {
 }
 
 #[derive(Clone)]
-pub(super) struct Extract {
-    pub(super) staging: Staging,
-    pub(super) filename: String,
-    pub(super) kind: ArchiveKind,
-    pub(super) command: String,
+pub(crate) struct Extract {
+    pub(crate) staging: Staging,
+    pub(crate) filename: String,
+    pub(crate) kind: ArchiveKind,
+    pub(crate) command: String,
 }
 
 impl Job for Extract {
@@ -106,9 +106,9 @@ impl Job for Extract {
 }
 
 #[derive(Clone)]
-pub(super) struct MakeExecutable {
-    pub(super) staging: Staging,
-    pub(super) relative: PathBuf,
+pub(crate) struct MakeExecutable {
+    pub(crate) staging: Staging,
+    pub(crate) relative: PathBuf,
 }
 
 impl Job for MakeExecutable {
@@ -144,10 +144,10 @@ impl Job for MakeExecutable {
 }
 
 #[derive(Clone)]
-pub(super) struct WriteReceipt {
-    pub(super) directory: PathBuf,
-    pub(super) receipt: Receipt,
-    pub(super) staging: Option<Staging>,
+pub(crate) struct WriteReceipt {
+    pub(crate) directory: PathBuf,
+    pub(crate) receipt: Receipt,
+    pub(crate) staging: Option<Staging>,
 }
 
 impl Job for WriteReceipt {

@@ -14,7 +14,7 @@ use vmux_layout::stack::ComputeFocusSet;
 #[cfg(test)]
 use vmux_layout::stack::Stack;
 
-use super::attention_driver::AttentionContext;
+use super::attention_context::AttentionContext;
 #[cfg(test)]
 use crate::host::event::AgentRequestInput;
 use vmux_session::SessionId;

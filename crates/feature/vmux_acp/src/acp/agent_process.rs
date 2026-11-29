@@ -3,13 +3,13 @@ use std::io;
 use tokio::process::{Child, Command};
 use vmux_spawn::{Descriptors, ProcessGroup};
 
-pub(super) struct AgentProcess {
-    pub(super) child: Child,
+pub(crate) struct AgentProcess {
+    pub(crate) child: Child,
     group: ProcessGroup,
 }
 
 impl AgentProcess {
-    pub(super) fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
         command.kill_on_drop(true);
         std::os::unix::process::CommandExt::process_group(command.as_std_mut(), 0);
         Descriptors::isolate(command.as_std_mut())?;
@@ -22,7 +22,7 @@ impl AgentProcess {
         Ok(Self { child, group })
     }
 
-    pub(super) async fn stop(&mut self) {
+    pub(crate) async fn stop(&mut self) {
         let _ = self.group.kill();
         let _ = self.child.kill().await;
     }

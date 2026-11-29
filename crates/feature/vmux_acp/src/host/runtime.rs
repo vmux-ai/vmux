@@ -14,8 +14,8 @@ use vmux_layout::worktree::TabWorktreeReady;
 
 use super::handoff::PendingHandoff;
 #[cfg(test)]
-use super::runtime_driver::AcpWorkspaceState;
-use super::runtime_driver::PromptWorkspace;
+use super::prompt_workspace::AcpWorkspaceState;
+use super::prompt_workspace::PromptWorkspace;
 use crate::AcpSessionId;
 use crate::host::acp::AcpSpawnQueued;
 use crate::host::event::{

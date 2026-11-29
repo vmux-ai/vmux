@@ -24,10 +24,8 @@ use vmux_start::{StartInlineTransition, StartInlineTransitionView};
 use vmux_ui::i18n::translate;
 
 use super::attach::AcpAgentAttachment;
-use super::navigation_driver::RetryRequested;
-use super::navigation_driver::{
-    AcpCatalog, AgentPageOpenWorkspace, PageOpenCompletion, PageOpener,
-};
+use super::page_opener::RetryRequested;
+use super::page_opener::{AcpCatalog, AgentPageOpenWorkspace, PageOpenCompletion, PageOpener};
 use crate::AcpSessionId;
 #[cfg(test)]
 use crate::host::acp::registry::RegistryAgent;
@@ -947,8 +945,7 @@ mod tests {
         assert!(app.world().get::<vmux_ecs::PageNavigation>(stack).is_some());
         assert_eq!(
             app.world_mut()
-                .query_filtered::<(), With<super::super::attach_driver::PendingAcpAgentAttachment>>(
-                )
+                .query_filtered::<(), With<super::super::attachment::PendingAcpAgentAttachment>>()
                 .iter(app.world())
                 .count(),
             1

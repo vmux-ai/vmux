@@ -8,10 +8,10 @@ use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 use vmux_session::SessionId;
 
+use super::driver::remote_file::{Directory, DirectoryBatch, FileFacts, Home, Thumbnail};
+use super::driver::remote_task::{Accepted, Joined, Loan, Output};
+use super::driver::service::AcpService;
 use super::remote::{Live, RemoteSet, Response, Waiting};
-use super::remote_file_io::{Directory, DirectoryBatch, FileFacts, Home, Thumbnail};
-use super::remote_io::{Accepted, Joined, Loan, Output};
-use super::service_driver::AcpService;
 
 pub(super) struct RemoteMediaPlugin;
 

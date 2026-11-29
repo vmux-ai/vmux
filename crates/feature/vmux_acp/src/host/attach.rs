@@ -9,8 +9,8 @@ use vmux_flex::Visibility;
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
 
-pub(super) use super::attach_driver::AcpAgentAttachment;
-use super::attach_driver::{
+pub(super) use super::attachment::AcpAgentAttachment;
+use super::attachment::{
     AcpAttachmentIcon, AcpId, AcpResume, AgentName, DeferredAttachmentPrompt,
     PendingAcpAgentAttachment, SessionName, SessionTarget, StackTarget, WorkingDirectory,
 };
@@ -96,7 +96,7 @@ impl AttachWorld<'_, '_> {
         let anchor = ProcessId::new();
         self.commands
             .entity(session_entity)
-            .remove::<super::navigation_driver::RetryRequested>();
+            .remove::<super::page_opener::RetryRequested>();
         self.commands.entity(session_entity).insert((
             vmux_ecs::agent::AgentSessionRoot,
             ProcessAnchor(anchor),

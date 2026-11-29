@@ -4,25 +4,24 @@ mod plugin;
 
 mod acp;
 mod approval;
-mod approval_io;
 mod attach;
-mod attach_driver;
+mod attachment;
 mod attention;
-mod attention_driver;
+mod attention_context;
 mod command;
 mod command_bar;
 mod continuation;
 mod event;
 mod external;
 mod follow;
-mod follow_driver;
+mod follow_layout;
 mod handoff;
 mod ingress;
 mod model_selection;
 mod navigation;
-mod navigation_driver;
+mod page_opener;
+mod prompt_workspace;
 mod runtime;
-mod runtime_driver;
 mod toast;
 
 #[cfg(test)]

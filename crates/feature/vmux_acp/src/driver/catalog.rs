@@ -13,7 +13,7 @@ use tokio::process::Command;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_api::protocol::AcpProviderSession;
 
-use super::agent_process::AgentProcess;
+use crate::acp::agent_process::AgentProcess;
 
 pub(crate) struct CatalogRequest {
     pub command: String,

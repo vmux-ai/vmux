@@ -7,13 +7,13 @@ use base64::Engine;
 use bevy::prelude::Component;
 
 #[derive(Component, Clone)]
-pub(super) struct Home {
+pub(crate) struct Home {
     pub raw: PathBuf,
     pub canonical: PathBuf,
 }
 
 impl Home {
-    pub(super) fn read() -> Result<Self, String> {
+    pub(crate) fn read() -> Result<Self, String> {
         let raw = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or("HOME is unavailable")?;
@@ -23,14 +23,14 @@ impl Home {
 }
 
 #[derive(Component)]
-pub(super) struct FileFacts {
+pub(crate) struct FileFacts {
     pub requested: PathBuf,
     pub canonical: Option<PathBuf>,
     pub metadata: Option<Metadata>,
 }
 
 impl FileFacts {
-    pub(super) fn read(requested: PathBuf) -> Self {
+    pub(crate) fn read(requested: PathBuf) -> Self {
         let canonical = requested.canonicalize().ok();
         let metadata = canonical.as_ref().and_then(|path| path.metadata().ok());
         Self {
@@ -40,7 +40,7 @@ impl FileFacts {
         }
     }
 
-    pub(super) fn mime(path: &Path) -> String {
+    pub(crate) fn mime(path: &Path) -> String {
         if let Some(mime) = vmux_api::media::MediaKind::mime(&path.to_string_lossy()) {
             return mime.to_string();
         }
@@ -67,7 +67,7 @@ impl FileFacts {
         .to_string()
     }
 
-    pub(super) fn batch(paths: Vec<(usize, PathBuf)>) -> Vec<(usize, Self)> {
+    pub(crate) fn batch(paths: Vec<(usize, PathBuf)>) -> Vec<(usize, Self)> {
         let mut facts = Vec::new();
         for (index, path) in paths {
             facts.push((index, Self::read(path)));
@@ -76,13 +76,13 @@ impl FileFacts {
     }
 }
 
-pub(super) struct Directory {
+pub(crate) struct Directory {
     pub path: PathBuf,
     entries: Mutex<ReadDir>,
 }
 
 impl Directory {
-    pub(super) fn open(path: PathBuf) -> Result<Self, String> {
+    pub(crate) fn open(path: PathBuf) -> Result<Self, String> {
         let path = path.canonicalize().map_err(|error| error.to_string())?;
         let entries = std::fs::read_dir(&path).map_err(|error| error.to_string())?;
         Ok(Self {
@@ -91,7 +91,7 @@ impl Directory {
         })
     }
 
-    pub(super) fn batch(&self, limit: usize) -> Result<DirectoryBatch, String> {
+    pub(crate) fn batch(&self, limit: usize) -> Result<DirectoryBatch, String> {
         let mut directory = self.entries.lock().map_err(|error| error.to_string())?;
         let mut entries = Vec::new();
         let mut ended = false;
@@ -108,12 +108,12 @@ impl Directory {
     }
 }
 
-pub(super) struct DirectoryBatch {
+pub(crate) struct DirectoryBatch {
     pub entries: Vec<EntryFacts>,
     pub ended: bool,
 }
 
-pub(super) struct EntryFacts {
+pub(crate) struct EntryFacts {
     pub path: PathBuf,
     pub name: String,
     pub file_type: Option<FileType>,
@@ -132,10 +132,10 @@ impl EntryFacts {
     }
 }
 
-pub(super) struct Thumbnail;
+pub(crate) struct Thumbnail;
 
 impl Thumbnail {
-    pub(super) fn read(path: PathBuf, limit: u64, edge: u32) -> String {
+    pub(crate) fn read(path: PathBuf, limit: u64, edge: u32) -> String {
         let Ok(file) = std::fs::File::open(path) else {
             return String::new();
         };
