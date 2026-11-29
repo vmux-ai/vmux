@@ -55,6 +55,8 @@ pub use vmux_quic as quic;
 pub use vmux_runner as runner;
 #[cfg(any(feature = "session", feature = "session-core"))]
 pub use vmux_session as session;
+#[cfg(any(feature = "setting", feature = "setting-core"))]
+pub use vmux_setting as setting;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
 #[cfg(feature = "test-harness")]

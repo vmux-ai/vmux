@@ -9,6 +9,8 @@ pub use geometry::PaneSplitGaps;
 pub use hierarchy::Hierarchy;
 #[cfg(feature = "store")]
 pub use pane_store::{Schema as PaneStore, StorePlugin};
+#[cfg(all(host, feature = "settings"))]
+pub use settings::LayoutStartupSet;
 pub use topology::{
     LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest,
     SelectionChanged, SpawnSeq,
@@ -20,14 +22,14 @@ pub use host::{
     BrowserNavigateRequest, CloseRequiresConfirmation, CloseStackReason, CloseStackRequest,
     ContributedCommandChosen, ErrorPage, Header, LauncherDismissRequest, LayoutCef,
     LayoutCefPlugin, LayoutCefStateSet, LayoutContractPlugin, LayoutRestoreCommitted,
-    LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStartupSet, LayoutStoreSet,
-    LayoutUiStateUpdates, Loading, NavigationState, NewTabRequest, Open, OpenBesideRequest,
-    OpenInNewStackRequest, PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent,
-    TabLayoutSpawnRequest, TerminalLayoutSpawnRequest, UpdateStage, UpdateState, active,
-    active_pane, apply, archive, bookmark, cef, contract, hosted_page, overlay, page_context,
-    page_slot, pane, placement, plugin, presentation, profile, projection, settings, side_sheet,
-    snapshot, space, stack, state_source, tab, target, toggle, tool, warm_page, window,
-    workspace_snapshot, workspace_snapshot_publish, worktree,
+    LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStoreSet, LayoutUiStateUpdates, Loading,
+    NavigationState, NewTabRequest, Open, OpenBesideRequest, OpenInNewStackRequest,
+    PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    TerminalLayoutSpawnRequest, UpdateStage, UpdateState, active, active_pane, apply, archive,
+    bookmark, cef, contract, hosted_page, overlay, page_context, page_slot, pane, placement,
+    plugin, presentation, profile, projection, side_sheet, snapshot, space, stack, state_source,
+    tab, target, toggle, tool, warm_page, window, workspace_snapshot, workspace_snapshot_publish,
+    worktree,
 };
 
 pub const PANE_GAP_PX: f32 = 4.0;
@@ -56,6 +58,9 @@ pub mod state;
 
 #[cfg(all(ui, feature = "host"))]
 pub mod ui;
+
+#[cfg(all(host, feature = "settings"))]
+pub mod settings;
 
 #[cfg(all(host, feature = "host"))]
 pub mod host;

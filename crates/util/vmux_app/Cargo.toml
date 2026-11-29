@@ -117,7 +117,8 @@ menu-native = ["menu", "vmux_menu/native"]
 runtime = ["flex", "runner", "vmux_flex/window", "vmux_ecs/host", "vmux_runner/winit"]
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
-setting = ["runtime", "dep:vmux_setting"]
+setting-core = ["ecs", "dep:vmux_setting"]
+setting = ["setting-core", "runtime", "vmux_setting/host"]
 session-core = ["ecs", "dep:vmux_session"]
 session = ["session-core", "vmux_session/app"]
 layout = ["ecs", "dep:vmux_layout"]
@@ -192,7 +193,7 @@ vmux_remote = { path = "../../feature/vmux_remote", optional = true, default-fea
 vmux_runner = { path = "../vmux_runner", optional = true }
 vmux_service = { path = "../../feature/vmux_service", optional = true }
 vmux_session = { path = "../../feature/vmux_session", default-features = false, optional = true }
-vmux_setting = { path = "../../feature/vmux_setting", optional = true }
+vmux_setting = { path = "../../feature/vmux_setting", default-features = false, optional = true }
 vmux_shortcut = { path = "../../feature/vmux_shortcut", optional = true }
 vmux_simulator = { path = "../../feature/vmux_simulator", optional = true }
 vmux_space = { path = "../../feature/vmux_space", optional = true }

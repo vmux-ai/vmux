@@ -10764,6 +10764,7 @@ dependencies = [
  "moonshine-save",
  "rkyv",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "uuid",
@@ -11398,6 +11399,7 @@ name = "vmux_setting"
 version = "0.0.35"
 dependencies = [
  "bevy",
+ "bevy_app",
  "bevy_cef",
  "bevy_ecs",
  "dioxus",
@@ -11407,6 +11409,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_command",

@@ -1,10 +1,12 @@
 use crate::SearchEngineSetting;
 use crate::schema::{FieldSpec, SectionSpec};
 use crate::state::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
-use bevy::ecs::message::MessageReader;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::message::MessageReader;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
+use tracing::{debug, error, info, warn};
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchEventKind, FileWatchPlugin};
 use vmux_feature::manifest::FeatureManifest;
 pub use vmux_layout::settings::LayoutSettings;
@@ -1258,10 +1260,12 @@ impl TerminalSettings {
 
 #[derive(Component, Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct SettingsManifest {
+pub(crate) struct SettingsManifest {
     #[serde(default)]
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub sections: Vec<SectionSpec>,
     #[serde(default)]
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub fields: Vec<FieldSpec>,
     #[serde(default)]
     defaults: PartialAppSettings,
@@ -1380,7 +1384,7 @@ fn register_manifests(
             }
             Ok(None) => {}
             Err(error) => {
-                bevy::log::error!("settings: feature manifest is invalid: {error}");
+                error!("settings: feature manifest is invalid: {error}");
             }
         }
     }
@@ -1459,7 +1463,7 @@ fn load_settings(
         let watch_dir = path.parent().map(std::path::Path::to_path_buf);
         commands.entity(*runtime).insert(SettingsPath(path.clone()));
         if let Some(dir) = watch_dir {
-            bevy::log::info!("Watching {} for changes", path.display());
+            info!("Watching {} for changes", path.display());
             commands
                 .entity(*runtime)
                 .insert(FileWatch::non_recursive(dir));
@@ -1516,12 +1520,12 @@ fn reload_settings_on_change(
         Ok(text) => {
             let current_hash = LastSelfWriteHash::compute(text.as_bytes());
             if last_hash.0 == Some(current_hash) {
-                bevy::log::debug!("settings: skipping reload (matches last self-write)");
+                debug!("settings: skipping reload (matches last self-write)");
                 return;
             }
             match AppSettings::parse_with_defaults(&text, &defaults.0) {
                 Ok(new_settings) => {
-                    bevy::log::info!("Settings reloaded from {}", path.0.display());
+                    info!("Settings reloaded from {}", path.0.display());
                     let locale =
                         vmux_ui::i18n::Locale::requested(Some(&new_settings.appearance.locale));
                     locale.make_current();
@@ -1534,12 +1538,12 @@ fn reload_settings_on_change(
                     *settings = new_settings;
                 }
                 Err(e) => {
-                    bevy::log::warn!("Settings reload failed (parse error): {e}");
+                    warn!("Settings reload failed (parse error): {e}");
                 }
             }
         }
         Err(e) => {
-            bevy::log::warn!("Settings reload failed (read error): {e}");
+            warn!("Settings reload failed (read error): {e}");
         }
     }
 }
@@ -1580,7 +1584,7 @@ impl AppSettings {
         ron::ser::to_string(value).map_err(|e| format!("RON serialize failed: {e}"))
     }
 
-    fn sparse_with_defaults(&self, defaults: &AppSettings) -> Result<String, String> {
+    pub fn sparse_with_defaults(&self, defaults: &AppSettings) -> Result<String, String> {
         let cur =
             serde_json::to_value(self).map_err(|e| format!("settings to JSON failed: {e}"))?;
         let def =
@@ -2019,7 +2023,7 @@ fn flush_settings_save(
         Ok(ron_bytes) => {
             writes.write(SettingsWriteRequest { ron_bytes });
         }
-        Err(e) => bevy::log::warn!("settings: debounced save serialize failed: {e}"),
+        Err(e) => warn!("settings: debounced save serialize failed: {e}"),
     }
 }
 
@@ -2030,14 +2034,14 @@ fn persist_settings_to_disk(
 ) {
     for request in reader.read() {
         let Some(path) = path.as_deref() else {
-            bevy::log::warn!("settings: no config path; cannot persist");
+            warn!("settings: no config path; cannot persist");
             continue;
         };
         let bytes = request.ron_bytes.as_bytes();
         let hash = LastSelfWriteHash::compute(bytes);
         last_hash.0 = Some(hash);
         if let Err(e) = vmux_path::AtomicFile::write(&path.0, bytes) {
-            bevy::log::warn!("settings: failed to persist {}: {e}", path.0.display());
+            warn!("settings: failed to persist {}: {e}", path.0.display());
         }
     }
 }
@@ -2046,7 +2050,7 @@ fn persist_settings_to_disk(
 mod tests {
     use super::*;
 
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     impl AppSettings {
         const TEST_MANIFESTS: [&'static str; 9] = [
@@ -2255,7 +2259,7 @@ mod tests {
             terminal: None,
             auto_update: false,
             update_channel: UpdateChannel::Stable,
-            agent: crate::host::runtime::AgentSettings::default(),
+            agent: AgentSettings::default(),
             spaces: Default::default(),
             projects: Default::default(),
             recording: Default::default(),
@@ -3078,8 +3082,7 @@ mod tests {
     #[test]
     fn request_settings_save_sets_due() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_message::<SettingsSaveRequest>()
+        app.add_message::<SettingsSaveRequest>()
             .add_systems(Update, request_settings_save);
         app.world_mut().spawn(SettingsSaveDebounce::default());
         app.world_mut()
@@ -3098,8 +3101,7 @@ mod tests {
     #[test]
     fn flush_writes_after_due_elapses() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .insert_resource(base_settings())
+        app.insert_resource(base_settings())
             .init_resource::<SettingsDefaults>()
             .add_message::<SettingsWriteRequest>()
             .add_systems(Update, flush_settings_save);
@@ -3125,8 +3127,7 @@ mod tests {
     #[test]
     fn flush_skips_before_due() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .insert_resource(base_settings())
+        app.insert_resource(base_settings())
             .init_resource::<SettingsDefaults>()
             .add_message::<SettingsWriteRequest>()
             .add_systems(Update, flush_settings_save);
@@ -3289,8 +3290,7 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
 
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_message::<FileWatchEvent>()
+        app.add_message::<FileWatchEvent>()
             .insert_resource(SettingsDefaults(AppSettings::test_embedded_defaults()))
             .insert_resource(AppSettings::test_embedded_defaults())
             .insert_resource(LayoutSettings::default())
