@@ -1,12 +1,13 @@
 [package]
 name = "vmux_lsp"
+description = "Renderer-independent Bevy ECS language server ownership and request lifecycles"
 version.workspace = true
 edition.workspace = true
-description = "Renderer-independent language server ownership and request lifecycles"
-license.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
 repository.workspace = true
-publish = false
-
+keywords = ["bevy", "ecs", "lsp", "editor"]
+categories = ["development-tools", "text-editors"]
 [dependencies]
 bevy_app.workspace = true
 bevy_ecs.workspace = true
@@ -16,7 +17,7 @@ serde_json.workspace = true
 web-time.workspace = true
 uuid.workspace = true
 url.workspace = true
-vmux_ecs = { path = "../vmux_ecs" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [lints]
 workspace = true

@@ -2915,24 +2915,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c01ecf7ddbae18a419ad3d83c486101a85ffc5740ea09cdd0f09a30dc12170d"
 dependencies = [
  "dioxus-asset-resolver",
- "dioxus-cli-config",
  "dioxus-config-macro",
  "dioxus-config-macros",
  "dioxus-core",
  "dioxus-core-macro",
  "dioxus-desktop",
- "dioxus-devtools",
  "dioxus-document",
  "dioxus-history",
  "dioxus-hooks",
  "dioxus-html",
- "dioxus-logger",
  "dioxus-signals",
  "dioxus-stores",
  "dioxus-web",
  "manganis",
  "subsecond",
- "warnings",
 ]
 
 [[package]]
@@ -2951,17 +2947,6 @@ dependencies = [
  "percent-encoding",
  "thiserror 2.0.18",
  "tokio",
-]
-
-[[package]]
-name = "dioxus-attributes"
-version = "0.1.0"
-source = "git+https://github.com/DioxusLabs/components?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
-dependencies = [
- "dioxus-rsx",
- "proc-macro2",
- "quote",
- "syn 2.0.117",
 ]
 
 [[package]]
@@ -3060,7 +3045,7 @@ dependencies = [
  "image",
  "infer",
  "jni 0.21.1",
- "lazy-js-bundle 0.7.9",
+ "lazy-js-bundle",
  "libc",
  "muda 0.17.2",
  "ndk",
@@ -3129,7 +3114,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "generational-box",
- "lazy-js-bundle 0.7.9",
+ "lazy-js-bundle",
  "serde",
  "serde_json",
  "tracing",
@@ -3180,7 +3165,7 @@ dependencies = [
  "futures-util",
  "generational-box",
  "keyboard-types",
- "lazy-js-bundle 0.7.9",
+ "lazy-js-bundle",
  "rustversion",
  "serde",
  "serde_json",
@@ -3210,7 +3195,7 @@ dependencies = [
  "dioxus-core-types",
  "dioxus-html",
  "js-sys",
- "lazy-js-bundle 0.7.9",
+ "lazy-js-bundle",
  "rustc-hash 2.1.2",
  "serde",
  "sledgehammer_bindgen",
@@ -3218,33 +3203,6 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
-]
-
-[[package]]
-name = "dioxus-logger"
-version = "0.7.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a28ccdfe36d2cb830a2784e40f7e6f7199805a2c6da99bd65b1ca308f11aed28"
-dependencies = [
- "dioxus-cli-config",
- "tracing",
- "tracing-subscriber",
- "tracing-wasm",
-]
-
-[[package]]
-name = "dioxus-primitives"
-version = "0.0.1"
-source = "git+https://github.com/DioxusLabs/components?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
-dependencies = [
- "dioxus",
- "dioxus-attributes",
- "dioxus-sdk-time",
- "lazy-js-bundle 0.6.2",
- "num-integer",
- "serde",
- "time",
- "tracing",
 ]
 
 [[package]]
@@ -3258,18 +3216,6 @@ dependencies = [
  "quote",
  "rustversion",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "dioxus-sdk-time"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80c25ae93a3f72e734873b97fbd09d9b1b6adff97205fb0ffd8543e3564fb78e"
-dependencies = [
- "dioxus",
- "futures",
- "gloo-timers",
- "tokio",
 ]
 
 [[package]]
@@ -3342,9 +3288,8 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "generational-box",
- "gloo-timers",
  "js-sys",
- "lazy-js-bundle 0.7.9",
+ "lazy-js-bundle",
  "rustc-hash 2.1.2",
  "send_wrapper",
  "serde",
@@ -4470,18 +4415,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gloo-timers"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
-dependencies = [
- "futures-channel",
- "futures-core",
- "js-sys",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "gobject-sys"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5457,12 +5390,6 @@ dependencies = [
 
 [[package]]
 name = "lazy-js-bundle"
-version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e49596223b9d9d4947a14a25c142a6e7d8ab3f27eb3ade269d238bb8b5c267e2"
-
-[[package]]
-name = "lazy-js-bundle"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccafada6c9541db44db758619236f2748f6e1bdaa84d04ded858567cd1e89321"
@@ -6328,15 +6255,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "num_threads"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c7398b9c8b70908f6371f47ed36737907c87c52af34c268fed0bf0ceb92ead9"
-dependencies = [
- "libc",
 ]
 
 [[package]]
@@ -9558,9 +9476,7 @@ checksum = "743bd48c283afc0388f9b8827b976905fb217ad9e647fae3a379a9283c4def2c"
 dependencies = [
  "deranged",
  "itoa",
- "libc",
  "num-conv",
- "num_threads",
  "powerfmt",
  "serde_core",
  "time-core",
@@ -11324,6 +11240,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_sdk"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "vmux_api",
+ "vmux_channel",
+ "vmux_clipboard",
+ "vmux_ecs",
+ "vmux_flex",
+ "vmux_http",
+ "vmux_job",
+ "vmux_lsp",
+ "vmux_macro",
+ "vmux_markdown",
+ "vmux_menu",
+ "vmux_page",
+ "vmux_path",
+ "vmux_profile",
+ "vmux_quic",
+ "vmux_runner",
+ "vmux_spawn",
+ "vmux_store",
+ "vmux_syntax",
+ "vmux_task",
+ "vmux_test",
+ "vmux_time",
+ "vmux_transport",
+ "vmux_ui",
+ "vmux_watch",
+ "vmux_window",
+]
+
+[[package]]
 name = "vmux_service"
 version = "0.0.35"
 dependencies = [
@@ -11380,7 +11330,6 @@ dependencies = [
  "chrono",
  "dioxus",
  "dioxus-html",
- "dioxus-primitives",
  "dioxus-ssr",
  "futures-lite",
  "ignore",
@@ -11482,6 +11431,7 @@ dependencies = [
  "rkyv",
  "serde",
  "serde_json",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_ecs",
@@ -11511,6 +11461,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_command",
@@ -11546,7 +11497,6 @@ dependencies = [
  "bevy_cef",
  "bevy_ecs",
  "dioxus",
- "dioxus-primitives",
  "moonshine-save",
  "rfd 0.15.4",
  "rkyv",
@@ -11755,7 +11705,6 @@ dependencies = [
  "base64 0.22.1",
  "dioxus",
  "dioxus-html",
- "dioxus-primitives",
  "dioxus-ssr",
  "fluent-bundle",
  "rkyv",
@@ -11764,6 +11713,7 @@ dependencies = [
  "sha2",
  "sys-locale",
  "tokio",
+ "tracing",
  "unic-langid",
  "vmux_api",
  "vmux_clipboard",

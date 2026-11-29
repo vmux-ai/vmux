@@ -18,6 +18,8 @@ mod compiler_inputs;
 mod file_size;
 #[path = "conventions/non_driver_impl.rs"]
 mod non_driver_impl;
+#[path = "conventions/sdk_publish.rs"]
+mod sdk_publish;
 
 struct Workspace(PathBuf);
 

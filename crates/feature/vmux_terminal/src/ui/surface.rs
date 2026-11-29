@@ -471,7 +471,7 @@ pub fn Page() -> Element {
                 container.set(Some(e.data()));
                 Viewport::locate_container(container, terminal.theme, viewport);
                 if let Err(error) = e.data().set_focus(true).await {
-                    dioxus::logger::tracing::warn!("focusing the terminal failed: {error:?}");
+                    tracing::warn!("focusing the terminal failed: {error:?}");
                 }
             },
             onresize: move |event: Event<ResizeData>| {

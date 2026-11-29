@@ -1,10 +1,13 @@
 [package]
 name = "vmux_path"
-description = "Shared path identity and scope primitives"
+description = "Shared path identity and scope primitives for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["path", "filesystem", "vmux"]
+categories = ["filesystem"]
 [dependencies]
 percent-encoding = "2"
 tempfile = "3"

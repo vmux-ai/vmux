@@ -1,10 +1,13 @@
 [package]
 name = "vmux_time"
-description = "Injectable clock and coalesced ECS deadline scheduler for vmux"
+description = "Injectable clock and coalesced ECS deadline scheduler for Vmux Framework"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "time", "scheduler"]
+categories = ["asynchronous", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }

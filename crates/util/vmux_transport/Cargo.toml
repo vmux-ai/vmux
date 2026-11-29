@@ -1,11 +1,13 @@
 [package]
 name = "vmux_transport"
-build = "../../build_cfg.rs"
+description = "Authenticated QUIC transport contracts for Vmux clients and hosts"
 version.workspace = true
 edition.workspace = true
-description = "Transport contract between Vmux clients, the relay and a desktop"
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["quic", "transport", "networking", "rustls"]
+categories = ["network-programming", "asynchronous"]
 [features]
 default = ["service"]
 service = ["dep:vmux_api", "dep:vmux_profile", "dep:libc", "dep:zeroize"]
@@ -23,8 +25,8 @@ tokio = { workspace = true }
 tracing = "0.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
-vmux_api = { path = "../vmux_api", optional = true }
-vmux_profile = { path = "../vmux_profile", optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 libc = { version = "0.2", optional = true }
 zeroize = { version = "1", optional = true }
 

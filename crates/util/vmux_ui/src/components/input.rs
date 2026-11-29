@@ -1,9 +1,8 @@
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
 
 use crate::cn::cn;
 use crate::dom::DomCaret;
+use crate::primitives::Attributes;
 
 #[component]
 pub fn Input(
@@ -30,10 +29,9 @@ pub fn Input(
     attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(input {
-        class: "relative box-border flex cursor-pointer flex-row items-center justify-between gap-1 rounded-md border-0 bg-background px-3 py-2 text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-colors placeholder:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--primary)] disabled:cursor-not-allowed dark:bg-[color-mix(in_oklab,#FFFFFF26_30%,transparent)] dark:hover:bg-[color-mix(in_oklab,#FFFFFF26_50%,transparent)]"
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class("relative box-border flex cursor-pointer flex-row items-center justify-between gap-1 rounded-md border-0 bg-background px-3 py-2 text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-colors placeholder:text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--primary)] disabled:cursor-not-allowed dark:bg-[color-mix(in_oklab,#FFFFFF26_30%,transparent)] dark:hover:bg-[color-mix(in_oklab,#FFFFFF26_50%,transparent)]")
+        .merge(attributes);
     rsx! {
         input {
             oninput: move |e| _ = oninput.map(|callback| callback(e)),

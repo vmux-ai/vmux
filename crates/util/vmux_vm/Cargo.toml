@@ -2,6 +2,7 @@
 name = "vmux_vm"
 version.workspace = true
 edition.workspace = true
+publish = false
 license.workspace = true
 description = "Native Linux virtual machine and container engine runtime"
 

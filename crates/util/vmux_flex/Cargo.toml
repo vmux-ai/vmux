@@ -1,10 +1,13 @@
 [package]
 name = "vmux_flex"
-description = "Renderer-independent ECS layout over Taffy"
+description = "Renderer-independent Bevy ECS flexbox and grid layout over Taffy"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "layout", "taffy", "flexbox"]
+categories = ["gui", "game-engines"]
 [features]
 default = []
 window = ["dep:bevy_window"]

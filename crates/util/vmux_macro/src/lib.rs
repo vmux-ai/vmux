@@ -39,6 +39,15 @@ pub fn app_menu(args: TokenStream, input: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
+pub fn sdk_menu(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match menu::Declaration::parse(args.into(), item, "::vmux_sdk::menu") {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
 pub fn channels(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match channel::Declaration::parse(args.into(), item, "::vmux_channel") {

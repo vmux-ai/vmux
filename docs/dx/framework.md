@@ -34,12 +34,17 @@ Independent Cargo workspace compatibility suites live in `tests/sdk/core` and `t
 vmux dx test sdk
 vmux dx test sdk --host
 vmux dx test sdk --git
+vmux dx test sdk --publish
 ```
 
-Neither command launches Vmux. `--git` copies the consumer workspace and verifies pinned immutable Git revisions and dependency isolation without private cloud crates or `bevy_cef`.
+Neither command launches Vmux. `--git` copies the consumer workspace and verifies pinned immutable Git revisions and dependency isolation without private cloud crates or `bevy_cef`. `--publish` verifies publishable SDK manifests, `MIT OR Apache-2.0` licensing across the dependency closure, topological crate ordering, and `cargo package --locked --no-verify` across all 27 publishable crates.
 
 ## Pin a compatible SDK
 
-Use one reviewed `main` commit or release tag for every Vmux dependency. Mixing revisions can produce incompatible ECS types even when their names match. The supported Bevy minor is `0.19`. During `0.0.x`, pin an exact revision; crates.io publication is a separate release action.
+Use `vmux_sdk` for external pure-Rust applications that want the publishable `MIT OR Apache-2.0` facade without Vmux product features (`crates/feature/*`) or Chromium (`bevy_cef`). `vmux_app` remains the monorepo product composition crate (`GPL-3.0-or-later`).
+
+During `0.0.x` and `0.1.x`, keep every `vmux_*` dependency on the exact same release version (or exact reviewed `main` commit before crates.io publication). Mixing revisions can produce incompatible ECS types even when their names match. The supported Bevy minor is `0.19`; any Bevy minor upgrade bumps the SDK minor version (`0.x`). Breaking changes may occur between `0.1.x` minor releases until `1.0.0`, while patch releases (`0.1.y`) preserve API compatibility within the same Bevy minor.
+
+Root `[patch.crates-io]` entries (`bevy_cef*`, `bevy_window-0.19.0`, `bevy_world_serialization-0.19.1`) are workspace-only optimizations for the Vmux desktop product: CEF is isolated to `vmux_browser` / `vmux_ecs/cef`, and external SDK consumers compile directly against upstream crates.io releases of `bevy_window` and `bevy_world_serialization`.
 
 Store schemas belong to their features. Keep reflected names stable, version persisted contracts, and provide a migration or explicit refusal before accepting incompatible data.

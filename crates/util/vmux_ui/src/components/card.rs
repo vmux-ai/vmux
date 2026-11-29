@@ -1,8 +1,6 @@
-use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
-
 use crate::cn::cn;
+use crate::primitives::Attributes;
+use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum CardVariant {
@@ -31,11 +29,10 @@ pub fn Card(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(div {
-        class: cn([variant.classes()]),
-        "data-slot": "card",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class(cn([variant.classes()]))
+        .attr("data-slot", "card")
+        .merge(attributes);
     rsx! {
         div {
             onclick: move |event| _ = onclick.map(|callback| callback(event)),
@@ -50,11 +47,10 @@ pub fn CardHeader(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(div {
-        class: "grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 [:has([data-slot=card-action])]:grid-cols-[1fr_auto]",
-        "data-slot": "card-header",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class("grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 [:has([data-slot=card-action])]:grid-cols-[1fr_auto]")
+        .attr("data-slot", "card-header")
+        .merge(attributes);
     rsx! {
         div { ..merged, {children} }
     }
@@ -65,11 +61,10 @@ pub fn CardTitle(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(div {
-        class: "text-base font-semibold leading-none",
-        "data-slot": "card-title",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class("text-base font-semibold leading-none")
+        .attr("data-slot", "card-title")
+        .merge(attributes);
     rsx! {
         div { ..merged, {children} }
     }
@@ -80,11 +75,10 @@ pub fn CardDescription(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(div {
-        class: "text-sm leading-5 text-muted-foreground",
-        "data-slot": "card-description",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class("text-sm leading-5 text-muted-foreground")
+        .attr("data-slot", "card-description")
+        .merge(attributes);
     rsx! {
         div { ..merged, {children} }
     }
@@ -95,11 +89,10 @@ pub fn CardContent(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let base = attributes!(div {
-        class: "px-6",
-        "data-slot": "card-content",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class("px-6")
+        .attr("data-slot", "card-content")
+        .merge(attributes);
     rsx! {
         div { ..merged, {children} }
     }

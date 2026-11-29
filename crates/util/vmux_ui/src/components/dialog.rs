@@ -1,9 +1,7 @@
 use crate::cn::cn;
 use crate::components::popup::Dismissal;
+use crate::primitives::Attributes;
 use dioxus::prelude::*;
-use dioxus_primitives::dialog::{
-    self, DialogContentProps, DialogDescriptionProps, DialogRootProps, DialogTitleProps,
-};
 
 const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_150ms_ease-out_forwards]";
 
@@ -13,20 +11,83 @@ const DIALOG_TITLE: &str = "m-0 text-xl font-bold text-muted-foreground";
 
 const DIALOG_DESC: &str = "m-0 text-base text-muted-foreground";
 
+#[derive(Clone, Copy)]
+struct DialogContext {
+    open: Memo<bool>,
+    is_modal: ReadSignal<bool>,
+    title_id: Signal<Option<String>>,
+    description_id: Signal<Option<String>>,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct DialogRootProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub is_modal: ReadSignal<bool>,
+    pub open: ReadSignal<Option<bool>>,
+    #[props(default)]
+    pub default_open: bool,
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct DialogContentProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(default)]
+    pub class: Option<String>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct DialogTitleProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct DialogDescriptionProps {
+    pub id: ReadSignal<Option<String>>,
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    pub children: Element,
+}
+
 #[component]
 pub fn DialogRoot(props: DialogRootProps) -> Element {
-    let (open, on_open_change) =
+    let (open, set_open) =
         Dismissal::use_open(props.open, props.default_open, props.on_open_change);
-    let controlled = use_memo(move || Some(open()));
+    let title_id = use_signal(|| None::<String>);
+    let description_id = use_signal(|| None::<String>);
+    use_context_provider(|| DialogContext {
+        open,
+        is_modal: props.is_modal,
+        title_id,
+        description_id,
+    });
+    if !open() {
+        return rsx! {};
+    }
+    let merged = Attributes::new().class(DIALOG_ROOT).merge(props.attributes);
     rsx! {
-        dialog::DialogRoot {
-            class: DIALOG_ROOT,
-            id: props.id,
-            is_modal: props.is_modal,
-            open: controlled,
-            default_open: props.default_open,
-            on_open_change,
-            attributes: props.attributes,
+        div {
+            id: (props.id)(),
+            "data-state": "open",
+            onclick: move |_| set_open.call(false),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    set_open.call(false);
+                }
+            },
+            ..merged,
             {props.children}
         }
     }
@@ -34,19 +95,59 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
 
 #[component]
 pub fn DialogContent(props: DialogContentProps) -> Element {
+    let context: DialogContext = use_context();
+    use_drop(move || {
+        crate::transport::Host::run_script(
+            "if(globalThis.__vmuxDialogPrevFocus instanceof HTMLElement){globalThis.__vmuxDialogPrevFocus.focus();globalThis.__vmuxDialogPrevFocus=null;}".to_string(),
+        );
+    });
+    if !(context.open)() {
+        return rsx! {};
+    }
     let class = cn([DIALOG_PANEL, props.class.as_deref().unwrap_or_default()]);
+    let merged = Attributes::new().class(class).merge(props.attributes);
     rsx! {
-        dialog::DialogContent { class: Some(class), id: props.id, attributes: props.attributes, {props.children} }
+        div {
+            id: (props.id)(),
+            role: "dialog",
+            tabindex: "-1",
+            aria_modal: (context.is_modal)(),
+            aria_labelledby: (context.title_id)(),
+            aria_describedby: (context.description_id)(),
+            "data-state": "open",
+            onmounted: move |event| {
+                crate::transport::Host::run_script(
+                    "if(document.activeElement instanceof HTMLElement){globalThis.__vmuxDialogPrevFocus=document.activeElement;}".to_string(),
+                );
+                let element = event.data();
+                spawn(async move {
+                    let _ = element.set_focus(true).await;
+                });
+            },
+            onclick: move |event| event.stop_propagation(),
+            ..merged,
+            {props.children}
+        }
     }
 }
 
 #[component]
 pub fn DialogTitle(props: DialogTitleProps) -> Element {
+    let mut context: DialogContext = use_context();
+    let fallback_id =
+        use_hook(|| format!("vmux-dialog-title-{}", dioxus::core::current_scope_id().0));
+    let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let id_for_effect = resolved_id.clone();
+    use_effect(move || {
+        context.title_id.set(Some(id_for_effect.clone()));
+    });
+    let merged = Attributes::new()
+        .class(DIALOG_TITLE)
+        .merge(props.attributes);
     rsx! {
-        dialog::DialogTitle {
-            class: DIALOG_TITLE,
-            id: props.id,
-            attributes: props.attributes,
+        h2 {
+            id: resolved_id,
+            ..merged,
             {props.children}
         }
     }
@@ -54,11 +155,19 @@ pub fn DialogTitle(props: DialogTitleProps) -> Element {
 
 #[component]
 pub fn DialogDescription(props: DialogDescriptionProps) -> Element {
+    let mut context: DialogContext = use_context();
+    let fallback_id =
+        use_hook(|| format!("vmux-dialog-desc-{}", dioxus::core::current_scope_id().0));
+    let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let id_for_effect = resolved_id.clone();
+    use_effect(move || {
+        context.description_id.set(Some(id_for_effect.clone()));
+    });
+    let merged = Attributes::new().class(DIALOG_DESC).merge(props.attributes);
     rsx! {
-        dialog::DialogDescription {
-            class: DIALOG_DESC,
-            id: props.id,
-            attributes: props.attributes,
+        p {
+            id: resolved_id,
+            ..merged,
             {props.children}
         }
     }

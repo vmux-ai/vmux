@@ -1,8 +1,7 @@
+use crate::primitives::Attributes;
 use dioxus::core::Task;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
 
 use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface};
@@ -507,33 +506,28 @@ pub fn DropdownPopup(
     });
     let duration = crate::motion::Motion::CONTENT_MS;
     let animation = Surface::ENTER;
-    let base = attributes!(div {
-        id: owner.id(),
-        popover: if context.manual { "manual" } else { "auto" },
-        class: "invisible fixed left-0 top-0 z-[1000] isolate m-0 origin-top rounded-lg bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.28)] [backdrop-filter:none] [-webkit-backdrop-filter:none] {animation} will-change-opacity",
-        style: "--vmux-motion-ms:{duration}ms;",
-        "data-vmux-dropdown-popup": "",
-        "data-vmux-popup-kind": Surface::Dropdown.kind(),
-        "data-vmux-popup-activation": "{activation}",
-        "data-vmux-popup-align": align.as_str(),
-        "data-vmux-popup-placement": placement.as_str(),
-        "data-vmux-popup-match-width": if match_width { "true" } else { "false" },
-        "data-vmux-popup-inset": "{horizontal_inset}",
-        "data-vmux-popup-gap": "{gap}",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class(format!(
+            "invisible fixed left-0 top-0 z-[1000] isolate m-0 origin-top rounded-lg bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.28)] [backdrop-filter:none] [-webkit-backdrop-filter:none] {animation} will-change-opacity"
+        ))
+        .style(format!("--vmux-motion-ms:{duration}ms;"))
+        .merge(attributes);
     rsx! {
         div {
-            onmounted: move |_| {
-                install.call(*context.activation.peek());
-            },
+            id: owner.id(),
+            popover: if context.manual { "manual" } else { "auto" },
+            "data-vmux-dropdown-popup": "",
+            "data-vmux-popup-kind": Surface::Dropdown.kind(),
+            "data-vmux-popup-activation": "{activation}",
+            "data-vmux-popup-align": align.as_str(),
+            "data-vmux-popup-placement": placement.as_str(),
+            "data-vmux-popup-match-width": if match_width { "true" } else { "false" },
+            "data-vmux-popup-inset": "{horizontal_inset}",
+            "data-vmux-popup-gap": "{gap}",
+            onmounted: move |_| install.call(*context.activation.peek()),
             onmouseenter: move |_| context.hover_enter.call(()),
             onmouseleave: move |_| context.hover_leave.call(()),
-            onclick: move |event| {
-                if let Some(handler) = onclick {
-                    handler.call(event);
-                }
-            },
+            onclick: move |event| _ = onclick.map(|handler| handler.call(event)),
             ..merged,
             {children}
         }

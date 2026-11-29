@@ -16,6 +16,7 @@ path = "src/lib.rs"
 vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs", "page-binding"] }
 rkyv = { workspace = true }
 serde = { workspace = true }
+tracing = "0.1"
 vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
 vmux_page = { path = "../../util/vmux_page" }
 vmux_api = { path = "../../util/vmux_api" }

@@ -6,10 +6,10 @@ use dioxus::prelude::*;
 use vmux_ui::components::input::Input;
 use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
-use vmux_ui::dioxus_ext::attributes;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::primitives::Attributes;
 
 #[component]
 pub(super) fn Toggle(path: String, value: bool) -> Element {
@@ -33,12 +33,12 @@ pub(super) fn Toggle(path: String, value: bool) -> Element {
 pub(super) fn IntInput(path: String, value: String) -> Element {
     rsx! {
         Input {
-            attributes: attributes!(input {
-                r#type: "number",
-                step: "1",
-                value: "{value}",
-                class: "h-7 w-20 bg-transparent px-2 py-1 text-right text-xs tabular-nums dark:bg-transparent",
-            }),
+            attributes: Attributes::new()
+                .attr("type", "number")
+                .attr("step", "1")
+                .attr("value", value)
+                .class("h-7 w-20 bg-transparent px-2 py-1 text-right text-xs tabular-nums dark:bg-transparent")
+                .into_vec(),
             oninput: move |event: FormEvent| {
                 let _ = send(&SettingsEditRequest {
                     path: path.clone(),
@@ -55,12 +55,12 @@ pub(super) fn IntInput(path: String, value: String) -> Element {
 pub(super) fn NumberInput(path: String, value: String, step: f64) -> Element {
     rsx! {
         Input {
-            attributes: attributes!(input {
-                r#type: "number",
-                step: "{step}",
-                value: "{value}",
-                class: "h-7 w-20 bg-transparent px-2 py-1 text-right text-xs tabular-nums dark:bg-transparent",
-            }),
+            attributes: Attributes::new()
+                .attr("type", "number")
+                .attr("step", step.to_string())
+                .attr("value", value)
+                .class("h-7 w-20 bg-transparent px-2 py-1 text-right text-xs tabular-nums dark:bg-transparent")
+                .into_vec(),
             oninput: move |event: FormEvent| {
                 let _ = send(&SettingsEditRequest {
                     path: path.clone(),
@@ -78,12 +78,12 @@ pub(super) fn TextInput(path: String, value: String, placeholder: Option<String>
     let placeholder = placeholder.unwrap_or_default();
     rsx! {
         Input {
-            attributes: attributes!(input {
-                r#type: "text",
-                value: "{value}",
-                placeholder: "{placeholder}",
-                class: "h-7 w-full bg-transparent px-2 py-1 text-xs dark:bg-transparent",
-            }),
+            attributes: Attributes::new()
+                .attr("type", "text")
+                .attr("value", value)
+                .attr("placeholder", placeholder)
+                .class("h-7 w-full bg-transparent px-2 py-1 text-xs dark:bg-transparent")
+                .into_vec(),
             oninput: move |event: FormEvent| {
                 let _ = send(&SettingsEditRequest {
                     path: path.clone(),

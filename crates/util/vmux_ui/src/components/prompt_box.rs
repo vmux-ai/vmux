@@ -1,9 +1,8 @@
 use crate::cn::cn;
 use crate::components::button::IconButton;
 use crate::components::popup::Dismissal;
+use crate::primitives::Attributes;
 use dioxus::prelude::*;
-use dioxus_primitives::dioxus_attributes::attributes;
-use dioxus_primitives::merge_attributes;
 
 const PROMPT_BOX_ROOT: &str = "vmux-prompt-box relative z-20 flex items-center rounded-xl bg-foreground/[0.055] p-1 ring-1 ring-inset ring-foreground/[0.08] transition-colors duration-150 focus-within:bg-foreground/[0.075] focus-within:ring-foreground/[0.14]";
 const PROMPT_POPUP_ROOT: &str = "vmux-prompt-popup absolute left-0 z-20 max-h-80 w-full overflow-x-hidden overflow-y-auto rounded-xl border border-foreground/[0.08] bg-card shadow-lg";
@@ -45,11 +44,10 @@ pub fn PromptBox(
     children: Element,
 ) -> Element {
     let class = if glass { PROMPT_BOX_ROOT } else { "" };
-    let base = attributes!(div {
-        class,
-        "data-slot": "prompt-box",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class(class)
+        .attr("data-slot", "prompt-box")
+        .merge(attributes);
     rsx! {
         div { ..merged,
             {children}
@@ -85,11 +83,10 @@ pub fn PromptPopup(
         ]),
         PromptPopupPlacement::Inline => String::new(),
     };
-    let base = attributes!(div {
-        class,
-        "data-slot": "prompt-popup",
-    });
-    let merged = merge_attributes(vec![base, attributes]);
+    let merged = Attributes::new()
+        .class(class)
+        .attr("data-slot", "prompt-popup")
+        .merge(attributes);
     let header_class = cn([
         PROMPT_POPUP_HEADER,
         if heading.is_some() { "bg-card" } else { "" },

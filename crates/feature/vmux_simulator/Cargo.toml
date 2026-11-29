@@ -17,6 +17,7 @@ vmux_feature = { path = "../vmux_feature", default-features = false, features = 
 percent-encoding = "2"
 rkyv = { workspace = true }
 serde = { workspace = true }
+tracing = "0.1"
 uuid = { workspace = true }
 vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
 vmux_input = { path = "../vmux_input" }

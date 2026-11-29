@@ -1,7 +1,15 @@
-#[path = "../../build_platform_cfg.rs"]
-mod build_platform_cfg;
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    build_platform_cfg::emit();
+    println!("cargo::rustc-check-cfg=cfg(host)");
+    println!("cargo::rustc-check-cfg=cfg(ui)");
+
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let phone = os == "ios";
+
+    if phone || os == "macos" {
+        println!("cargo::rustc-cfg=ui");
+    }
+    if !phone {
+        println!("cargo::rustc-cfg=host");
+    }
 }

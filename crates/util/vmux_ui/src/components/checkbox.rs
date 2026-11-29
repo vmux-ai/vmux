@@ -1,6 +1,6 @@
+use crate::components::icon::Icon;
+use crate::primitives::Attributes;
 use dioxus::prelude::*;
-use dioxus_primitives::checkbox::{self, CheckboxState};
-use dioxus_primitives::icon;
 
 const CHECKBOX_INDICATOR: &str = "flex items-center justify-center";
 
@@ -32,27 +32,33 @@ pub fn Checkbox(
     #[props(default)] on_checked_change: Option<EventHandler<bool>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
-    let state = match checked {
-        true => CheckboxState::Checked,
-        false => CheckboxState::Unchecked,
-    };
+    let state = if checked { "checked" } else { "unchecked" };
+    let aria_checked = if checked { "true" } else { "false" };
+    let merged = Attributes::new().class(tone.classes()).merge(attributes);
     rsx! {
-        checkbox::Checkbox {
-            class: tone.classes(),
-            checked: Some(state),
+        button {
+            r#type: "button",
+            role: "checkbox",
+            aria_checked: aria_checked,
+            "data-state": state,
+            "data-disabled": disabled,
             disabled,
-            on_checked_change: move |state| {
-                if let Some(handler) = on_checked_change {
-                    handler.call(bool::from(state));
+            onclick: move |_| {
+                if !disabled
+                    && let Some(handler) = on_checked_change
+                {
+                    handler.call(!checked);
                 }
             },
-            attributes,
-            checkbox::CheckboxIndicator {
+            ..merged,
+            span {
                 class: CHECKBOX_INDICATOR,
-                icon::Icon {
-                    width: "1rem",
-                    height: "1rem",
-                    path { d: "M5 13l4 4L19 7" }
+                if checked {
+                    Icon {
+                        width: "1rem",
+                        height: "1rem",
+                        path { d: "M5 13l4 4L19 7" }
+                    }
                 }
             }
         }
