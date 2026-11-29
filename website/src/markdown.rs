@@ -1,12 +1,12 @@
 use std::sync::LazyLock;
 
 use dioxus::prelude::*;
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use syntect::easy::HighlightLines;
 use syntect::highlighting::ThemeSet;
 use syntect::html::{IncludeBackground, styled_line_to_highlighted_html};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
+use vmux_markdown::{Block, Heading as ParsedHeading, Inline, ListItem, MarkdownParser};
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
@@ -54,141 +54,6 @@ pub fn highlight_code(lang: &str, code: &str) -> String {
 }
 
 #[derive(Clone, PartialEq)]
-enum Node {
-    Heading(u8, Vec<Node>),
-    Paragraph(Vec<Node>),
-    BlockQuote(Vec<Node>),
-    CodeBlock(String, String),
-    List(Option<u64>, Vec<Vec<Node>>),
-    Rule,
-    Table(Vec<Vec<Node>>, Vec<Vec<Vec<Node>>>),
-    Text(String),
-    Code(String),
-    Strong(Vec<Node>),
-    Emphasis(Vec<Node>),
-    Strikethrough(Vec<Node>),
-    Link(String, Vec<Node>),
-    SoftBreak,
-    HardBreak,
-}
-
-#[derive(Default)]
-struct Frame {
-    children: Vec<Node>,
-    items: Vec<Vec<Node>>,
-    header: Vec<Vec<Node>>,
-    rows: Vec<Vec<Vec<Node>>>,
-    list_start: Option<u64>,
-    link_href: String,
-    heading: u8,
-    is_code: bool,
-    code: String,
-    code_lang: String,
-}
-
-fn hlevel(h: HeadingLevel) -> u8 {
-    match h {
-        HeadingLevel::H1 => 1,
-        HeadingLevel::H2 => 2,
-        HeadingLevel::H3 => 3,
-        HeadingLevel::H4 => 4,
-        HeadingLevel::H5 => 5,
-        HeadingLevel::H6 => 6,
-    }
-}
-
-fn push_node(stack: &mut [Frame], node: Node) {
-    if let Some(top) = stack.last_mut() {
-        top.children.push(node);
-    }
-}
-
-fn parse(md: &str) -> Vec<Node> {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES);
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-
-    let mut stack: Vec<Frame> = vec![Frame::default()];
-
-    for ev in Parser::new_ext(md, opts) {
-        match ev {
-            Event::Start(tag) => {
-                let mut f = Frame::default();
-                match &tag {
-                    Tag::Heading { level, .. } => f.heading = hlevel(*level),
-                    Tag::List(start) => f.list_start = *start,
-                    Tag::Link { dest_url, .. } => f.link_href = dest_url.to_string(),
-                    Tag::CodeBlock(kind) => {
-                        f.is_code = true;
-                        if let CodeBlockKind::Fenced(lang) = kind {
-                            f.code_lang = lang.to_string();
-                        }
-                    }
-                    _ => {}
-                }
-                stack.push(f);
-            }
-            Event::End(end) => {
-                let f = stack.pop().unwrap_or_default();
-                match end {
-                    TagEnd::Heading(_) => {
-                        push_node(&mut stack, Node::Heading(f.heading, f.children))
-                    }
-                    TagEnd::Paragraph => push_node(&mut stack, Node::Paragraph(f.children)),
-                    TagEnd::BlockQuote(_) => push_node(&mut stack, Node::BlockQuote(f.children)),
-                    TagEnd::Strong => push_node(&mut stack, Node::Strong(f.children)),
-                    TagEnd::Emphasis => push_node(&mut stack, Node::Emphasis(f.children)),
-                    TagEnd::Strikethrough => push_node(&mut stack, Node::Strikethrough(f.children)),
-                    TagEnd::Link => push_node(&mut stack, Node::Link(f.link_href, f.children)),
-                    TagEnd::CodeBlock => {
-                        push_node(&mut stack, Node::CodeBlock(f.code_lang, f.code))
-                    }
-                    TagEnd::Item => {
-                        if let Some(top) = stack.last_mut() {
-                            top.items.push(f.children);
-                        }
-                    }
-                    TagEnd::List(_) => push_node(&mut stack, Node::List(f.list_start, f.items)),
-                    TagEnd::TableCell => {
-                        if let Some(top) = stack.last_mut() {
-                            top.items.push(f.children);
-                        }
-                    }
-                    TagEnd::TableHead => {
-                        if let Some(top) = stack.last_mut() {
-                            top.header = f.items;
-                        }
-                    }
-                    TagEnd::TableRow => {
-                        if let Some(top) = stack.last_mut() {
-                            top.rows.push(f.items);
-                        }
-                    }
-                    TagEnd::Table => push_node(&mut stack, Node::Table(f.header, f.rows)),
-                    _ => {}
-                }
-            }
-            Event::Text(t) => {
-                if let Some(top) = stack.last_mut() {
-                    if top.is_code {
-                        top.code.push_str(&t);
-                    } else {
-                        top.children.push(Node::Text(t.to_string()));
-                    }
-                }
-            }
-            Event::Code(t) => push_node(&mut stack, Node::Code(t.to_string())),
-            Event::SoftBreak => push_node(&mut stack, Node::SoftBreak),
-            Event::HardBreak => push_node(&mut stack, Node::HardBreak),
-            Event::Rule => push_node(&mut stack, Node::Rule),
-            _ => {}
-        }
-    }
-
-    stack.pop().map(|f| f.children).unwrap_or_default()
-}
-
-#[derive(Clone, PartialEq)]
 pub struct Heading {
     pub level: u8,
     pub text: String,
@@ -196,84 +61,78 @@ pub struct Heading {
 }
 
 pub fn headings(content: &str) -> Vec<Heading> {
-    parse(content)
-        .into_iter()
-        .filter_map(|n| match n {
-            Node::Heading(level, ch) if level == 2 || level == 3 => {
-                let text = node_text(&ch);
-                let id = slugify(&text);
-                Some(Heading { level, text, id })
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn node_text(nodes: &[Node]) -> String {
-    let mut s = String::new();
-    for n in nodes {
-        match n {
-            Node::Text(t) | Node::Code(t) => s.push_str(t),
-            Node::Strong(c) | Node::Emphasis(c) | Node::Strikethrough(c) | Node::Link(_, c) => {
-                s.push_str(&node_text(c))
-            }
-            Node::SoftBreak | Node::HardBreak => s.push(' '),
-            _ => {}
+    let mut out = Vec::new();
+    for heading in MarkdownParser::parse_prose(content).headings {
+        if heading.level == 2 || heading.level == 3 {
+            out.push(Heading {
+                level: heading.level,
+                text: heading.text,
+                id: heading.slug,
+            });
         }
     }
-    s
-}
-
-fn slugify(s: &str) -> String {
-    let mut out = String::new();
-    let mut prev_dash = false;
-    for c in s.chars() {
-        if c.is_alphanumeric() {
-            out.extend(c.to_lowercase());
-            prev_dash = false;
-        } else if !out.is_empty() && !prev_dash {
-            out.push('-');
-            prev_dash = true;
-        }
-    }
-    out.trim_end_matches('-').to_string()
+    out
 }
 
 #[component]
-fn Nodes(nodes: Vec<Node>) -> Element {
+fn Blocks(blocks: Vec<Block>) -> Element {
     rsx! {
-        for node in nodes {
-            NodeView { node }
+        for block in blocks {
+            BlockView { block }
         }
     }
 }
 
 #[component]
-fn NodeView(node: Node) -> Element {
-    match node {
-        Node::Heading(level, nodes) => rsx! { HeadingBlock { level, nodes } },
-        Node::Paragraph(nodes) => rsx! { p { class: "my-4 leading-relaxed", Nodes { nodes } } },
-        Node::BlockQuote(nodes) => rsx! {
+fn BlockView(block: Block) -> Element {
+    match block {
+        Block::Heading { level, inlines } => rsx! { HeadingBlock { level, inlines } },
+        Block::Paragraph { inlines } => {
+            rsx! { p { class: "my-4 leading-relaxed", Inlines { inlines } } }
+        }
+        Block::BlockQuote { blocks } => rsx! {
             blockquote { class: "border-l-4 border-accent bg-surface rounded-r-lg px-4 py-2 my-5 text-text-muted",
-                Nodes { nodes }
+                Blocks { blocks }
             }
         },
-        Node::CodeBlock(language, code) => rsx! { CodeBlock { language, code } },
-        Node::List(start, items) => rsx! { ListBlock { start, items } },
-        Node::Rule => rsx! { hr { class: "border-0 border-t border-border my-8" } },
-        Node::Table(header, rows) => rsx! { TableBlock { header, rows } },
-        Node::Text(text) => rsx! { "{text}" },
-        Node::Code(text) => rsx! {
+        Block::CodeBlock(code) => rsx! { CodeBlockView { language: code.lang, code: code.code } },
+        Block::List {
+            ordered,
+            start,
+            items,
+        } => rsx! { ListBlock { ordered, start, items } },
+        Block::ThematicBreak => rsx! { hr { class: "border-0 border-t border-border my-8" } },
+        Block::Table { header, rows, .. } => rsx! { TableBlock { header, rows } },
+        Block::Html { raw } => {
+            rsx! { p { class: "my-4 whitespace-pre-wrap text-text-muted", "{raw}" } }
+        }
+    }
+}
+
+#[component]
+fn Inlines(inlines: Vec<Inline>) -> Element {
+    rsx! {
+        for inline in inlines {
+            InlineView { inline }
+        }
+    }
+}
+
+#[component]
+fn InlineView(inline: Inline) -> Element {
+    match inline {
+        Inline::Text(text) => rsx! { "{text}" },
+        Inline::Code(text) => rsx! {
             code { class: "font-mono text-[0.85em] bg-code-bg text-accent rounded-md border border-border px-1.5 py-0.5", "{text}" }
         },
-        Node::Strong(nodes) => {
-            rsx! { strong { class: "font-semibold text-text", Nodes { nodes } } }
+        Inline::Strong(inlines) => {
+            rsx! { strong { class: "font-semibold text-text", Inlines { inlines } } }
         }
-        Node::Emphasis(nodes) => rsx! { em { class: "italic", Nodes { nodes } } },
-        Node::Strikethrough(nodes) => {
-            rsx! { s { class: "line-through opacity-70", Nodes { nodes } } }
+        Inline::Emphasis(inlines) => rsx! { em { class: "italic", Inlines { inlines } } },
+        Inline::Strikethrough(inlines) => {
+            rsx! { s { class: "line-through opacity-70", Inlines { inlines } } }
         }
-        Node::Link(href, nodes) => {
+        Inline::Link { href, inlines } => {
             let resolved = crate::docs::Doc::target(&href);
             let external = resolved.starts_with("http");
             rsx! {
@@ -282,42 +141,46 @@ fn NodeView(node: Node) -> Element {
                     href: "{resolved}",
                     target: if external { "_blank" },
                     rel: if external { "noopener noreferrer" },
-                    Nodes { nodes }
+                    Inlines { inlines }
                 }
             }
         }
-        Node::SoftBreak => rsx! { " " },
-        Node::HardBreak => rsx! { br {} },
+        Inline::WikiLink { inlines, .. } => rsx! { Inlines { inlines } },
+        Inline::Image { src, alt } => rsx! {
+            img { src: "{src}", alt: "{alt}", class: "my-4 max-w-full rounded-lg" }
+        },
+        Inline::SoftBreak => rsx! { " " },
+        Inline::HardBreak => rsx! { br {} },
     }
 }
 
 #[component]
-fn HeadingBlock(level: u8, nodes: Vec<Node>) -> Element {
-    let id = slugify(&node_text(&nodes));
+fn HeadingBlock(level: u8, inlines: Vec<Inline>) -> Element {
+    let id = ParsedHeading::slugify(&Inline::plain_text(&inlines));
     match level {
         1 => {
-            rsx! { h1 { id: "{id}", class: "scroll-mt-6 text-3xl sm:text-4xl font-bold tracking-tight mt-10 mb-4", Nodes { nodes } } }
+            rsx! { h1 { id: "{id}", class: "scroll-mt-6 text-3xl sm:text-4xl font-bold tracking-tight mt-10 mb-4", Inlines { inlines } } }
         }
         2 => {
-            rsx! { h2 { id: "{id}", class: "group scroll-mt-6 text-2xl font-semibold tracking-tight mt-10 mb-3 pb-2 border-b border-border", Nodes { nodes } CopyLink { id: id.clone() } } }
+            rsx! { h2 { id: "{id}", class: "group scroll-mt-6 text-2xl font-semibold tracking-tight mt-10 mb-3 pb-2 border-b border-border", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         3 => {
-            rsx! { h3 { id: "{id}", class: "group scroll-mt-6 text-lg font-semibold mt-6 mb-2 text-accent", Nodes { nodes } CopyLink { id: id.clone() } } }
+            rsx! { h3 { id: "{id}", class: "group scroll-mt-6 text-lg font-semibold mt-6 mb-2 text-accent", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         4 => {
-            rsx! { h4 { id: "{id}", class: "scroll-mt-6 text-base font-semibold mt-5 mb-2", Nodes { nodes } } }
+            rsx! { h4 { id: "{id}", class: "scroll-mt-6 text-base font-semibold mt-5 mb-2", Inlines { inlines } } }
         }
         5 => {
-            rsx! { h5 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold uppercase tracking-wide text-text-muted mt-4 mb-1", Nodes { nodes } } }
+            rsx! { h5 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold uppercase tracking-wide text-text-muted mt-4 mb-1", Inlines { inlines } } }
         }
         _ => {
-            rsx! { h6 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold text-text-muted mt-4 mb-1", Nodes { nodes } } }
+            rsx! { h6 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold text-text-muted mt-4 mb-1", Inlines { inlines } } }
         }
     }
 }
 
 #[component]
-fn CodeBlock(language: String, code: String) -> Element {
+fn CodeBlockView(language: String, code: String) -> Element {
     if language == "mermaid"
         && let Some(svg) = Diagram::svg(&code)
     {
@@ -332,43 +195,43 @@ fn CodeBlock(language: String, code: String) -> Element {
 }
 
 #[component]
-fn ListBlock(start: Option<u64>, items: Vec<Vec<Node>>) -> Element {
-    if start.is_some() {
-        rsx! {
-            ol { class: "list-decimal pl-6 my-4 space-y-1.5",
-                for nodes in items {
-                    li { class: "leading-relaxed", Nodes { nodes } }
+fn ListBlock(ordered: bool, start: u64, items: Vec<ListItem>) -> Element {
+    let rendered = rsx! {
+        for item in items {
+            li { class: "leading-relaxed",
+                for block in item.blocks {
+                    match block {
+                        Block::Paragraph { inlines } => rsx! { Inlines { inlines } },
+                        other => rsx! { BlockView { block: other } },
+                    }
                 }
             }
         }
+    };
+    if ordered {
+        rsx! { ol { start: "{start}", class: "list-decimal pl-6 my-4 space-y-1.5", {rendered} } }
     } else {
-        rsx! {
-            ul { class: "list-disc pl-6 my-4 space-y-1.5",
-                for nodes in items {
-                    li { class: "leading-relaxed", Nodes { nodes } }
-                }
-            }
-        }
+        rsx! { ul { class: "list-disc pl-6 my-4 space-y-1.5", {rendered} } }
     }
 }
 
 #[component]
-fn TableBlock(header: Vec<Vec<Node>>, rows: Vec<Vec<Vec<Node>>>) -> Element {
+fn TableBlock(header: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>>) -> Element {
     rsx! {
         div { class: "my-6 overflow-x-auto",
             table { class: "w-full text-sm border-collapse",
                 thead {
                     tr {
-                        for nodes in header {
-                            th { class: "text-left font-semibold text-text border-b border-border px-3 py-2", Nodes { nodes } }
+                        for inlines in header {
+                            th { class: "text-left font-semibold text-text border-b border-border px-3 py-2", Inlines { inlines } }
                         }
                     }
                 }
                 tbody {
                     for row in rows {
                         tr {
-                            for nodes in row {
-                                td { class: "align-top border-b border-border px-3 py-2 text-text-muted", Nodes { nodes } }
+                            for inlines in row {
+                                td { class: "align-top border-b border-border px-3 py-2 text-text-muted", Inlines { inlines } }
                             }
                         }
                     }
@@ -442,9 +305,13 @@ fn DiagramFigure(svg: String) -> Element {
 
 #[component]
 pub fn Markdown(content: String) -> Element {
-    let nodes = parse(&content);
+    let blocks: Vec<Block> = MarkdownParser::parse_prose(&content)
+        .blocks
+        .into_iter()
+        .map(|positioned| positioned.block)
+        .collect();
     rsx! {
-        div { class: "text-text text-[15px]", Nodes { nodes } }
+        div { class: "text-text text-[15px]", Blocks { blocks } }
     }
 }
 
@@ -499,51 +366,19 @@ mod tests {
         assert!(!html.is_empty());
     }
 
-    fn code_blocks(nodes: &[Node], found: &mut Vec<(String, String)>) {
-        for node in nodes {
-            match node {
-                Node::CodeBlock(lang, code) => found.push((lang.clone(), code.clone())),
-                Node::Heading(_, children)
-                | Node::Paragraph(children)
-                | Node::BlockQuote(children)
-                | Node::Strong(children)
-                | Node::Emphasis(children)
-                | Node::Strikethrough(children)
-                | Node::Link(_, children) => code_blocks(children, found),
-                Node::List(_, items) => {
-                    for item in items {
-                        code_blocks(item, found);
-                    }
-                }
-                Node::Table(header, rows) => {
-                    for cell in header {
-                        code_blocks(cell, found);
-                    }
-                    for row in rows {
-                        for cell in row {
-                            code_blocks(cell, found);
-                        }
-                    }
-                }
-                Node::Rule | Node::Text(_) | Node::Code(_) | Node::SoftBreak | Node::HardBreak => {}
-            }
-        }
-    }
-
     #[test]
     fn every_published_mermaid_block_resolves_to_an_svg_as_the_parser_yields_it() {
         let mut checked = 0;
         for doc in crate::docs::DOCS {
-            let mut blocks = Vec::new();
-            code_blocks(&parse(doc.content), &mut blocks);
-            for (lang, code) in blocks {
-                if lang != "mermaid" {
+            for code in MarkdownParser::parse_prose(doc.content).code_blocks() {
+                if code.lang != "mermaid" {
                     continue;
                 }
                 assert!(
-                    Diagram::svg(&code).is_some_and(|svg| svg.contains("<svg")),
-                    "{}: a mermaid block has no build-time SVG, so the page shows its source:\n{code}",
-                    doc.slug
+                    Diagram::svg(&code.code).is_some_and(|svg| svg.contains("<svg")),
+                    "{}: a mermaid block has no build-time SVG, so the page shows its source:\n{}",
+                    doc.slug,
+                    code.code
                 );
                 checked += 1;
             }

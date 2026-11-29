@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use vmux_ecs::event::{
     CompletionItem, FileNoteEditDismissRequest, FileNoteEditRequest,
     FileNotePropertiesToggleRequest, FilePanelPick, FilePropertyDraftRequest,
-    FilePropertyDraftState, FilePropertyEdit, MdBlock, NoteBlock,
+    FilePropertyDraftState, FilePropertyEdit, NoteBlock, NoteBlockKind,
 };
 use vmux_git::event::GitLineStatus;
 use vmux_knowledge::{KnowledgeProperty, KnowledgePropertyKind};
@@ -23,7 +23,8 @@ use vmux_ui::text_run::TextRun;
 
 use super::EditorFocus;
 use super::markdown::{
-    CaretStyle, HeadingStyle, ListEditLine, ListLineHit, MdBlockView, NoteLineChunk, NoteSourceLine,
+    CaretStyle, HeadingStyle, ListEditLine, ListLineHit, NoteBlockContent, NoteLineChunk,
+    NoteSourceLine,
 };
 use super::note_text::{NoteInlineKind, NoteInlineNode, NoteText};
 use super::text_style::GitLineTone;
@@ -371,10 +372,10 @@ impl NoteSourceChunk {
         height: f64,
         start: u32,
         end: u32,
-        block: &MdBlock,
+        block: &NoteBlockKind,
         list_hit: Option<u32>,
     ) -> u32 {
-        if matches!(block, MdBlock::List { .. })
+        if matches!(block, NoteBlockKind::List { .. })
             && let Some(line) = list_hit
         {
             return line;
@@ -388,27 +389,27 @@ impl NoteSourceChunk {
         start + ((ratio * count as f64).floor() as u32).min(count - 1)
     }
 
-    fn note_edit_block_class(block: &MdBlock) -> &'static str {
+    fn note_edit_block_class(block: &NoteBlockKind) -> &'static str {
         match block {
-            MdBlock::Heading { level, .. } => HeadingStyle::class(*level),
-            MdBlock::Paragraph { .. } => "my-3",
-            MdBlock::List { .. } => "my-3 pl-6",
-            MdBlock::CodeBlock { .. } => {
+            NoteBlockKind::Heading { level, .. } => HeadingStyle::class(*level),
+            NoteBlockKind::Paragraph { .. } => "my-3",
+            NoteBlockKind::List { .. } => "my-3 pl-6",
+            NoteBlockKind::CodeBlock { .. } => {
                 "my-4 rounded-xl bg-foreground/[0.05] p-4 font-mono text-xs ring-1 ring-inset ring-border"
             }
-            MdBlock::BlockQuote { .. } => {
+            NoteBlockKind::BlockQuote { .. } => {
                 "my-4 rounded-r-lg border-l-2 border-primary/50 bg-primary/[0.04] py-1 pl-4 pr-3 text-foreground/70"
             }
-            MdBlock::Table { .. } => {
+            NoteBlockKind::Table { .. } => {
                 "my-4 rounded-xl p-3 font-mono text-xs ring-1 ring-inset ring-border"
             }
-            MdBlock::ThematicBreak => "my-6",
-            MdBlock::Html { .. } => "my-3 whitespace-pre-wrap text-foreground/60",
+            NoteBlockKind::ThematicBreak => "my-6",
+            NoteBlockKind::Html { .. } => "my-3 whitespace-pre-wrap text-foreground/60",
         }
     }
 
-    fn note_edit_line_class(block: &MdBlock) -> &'static str {
-        if matches!(block, MdBlock::List { .. }) {
+    fn note_edit_line_class(block: &NoteBlockKind) -> &'static str {
+        if matches!(block, NoteBlockKind::List { .. }) {
             "my-1 min-h-[1lh] w-full whitespace-pre-wrap break-words"
         } else {
             "min-h-[1lh] w-full whitespace-pre-wrap break-words"
@@ -815,10 +816,10 @@ pub(super) fn NoteBlockView(
     } else {
         0
     };
-    let is_list = matches!(note_block.block, MdBlock::List { .. });
+    let is_list = matches!(note_block.block, NoteBlockKind::List { .. });
     let is_live_inline = matches!(
         note_block.block,
-        MdBlock::Paragraph { .. } | MdBlock::Heading { .. }
+        NoteBlockKind::Paragraph { .. } | NoteBlockKind::Heading { .. }
     );
     let start = note_block.start_line;
     let end = note_block.end_line;
@@ -857,7 +858,7 @@ pub(super) fn NoteBlockView(
     };
     let edit_class = NoteSourceChunk::note_edit_block_class(&note_block.block);
     let heading_level = match &note_block.block {
-        MdBlock::Heading { level, .. } => Some(*level),
+        NoteBlockKind::Heading { level, .. } => Some(*level),
         _ => None,
     };
     let (live_nodes, live_source, live_caret, live_selections) = if editing && is_live_inline {
@@ -929,7 +930,7 @@ pub(super) fn NoteBlockView(
         div {
             id: "note-block-{index}",
             "data-note-block": "{index}",
-            "data-vmux-scroll-section": matches!(note_block.block, MdBlock::Heading { .. }).then(|| start.to_string()),
+            "data-vmux-scroll-section": matches!(note_block.block, NoteBlockKind::Heading { .. }).then(|| start.to_string()),
             class: "relative flow-root w-full cursor-text",
             onmounted: move |event: Event<MountedData>| note_cursor.mounted(index, event.data()),
             onresize: move |event: Event<ResizeData>| {
@@ -1313,7 +1314,7 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
 
 #[component]
 fn RenderedNoteBlock(
-    block: MdBlock,
+    block: NoteBlockKind,
     index: usize,
     hidden_list_line: Option<u32>,
     invisible: bool,
@@ -1322,7 +1323,7 @@ fn RenderedNoteBlock(
 ) -> Element {
     rsx! {
         div { class: if invisible { "invisible" } else { "" },
-            MdBlockView {
+            NoteBlockContent {
                 block: block.clone(),
                 block_key: index,
                 hidden_list_line,
@@ -1350,7 +1351,7 @@ mod tests {
                 start_line,
                 end_line,
                 source: "text".into(),
-                block: MdBlock::Paragraph {
+                block: NoteBlockKind::Paragraph {
                     inlines: Vec::new(),
                 },
             }
@@ -1424,11 +1425,11 @@ mod tests {
                 start_line: 3,
                 end_line: 4,
                 source: "日本 `code` end".to_string(),
-                block: MdBlock::Paragraph {
+                block: NoteBlockKind::Paragraph {
                     inlines: vec![
-                        vmux_ecs::event::MdInline::Text("日本 ".to_string()),
-                        vmux_ecs::event::MdInline::Code("code".to_string()),
-                        vmux_ecs::event::MdInline::Text(" end".to_string()),
+                        vmux_ecs::event::NoteInline::Text("日本 ".to_string()),
+                        vmux_ecs::event::NoteInline::Code("code".to_string()),
+                        vmux_ecs::event::NoteInline::Text(" end".to_string()),
                     ],
                 },
             }]
@@ -1551,25 +1552,27 @@ mod tests {
                 start_line: 3,
                 end_line: 5,
                 source: "- first\n- 日本 `code` end".to_string(),
-                block: MdBlock::List {
+                block: NoteBlockKind::List {
                     ordered: false,
                     start: 1,
                     items: vec![
-                        vmux_ecs::event::MdListItem {
+                        vmux_ecs::event::NoteListItem {
                             source_line: 3,
                             task: None,
-                            blocks: vec![MdBlock::Paragraph {
-                                inlines: vec![vmux_ecs::event::MdInline::Text("first".to_string())],
+                            blocks: vec![NoteBlockKind::Paragraph {
+                                inlines: vec![vmux_ecs::event::NoteInline::Text(
+                                    "first".to_string(),
+                                )],
                             }],
                         },
-                        vmux_ecs::event::MdListItem {
+                        vmux_ecs::event::NoteListItem {
                             source_line: 4,
                             task: None,
-                            blocks: vec![MdBlock::Paragraph {
+                            blocks: vec![NoteBlockKind::Paragraph {
                                 inlines: vec![
-                                    vmux_ecs::event::MdInline::Text("日本 ".to_string()),
-                                    vmux_ecs::event::MdInline::Code("code".to_string()),
-                                    vmux_ecs::event::MdInline::Text(" end".to_string()),
+                                    vmux_ecs::event::NoteInline::Text("日本 ".to_string()),
+                                    vmux_ecs::event::NoteInline::Code("code".to_string()),
+                                    vmux_ecs::event::NoteInline::Text(" end".to_string()),
                                 ],
                             }],
                         },

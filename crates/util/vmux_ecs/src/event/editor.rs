@@ -178,23 +178,33 @@ pub struct FileLineLayout {
 }
 
 #[vmux_api::contract(Copy)]
-pub enum MdTableAlign {
+pub enum NoteTableAlign {
     None,
     Left,
     Center,
     Right,
 }
 
+#[vmux_api::contract]
+pub struct NoteLinkTarget {
+    pub target: String,
+    pub path: String,
+    pub line: Option<u32>,
+    pub exists: bool,
+    pub embed: bool,
+}
+
 #[vmux_api::contract(recursive)]
-pub enum MdInline {
+pub enum NoteInline {
     Text(String),
     Code(String),
-    Strong(Vec<MdInline>),
-    Emph(Vec<MdInline>),
-    Strike(Vec<MdInline>),
+    Strong(Vec<NoteInline>),
+    Emph(Vec<NoteInline>),
+    Strike(Vec<NoteInline>),
     Link {
         href: String,
-        inlines: Vec<MdInline>,
+        inlines: Vec<NoteInline>,
+        knowledge: Option<NoteLinkTarget>,
     },
     Image {
         src: String,
@@ -202,48 +212,40 @@ pub enum MdInline {
     },
     SoftBreak,
     HardBreak,
-    WikiLink {
-        target: String,
-        label: String,
-        path: String,
-        line: Option<u32>,
-        exists: bool,
-        embed: bool,
-    },
 }
 
 #[vmux_api::contract(recursive)]
-pub struct MdListItem {
+pub struct NoteListItem {
     pub source_line: u32,
     pub task: Option<bool>,
-    pub blocks: Vec<MdBlock>,
+    pub blocks: Vec<NoteBlockKind>,
 }
 
 #[vmux_api::contract(recursive)]
-pub enum MdBlock {
+pub enum NoteBlockKind {
     Heading {
         level: u8,
-        inlines: Vec<MdInline>,
+        inlines: Vec<NoteInline>,
     },
     Paragraph {
-        inlines: Vec<MdInline>,
+        inlines: Vec<NoteInline>,
     },
     List {
         ordered: bool,
         start: u64,
-        items: Vec<MdListItem>,
+        items: Vec<NoteListItem>,
     },
     CodeBlock {
         lang: String,
         lines: Vec<FileLine>,
     },
     BlockQuote {
-        blocks: Vec<MdBlock>,
+        blocks: Vec<NoteBlockKind>,
     },
     Table {
-        aligns: Vec<MdTableAlign>,
-        header: Vec<Vec<MdInline>>,
-        rows: Vec<Vec<Vec<MdInline>>>,
+        aligns: Vec<NoteTableAlign>,
+        header: Vec<Vec<NoteInline>>,
+        rows: Vec<Vec<Vec<NoteInline>>>,
     },
     ThematicBreak,
     Html {
@@ -256,7 +258,7 @@ pub struct NoteBlock {
     pub start_line: u32,
     pub end_line: u32,
     pub source: String,
-    pub block: MdBlock,
+    pub block: NoteBlockKind,
 }
 
 #[vmux_api::contract]

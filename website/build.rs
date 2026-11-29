@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const FENCE: &str = "```mermaid";
+use vmux_markdown::MarkdownParser;
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -80,18 +80,10 @@ struct Diagram;
 impl Diagram {
     fn all(markdown: &str) -> Vec<String> {
         let mut found = Vec::new();
-        let mut rest = markdown;
-        while let Some(start) = rest.find(FENCE) {
-            let after = &rest[start + FENCE.len()..];
-            let Some(body) = after.strip_prefix('\n') else {
-                rest = after;
-                continue;
-            };
-            let Some(end) = body.find("\n```") else {
-                break;
-            };
-            found.push(body[..end].to_string());
-            rest = &body[end..];
+        for block in MarkdownParser::parse_prose(markdown).code_blocks() {
+            if block.lang.trim() == "mermaid" {
+                found.push(block.code.trim_end().to_string());
+            }
         }
         found
     }

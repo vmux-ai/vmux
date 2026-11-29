@@ -642,42 +642,7 @@ impl Frontmatter<'_> {
     }
 
     fn slot(&self, key: &str) -> Option<(usize, usize, bool)> {
-        let mut lines = self.0.split_inclusive('\n');
-        let first = lines.next()?;
-        if first.trim_end_matches(['\r', '\n']) != "---" {
-            return None;
-        }
-        let mut offset = first.len();
-        let mut property_start = None;
-        let mut found = None;
-        for line in lines {
-            let value = line.trim_end_matches(['\r', '\n']);
-            if value == "---" {
-                if let Some(start) = property_start {
-                    found = Some((start, offset));
-                }
-                if key.is_empty() {
-                    return Some((offset, offset, false));
-                }
-                let Some((start, end)) = found else {
-                    return Some((offset, offset, false));
-                };
-                return Some((start, end, true));
-            }
-            if !value.starts_with([' ', '\t'])
-                && let Some((candidate, _)) = value.split_once(':')
-            {
-                if let Some(start) = property_start.take() {
-                    found = Some((start, offset));
-                }
-                if candidate.trim().eq_ignore_ascii_case(key.trim()) {
-                    property_start = Some(offset);
-                    found = None;
-                }
-            }
-            offset += line.len();
-        }
-        None
+        vmux_markdown::FrontmatterMetadata::parse(self.0).property_slot(key)
     }
 }
 

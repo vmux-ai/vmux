@@ -1,0 +1,21 @@
+[package]
+name = "vmux_markdown"
+description = "Shared CommonMark, GFM, frontmatter, and Vmux note markdown parser"
+version = "0.0.35"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[features]
+default = []
+html = ["pulldown-cmark/html"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+yaml-rust = "0.4"
+
+[lints.clippy]
+let_underscore_future = "deny"

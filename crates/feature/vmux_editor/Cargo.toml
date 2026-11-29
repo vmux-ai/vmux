@@ -20,8 +20,8 @@ web-time.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
-pulldown-cmark = { version = "0.12", default-features = false }
 vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
+vmux_markdown = { path = "../../util/vmux_markdown" }
 vmux_job = { path = "../../util/vmux_job" }
 vmux_lsp = { path = "../../util/vmux_lsp" }
 vmux_page = { path = "../../util/vmux_page" }

@@ -20,7 +20,7 @@ app = [
     "dep:dioxus-primitives",
     "dep:futures-lite",
     "dep:image",
-    "dep:pulldown-cmark",
+    "dep:vmux_markdown",
     "dep:rfd",
     "dep:similar",
     "dep:vmux_clipboard",
@@ -50,9 +50,7 @@ dioxus = { version = "=0.7.9", default-features = false, features = [
     "mounted",
 ], optional = true }
 dioxus-primitives = { git = "https://github.com/DioxusLabs/components", package = "dioxus-primitives", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c", default-features = false, optional = true }
-pulldown-cmark = { version = "0.12", default-features = false, features = [
-    "html",
-], optional = true }
+vmux_markdown = { path = "../../util/vmux_markdown", features = ["html"], optional = true }
 moonshine-save = { workspace = true }
 percent-encoding = "2"
 ron = { workspace = true }

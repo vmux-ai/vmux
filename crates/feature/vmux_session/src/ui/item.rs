@@ -30,7 +30,7 @@ use crate::activity::{ActivityIcon, ToolPresentation};
 use vmux_ui::clipboard::Clipboard;
 use vmux_ui::platform::Platform;
 
-use pulldown_cmark::{CowStr, Event, Options, Parser, html};
+use vmux_markdown::HtmlRenderer;
 
 #[component]
 pub fn UserBubble(
@@ -2147,14 +2147,7 @@ const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[
     [&_:is(th,td)]:[padding:0.3em_0.6em] [&_:is(th,td)]:text-left";
 
 fn md_to_html(src: &str) -> String {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-    opts.insert(Options::ENABLE_TABLES);
-    let parser = Parser::new_ext(src, opts)
-        .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)));
-    let mut out = String::new();
-    html::push_html(&mut out, parser);
-    out
+    HtmlRenderer::render(src)
 }
 
 #[component]
@@ -2176,101 +2169,7 @@ fn StreamingMarkdown(text: String, streaming: bool) -> Element {
 }
 
 fn md_to_streaming_html(src: &str, previous: &str) -> String {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-    opts.insert(Options::ENABLE_TABLES);
-    let stable = shared_visible_prefix(
-        &markdown_visible_text(previous),
-        &markdown_visible_text(src),
-    );
-    let mut visible_offset = 0;
-    let mut word_index = 0;
-    let mut events = Vec::new();
-    for event in Parser::new_ext(src, opts)
-        .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)))
-    {
-        match event {
-            Event::Text(text) => {
-                let text = text.to_string();
-                let end = visible_offset + text.len();
-                if end <= stable {
-                    events.push(Event::Text(CowStr::Boxed(text.into_boxed_str())));
-                } else {
-                    let split = stable.saturating_sub(visible_offset).min(text.len());
-                    if split > 0 {
-                        events.push(Event::Text(CowStr::Boxed(
-                            text[..split].to_string().into_boxed_str(),
-                        )));
-                    }
-                    push_animated_words(&mut events, &text[split..], &mut word_index);
-                }
-                visible_offset = end;
-            }
-            Event::Code(text) => {
-                visible_offset += text.len();
-                events.push(Event::Code(text));
-            }
-            event => events.push(event),
-        }
-    }
-    let mut out = String::new();
-    html::push_html(&mut out, events.into_iter());
-    out
-}
-
-fn markdown_visible_text(src: &str) -> String {
-    let mut visible = String::new();
-    for event in Parser::new_ext(src, Options::empty()) {
-        match event {
-            Event::Text(text) | Event::Code(text) => visible.push_str(&text),
-            _ => {}
-        }
-    }
-    visible
-}
-
-fn shared_visible_prefix(previous: &str, current: &str) -> usize {
-    let mut shared = 0;
-    for (left, right) in previous.chars().zip(current.chars()) {
-        if left != right {
-            break;
-        }
-        shared += left.len_utf8();
-    }
-    shared
-}
-
-fn push_animated_words<'a>(events: &mut Vec<Event<'a>>, text: &str, word_index: &mut usize) {
-    let mut start = 0;
-    while start < text.len() {
-        let whitespace = text[start..]
-            .chars()
-            .next()
-            .is_some_and(char::is_whitespace);
-        let end = text[start..]
-            .char_indices()
-            .skip(1)
-            .find(|(_, character)| character.is_whitespace() != whitespace)
-            .map(|(index, _)| start + index)
-            .unwrap_or(text.len());
-        let segment = &text[start..end];
-        if whitespace {
-            events.push(Event::Text(CowStr::Boxed(
-                segment.to_string().into_boxed_str(),
-            )));
-        } else {
-            let delay = (*word_index * 35).min(280);
-            let opening =
-                format!("<span class=\"chat-stream-word\" style=\"animation-delay:{delay}ms\">");
-            events.push(Event::Html(CowStr::Boxed(opening.into_boxed_str())));
-            events.push(Event::Text(CowStr::Boxed(
-                segment.to_string().into_boxed_str(),
-            )));
-            events.push(Event::Html(CowStr::Borrowed("</span>")));
-            *word_index += 1;
-        }
-        start = end;
-    }
+    HtmlRenderer::render_streaming(src, previous)
 }
 
 pub const MD_CSS: &str = include_str!("markdown.css");

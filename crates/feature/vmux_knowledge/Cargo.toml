@@ -30,6 +30,7 @@ bevy_reflect = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 vmux_ecs = { path = "../../util/vmux_ecs", features = ["contracts"] }
+vmux_markdown = { path = "../../util/vmux_markdown" }
 vmux_api = { path = "../../util/vmux_api" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]

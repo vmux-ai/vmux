@@ -196,7 +196,7 @@ mod tests {
         rc::Rc,
     };
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ecs::event::{MdBlock, MdInline};
+    use vmux_ecs::event::{NoteBlockKind, NoteInline};
     use vmux_ui::hooks::EventListenerError;
     use vmux_ui::transport::{BytesListener, HostScope, PageHost, TextOffsetAnswer};
 
@@ -259,9 +259,9 @@ mod tests {
                     start_line: line,
                     end_line: line + 1,
                     source: format!("# Section {line}"),
-                    block: MdBlock::Heading {
+                    block: NoteBlockKind::Heading {
                         level: 1,
-                        inlines: vec![MdInline::Text(format!("Section {line}"))],
+                        inlines: vec![NoteInline::Text(format!("Section {line}"))],
                     },
                 });
             }

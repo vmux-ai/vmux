@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component as PathComponent, Path, PathBuf};
 use std::result::Result;
 
 use bevy::prelude::*;
@@ -7,10 +7,11 @@ use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::{OperationState, Order};
+use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
+use crate::KnowledgeGraph;
 use crate::graph::KnowledgeNote;
-use crate::{KnowledgeGraph, WikiLink};
 
 pub struct KnowledgeRenamePlugin;
 
@@ -59,28 +60,98 @@ struct Replacement {
 }
 
 impl Replacement {
-    fn for_link(link: &WikiLink, note: &str, source: &str) -> Self {
-        let mut text = String::new();
-        if link.embed {
-            text.push('!');
+    fn for_link(
+        link: &DocumentLink,
+        root: &Path,
+        new_source: &Path,
+        destination: &Path,
+        source: &str,
+    ) -> Option<Self> {
+        match link.syntax {
+            LinkSyntax::Wiki => {
+                let note = KnowledgeNote::relative(root, destination);
+                let mut text = String::new();
+                if link.embed {
+                    text.push('!');
+                }
+                text.push_str("[[");
+                text.push_str(&note);
+                if let Some(anchor) = &link.anchor {
+                    text.push('#');
+                    text.push_str(anchor);
+                }
+                if let Some(label) = &link.label {
+                    text.push('|');
+                    text.push_str(label);
+                }
+                text.push_str("]]");
+                let expected = source.get(link.start..link.end)?.to_string();
+                if expected == text {
+                    return None;
+                }
+                Some(Self {
+                    start: link.start,
+                    end: link.end,
+                    text,
+                    expected,
+                })
+            }
+            LinkSyntax::Markdown => {
+                if link.destination_start >= link.destination_end
+                    || link.destination_end > source.len()
+                {
+                    return None;
+                }
+                let expected = source
+                    .get(link.destination_start..link.destination_end)?
+                    .to_string();
+                let source_dir = new_source.parent().unwrap_or(root);
+                let mut relative = Self::relative_path(source_dir, destination);
+                if Path::new(&link.note).extension().is_none() {
+                    relative.set_extension("");
+                }
+                let mut rendered = relative.to_string_lossy().replace('\\', "/");
+                if link.note.starts_with("./") && !rendered.starts_with("../") {
+                    rendered = format!("./{rendered}");
+                }
+                if !source[link.start..link.destination_start].ends_with('<') {
+                    rendered = rendered.replace(' ', "%20");
+                }
+                if let Some(anchor) = &link.anchor {
+                    rendered.push('#');
+                    rendered.push_str(anchor);
+                }
+                if expected == rendered {
+                    return None;
+                }
+                Some(Self {
+                    start: link.destination_start,
+                    end: link.destination_end,
+                    text: rendered,
+                    expected,
+                })
+            }
         }
-        text.push_str("[[");
-        text.push_str(note);
-        if let Some(anchor) = &link.anchor {
-            text.push('#');
-            text.push_str(anchor);
+    }
+
+    fn relative_path(from_dir: &Path, to_file: &Path) -> PathBuf {
+        let from_parts: Vec<_> = from_dir.components().collect();
+        let to_parts: Vec<_> = to_file.components().collect();
+        let mut common = 0;
+        while common < from_parts.len()
+            && common < to_parts.len()
+            && from_parts[common] == to_parts[common]
+        {
+            common += 1;
         }
-        if let Some(label) = &link.label {
-            text.push('|');
-            text.push_str(label);
+        let mut relative = PathBuf::new();
+        for _ in common..from_parts.len() {
+            relative.push(PathComponent::ParentDir);
         }
-        text.push_str("]]");
-        Self {
-            start: link.start,
-            end: link.end,
-            text,
-            expected: source[link.start..link.end].to_string(),
+        for part in &to_parts[common..] {
+            relative.push(part);
         }
+        relative
     }
 }
 
@@ -132,6 +203,11 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
         let Ok(children) = graph.children.get(entity) else {
             continue;
         };
+        let source_moved = source.path.starts_with(&old);
+        let new_source = match source.path.strip_prefix(&old) {
+            Ok(suffix) => new.join(suffix),
+            Err(_) => source.path.clone(),
+        };
         for link_entity in children.iter() {
             let Ok((link, _, order, target)) = graph.links.get(link_entity) else {
                 continue;
@@ -141,19 +217,23 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
             let Ok((_, target, _, _, _)) = graph.resolver.notes.get(target) else {
                 continue;
             };
-            if !target.path.starts_with(&old) {
+            let target_moved = target.path.starts_with(&old);
+            let affects_relative = source_moved && link.link.syntax == LinkSyntax::Markdown;
+            if !target_moved && !affects_relative {
                 continue;
             }
-            if link.link.note.is_empty() && source.path.starts_with(&old) {
+            if link.link.note.is_empty() && source_moved {
                 continue;
             }
-            let suffix = target.path.strip_prefix(&old).unwrap_or(Path::new(""));
-            let destination = new.join(suffix);
-            let note = KnowledgeNote::relative(root, &destination);
-            replacements.push((
-                order.0,
-                Replacement::for_link(&link.link, &note, &source.text),
-            ));
+            let destination = match target.path.strip_prefix(&old) {
+                Ok(suffix) => new.join(suffix),
+                Err(_) => target.path.clone(),
+            };
+            if let Some(replacement) =
+                Replacement::for_link(&link.link, root, &new_source, &destination, &source.text)
+            {
+                replacements.push((order.0, replacement));
+            }
         }
         replacements.sort_by_key(|(order, _)| *order);
         if !replacements.is_empty() {
@@ -507,5 +587,46 @@ mod tests {
         let second =
             std::fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
         assert_eq!(second, "Other [[Alpha]] and [[Missing Note]].\n");
+    }
+
+    #[test]
+    fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_external_urls() {
+        let mut fixture = RenameFixture::new();
+        let root = fixture.directory.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("projects/source-a.md"),
+            "See [**the overview**](alpha.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("outside.md"),
+            "Outside [Alpha](projects/alpha.md#overview) and [Self](#top).\n",
+        )
+        .unwrap();
+        fixture.app.world_mut().trigger(MaterializeKnowledge {
+            entity: fixture.owner,
+            snapshot: RawSnapshot::capture(&root).unwrap(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.new = root.join("archive/renamed.md");
+        std::fs::create_dir_all(root.join("archive")).unwrap();
+        fixture.app.world_mut().trigger(PrepareKnowledgeRename {
+            entity: fixture.owner,
+            old: fixture.old.clone(),
+            new: fixture.new.clone(),
+        });
+        fixture.app.world_mut().flush();
+        fixture.apply();
+        fixture.finish().unwrap();
+        let source_a = std::fs::read_to_string(root.join("projects/source-a.md")).unwrap();
+        assert_eq!(
+            source_a,
+            "See [**the overview**](../archive/renamed.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n"
+        );
+        let outside = std::fs::read_to_string(root.join("outside.md")).unwrap();
+        assert_eq!(
+            outside,
+            "Outside [Alpha](archive/renamed.md#overview) and [Self](#top).\n"
+        );
     }
 }

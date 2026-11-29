@@ -1,6 +1,6 @@
+pub use driver::{DocumentLink, LinkSyntax, MarkdownMetadata};
 #[cfg(host)]
 pub use driver::{Frontmatter, KnowledgeVault, RawNote, RawSnapshot};
-pub use driver::{MarkdownMetadata, WikiLink};
 #[cfg(host)]
 pub use graph::{
     KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraph, KnowledgeGraphPlugin, KnowledgeIndex,

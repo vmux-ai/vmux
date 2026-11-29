@@ -1,8 +1,9 @@
-pub use markdown::{MarkdownMetadata, WikiLink};
+pub use markdown::MarkdownMetadata;
 #[cfg(host)]
 pub use snapshot::{RawNote, RawSnapshot};
 #[cfg(host)]
 pub use vault::{Frontmatter, KnowledgeVault};
+pub use vmux_markdown::{DocumentLink, LinkSyntax};
 
 #[cfg(all(host, feature = "host"))]
 mod agent_config;

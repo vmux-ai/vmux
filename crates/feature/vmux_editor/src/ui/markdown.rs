@@ -1,7 +1,7 @@
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
 use vmux_api::editor::{KeymapKind, SelSpan};
-use vmux_ecs::event::{MdBlock, MdInline, MdListItem, MdTableAlign};
+use vmux_ecs::event::{KnowledgeLinkOpen, NoteBlockKind, NoteInline, NoteListItem, NoteTableAlign};
 use vmux_ui::cn::cn;
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::hooks::send;
@@ -48,12 +48,12 @@ impl HeadingStyle {
 struct TableAlignmentStyle;
 
 impl TableAlignmentStyle {
-    fn of(align: MdTableAlign) -> &'static str {
+    fn of(align: NoteTableAlign) -> &'static str {
         match align {
-            MdTableAlign::Left => "text-align:left",
-            MdTableAlign::Center => "text-align:center",
-            MdTableAlign::Right => "text-align:right",
-            MdTableAlign::None => "",
+            NoteTableAlign::Left => "text-align:left",
+            NoteTableAlign::Center => "text-align:center",
+            NoteTableAlign::Right => "text-align:right",
+            NoteTableAlign::None => "",
         }
     }
 }
@@ -150,8 +150,8 @@ pub fn NoteSourceLine(chunks: Vec<NoteLineChunk>, caret_width_class: String) -> 
 }
 
 #[component]
-pub fn MdBlockView(
-    block: MdBlock,
+pub fn NoteBlockContent(
+    block: NoteBlockKind,
     block_key: usize,
     #[props(default)] hidden: bool,
     #[props(default)] hidden_list_line: Option<u32>,
@@ -161,18 +161,18 @@ pub fn MdBlockView(
     let key = block_key;
     let block = &block;
     match block {
-        MdBlock::Heading { level, inlines } => rsx! {
-            div { key: "{key}", class: HeadingStyle::hidden_class(HeadingStyle::class(*level), hidden), MdInlines { inlines: inlines.clone() } }
+        NoteBlockKind::Heading { level, inlines } => rsx! {
+            div { key: "{key}", class: HeadingStyle::hidden_class(HeadingStyle::class(*level), hidden), NoteInlines { inlines: inlines.clone() } }
         },
-        MdBlock::Paragraph { inlines } => rsx! {
-            p { key: "{key}", class: HeadingStyle::hidden_class("my-3", hidden), MdInlines { inlines: inlines.clone() } }
+        NoteBlockKind::Paragraph { inlines } => rsx! {
+            p { key: "{key}", class: HeadingStyle::hidden_class("my-3", hidden), NoteInlines { inlines: inlines.clone() } }
         },
-        MdBlock::List {
+        NoteBlockKind::List {
             ordered,
             start,
             items,
         } => rsx! {
-            MdList {
+            NoteList {
                 ordered: *ordered,
                 start: *start,
                 items: items.clone(),
@@ -183,7 +183,7 @@ pub fn MdBlockView(
                 on_line_down,
             }
         },
-        MdBlock::CodeBlock { lines, .. } => rsx! {
+        NoteBlockKind::CodeBlock { lines, .. } => rsx! {
             pre {
                 key: "{key}",
                 class: HeadingStyle::hidden_class("my-4 overflow-auto rounded-xl bg-foreground/[0.05] p-4 font-mono text-xs ring-1 ring-inset ring-border", hidden),
@@ -196,21 +196,21 @@ pub fn MdBlockView(
                 }
             }
         },
-        MdBlock::BlockQuote { blocks } => rsx! {
+        NoteBlockKind::BlockQuote { blocks } => rsx! {
             blockquote {
                 key: "{key}",
                 class: HeadingStyle::hidden_class("my-4 rounded-r-lg border-l-2 border-primary/50 bg-primary/[0.04] py-1 pl-4 pr-3 text-foreground/70", hidden),
                 for (index, block) in blocks.iter().enumerate() {
-                    MdBlockView { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
+                    NoteBlockContent { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
                 }
             }
         },
-        MdBlock::Table {
+        NoteBlockKind::Table {
             aligns,
             header,
             rows,
         } => rsx! {
-            MdTable {
+            NoteTable {
                 aligns: aligns.clone(),
                 header: header.clone(),
                 rows: rows.clone(),
@@ -218,20 +218,20 @@ pub fn MdBlockView(
                 hidden,
             }
         },
-        MdBlock::ThematicBreak => rsx! {
+        NoteBlockKind::ThematicBreak => rsx! {
             hr { key: "{key}", class: HeadingStyle::hidden_class("my-6 border-border", hidden) }
         },
-        MdBlock::Html { raw } => rsx! {
+        NoteBlockKind::Html { raw } => rsx! {
             div { key: "{key}", class: HeadingStyle::hidden_class("my-3 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
         },
     }
 }
 
 #[component]
-fn MdList(
+fn NoteList(
     ordered: bool,
     start: u64,
-    items: Vec<MdListItem>,
+    items: Vec<NoteListItem>,
     list_key: usize,
     hidden: bool,
     hidden_list_line: Option<u32>,
@@ -272,7 +272,7 @@ fn MdList(
                     }
                 }
                 for (block_index, block) in item.blocks.iter().enumerate() {
-                    MdBlockView { block: block.clone(), block_key: block_index, hidden: item_hidden, hidden_list_line: hidden_list_line }
+                    NoteBlockContent { block: block.clone(), block_key: block_index, hidden: item_hidden, hidden_list_line: hidden_list_line }
                 }
                 if let Some(edit) = editing_here {
                     ListSourceOverlay { edit: edit.clone(), on_line_down }
@@ -339,10 +339,10 @@ fn ListSourceOverlay(
 }
 
 #[component]
-fn MdTable(
-    aligns: Vec<MdTableAlign>,
-    header: Vec<Vec<MdInline>>,
-    rows: Vec<Vec<Vec<MdInline>>>,
+fn NoteTable(
+    aligns: Vec<NoteTableAlign>,
+    header: Vec<Vec<NoteInline>>,
+    rows: Vec<Vec<Vec<NoteInline>>>,
     table_key: usize,
     hidden: bool,
 ) -> Element {
@@ -367,7 +367,7 @@ fn MdTable(
                                 key: "{column}",
                                 class: "border-b border-border px-3 py-2 font-semibold",
                                 style: col_style(column),
-                                MdInlines { inlines: cell.clone() }
+                                NoteInlines { inlines: cell.clone() }
                             }
                         }
                     }
@@ -380,7 +380,7 @@ fn MdTable(
                                     key: "{column}",
                                     class: "border-b border-border px-3 py-2",
                                     style: col_style(column),
-                                    MdInlines { inlines: cell.clone() }
+                                    NoteInlines { inlines: cell.clone() }
                                 }
                             }
                         }
@@ -392,69 +392,65 @@ fn MdTable(
 }
 
 #[component]
-fn MdInlines(inlines: Vec<MdInline>) -> Element {
+fn NoteInlines(inlines: Vec<NoteInline>) -> Element {
     rsx! {
         for (index , inline) in inlines.iter().enumerate() {
-            MdInlineView { inline: inline.clone(), inline_key: index }
+            NoteInlineView { inline: inline.clone(), inline_key: index }
         }
     }
 }
 
 #[component]
-fn MdInlineView(inline: MdInline, inline_key: usize) -> Element {
+fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
     let key = inline_key;
     let inline = &inline;
     match inline {
-        MdInline::Text(text) => rsx! { span { key: "{key}", "{text}" } },
-        MdInline::Code(text) => rsx! {
+        NoteInline::Text(text) => rsx! { span { key: "{key}", "{text}" } },
+        NoteInline::Code(text) => rsx! {
             code {
                 key: "{key}",
                 class: "rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.85em] text-primary",
                 "{text}"
             }
         },
-        MdInline::Strong(inlines) => rsx! {
-            strong { key: "{key}", class: "font-semibold text-foreground", MdInlines { inlines: inlines.clone() } }
+        NoteInline::Strong(inlines) => rsx! {
+            strong { key: "{key}", class: "font-semibold text-foreground", NoteInlines { inlines: inlines.clone() } }
         },
-        MdInline::Emph(inlines) => rsx! {
-            em { key: "{key}", class: "italic", MdInlines { inlines: inlines.clone() } }
+        NoteInline::Emph(inlines) => rsx! {
+            em { key: "{key}", class: "italic", NoteInlines { inlines: inlines.clone() } }
         },
-        MdInline::Strike(inlines) => rsx! {
-            s { key: "{key}", class: "line-through opacity-70", MdInlines { inlines: inlines.clone() } }
+        NoteInline::Strike(inlines) => rsx! {
+            s { key: "{key}", class: "line-through opacity-70", NoteInlines { inlines: inlines.clone() } }
         },
-        MdInline::Link { href, inlines } => rsx! {
-            a {
-                key: "{key}",
-                href: "{href}",
-                class: "text-primary underline decoration-primary/40 hover:decoration-primary",
-                MdInlines { inlines: inlines.clone() }
-            }
-        },
-        MdInline::Image { src, alt } => rsx! {
-            img { key: "{key}", src: "{src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
-        },
-        MdInline::SoftBreak => rsx! { span { key: "{key}", " " } },
-        MdInline::HardBreak => rsx! { br { key: "{key}" } },
-        MdInline::WikiLink {
-            target,
-            label,
-            path,
-            line,
-            exists,
-            embed,
+        NoteInline::Link {
+            href: _,
+            inlines,
+            knowledge: Some(target),
         } => {
-            let open_path = path.clone();
-            let open_title = target.split('#').next().unwrap_or(target).to_string();
-            let open_line = *line;
-            let create = !*exists;
+            let open_path = target.path.clone();
+            let raw_target = target.target.split('#').next().unwrap_or(&target.target);
+            let trimmed_ext = [".markdown", ".mdx", ".md"]
+                .into_iter()
+                .find_map(|ext| raw_target.strip_suffix(ext))
+                .unwrap_or(raw_target);
+            let open_title = trimmed_ext
+                .rsplit('/')
+                .next()
+                .filter(|segment| !segment.is_empty())
+                .unwrap_or(trimmed_ext)
+                .to_string();
+            let open_line = target.line;
+            let create = !target.exists;
             let disabled = open_path.is_empty();
+            let embed = target.embed;
+            let exists = target.exists;
             rsx! {
                 button {
                     key: "{key}",
                     r#type: "button",
                     disabled,
-                    title: if *exists { translate("knowledge-open-linked-note") } else { translate("knowledge-create-linked-note") },
-                    class: if *exists {
+                    title: if exists { translate("knowledge-open-linked-note") } else { translate("knowledge-create-linked-note") },
+                    class: if exists {
                         "inline cursor-pointer rounded px-0.5 text-primary underline decoration-primary/35 underline-offset-2 hover:bg-primary/10 hover:decoration-primary"
                     } else {
                         "inline cursor-pointer rounded px-0.5 text-destructive underline decoration-dashed underline-offset-2 hover:bg-destructive/10 disabled:cursor-default disabled:opacity-50"
@@ -464,17 +460,34 @@ fn MdInlineView(inline: MdInline, inline_key: usize) -> Element {
                     },
                     onclick: move |event: Event<MouseData>| {
                         event.stop_propagation();
-                        let _ = send(&vmux_ecs::event::KnowledgeLinkOpen {
+                        let _ = send(&KnowledgeLinkOpen {
                             path: open_path.clone(),
                             title: open_title.clone(),
                             line: open_line,
                             create,
                         });
                     },
-                    if *embed { "↳ " }
-                    "{label}"
+                    if embed { "↳ " }
+                    NoteInlines { inlines: inlines.clone() }
                 }
             }
         }
+        NoteInline::Link {
+            href,
+            inlines,
+            knowledge: None,
+        } => rsx! {
+            a {
+                key: "{key}",
+                href: "{href}",
+                class: "text-primary underline decoration-primary/40 hover:decoration-primary",
+                NoteInlines { inlines: inlines.clone() }
+            }
+        },
+        NoteInline::Image { src, alt } => rsx! {
+            img { key: "{key}", src: "{src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
+        },
+        NoteInline::SoftBreak => rsx! { span { key: "{key}", " " } },
+        NoteInline::HardBreak => rsx! { br { key: "{key}" } },
     }
 }

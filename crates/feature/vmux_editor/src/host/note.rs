@@ -8,7 +8,7 @@ use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
 use vmux_ecs::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
-    FileViewMode, MdBlock, NoteBlock,
+    FileViewMode, NoteBlock, NoteBlockKind,
 };
 
 use crate::host::editor::{Editor, FileView};
@@ -168,7 +168,7 @@ fn render(
         .then_some(())
         .and(active)
         .and_then(|index| note.blocks.get(index as usize))
-        .filter(|block| matches!(block.block, MdBlock::List { .. }))
+        .filter(|block| matches!(block.block, NoteBlockKind::List { .. }))
         .map(|_| edit.cursor_line());
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
