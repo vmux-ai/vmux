@@ -1,0 +1,257 @@
+use bevy::prelude::*;
+use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_history::LastActivatedAt;
+use vmux_layout::event::{
+    SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
+    SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
+    SideSheetStackCreateRequest,
+};
+use vmux_layout::{
+    pane::{Pane, PaneHoverCooldown, PaneSplit, SideSheetCardCollapsed},
+    presentation::Retiring,
+    side_sheet::{SideSheet, SideSheetPaneExpanded, SideSheetPosition, SideSheetSectionsExpanded},
+    space::{Space, SpaceHierarchy},
+    stack::{CloseStackRequest, Stack},
+    window::WindowScope,
+};
+
+pub(super) struct SideSheetCommandPlugin;
+
+impl Plugin for SideSheetCommandPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(activate_stack)
+            .add_observer(close_stack)
+            .add_observer(create_stack)
+            .add_observer(open_project)
+            .add_observer(open_project_page)
+            .add_observer(toggle_section)
+            .add_observer(resize);
+    }
+}
+
+fn resize(
+    trigger: On<UiInput<SideSheetResizeEvent>>,
+    mut sheets: Query<(Entity, &SideSheetPosition, &mut vmux_flex::prelude::Node), With<SideSheet>>,
+    scope: WindowScope,
+    settings: Option<ResMut<vmux_setting::AppSettings>>,
+    saves: Option<MessageWriter<vmux_setting::SettingsSaveRequest>>,
+) {
+    let resize = trigger.event().payload;
+    let next = resize.clamped();
+    let mut accepted = false;
+    for (entity, position, mut node) in &mut sheets {
+        if scope.contains(trigger.event().webview, entity) && *position == SideSheetPosition::Left {
+            accepted = true;
+            if node.width != vmux_flex::prelude::Val::Px(next) {
+                node.width = vmux_flex::prelude::Val::Px(next);
+            }
+        }
+    }
+    if !accepted || !resize.settled {
+        return;
+    }
+    let Some(mut settings) = settings else {
+        return;
+    };
+    settings.layout.side_sheet.width = next;
+    if let Some(mut saves) = saves {
+        saves.write(vmux_setting::SettingsSaveRequest);
+    }
+}
+
+fn activate_stack(
+    trigger: On<UiInput<SideSheetStackActivateRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    pane_children: Query<&Children, With<Pane>>,
+    stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
+    scope: WindowScope,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let request = &trigger.event().payload;
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == request.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    let Ok(children) = pane_children.get(target_pane) else {
+        return;
+    };
+    let target_stack = children
+        .iter()
+        .find(|&entity| stack_q.contains(entity) && entity.to_bits() == request.stack_id);
+    let Some(target_stack) = target_stack else {
+        return;
+    };
+    commands.trigger(vmux_ecs::ActivateRequest {
+        entity: target_stack,
+    });
+    commands
+        .entity(target_pane)
+        .insert(PaneHoverCooldown::start());
+    if let Some(proxy) = proxy {
+        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+    }
+}
+
+fn close_stack(
+    trigger: On<UiInput<SideSheetStackCloseRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    pane_children: Query<&Children, With<Pane>>,
+    stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
+    scope: WindowScope,
+    mut requests: MessageWriter<CloseStackRequest>,
+    mut commands: Commands,
+) {
+    let request = &trigger.event().payload;
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == request.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    let Ok(children) = pane_children.get(target_pane) else {
+        return;
+    };
+    let target_stack = children
+        .iter()
+        .find(|&entity| stack_q.contains(entity) && entity.to_bits() == request.stack_id);
+    let Some(target_stack) = target_stack else {
+        return;
+    };
+    requests.write(CloseStackRequest::by_user(target_stack));
+    commands
+        .entity(target_pane)
+        .insert(PaneHoverCooldown::start());
+}
+
+fn create_stack(
+    trigger: On<UiInput<SideSheetStackCreateRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    spaces: SpaceHierarchy,
+    startup_urls: Query<&vmux_ecs::EffectiveStartupUrl, With<Space>>,
+    scope: WindowScope,
+    mut requests: MessageWriter<PageOpenRequest>,
+    mut commands: Commands,
+) {
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == trigger.event().payload.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    let Some(url) = spaces
+        .get(target_pane)
+        .and_then(|space| startup_urls.get(space).ok())
+        .map(|url| url.0.clone())
+    else {
+        return;
+    };
+    commands.entity(target_pane).insert(LastActivatedAt::now());
+    requests.write(PageOpenRequest {
+        target: PageOpenTarget::NewStackInPane(target_pane),
+        url,
+        request_id: None,
+    });
+}
+
+fn open_project(
+    trigger: On<UiInput<SideSheetProjectOpenRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    scope: WindowScope,
+    mut requests: MessageWriter<PageOpenRequest>,
+) {
+    let request = &trigger.event().payload;
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == request.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    let Ok(url) = url::Url::from_file_path(&request.path) else {
+        return;
+    };
+    requests.write(PageOpenRequest {
+        target: PageOpenTarget::ActiveStackInPane(target_pane),
+        url: url.to_string(),
+        request_id: None,
+    });
+}
+
+fn open_project_page(
+    trigger: On<UiInput<SideSheetProjectPageOpenRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    projects: vmux_ecs::profile::Projects,
+    registrations: vmux_project::Registrations,
+    scope: WindowScope,
+    mut requests: MessageWriter<PageOpenRequest>,
+) {
+    let request = &trigger.event().payload;
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == request.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    let Some(project) = &request.project else {
+        requests.write(PageOpenRequest {
+            target: PageOpenTarget::ActiveStackInPane(target_pane),
+            url: vmux_project::ProjectRoute::ROOT.to_string(),
+            request_id: None,
+        });
+        return;
+    };
+    let Ok(root) = projects.path() else {
+        return;
+    };
+    if !matches!(registrations.directory(root, &project.0), Ok(Some(_))) {
+        return;
+    }
+    requests.write(PageOpenRequest {
+        target: PageOpenTarget::ActiveStackInPane(target_pane),
+        url: project.0.clone(),
+        request_id: None,
+    });
+}
+
+fn toggle_section(
+    trigger: On<UiInput<SideSheetSectionRequest>>,
+    leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
+    sections_of: vmux_layout::side_sheet::SideSheetSections,
+    scope: WindowScope,
+    mut commands: Commands,
+) {
+    let request = &trigger.event().payload;
+    let Some(target_pane) = leaf_panes.iter().find(|entity| {
+        entity.to_bits() == request.pane_id
+            && scope.contains_current_space(trigger.event().webview, *entity)
+    }) else {
+        return;
+    };
+    if request.path == "pane" {
+        let mut pane = commands.entity(target_pane);
+        if request.expanded {
+            pane.remove::<SideSheetCardCollapsed>()
+                .remove::<SideSheetPaneExpanded>();
+        } else {
+            pane.insert(SideSheetCardCollapsed)
+                .remove::<SideSheetPaneExpanded>();
+        }
+        return;
+    }
+    let Some(space) = sections_of.space_of(target_pane) else {
+        return;
+    };
+    let mut state = sections_of.under(target_pane);
+    if !state.set(&request.path, request.expanded) {
+        return;
+    }
+    if state == SideSheetSectionsExpanded::default() {
+        commands.entity(space).remove::<SideSheetSectionsExpanded>();
+    } else {
+        commands.entity(space).insert(state);
+    }
+}

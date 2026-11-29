@@ -1,0 +1,227 @@
+use super::resolve::{PageOpenTargetResolver, PageResolvePlugin, ResolvedOpenTarget};
+use super::*;
+use bevy::ecs::system::SystemState;
+use vmux_ecs::{PageOpenId, PageOpenTarget};
+use vmux_layout::{Browser, pane::Pane, presentation::Retiring, stack::Stack};
+
+#[test]
+fn active_target_never_reuses_a_retiring_stack() {
+    let mut app = App::new();
+    let pane = app.world_mut().spawn(Pane).id();
+    let retiring = app
+        .world_mut()
+        .spawn((Stack::bundle(), Retiring, ChildOf(pane)))
+        .id();
+    app.world_mut().spawn(
+        vmux_layout::active_pane::ActiveStack {
+            tab: None,
+            pane: Some(pane),
+            stack: Some(retiring),
+        }
+        .local_bundle(),
+    );
+
+    let result = {
+        let world = app.world_mut();
+        let mut state = SystemState::<PageOpenTargetResolver>::new(world);
+        state
+            .get(world)
+            .unwrap()
+            .resolve(&PageOpenTarget::ActiveStack)
+    };
+
+    assert!(matches!(
+        result,
+        Ok(ResolvedOpenTarget {
+            existing: None,
+            create_in: Some(target),
+            previous: None,
+        }) if target == pane
+    ));
+}
+
+#[test]
+fn latest_same_frame_page_open_owns_restore() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    let stack = app.world_mut().spawn((Stack::default(), PageRestore)).id();
+    for url in ["vmux://sessions/first", "vmux://sessions/second"] {
+        app.world_mut().write_message(PageOpenRequest {
+            target: PageOpenTarget::Stack(stack),
+            url: url.into(),
+            request_id: None,
+        });
+    }
+
+    app.update();
+
+    let world = app.world_mut();
+    let mut restored = world.query_filtered::<&PageOpenTask, With<PageRestore>>();
+    let restored = restored.iter(world).collect::<Vec<_>>();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].url, "vmux://sessions/second");
+    assert!(world.get::<PageRestore>(stack).is_none());
+}
+
+#[test]
+fn superseded_task_does_not_remove_a_newer_restore_owner() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    let stale = PageOpenId::new();
+    let current = PageOpenId::new();
+    let stack = app
+        .world_mut()
+        .spawn((PageNavigation::new(current), PageRestore))
+        .id();
+    let task = app
+        .world_mut()
+        .spawn(PageOpenTask {
+            id: stale,
+            stack,
+            url: "vmux://projects/".into(),
+            request_id: None,
+        })
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(task).is_err());
+    assert!(app.world().get::<PageRestore>(stack).is_some());
+}
+
+#[test]
+fn page_open_is_canceled_when_its_stack_is_gone() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    let task = app
+        .world_mut()
+        .spawn(PageOpenTask {
+            id: PageOpenId::new(),
+            stack: Entity::PLACEHOLDER,
+            url: "vmux://sessions/".into(),
+            request_id: Some([7; 16]),
+        })
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(task).is_err());
+    assert_eq!(
+        app.world_mut()
+            .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+            .drain()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn page_open_is_canceled_when_its_navigation_is_missing() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageResolvePlugin));
+    let stack = app.world_mut().spawn(Stack::default()).id();
+    let task = app
+        .world_mut()
+        .spawn(PageOpenTask {
+            id: PageOpenId::new(),
+            stack,
+            url: "vmux://sessions/".into(),
+            request_id: Some([8; 16]),
+        })
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(task).is_err());
+    assert_eq!(
+        app.world_mut()
+            .resource_mut::<Messages<vmux_ecs::service::ServiceRequest>>()
+            .drain()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn page_open_snapshot_waits_for_its_requested_surface() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<PendingNavigationUpdate>()
+        .add_message::<vmux_ecs::service::ServiceRequest>()
+        .add_systems(Update, respond_open_tasks);
+    let request = PageOpenId::new();
+    let stack = app
+        .world_mut()
+        .spawn((Stack::bundle(), PageNavigation::new(request)))
+        .id();
+    let old_surface = app.world_mut().spawn((Browser, ChildOf(stack))).id();
+    app.world_mut()
+        .entity_mut(stack)
+        .insert(vmux_layout::page_slot::Current::new(
+            Some(old_surface),
+            PageMetadata::default(),
+        ));
+    let task = app
+        .world_mut()
+        .spawn((
+            PageOpenTask {
+                id: request,
+                stack,
+                url: "vmux://projects/".into(),
+                request_id: Some([9; 16]),
+            },
+            PageOpenHandled,
+            PageOpenAwaitSnapshot {
+                started: std::time::Duration::ZERO,
+            },
+        ))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(task).is_ok());
+    assert_eq!(
+        app.world_mut()
+            .resource_mut::<Messages<PendingNavigationUpdate>>()
+            .drain()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn renderer_recovery_uses_bounded_exponential_backoff() {
+    let now = std::time::Instant::now();
+    let first = RendererRecovery::after(None, now);
+    assert_eq!(
+        first.retry_at.unwrap().duration_since(now),
+        std::time::Duration::from_millis(250)
+    );
+
+    let second = RendererRecovery::after(Some(&first), now);
+    assert_eq!(
+        second.retry_at.unwrap().duration_since(now),
+        std::time::Duration::from_millis(500)
+    );
+
+    let third = RendererRecovery::after(Some(&second), now);
+    assert_eq!(
+        third.retry_at.unwrap().duration_since(now),
+        std::time::Duration::from_secs(1)
+    );
+
+    let exhausted = RendererRecovery::after(Some(&third), now);
+    assert!(exhausted.exhausted);
+    assert!(exhausted.retry_at.is_none());
+}
+
+#[test]
+fn renderer_recovery_resets_after_a_stable_window() {
+    let started = std::time::Instant::now();
+    let previous = RendererRecovery::after(None, started);
+    let recovered =
+        RendererRecovery::after(Some(&previous), started + RendererRecovery::RESET_AFTER);
+
+    assert_eq!(recovered.attempts, 1);
+    assert!(!recovered.exhausted);
+}

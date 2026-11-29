@@ -1,0 +1,344 @@
+use super::{
+    NavigationOperation, NavigationRequest, NavigationTargetKind, OpenRequest, ShowDevToolsRequest,
+    StopLoadingRequested, ZoomChange, ZoomRequest,
+};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy_cef::prelude::*;
+use vmux_api::VmuxRoute;
+use vmux_command::ReadCommandRequests;
+use vmux_ecs::{
+    Active, PageOpenRequest, PageOpenTarget,
+    page::{HostHistoryDelta, HostHistoryStep},
+};
+use vmux_layout::{
+    Browser,
+    presentation::Retiring,
+    space::{Space, SpaceHierarchy},
+    stack::{FocusedStack, LayoutFocus, Stack},
+    tab::Tab,
+    window::{WindowHierarchy, WindowScope},
+};
+use vmux_terminal::{RestartPty, Terminal};
+
+pub(super) struct CommandDispatchPlugin;
+
+impl Plugin for CommandDispatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<HostHistoryStep>()
+            .add_message::<NavigationRequest>()
+            .add_message::<OpenRequest>()
+            .add_message::<PageOpenRequest>()
+            .add_message::<ZoomRequest>()
+            .add_message::<ShowDevToolsRequest>()
+            .add_message::<vmux_terminal::TerminalFontSizeCommand>()
+            .add_observer(stop_loading)
+            .add_systems(
+                Update,
+                (
+                    initialize_gestures,
+                    handle_navigation_requests,
+                    handle_open_requests,
+                    handle_zoom_requests,
+                    show_dev_tools,
+                )
+                    .chain()
+                    .in_set(ReadCommandRequests),
+            );
+    }
+}
+
+#[derive(SystemParam)]
+struct BrowserRequestTarget<'w, 's> {
+    focus: FocusedStack<'w, 's>,
+    users: Query<'w, 's, (), With<vmux_ecs::team::User>>,
+    focused_space: vmux_layout::space::FocusedSpace<'w, 's>,
+    hierarchy: WindowHierarchy<'w, 's>,
+    scope: WindowScope<'w, 's>,
+    space_hierarchy: SpaceHierarchy<'w, 's>,
+    spaces: Query<'w, 's, &'static vmux_ecs::EffectiveStartupUrl, With<Space>>,
+    active_tabs:
+        Query<'w, 's, (Entity, &'static ChildOf), (With<Tab>, With<Active>, Without<Retiring>)>,
+    layout: LayoutFocus<'w, 's>,
+    stacks: Query<'w, 's, (), (With<Stack>, Without<Retiring>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl BrowserRequestTarget<'_, '_> {
+    fn stack(&self, origin: Entity) -> Option<Entity> {
+        if origin != Entity::PLACEHOLDER && !self.users.contains(origin) {
+            self.hierarchy.get(origin)?;
+            let space = self.scope.current_space(origin)?;
+            if self
+                .space_hierarchy
+                .get(origin)
+                .is_some_and(|origin_space| origin_space != space)
+            {
+                return None;
+            }
+            let tab = self
+                .active_tabs
+                .iter()
+                .find(|(_, parent)| parent.parent() == space)
+                .map(|(tab, _)| tab);
+            return self
+                .layout
+                .resolve(tab)
+                .2
+                .filter(|stack| self.stacks.contains(*stack));
+        }
+        self.focus
+            .stack
+            .filter(|stack| self.stacks.contains(*stack))
+    }
+
+    fn startup_url(&self, origin: Entity) -> Option<&str> {
+        if origin != Entity::PLACEHOLDER && !self.users.contains(origin) {
+            self.hierarchy.get(origin)?;
+            let space = self.scope.current_space(origin)?;
+            return self.spaces.get(space).ok().map(|url| url.0.as_str());
+        }
+        self.focused_space.startup_url()
+    }
+}
+
+impl BrowserRequestTarget<'_, '_> {
+    fn navigation_stack(
+        &self,
+        kind: NavigationTargetKind,
+        target: Entity,
+        surfaces: &vmux_layout::hosted_page::StackSurface,
+    ) -> Option<Entity> {
+        match kind {
+            NavigationTargetKind::Origin => self.stack(target),
+            NavigationTargetKind::Surface => {
+                let stack = self.parents.get(target).ok()?.parent();
+                if !self.stacks.contains(stack) || !surfaces.is_current(stack, target) {
+                    return None;
+                }
+                if let Some(space) = self.space_hierarchy.get(target)
+                    && self.scope.current_space(target) != Some(space)
+                {
+                    return None;
+                }
+                Some(stack)
+            }
+        }
+    }
+}
+
+#[derive(Component, Default)]
+pub(super) struct HistoryGestureCooldown(pub(super) Option<std::time::Instant>);
+
+impl HistoryGestureCooldown {
+    fn accepts(&mut self, now: std::time::Instant) -> bool {
+        if let Some(last) = self.0
+            && now.saturating_duration_since(last) < std::time::Duration::from_millis(650)
+        {
+            return false;
+        }
+        self.0 = Some(now);
+        true
+    }
+}
+
+fn initialize_gestures(
+    stacks: Query<Entity, (With<Stack>, Without<HistoryGestureCooldown>)>,
+    mut commands: Commands,
+) {
+    for stack in &stacks {
+        commands
+            .entity(stack)
+            .insert(HistoryGestureCooldown::default());
+    }
+}
+
+fn handle_navigation_requests(
+    mut navigation_requests: MessageReader<NavigationRequest>,
+    target: BrowserRequestTarget,
+    surfaces: vmux_layout::hosted_page::StackSurface,
+    blocked: Query<
+        (),
+        Or<(
+            With<BinIpcBlocked>,
+            With<vmux_layout::hosted_page::SurfaceBlocked>,
+            With<Retiring>,
+        )>,
+    >,
+    kind_q: Query<(Has<Terminal>, Has<vmux_editor::FileView>)>,
+    histories: crate::navigation::NavigationHistory,
+    mut host_history_steps: MessageWriter<HostHistoryStep>,
+    mut commands: Commands,
+    mut gestures: Query<&mut HistoryGestureCooldown, With<Stack>>,
+) {
+    for request in navigation_requests.read() {
+        if request.target_kind == NavigationTargetKind::Surface && blocked.contains(request.target)
+        {
+            continue;
+        }
+        let Some(active) = target.navigation_stack(request.target_kind, request.target, &surfaces)
+        else {
+            continue;
+        };
+        let Some(webview) = surfaces
+            .current(active)
+            .or_else(|| surfaces.incoming(active))
+        else {
+            continue;
+        };
+        let (is_terminal, _) = kind_q.get(webview).unwrap_or((false, false));
+        if request.target_kind == NavigationTargetKind::Surface
+            && matches!(
+                request.operation,
+                NavigationOperation::Back | NavigationOperation::Forward
+            )
+        {
+            if is_terminal {
+                continue;
+            }
+            let Ok(mut gesture) = gestures.get_mut(active) else {
+                continue;
+            };
+            if !gesture.accepts(std::time::Instant::now()) {
+                continue;
+            }
+        }
+        match request.operation {
+            NavigationOperation::Back => {
+                if is_terminal {
+                    continue;
+                }
+                if let Some(owner) = histories.owner(active, webview, HostHistoryDelta::Back) {
+                    host_history_steps.write(HostHistoryStep {
+                        webview: owner,
+                        delta: HostHistoryDelta::Back,
+                    });
+                } else {
+                    commands.trigger(RequestGoBack { webview });
+                }
+            }
+            NavigationOperation::Forward => {
+                if is_terminal {
+                    continue;
+                }
+                if let Some(owner) = histories.owner(active, webview, HostHistoryDelta::Forward) {
+                    host_history_steps.write(HostHistoryStep {
+                        webview: owner,
+                        delta: HostHistoryDelta::Forward,
+                    });
+                } else {
+                    commands.trigger(RequestGoForward { webview });
+                }
+            }
+            NavigationOperation::Reload => {
+                if is_terminal {
+                    commands.trigger(RestartPty { entity: webview });
+                } else {
+                    commands.trigger(RequestReload { webview });
+                }
+            }
+            NavigationOperation::HardReload => {
+                if is_terminal {
+                    commands.trigger(RestartPty { entity: webview });
+                } else {
+                    commands.trigger(RequestReloadIgnoreCache { webview });
+                }
+            }
+            NavigationOperation::Stop => {
+                let loading = surfaces.incoming(active).unwrap_or(webview);
+                commands.trigger(StopLoadingRequested { webview: loading });
+                commands
+                    .trigger(vmux_layout::hosted_page::SurfaceCancelRequest { webview: loading });
+            }
+        }
+    }
+}
+
+fn stop_loading(request: On<StopLoadingRequested>, browsers: Option<NonSend<Browsers>>) {
+    if let Some(browsers) = browsers {
+        browsers.stop_loading_webview(&request.webview);
+    }
+}
+
+fn handle_open_requests(
+    mut open_requests: MessageReader<OpenRequest>,
+    target: BrowserRequestTarget,
+    mut page_open_requests: MessageWriter<PageOpenRequest>,
+) {
+    for request in open_requests.read() {
+        let Some(active) = target.stack(request.origin) else {
+            continue;
+        };
+        let resolved = request.resolved_url(target.startup_url(request.origin));
+        if resolved.is_empty() {
+            continue;
+        }
+        let resolved =
+            VmuxRoute::canonical(&resolved).unwrap_or_else(|| resolved.trim().to_string());
+        page_open_requests.write(PageOpenRequest {
+            target: PageOpenTarget::Stack(active),
+            url: resolved,
+            request_id: None,
+        });
+    }
+}
+
+fn handle_zoom_requests(
+    mut requests: MessageReader<ZoomRequest>,
+    target: BrowserRequestTarget,
+    surfaces: vmux_layout::hosted_page::StackSurface,
+    kind_q: Query<(Has<Terminal>, Has<vmux_editor::FileView>)>,
+    mut zoom_q: Query<&mut ZoomLevel, With<Browser>>,
+    mut font_size_writer: MessageWriter<vmux_terminal::TerminalFontSizeCommand>,
+) {
+    for request in requests.read() {
+        let Some(active) = target.stack(request.origin) else {
+            continue;
+        };
+        let Some(webview) = surfaces.current(active) else {
+            continue;
+        };
+        let (is_terminal, is_file) = kind_q.get(webview).unwrap_or((false, false));
+        let is_text_grid = is_terminal || is_file;
+        match request.change {
+            ZoomChange::In => {
+                if is_text_grid {
+                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::increase());
+                } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
+                    zoom.0 += 0.5;
+                }
+            }
+            ZoomChange::Out => {
+                if is_text_grid {
+                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::decrease());
+                } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
+                    zoom.0 -= 0.5;
+                }
+            }
+            ZoomChange::Reset => {
+                if is_text_grid {
+                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::reset());
+                } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
+                    zoom.0 = 0.0;
+                }
+            }
+        }
+    }
+}
+
+fn show_dev_tools(
+    mut requests: MessageReader<ShowDevToolsRequest>,
+    target: BrowserRequestTarget,
+    surfaces: vmux_layout::hosted_page::StackSurface,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Some(active) = target.stack(request.origin) else {
+            continue;
+        };
+        let Some(webview) = surfaces.current(active) else {
+            continue;
+        };
+        commands.trigger(RequestShowDevTool { webview });
+    }
+}

@@ -1,0 +1,234 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use bevy::prelude::*;
+use vmux_page::LifecycleUpdate;
+
+pub(super) struct PageMetadataUpdate {
+    pub(super) webview: Entity,
+    pub(super) generation: u64,
+    pub(super) navigation_revision: u64,
+    pub(super) ipc_epoch: u64,
+    pub(super) page_url: String,
+    pub(super) title: Option<String>,
+    pub(super) favicon: Option<String>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct PageMetadataMailbox {
+    pending: Arc<Mutex<HashMap<(Entity, u64, u64, u64), PageMetadataUpdate>>>,
+}
+
+impl PageMetadataMailbox {
+    pub(super) fn send(&self, update: PageMetadataUpdate) {
+        let key = (
+            update.webview,
+            update.generation,
+            update.navigation_revision,
+            update.ipc_epoch,
+        );
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(current) = pending.get_mut(&key) {
+            current.page_url = update.page_url;
+            if update.title.is_some() {
+                current.title = update.title;
+            }
+            if update.favicon.is_some() {
+                current.favicon = update.favicon;
+            }
+            return;
+        }
+        pending.insert(key, update);
+    }
+
+    pub(super) fn drain_into(&self, updates: &mut Vec<PageMetadataUpdate>) {
+        updates.clear();
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        updates.extend(pending.drain().map(|(_, update)| update));
+    }
+}
+
+#[derive(Component, Clone)]
+pub(super) struct PageMetadataSender(pub(super) PageMetadataMailbox);
+
+#[derive(Component)]
+pub(super) struct PageMetadataReceiver(pub(super) PageMetadataMailbox);
+
+#[derive(Message)]
+pub(super) struct PageLifecycleEnvelope {
+    pub(super) at: std::time::Instant,
+    pub(super) webview: Entity,
+    pub(super) generation: u64,
+    pub(super) navigation_revision: u64,
+    pub(super) ipc_epoch: u64,
+    pub(super) update: LifecycleUpdate,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct PageLifecycleKey {
+    pub(super) webview: Entity,
+    pub(super) generation: u64,
+    pub(super) navigation_revision: u64,
+    pub(super) ipc_epoch: u64,
+}
+
+impl From<&PageLifecycleEnvelope> for PageLifecycleKey {
+    fn from(envelope: &PageLifecycleEnvelope) -> Self {
+        Self {
+            webview: envelope.webview,
+            generation: envelope.generation,
+            navigation_revision: envelope.navigation_revision,
+            ipc_epoch: envelope.ipc_epoch,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PageLifecycleBatch {
+    pub(super) document_observed_at: Option<std::time::Instant>,
+    pub(super) mounts: u64,
+    pub(super) ready: Option<u64>,
+    pub(super) remounts: u64,
+    pub(super) frame_pending: Option<bool>,
+    pub(super) frame_delivered: Option<u64>,
+    pub(super) frames_applied: u64,
+    pub(super) frame_applied: Option<u64>,
+    pub(super) frame_painted: Option<u64>,
+    pub(super) frame_failed: Option<u64>,
+    pub(super) ui_events: u64,
+    pub(super) host_events: u64,
+    pub(super) listeners_cleared: bool,
+    pub(super) listeners_added: usize,
+    pub(super) measurements_cleared: bool,
+    pub(super) measurement_delta: i64,
+}
+
+#[derive(Message)]
+pub(super) struct PageLifecycleBatchEnvelope {
+    pub(super) key: PageLifecycleKey,
+    pub(super) batch: PageLifecycleBatch,
+}
+
+impl PageLifecycleBatch {
+    fn record(&mut self, update: LifecycleUpdate, at: std::time::Instant) {
+        if matches!(
+            update,
+            LifecycleUpdate::Mounted | LifecycleUpdate::Remounted | LifecycleUpdate::Ready(_)
+        ) {
+            self.document_observed_at = Some(
+                self.document_observed_at
+                    .map_or(at, |previous| previous.max(at)),
+            );
+        }
+        match update {
+            LifecycleUpdate::Mounted => self.mounts = self.mounts.saturating_add(1),
+            LifecycleUpdate::Ready(revision) => self.ready = Some(revision),
+            LifecycleUpdate::Remounted => self.remounts = self.remounts.saturating_add(1),
+            LifecycleUpdate::Navigated(_) => {}
+            LifecycleUpdate::FramePending => self.frame_pending = Some(true),
+            LifecycleUpdate::FrameDelivered(revision) => {
+                self.frame_pending = Some(false);
+                self.frame_delivered = Some(self.frame_delivered.unwrap_or_default().max(revision));
+            }
+            LifecycleUpdate::FrameApplied(revision) => {
+                self.frames_applied = self.frames_applied.saturating_add(1);
+                self.frame_applied = Some(self.frame_applied.unwrap_or_default().max(revision));
+            }
+            LifecycleUpdate::FramePainted(revision) => {
+                self.frame_painted = Some(self.frame_painted.unwrap_or_default().max(revision));
+            }
+            LifecycleUpdate::FrameFailed(revision) => {
+                self.frame_pending = Some(false);
+                self.frame_failed = Some(self.frame_failed.unwrap_or_default().max(revision));
+            }
+            LifecycleUpdate::UiEventHandled => {
+                self.ui_events = self.ui_events.saturating_add(1);
+            }
+            LifecycleUpdate::HostEventDelivered => {
+                self.host_events = self.host_events.saturating_add(1);
+            }
+            LifecycleUpdate::ListenerRegistered => {
+                self.listeners_added = self.listeners_added.saturating_add(1);
+            }
+            LifecycleUpdate::ListenersCleared => {
+                self.listeners_cleared = true;
+                self.listeners_added = 0;
+            }
+            LifecycleUpdate::MeasurementStarted => {
+                self.measurement_delta = self.measurement_delta.saturating_add(1);
+            }
+            LifecycleUpdate::MeasurementFinished => {
+                self.measurement_delta = self.measurement_delta.saturating_sub(1);
+            }
+            LifecycleUpdate::MeasurementsCleared => {
+                self.measurements_cleared = true;
+                self.measurement_delta = 0;
+            }
+            LifecycleUpdate::DropdownOpened
+            | LifecycleUpdate::PageInteracted
+            | LifecycleUpdate::HistoryRequested(_) => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct PageLifecyclePending {
+    batches: HashMap<PageLifecycleKey, PageLifecycleBatch>,
+    semantic: VecDeque<PageLifecycleEnvelope>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct PageLifecycleMailbox {
+    pending: Arc<Mutex<PageLifecyclePending>>,
+}
+
+impl PageLifecycleMailbox {
+    pub(super) fn send(&self, envelope: PageLifecycleEnvelope) {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(
+            envelope.update,
+            LifecycleUpdate::Navigated(_)
+                | LifecycleUpdate::DropdownOpened
+                | LifecycleUpdate::PageInteracted
+                | LifecycleUpdate::HistoryRequested(_)
+        ) {
+            pending.semantic.push_back(envelope);
+            return;
+        }
+        pending
+            .batches
+            .entry(PageLifecycleKey::from(&envelope))
+            .or_default()
+            .record(envelope.update, envelope.at);
+    }
+
+    pub(super) fn drain_into(
+        &self,
+        batches: &mut Vec<(PageLifecycleKey, PageLifecycleBatch)>,
+        semantic: &mut Vec<PageLifecycleEnvelope>,
+    ) {
+        batches.clear();
+        semantic.clear();
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        batches.extend(pending.batches.drain());
+        semantic.extend(pending.semantic.drain(..));
+    }
+}
+
+#[derive(Component, Clone)]
+pub(super) struct PageLifecycleSender(pub(super) PageLifecycleMailbox);
+
+#[derive(Component)]
+pub(super) struct PageLifecycleReceiver(pub(super) PageLifecycleMailbox);
