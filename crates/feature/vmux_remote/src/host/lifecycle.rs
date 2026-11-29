@@ -1,0 +1,373 @@
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use super::access::Devices;
+use super::observe::{AccountRelayAccess, ServiceObservation};
+use super::{
+    DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
+    RemotePairingRegistration, RemoteState, RemoteUpdateSet,
+};
+use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy_cef::prelude::UiInput;
+use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
+use vmux_feature::flag::Decision;
+use vmux_service::{AccountRelayCredential, RemoteAuthorizationStore, RemotePaths};
+
+pub(super) struct RemoteLifecyclePlugin;
+
+impl Plugin for RemoteLifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(request).add_systems(
+            Update,
+            (
+                reconcile,
+                begin_enable,
+                disable,
+                poll_enable,
+                poll_registration,
+            )
+                .chain()
+                .in_set(RemoteUpdateSet::Lifecycle),
+        );
+    }
+}
+
+#[derive(Component)]
+struct EnableOperation {
+    target: Entity,
+    generation: u64,
+    task: Task<Result<RemotePairingRegistration, String>>,
+}
+
+fn reconcile(
+    mut states: Query<(
+        Entity,
+        &mut RemoteState,
+        &mut ObservedAvailability,
+        Option<&ServiceObservation>,
+    )>,
+    decision: Query<&Decision<bool>, With<Live>>,
+    account: AccountRelayAccess,
+    mut enable: MessageWriter<EnableRequest>,
+    mut disable: MessageWriter<DisableRequest>,
+    mut commands: Commands,
+) {
+    let available = decision.single().is_ok_and(|decision| decision.value) && account.signed_in();
+    for (entity, mut state, mut observed, service) in &mut states {
+        if observed.0 == available {
+            continue;
+        }
+        observed.0 = available;
+        state.operation_generation = state.operation_generation.wrapping_add(1);
+        commands
+            .entity(entity)
+            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+        if !available {
+            if !account.signed_in() && state.enabled {
+                state.enabled = false;
+                let _ = std::fs::remove_file(RemotePaths::current().state());
+            }
+            if !ServiceObservation::known(service) {
+                state.phase = if !account.signed_in() {
+                    RemotePhase::Disabled
+                } else {
+                    RemotePhase::Stopping
+                };
+            }
+            continue;
+        }
+        if !state.reconcile_on_startup && !state.enabled {
+            continue;
+        }
+        state.reconcile_on_startup = false;
+        if !ServiceObservation::known(service) {
+            state.phase = if state.enabled {
+                RemotePhase::Starting
+            } else {
+                RemotePhase::Stopping
+            };
+        }
+        if state.enabled {
+            enable.write(EnableRequest {
+                target: entity,
+                generation: state.operation_generation,
+            });
+        } else {
+            disable.write(DisableRequest {
+                target: entity,
+                generation: state.operation_generation,
+            });
+        }
+    }
+}
+
+fn request(
+    trigger: On<UiInput<RemoteRequest>>,
+    mut states: Query<(
+        Entity,
+        &mut RemoteState,
+        &mut PairingVisibility,
+        Option<&ServiceObservation>,
+    )>,
+    mut enable: MessageWriter<EnableRequest>,
+    mut disable: MessageWriter<DisableRequest>,
+    decision: Query<&Decision<bool>, With<Live>>,
+    account: AccountRelayAccess,
+) {
+    let Ok((entity, mut state, mut visibility, service)) = states.single_mut() else {
+        return;
+    };
+    let enabled = trigger.event().payload.enabled;
+    if enabled && !decision.single().is_ok_and(|decision| decision.value) {
+        state.error = "Live is unavailable for this installation".into();
+        return;
+    }
+    if enabled && !account.signed_in() {
+        state.error = "Sign in to your Vmux account to enable Live".into();
+        return;
+    }
+    if enabled == state.enabled
+        && !matches!(state.phase, RemotePhase::Error | RemotePhase::Unentitled)
+    {
+        return;
+    }
+    state.enabled = enabled;
+    if !ServiceObservation::known(service) {
+        state.phase = if enabled {
+            RemotePhase::Starting
+        } else {
+            RemotePhase::Stopping
+        };
+    }
+    state.error.clear();
+    if !enabled {
+        visibility.0 = None;
+    }
+    if let Err(error) = persist_enabled(enabled) {
+        state.error = error.to_string();
+        if enabled {
+            state.phase = RemotePhase::Error;
+            return;
+        }
+    }
+    state.operation_generation = state.operation_generation.wrapping_add(1);
+    if enabled {
+        enable.write(EnableRequest {
+            target: entity,
+            generation: state.operation_generation,
+        });
+    } else {
+        disable.write(DisableRequest {
+            target: entity,
+            generation: state.operation_generation,
+        });
+    }
+}
+
+fn begin_enable(
+    mut requests: MessageReader<EnableRequest>,
+    states: Query<(&RemoteState, &RemoteAuthorizationStore)>,
+    decision: Query<&Decision<bool>, With<Live>>,
+    account: AccountRelayAccess,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Ok((state, authorizations)) = states.get(request.target) else {
+            continue;
+        };
+        if !state.enabled
+            || request.generation != state.operation_generation
+            || !decision.single().is_ok_and(|decision| decision.value)
+            || !account.signed_in()
+        {
+            continue;
+        }
+        let authorizations = authorizations.clone();
+        let task = IoTaskPool::get().spawn(async move { prepare_remote_pairing(&authorizations) });
+        commands.spawn((
+            Name::new("Enable remote"),
+            EnableOperation {
+                target: request.target,
+                generation: request.generation,
+                task,
+            },
+        ));
+    }
+}
+
+fn disable(
+    mut requests: MessageReader<DisableRequest>,
+    mut states: Query<(
+        &mut RemoteState,
+        &mut PairingVisibility,
+        Option<&ServiceObservation>,
+    )>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Ok((mut state, mut visibility, service)) = states.get_mut(request.target) else {
+            continue;
+        };
+        if state.enabled || request.generation != state.operation_generation {
+            continue;
+        }
+        commands
+            .entity(request.target)
+            .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+        visibility.0 = None;
+        if let Err(error) = remove_if_exists(&RemotePaths::current().state()) {
+            if !ServiceObservation::known(service) {
+                state.phase = RemotePhase::Error;
+            }
+            state.error = format!("Remote is off, but its state could not be saved: {error}");
+        } else {
+            if !ServiceObservation::known(service) {
+                state.phase = RemotePhase::Disabled;
+            }
+            state.error.clear();
+        }
+    }
+}
+
+fn poll_enable(
+    mut operations: Query<(Entity, &mut EnableOperation)>,
+    mut states: Query<(&mut RemoteState, Option<&ServiceObservation>)>,
+    decision: Query<&Decision<bool>, With<Live>>,
+    account: AccountRelayAccess,
+    mut commands: Commands,
+) {
+    for (operation_entity, mut operation) in &mut operations {
+        let Some(result) = future::block_on(future::poll_once(&mut operation.task)) else {
+            continue;
+        };
+        commands.entity(operation_entity).despawn();
+        let Ok((mut state, service)) = states.get_mut(operation.target) else {
+            continue;
+        };
+        if operation.generation != state.operation_generation
+            || !state.enabled
+            || !decision.single().is_ok_and(|decision| decision.value)
+            || !account.signed_in()
+        {
+            continue;
+        }
+        match result {
+            Ok(registration) => {
+                commands
+                    .entity(operation.target)
+                    .insert(registration)
+                    .remove::<RemotePairingInfo>();
+            }
+            Err(error) => {
+                commands
+                    .entity(operation.target)
+                    .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
+                if !ServiceObservation::known(service) {
+                    state.phase = RemotePhase::Error;
+                }
+                state.error = error;
+            }
+        }
+    }
+}
+
+fn poll_registration(
+    devices: Devices,
+    mut states: Query<(
+        Entity,
+        &mut RemoteState,
+        &mut RemotePairingRegistration,
+        &mut PairingVisibility,
+        Option<&ServiceObservation>,
+    )>,
+    mut commands: Commands,
+) {
+    let now = Instant::now();
+    for (entity, mut state, mut registration, mut visibility, service) in &mut states {
+        if now < registration.next_check {
+            continue;
+        }
+        registration.next_check = now + Duration::from_millis(100);
+        match registration
+            .relay
+            .pairing(&registration.relay_token, &registration.pairing_token)
+        {
+            Ok(Some(pairing)) => {
+                if !ServiceObservation::known(service) {
+                    state.phase = RemotePhase::Enabled;
+                }
+                state.error.clear();
+                if !devices.paired(entity) {
+                    visibility.0 = Some(now + PairingVisibility::DURATION);
+                }
+                commands
+                    .entity(entity)
+                    .insert(RemotePairingInfo {
+                        pairing_url: pairing.url,
+                        pairing_deep_link: pairing.deep_link,
+                        relay_token: registration.relay_token.clone(),
+                        pairing_token: registration.pairing_token.clone(),
+                    })
+                    .remove::<RemotePairingRegistration>();
+            }
+            Ok(None) if now >= registration.deadline => {
+                if !ServiceObservation::known(service) {
+                    state.phase = RemotePhase::Error;
+                }
+                state.error = format!(
+                    "{} has not allocated a port for this desktop yet",
+                    registration.relay.url()
+                );
+                commands
+                    .entity(entity)
+                    .remove::<RemotePairingRegistration>();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                if !ServiceObservation::known(service) {
+                    state.phase = RemotePhase::Error;
+                }
+                state.error = error;
+                commands
+                    .entity(entity)
+                    .remove::<RemotePairingRegistration>();
+            }
+        }
+    }
+}
+
+fn prepare_remote_pairing(
+    authorizations: &RemoteAuthorizationStore,
+) -> Result<RemotePairingRegistration, String> {
+    let _credential =
+        AccountRelayCredential::wait(Duration::from_secs(5)).map_err(|error| error.to_string())?;
+    let pairing_token = authorizations
+        .pairing_token()
+        .map_err(|error| error.to_string())?;
+    let relay = vmux_service::pairing::Relay::from_env();
+    relay.persist().map_err(|error| error.to_string())?;
+    let now = Instant::now();
+    Ok(RemotePairingRegistration {
+        relay,
+        relay_token: String::new(),
+        pairing_token,
+        deadline: now + Duration::from_secs(20),
+        next_check: now,
+    })
+}
+
+fn persist_enabled(enabled: bool) -> std::io::Result<()> {
+    let path = RemotePaths::current().state();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, if enabled { "enabled\n" } else { "disabled\n" })
+}
+
+fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}

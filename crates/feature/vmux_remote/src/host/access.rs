@@ -1,0 +1,289 @@
+use std::time::{Duration, Instant};
+
+use super::observe::AccountRelayAccess;
+use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy_cef::prelude::UiInput;
+use vmux_api::remote::{
+    Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
+    RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
+};
+use vmux_ecs::{CreatedAt, Order};
+use vmux_feature::flag::Decision;
+use vmux_service::{DeviceId, RemoteAuthorizationStore};
+
+pub(super) struct RemoteAccessPlugin;
+
+impl Plugin for RemoteAccessPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(reconcile_devices)
+            .add_observer(show_pairing)
+            .add_observer(dismiss_pairing)
+            .add_observer(copy)
+            .add_observer(revoke)
+            .add_systems(
+                Update,
+                (poll_authorizations, expire_pairing)
+                    .chain()
+                    .in_set(RemoteUpdateSet::Access),
+            )
+            .add_systems(PostUpdate, project.in_set(RemoteProjectionSet));
+    }
+}
+
+#[derive(Component)]
+struct Authorized;
+
+#[derive(EntityEvent)]
+pub(super) struct AuthorizedSnapshot {
+    pub(super) entity: Entity,
+    pub(super) devices: Vec<vmux_service::AuthorizedDevice>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct Devices<'w, 's> {
+    devices: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Order), With<Authorized>>,
+}
+
+impl Devices<'_, '_> {
+    pub(super) fn paired(&self, runtime: Entity) -> bool {
+        self.devices
+            .iter()
+            .any(|(_, owner, _)| owner.parent() == runtime)
+    }
+
+    fn rows(&self, runtime: Entity) -> Vec<RemoteDevice> {
+        let mut devices = Vec::new();
+        for (device, owner, order) in &self.devices {
+            if owner.parent() == runtime {
+                devices.push((order.0, device.as_str()));
+            }
+        }
+        devices.sort_by_key(|(order, _)| *order);
+        let mut rows = Vec::with_capacity(devices.len());
+        for (_, id) in devices {
+            rows.push(RemoteDevice { id: id.to_string() });
+        }
+        rows
+    }
+}
+
+fn copy(_trigger: On<UiInput<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
+    let Ok((state, pairing)) = state.single() else {
+        return;
+    };
+    if state.phase == RemotePhase::Enabled {
+        vmux_clipboard::Clipboard::write(pairing.pairing_url.clone());
+    }
+}
+
+fn revoke(
+    trigger: On<UiInput<RemoteRevokeRequest>>,
+    mut states: Query<(Entity, &mut RemoteState, &RemoteAuthorizationStore)>,
+    devices: Query<(Entity, &Name, &ChildOf), With<Authorized>>,
+    mut commands: Commands,
+) {
+    let Ok((runtime, mut state, authorizations)) = states.single_mut() else {
+        return;
+    };
+    let client_id = DeviceId::new(&trigger.event().payload.client_id);
+    match authorizations.revoke(&client_id) {
+        Ok(true) => {
+            for (entity, device, owner) in &devices {
+                if owner.parent() == runtime && device.as_str() == client_id.as_str() {
+                    commands.entity(entity).despawn();
+                }
+            }
+            state.error.clear();
+        }
+        Ok(false) => {}
+        Err(error) => {
+            state.error = error.to_string();
+        }
+    }
+}
+
+fn reconcile_devices(
+    trigger: On<AuthorizedSnapshot>,
+    runtimes: Query<(), With<RemoteState>>,
+    devices: Query<(Entity, &Name, &ChildOf), With<Authorized>>,
+    mut commands: Commands,
+) {
+    let snapshot = trigger.event();
+    if !runtimes.contains(snapshot.entity) {
+        return;
+    }
+    for (entity, device, owner) in &devices {
+        if owner.parent() != snapshot.entity {
+            continue;
+        }
+        if !snapshot
+            .devices
+            .iter()
+            .any(|incoming| incoming.id.as_str() == device.as_str())
+        {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (index, incoming) in snapshot.devices.iter().enumerate() {
+        if snapshot.devices[..index]
+            .iter()
+            .any(|device| device.id == incoming.id)
+        {
+            continue;
+        }
+        let mut existing = None;
+        for (entity, device, owner) in &devices {
+            if owner.parent() == snapshot.entity && device.as_str() == incoming.id.as_str() {
+                existing = Some(entity);
+                break;
+            }
+        }
+        let fields = (
+            Order(index as u32),
+            CreatedAt(incoming.authorized_at_unix.saturating_mul(1000)),
+        );
+        if let Some(entity) = existing {
+            commands.entity(entity).insert(fields);
+        } else {
+            commands.spawn((
+                Name::new(incoming.id.as_str().to_string()),
+                Authorized,
+                ChildOf(snapshot.entity),
+                fields,
+            ));
+        }
+    }
+}
+
+fn show_pairing(
+    _trigger: On<UiInput<RemotePairingShowRequest>>,
+    mut states: Query<(
+        &RemoteState,
+        Option<&RemotePairingInfo>,
+        &mut PairingVisibility,
+    )>,
+) {
+    let Ok((state, pairing, mut visibility)) = states.single_mut() else {
+        return;
+    };
+    if state.phase == RemotePhase::Enabled && pairing.is_some() {
+        visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+    }
+}
+
+fn dismiss_pairing(
+    _trigger: On<UiInput<RemotePairingDismissRequest>>,
+    mut visibility: Single<&mut PairingVisibility>,
+) {
+    visibility.0 = None;
+}
+
+fn poll_authorizations(
+    mut states: Query<(
+        Entity,
+        &mut RemoteState,
+        &RemoteAuthorizationStore,
+        Option<&RemotePairingInfo>,
+        &mut PairingVisibility,
+    )>,
+    mut commands: Commands,
+    devices_before: Devices,
+) {
+    let Ok((entity, mut state, authorizations, pairing, mut visibility)) = states.single_mut()
+    else {
+        return;
+    };
+    if state.authorization_checked_at.elapsed() < Duration::from_secs(1) {
+        return;
+    }
+    state.authorization_checked_at = Instant::now();
+    let Ok(devices) = authorizations.devices() else {
+        return;
+    };
+    let paired = !devices.is_empty();
+    let was_paired = devices_before.paired(entity);
+    let Ok(pairing_token) = authorizations.pairing_token() else {
+        return;
+    };
+    let became_paired = !was_paired && paired;
+    commands.trigger(AuthorizedSnapshot { entity, devices });
+    if became_paired {
+        visibility.0 = None;
+    }
+    let Some(pairing) = pairing else {
+        return;
+    };
+    if state.phase != RemotePhase::Enabled || pairing.pairing_token == pairing_token {
+        return;
+    }
+    let relay = vmux_service::pairing::Relay::configured();
+    let Ok(Some(updated)) = relay.pairing(&pairing.relay_token, &pairing_token) else {
+        return;
+    };
+    commands.entity(entity).insert(RemotePairingInfo {
+        pairing_url: updated.url,
+        pairing_deep_link: updated.deep_link,
+        relay_token: pairing.relay_token.clone(),
+        pairing_token,
+    });
+    if !paired {
+        visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+    }
+}
+
+fn expire_pairing(mut visibility: Single<&mut PairingVisibility>) {
+    if visibility
+        .0
+        .is_some_and(|deadline| deadline <= Instant::now())
+    {
+        visibility.0 = None;
+    }
+}
+
+type HostSnapshots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static RemoteState,
+        Option<&'static RemotePairingInfo>,
+        &'static PairingVisibility,
+        Option<&'static UiRemote>,
+    ),
+>;
+
+fn project(
+    mut commands: Commands,
+    states: HostSnapshots,
+    devices: Devices,
+    decision: Query<&Decision<bool>, With<Live>>,
+    account: AccountRelayAccess,
+) {
+    let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
+    let signed_in = account.signed_in();
+    let available = flag_enabled && signed_in;
+    for (entity, state, pairing, visibility, previous) in &states {
+        let (pairing_url, pairing_deep_link) = pairing
+            .map(|p| (p.pairing_url.clone(), p.pairing_deep_link.clone()))
+            .unwrap_or_default();
+        let payload = UiRemote {
+            available,
+            requested: state.enabled,
+            phase: state.phase,
+            pairing_url,
+            pairing_deep_link,
+            paired: devices.paired(entity),
+            pairing_visible: visibility
+                .0
+                .is_some_and(|deadline| deadline > Instant::now()),
+            account_required: !signed_in,
+            devices: devices.rows(entity),
+            error: state.error.clone(),
+        };
+        if previous != Some(&payload) {
+            commands.entity(entity).insert(payload);
+        }
+    }
+}
