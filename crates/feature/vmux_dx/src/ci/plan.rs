@@ -1,6 +1,6 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::ci_io::fs::{Bytes, Location, Print, ReadFile, Written};
+use crate::driver::ci::fs::{Bytes, Location, Print, ReadFile, Written};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
@@ -9,33 +9,37 @@ use vmux_ecs::cli::CliInvocation;
 #[derive(bevy_ecs :: system :: SystemParam)]
 struct Results<'w, 's> {
     event_slot_bytes: super::Reads<'w, 's, Bytes, EventSlot>,
-    ancestor_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, AncestorSlot>,
-    descendant_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, DescendantSlot>,
-    base_tip_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, BaseTipSlot>,
+    ancestor_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, AncestorSlot>,
+    descendant_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, DescendantSlot>,
+    base_tip_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, BaseTipSlot>,
     print_slot_written: super::Reads<'w, 's, Written, PrintSlot>,
     checkout_print_slot_written: super::Reads<'w, 's, Written, CheckoutPrintSlot>,
-    parent_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, ParentSlot>,
-    tip_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, TipSlot>,
-    fetch_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, FetchSlot>,
-    merge_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, MergeSlot>,
-    tree_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, TreeSlot>,
+    parent_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, ParentSlot>,
+    tip_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, TipSlot>,
+    fetch_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, FetchSlot>,
+    merge_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, MergeSlot>,
+    tree_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, TreeSlot>,
     base_version_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, BaseVersionSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, BaseVersionSlot>,
     head_version_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, HeadVersionSlot>,
-    changed_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, ChangedSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, HeadVersionSlot>,
+    changed_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, ChangedSlot>,
     before_mode_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, BeforeModeSlot>,
-    after_mode_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, AfterModeSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, BeforeModeSlot>,
+    after_mode_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, AfterModeSlot>,
     before_workflow_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, BeforeWorkflowSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, BeforeWorkflowSlot>,
     after_workflow_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, AfterWorkflowSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, AfterWorkflowSlot>,
     checkout_tree_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, CheckoutTreeSlot>,
-    date_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, DateSlot>,
-    commit_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, CommitSlot>,
-    checkout_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, CheckoutSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, CheckoutTreeSlot>,
+    date_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, DateSlot>,
+    commit_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, CommitSlot>,
+    checkout_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, CheckoutSlot>,
 }
 pub(super) struct CiPlanPlugin;
 impl bevy_app::Plugin for CiPlanPlugin {
@@ -394,7 +398,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .parent_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -440,7 +444,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .tip_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -488,7 +492,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         let Some(result) = results
             .fetch_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -549,7 +553,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         let Some(trees) = results
             .base_tip_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -624,28 +628,28 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         let Some(tree) = results
             .merge_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(actual) = results
             .tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(base) = results
             .base_version_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(head) = results
             .head_version_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -732,35 +736,35 @@ fn presentation_compare(mut plans: Plans, results: Results) {
         let Some(changed) = results
             .changed_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(before_mode) = results
             .before_mode_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(after_mode) = results
             .after_mode_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(before) = results
             .before_workflow_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(after) = results
             .after_workflow_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -901,7 +905,7 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .checkout_tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -933,7 +937,7 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .date_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -978,7 +982,7 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
         let Some(result) = results
             .commit_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -1019,7 +1023,7 @@ fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
             let Some(result) = results
                 .checkout_slot_captured
                 .get(entity)
-                .map(crate::ci_io::process::Captured::text)
+                .map(crate::driver::ci::process::Captured::text)
             else {
                 continue;
             };

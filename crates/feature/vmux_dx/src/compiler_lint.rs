@@ -7,9 +7,9 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{OperationState, Order};
 
 use crate::Settings;
-use crate::compiler_lint_io::{Prepare, Read};
 use crate::debug::{Complete, Facts, Failed, Io, IoWriter, Lease, Root, Sequence, Stage};
-use crate::debug_io::{
+use crate::driver::compiler_lint::{Prepare, Read};
+use crate::driver::debug::{
     AcquireTarget, AcquiredLock, CaptureOutput, Done, FileBytes, RunProcess, ToolOutput,
 };
 use crate::execution::Failure;

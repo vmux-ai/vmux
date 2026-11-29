@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_job::Job;
 use vmux_job::blocking::{BlockingCancellation, Lane};
 
-use crate::debug_io::{Done, FileBytes, IoJob};
+use crate::driver::debug::{Done, FileBytes, IoJob};
 use crate::execution::Failure;
 
 #[derive(Component, Clone)]

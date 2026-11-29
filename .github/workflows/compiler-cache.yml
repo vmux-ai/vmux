@@ -11,9 +11,9 @@ on:
       - crates/build_*.rs
       - crates/feature/vmux_dx/lints/**
       - crates/feature/vmux_dx/src/ci.rs
-      - crates/feature/vmux_dx/src/ci_io.rs
+      - crates/feature/vmux_dx/src/driver/ci.rs
       - crates/feature/vmux_dx/src/ci/**
-      - crates/feature/vmux_dx/src/ci_io/**
+      - crates/feature/vmux_dx/src/driver/ci/**
       - .github/actions/setup-ci/**
       - .github/actions/setup-compiler-cache/**
       - .github/actions/setup-rust/**

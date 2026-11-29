@@ -1278,7 +1278,7 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "debug_io::tests::failed_partial_staging_write_removes_the_owned_file",
+                "driver::debug::tests::failed_partial_staging_write_removes_the_owned_file",
                 "--nocapture",
             ])
             .env(

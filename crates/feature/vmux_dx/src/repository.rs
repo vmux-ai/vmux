@@ -65,7 +65,7 @@ impl Checkout {
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
-        crate::fs_io::DxFsIo::create_dir_all(parent)?;
+        crate::driver::fs::DxFsIo::create_dir_all(parent)?;
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);
@@ -84,10 +84,10 @@ impl Checkout {
             return self.root.clone();
         }
         let dot_git = self.root.join(".git");
-        if !crate::fs_io::DxFsIo::is_regular_non_symlink_file(&dot_git) {
+        if !crate::driver::fs::DxFsIo::is_regular_non_symlink_file(&dot_git) {
             return self.root.clone();
         }
-        let Ok(text) = crate::fs_io::DxFsIo::read_to_string(&dot_git) else {
+        let Ok(text) = crate::driver::fs::DxFsIo::read_to_string(&dot_git) else {
             return self.root.clone();
         };
         let Some(gitdir) = text.trim().strip_prefix("gitdir:").map(str::trim) else {
@@ -102,10 +102,10 @@ impl Checkout {
             return self.root.clone();
         };
         let commondir_file = gitdir.join("commondir");
-        if !crate::fs_io::DxFsIo::is_regular_non_symlink_file(&commondir_file) {
+        if !crate::driver::fs::DxFsIo::is_regular_non_symlink_file(&commondir_file) {
             return self.root.clone();
         }
-        let Ok(commondir) = crate::fs_io::DxFsIo::read_to_string(&commondir_file) else {
+        let Ok(commondir) = crate::driver::fs::DxFsIo::read_to_string(&commondir_file) else {
             return self.root.clone();
         };
         let commondir = commondir.trim();
@@ -132,10 +132,10 @@ impl Checkout {
     fn primary_root(common: &Path) -> Option<PathBuf> {
         if common.file_name() == Some(OsStr::new(".git")) {
             let parent = common.parent()?;
-            return crate::fs_io::DxFsIo::canonical_non_symlink_dir(parent);
+            return crate::driver::fs::DxFsIo::canonical_non_symlink_dir(parent);
         }
         for name in ["config.worktree", "config"] {
-            let Ok(text) = crate::fs_io::DxFsIo::read_to_string(&common.join(name)) else {
+            let Ok(text) = crate::driver::fs::DxFsIo::read_to_string(&common.join(name)) else {
                 continue;
             };
             let mut in_core = false;
@@ -164,7 +164,8 @@ impl Checkout {
                 } else {
                     common.join(value)
                 };
-                if let Some(canonical) = crate::fs_io::DxFsIo::canonical_non_symlink_dir(&candidate)
+                if let Some(canonical) =
+                    crate::driver::fs::DxFsIo::canonical_non_symlink_dir(&candidate)
                 {
                     return Some(canonical);
                 }
@@ -178,8 +179,8 @@ impl Checkout {
 mod tests {
     use std::fs;
 
-    use crate::debug_io::{Guard, Task};
-    use crate::repository_io::Read;
+    use crate::driver::debug::{Guard, Task};
+    use crate::driver::repository::Read;
     use std::process::Command;
     use vmux_job::JobRequest;
 

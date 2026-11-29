@@ -1,6 +1,6 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::ci_io::fs::{
+use crate::driver::ci::fs::{
     Bytes, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
 };
 use bevy_app::{App, Update};
@@ -20,7 +20,7 @@ struct Results<'w, 's> {
     manifest_write_slot_written: super::Reads<'w, 's, Written, ManifestWriteSlot>,
     print_slot_written: super::Reads<'w, 's, Written, PrintSlot>,
     key_facts_slot_captured_sources:
-        super::Reads<'w, 's, crate::ci_io::fs::CapturedSources, KeyFactsSlot>,
+        super::Reads<'w, 's, crate::driver::ci::fs::CapturedSources, KeyFactsSlot>,
     key_write_slot_written: super::Reads<'w, 's, Written, KeyWriteSlot>,
     expected_slot_bytes: super::Reads<'w, 's, Bytes, ExpectedSlot>,
     manifest_slot_probed_bytes: super::Reads<'w, 's, ProbedBytes, ManifestSlot>,
@@ -29,11 +29,12 @@ struct Results<'w, 's> {
     repair_directory_slot_written: super::Reads<'w, 's, Written, RepairDirectorySlot>,
     repair_binary_slot_written: super::Reads<'w, 's, Written, RepairBinarySlot>,
     repair_manifest_slot_written: super::Reads<'w, 's, Written, RepairManifestSlot>,
-    tree_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, TreeSlot>,
-    compiler_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, CompilerSlot>,
-    files_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, FilesSlot>,
-    cargo_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, CargoSlot>,
-    graph_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, GraphSlot>,
+    tree_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, TreeSlot>,
+    compiler_slot_captured:
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, CompilerSlot>,
+    files_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, FilesSlot>,
+    cargo_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, CargoSlot>,
+    graph_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, GraphSlot>,
 }
 pub(super) struct CiArtifactPlugin;
 impl bevy_app::Plugin for CiArtifactPlugin {
@@ -274,7 +275,7 @@ fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
         let Some(tree) = results
             .tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -550,7 +551,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             let Some(compiler) = results
                 .compiler_slot_captured
                 .get(entity)
-                .map(crate::ci_io::process::Captured::text)
+                .map(crate::driver::ci::process::Captured::text)
             else {
                 continue;
             };
@@ -609,14 +610,14 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         let Some(listed) = results
             .files_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(graph) = results
             .graph_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -634,7 +635,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         io.request(
             entity,
             &mut sequence,
-            crate::ci_io::fs::SourceFacts {
+            crate::driver::ci::fs::SourceFacts {
                 root: context.root.clone(),
                 paths,
                 target: None,
@@ -737,7 +738,7 @@ impl Key {
     fn digest(
         current: Identity,
         settings: &Settings,
-        facts: &crate::ci_io::fs::CapturedSources,
+        facts: &crate::driver::ci::fs::CapturedSources,
         compiler: &str,
         cargo: &str,
         graph: &str,
@@ -809,28 +810,28 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
         let Some(compiler) = results
             .compiler_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(cargo) = results
             .cargo_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(graph) = results
             .graph_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
         let Some(tree) = results
             .tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };

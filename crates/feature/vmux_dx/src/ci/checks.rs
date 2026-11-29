@@ -1,7 +1,7 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::ci_io::fs::{Print, Publish, Written};
-use crate::ci_io::process::ProbeCapture;
+use crate::driver::ci::fs::{Print, Publish, Written};
+use crate::driver::ci::process::ProbeCapture;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use globset::GlobBuilder;
@@ -16,13 +16,15 @@ use vmux_ecs::cli::CliInvocation;
 struct Results<'w, 's> {
     print_slot_written: super::Reads<'w, 's, Written, PrintSlot>,
     record_write_slot_written: super::Reads<'w, 's, Written, RecordWriteSlot>,
-    tree_slot_captured: super::Reads<'w, 's, crate::ci_io::process::Captured, TreeSlot>,
+    tree_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, TreeSlot>,
     record_tree_slot_captured:
-        super::Reads<'w, 's, crate::ci_io::process::Captured, RecordTreeSlot>,
-    runs_slot_probed_capture: super::Reads<'w, 's, crate::ci_io::process::ProbedCapture, RunsSlot>,
-    jobs_slot_probed_capture: super::Reads<'w, 's, crate::ci_io::process::ProbedCapture, JobsSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::Captured, RecordTreeSlot>,
+    runs_slot_probed_capture:
+        super::Reads<'w, 's, crate::driver::ci::process::ProbedCapture, RunsSlot>,
+    jobs_slot_probed_capture:
+        super::Reads<'w, 's, crate::driver::ci::process::ProbedCapture, JobsSlot>,
     artifacts_slot_probed_capture:
-        super::Reads<'w, 's, crate::ci_io::process::ProbedCapture, ArtifactsSlot>,
+        super::Reads<'w, 's, crate::driver::ci::process::ProbedCapture, ArtifactsSlot>,
 }
 pub(super) struct CiChecksPlugin;
 impl bevy_app::Plugin for CiChecksPlugin {
@@ -488,7 +490,7 @@ fn fingerprint(
         let Some(result) = results
             .tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -597,7 +599,7 @@ fn next_run(
             let Some(result) = results
                 .runs_slot_probed_capture
                 .get(entity)
-                .map(crate::ci_io::process::ProbedCapture::text)
+                .map(crate::driver::ci::process::ProbedCapture::text)
             else {
                 continue;
             };
@@ -689,7 +691,7 @@ fn jobs(
         let Some(result) = results
             .jobs_slot_probed_capture
             .get(entity)
-            .map(crate::ci_io::process::ProbedCapture::text)
+            .map(crate::driver::ci::process::ProbedCapture::text)
         else {
             continue;
         };
@@ -793,7 +795,7 @@ fn artifacts(
         let Some(result) = results
             .artifacts_slot_probed_capture
             .get(entity)
-            .map(crate::ci_io::process::ProbedCapture::text)
+            .map(crate::driver::ci::process::ProbedCapture::text)
         else {
             continue;
         };
@@ -994,7 +996,7 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
         let Some(actual) = results
             .record_tree_slot_captured
             .get(entity)
-            .map(crate::ci_io::process::Captured::text)
+            .map(crate::driver::ci::process::Captured::text)
         else {
             continue;
         };
@@ -1186,7 +1188,7 @@ type FingerprintProfiles<'w, 's> = Query<
         &'static ProfileOwner,
         &'static mut Evidence,
     ),
-    Without<crate::ci_io::Owner>,
+    Without<crate::driver::ci::Owner>,
 >;
 type ListRunsRoots<'w, 's> = Query<
     'w,
@@ -1238,7 +1240,7 @@ type JobsProfiles<'w, 's> = Query<
         &'static ProfileOwner,
         &'static mut Evidence,
     ),
-    Without<crate::ci_io::Owner>,
+    Without<crate::driver::ci::Owner>,
 >;
 type ArtifactsRoots<'w, 's> = Query<
     'w,
@@ -1255,7 +1257,7 @@ type ArtifactsProfiles<'w, 's> = Query<
         &'static mut Evidence,
         Option<&'static MatchedJob>,
     ),
-    Without<crate::ci_io::Owner>,
+    Without<crate::driver::ci::Owner>,
 >;
 type EmitRoots<'w, 's> = Query<
     'w,

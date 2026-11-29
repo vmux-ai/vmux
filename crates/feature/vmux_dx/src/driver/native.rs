@@ -66,7 +66,7 @@ impl Native {
         Ok(String::from_utf8(self.output(program, args)?)?)
     }
 
-    pub(super) fn plist(&self, path: &Path, command: &str) -> Result<()> {
+    pub(crate) fn plist(&self, path: &Path, command: &str) -> Result<()> {
         self.run_command(
             self.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
             &[OsStr::new("-c"), OsStr::new(command), path.as_os_str()],

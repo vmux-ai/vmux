@@ -115,7 +115,7 @@ impl NativeInputsStep {
     pub(crate) fn run(&self, checkout: &crate::repository::Checkout) -> crate::Result<()> {
         #[cfg(feature = "ci-syntax")]
         {
-            crate::ci_native::Changes::new(checkout.root.clone())?.run(&self.0)
+            crate::driver::ci_changes::Changes::new(checkout.root.clone())?.run(&self.0)
         }
         #[cfg(not(feature = "ci-syntax"))]
         {

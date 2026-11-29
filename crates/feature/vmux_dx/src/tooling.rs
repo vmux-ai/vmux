@@ -9,14 +9,16 @@ use vmux_ecs::cli::CliResult;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::debug_io::{Flight, Task};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::storage::{Capture, Done, Inspect, PathMetadata, StorageJob, ToolOutput};
+use crate::driver::tooling::{
+    Acquire, CreateDirectory, Fingerprint, Handoff, Lock, Scoped, SourceKey,
+};
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::signals::Signals;
 use crate::storage::Storage;
-use crate::storage_io::{Capture, Done, Inspect, PathMetadata, StorageJob, ToolOutput};
 use crate::target_lock::TargetLock;
-use crate::tooling_io::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, Scoped, SourceKey};
 use crate::{Completion, Settings};
 
 pub(crate) struct ToolingPlugin;

@@ -1,7 +1,7 @@
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
-use crate::ci_io::fs::{Print, Written};
-use crate::ci_io::process::Captured;
+use crate::driver::ci::fs::{Print, Written};
+use crate::driver::ci::process::Captured;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;

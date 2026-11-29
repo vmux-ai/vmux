@@ -41,38 +41,24 @@ use target_lock::TargetLock;
 #[cfg(feature = "development")]
 mod cargo;
 mod ci;
-mod ci_io;
-#[cfg(feature = "ci-syntax")]
-#[cfg(feature = "development")]
-mod ci_native;
 #[cfg(feature = "development")]
 mod ci_scope;
 #[cfg(feature = "development")]
 mod cli_package;
 #[cfg(feature = "development")]
-mod cli_package_io;
-#[cfg(feature = "development")]
 mod compiler_lint;
-#[cfg(feature = "development")]
-mod compiler_lint_io;
 #[cfg(feature = "development")]
 mod consumer;
 mod consumer_graph;
 #[cfg(feature = "development")]
 mod debug;
-#[cfg(feature = "development")]
-mod debug_io;
+mod driver;
 mod environment;
 mod execution;
-mod fs_io;
 #[cfg(feature = "development")]
 mod local;
 #[cfg(feature = "development")]
-mod native;
-#[cfg(feature = "development")]
 mod package;
-#[cfg(feature = "development")]
-mod package_io;
 #[cfg(feature = "development")]
 mod policy;
 #[cfg(feature = "development")]
@@ -84,28 +70,18 @@ mod product;
 #[cfg(feature = "development")]
 mod publication;
 #[cfg(feature = "development")]
-mod publication_io;
-#[cfg(feature = "development")]
 pub mod repository;
-#[cfg(feature = "development")]
-mod repository_io;
 #[cfg(feature = "development")]
 mod repository_selection;
 #[cfg(feature = "development")]
 mod reset;
-#[cfg(feature = "development")]
-mod reset_io;
 mod signals;
 #[cfg(feature = "development")]
 mod source;
 #[cfg(feature = "development")]
-mod source_io;
-#[cfg(feature = "development")]
 mod steps;
 #[cfg(feature = "development")]
 mod storage;
-#[cfg(feature = "development")]
-mod storage_io;
 #[cfg(feature = "development")]
 mod storage_runtime;
 #[cfg(feature = "development")]
@@ -116,15 +92,9 @@ mod testing;
 #[cfg(feature = "development")]
 mod tooling;
 #[cfg(feature = "development")]
-mod tooling_io;
-#[cfg(feature = "development")]
-mod update_io;
-#[cfg(feature = "development")]
 pub mod updates;
 #[cfg(feature = "development")]
 mod workspace;
-#[cfg(feature = "development")]
-mod workspace_io;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -1927,7 +1897,7 @@ fn start(
     completed: Query<Entity, With<Completed>>,
     operations: Inputs,
     mailbox: Res<Mailbox>,
-    reads: Query<&OperationState, With<repository_io::Read>>,
+    reads: Query<&OperationState, With<driver::repository::Read>>,
     mut commands: Commands,
 ) {
     if !running.is_empty()
@@ -2333,7 +2303,7 @@ fn run_seed(steps: NativeReady<SeedStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Seed target cache",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).seed(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).seed(),
         ) {
             break;
         }
@@ -2351,7 +2321,7 @@ fn run_native_tools(steps: NativeReady<NativeToolsStep>, mut runner: NativeRunne
             checkout,
             settings,
             "Prepare native tools",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).ensure_native(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).ensure_native(),
         ) {
             break;
         }
@@ -2369,7 +2339,7 @@ fn run_helper(steps: NativeReady<HelperStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare CEF helper",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).helper(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).helper(),
         ) {
             break;
         }
@@ -2387,7 +2357,7 @@ fn run_package_tools(steps: NativeReady<PackageToolsStep>, mut runner: NativeRun
             checkout,
             settings,
             "Prepare packaging tools",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).package_tools(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).package_tools(),
         ) {
             break;
         }
@@ -2407,7 +2377,7 @@ fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
             settings,
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
-                let mut native = native::Native::new(checkout, env);
+                let mut native = driver::native::Native::new(checkout, env);
                 native.dioxus(&platform)?;
                 let _ = tool_paths.send((
                     entity,
@@ -2435,7 +2405,7 @@ fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare wasm optimizer",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).binaryen(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).binaryen(),
         ) {
             break;
         }
@@ -2454,7 +2424,7 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
             settings,
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
-                let mut native = native::Native::new(checkout, env);
+                let mut native = driver::native::Native::new(checkout, env);
                 native.tailwind()?;
                 let _ = tool_paths.send((
                     entity,
@@ -2482,7 +2452,7 @@ fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRun
             checkout,
             settings,
             "Inject iOS resources",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).resources_ios(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).resources_ios(),
         ) {
             break;
         }
@@ -2501,7 +2471,7 @@ fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner)
             settings,
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
-                native::Native::new(checkout, env).ios_release()?;
+                driver::native::Native::new(checkout, env).ios_release()?;
                 let _ = artifacts.send((
                     entity,
                     ProducedArtifacts(vec![
@@ -2530,7 +2500,9 @@ fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Verify iOS bundle",
-            move |checkout, env, _, _, _| native::Native::new(checkout, env).verify_ios(signed),
+            move |checkout, env, _, _, _| {
+                driver::native::Native::new(checkout, env).verify_ios(signed)
+            },
         ) {
             break;
         }
@@ -2548,7 +2520,7 @@ fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Build stylesheet",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).css(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).css(),
         ) {
             break;
         }
@@ -2566,7 +2538,7 @@ fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner)
             checkout,
             settings,
             "Publish web artifact",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).flatten_web(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).flatten_web(),
         ) {
             break;
         }
@@ -2584,7 +2556,7 @@ fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare simulator",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).simulator(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).simulator(),
         ) {
             break;
         }
@@ -2602,7 +2574,7 @@ fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Inspect tools",
-            |checkout, env, _, _, _| native::Native::new(checkout, env).doctor(),
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).doctor(),
         ) {
             break;
         }
@@ -2679,7 +2651,9 @@ fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Run external integration",
-            move |checkout, env, _, _, _| native::Native::new(checkout, env).internal(&task, &args),
+            move |checkout, env, _, _, _| {
+                driver::native::Native::new(checkout, env).internal(&task, &args)
+            },
         ) {
             break;
         }
@@ -3784,7 +3758,7 @@ exit "${VMUX_CARGO_FIXTURE_EXIT:-0}"
         for disposition in [OperationState::Canceled, OperationState::Failed] {
             let mut fixture = Fixture::new();
             fixture.app.add_observer(
-                move |receipt: On<Add, debug_io::AcquiredLock>,
+                move |receipt: On<Add, driver::debug::AcquiredLock>,
                       parents: Query<&ChildOf>,
                       mut roots: Query<&mut OperationState, With<Accepted>>| {
                     let request = parents.get(receipt.entity).unwrap().parent();

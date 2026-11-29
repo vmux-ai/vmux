@@ -11,19 +11,19 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Cwd, Operation, OperationState, Order};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::cli_package_io::{CreateTemporary, Directory as TemporaryDirectory};
-use crate::debug_io::{Flight, Task};
+use crate::driver::cli_package::{CreateTemporary, Directory as TemporaryDirectory};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::package::{CleanupCapture, Copy, Fingerprint, Hash, Scoped, Write};
+use crate::driver::storage::{
+    Capture, DirectoryEntries, FileBytes, Inspect, PathMetadata, ReadDirectory, ReadFile,
+    StorageJob, ToolOutput,
+};
+use crate::driver::tooling::CreateDirectory;
 use crate::execution::Failure;
-use crate::package_io::{CleanupCapture, Copy, Fingerprint, Hash, Scoped, Write};
 use crate::publication;
 use crate::repository::Checkout;
 use crate::signals::Signals;
 use crate::steps::ProducedArtifacts;
-use crate::storage_io::{
-    Capture, DirectoryEntries, FileBytes, Inspect, PathMetadata, ReadDirectory, ReadFile,
-    StorageJob, ToolOutput,
-};
-use crate::tooling_io::CreateDirectory;
 use crate::{Attempt, Completion, Lease, Settings};
 
 pub(crate) struct PackagePlugin;

@@ -10,9 +10,9 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, Operation, OperationState};
 
 use crate::Result;
+use crate::driver::update::{Guard, Installation, Published, Verified};
 use crate::execution::Failure;
 use crate::signals::Signals;
-use crate::update_io::{Guard, Installation, Published, Verified};
 
 pub struct UpdatesPlugin;
 

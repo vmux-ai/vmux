@@ -9,12 +9,12 @@ use vmux_ecs::{Cwd, Operation, OperationState, Order, Ready};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
 use crate::Attempt;
-use crate::debug_io::{Flight, Task};
+use crate::driver::debug::{Flight, Task};
+use crate::driver::publication::Scoped;
+use crate::driver::reset::Rename;
+use crate::driver::storage::{Done, Inspect, PathMetadata, Remove, StorageJob};
 use crate::execution::Failure;
-use crate::publication_io::Scoped;
-use crate::reset_io::Rename;
 use crate::signals::Signals;
-use crate::storage_io::{Done, Inspect, PathMetadata, Remove, StorageJob};
 use crate::temporary::Temporary;
 
 pub(crate) struct PublicationPlugin;

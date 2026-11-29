@@ -11,7 +11,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Operation, OperationState, Order};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
-use crate::debug_io::{
+use crate::driver::debug::{
     AcquireTarget, AcquiredLock, CaptureOutput, CleanupFlight, CleanupQueue, CloneExecutable,
     CopyFile, CreateDirectory, CreateTemporary, DirectoryEntries, Done, FileBytes, FileDigest,
     Flight, HashFile, HashInput, InspectPath, IoJob, IoValue, LinkPath, PathMetadata, PendingValue,
@@ -40,8 +40,8 @@ impl bevy_app::Plugin for DebugPlugin {
                     IoPlugin::<HashInput>::default(),
                     IoPlugin::<RemoveDirectory>::default(),
                     IoPlugin::<CloneExecutable>::default(),
-                    IoPlugin::<crate::compiler_lint_io::Prepare>::default(),
-                    IoPlugin::<crate::compiler_lint_io::Read>::default(),
+                    IoPlugin::<crate::driver::compiler_lint::Prepare>::default(),
+                    IoPlugin::<crate::driver::compiler_lint::Read>::default(),
                 ),
                 IoPlugin::<SpawnProcess>::default(),
                 IoPlugin::<RunProcess>::default(),
@@ -5272,7 +5272,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
                     continue;
                 };
-                let executable = crate::workspace_io::Executable::new(
+                let executable = crate::driver::workspace::Executable::new(
                     temporary.path().join("provider"),
                     temporary.clone(),
                 );
@@ -6401,7 +6401,7 @@ exit 0
         let executable = fixture
             .app
             .world()
-            .get::<crate::workspace_io::Executable>(fixture.operation)
+            .get::<crate::driver::workspace::Executable>(fixture.operation)
             .unwrap();
         fs::remove_file(source).unwrap();
         assert_eq!(fs::read(executable.path()).unwrap(), bytes);
@@ -6459,7 +6459,7 @@ exit 0
                 fixture
                     .app
                     .world()
-                    .get::<crate::workspace_io::Executable>(fixture.operation)
+                    .get::<crate::driver::workspace::Executable>(fixture.operation)
                     .is_none()
             );
         }
