@@ -19,7 +19,7 @@ Run any example from the repository root (`cargo run -p vmux_examples ...`) or f
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Web Client | [`clients/web_app.rs`](clients/web_app.rs) | Interactive server-rendered Dioxus web app + JSON API backed by canonical ECS state via `ServerPlugins` and `HeadlessTokioRunner`. | `cargo run -p vmux_examples --features web --example client_web` |
+| Web Client | [`clients/web_app.rs`](clients/web_app.rs) | Interactive server-rendered Dioxus web app + JSON API backed by canonical ECS state via `ServerPlugins` (managed `TokioRuntime` + `HeadlessRunnerPlugin`, zero manual Tokio setup). | `cargo run -p vmux_examples --features web --example client_web` |
 
 ### TUI (`MinimalPlugins` + `LayoutPlugin` + `FlexPlugin`)
 
@@ -37,7 +37,7 @@ Run any example from the repository root (`cargo run -p vmux_examples ...`) or f
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Service Daemon | [`clients/service_daemon.rs`](clients/service_daemon.rs) | Long-running HTTP service with `/healthz`, `HeadlessTokioRunner`, and graceful `ShutdownBarrier` draining. | `cargo run -p vmux_examples --features service --example client_service` |
+| Service Daemon | [`clients/service_daemon.rs`](clients/service_daemon.rs) | Long-running HTTP service with `/healthz`, `ServerPlugins` (managed `TokioRuntime` + `HeadlessRunnerPlugin`), and graceful `ShutdownBarrier` draining. | `cargo run -p vmux_examples --features service --example client_service` |
 
 ---
 

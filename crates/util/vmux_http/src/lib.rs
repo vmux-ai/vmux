@@ -29,6 +29,7 @@ use vmux_ecs::{
     ShutdownState,
 };
 use vmux_task::TokioTask;
+pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
 type IncomingRequest = (ChildOf, HttpRequest, HttpResponder);
 
@@ -177,11 +178,18 @@ impl HttpServer {
         self.addr
     }
 
-    fn resolve_runtime(&self, default_runtime: Option<&HttpRuntime>) -> Result<Handle, String> {
+    fn resolve_runtime(
+        &self,
+        http_runtime: Option<&HttpRuntime>,
+        shared_runtime: Option<&TokioRuntime>,
+    ) -> Result<Handle, String> {
         if let Some(handle) = &self.runtime {
             return Ok(handle.clone());
         }
-        if let Some(runtime) = default_runtime {
+        if let Some(runtime) = http_runtime {
+            return Ok(runtime.handle().clone());
+        }
+        if let Some(runtime) = shared_runtime {
             return Ok(runtime.handle().clone());
         }
         Handle::try_current().map_err(|_| "no tokio runtime available for HTTP server".to_string())
@@ -662,6 +670,7 @@ type PendingServers<'w, 's> = Query<
 fn start_servers(
     mut pending: PendingServers,
     default_runtime: Option<Res<HttpRuntime>>,
+    shared_runtime: Option<Res<TokioRuntime>>,
     wake: Option<Res<ChannelWake>>,
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
@@ -670,15 +679,16 @@ fn start_servers(
         return;
     }
     for (entity, mut server) in &mut pending {
-        let handle = match server.resolve_runtime(default_runtime.as_deref()) {
-            Ok(handle) => handle,
-            Err(message) => {
-                commands
-                    .entity(entity)
-                    .insert(HttpServerError::new(message));
-                continue;
-            }
-        };
+        let handle =
+            match server.resolve_runtime(default_runtime.as_deref(), shared_runtime.as_deref()) {
+                Ok(handle) => handle,
+                Err(message) => {
+                    commands
+                        .entity(entity)
+                        .insert(HttpServerError::new(message));
+                    continue;
+                }
+            };
         let (listener, local_addr) = match server.take_listener(&handle) {
             Ok(bound) => bound,
             Err(message) => {
@@ -1420,5 +1430,17 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
         assert!(response.ends_with("\r\n\r\nasync-pong"), "{response}");
         wait_port_closed(addr);
+    }
+
+    #[test]
+    fn http_server_binds_without_manual_http_runtime() {
+        let mut app = App::new();
+        app.add_plugins((TokioRuntimePlugin::default(), HttpServerPlugin));
+        let server = app
+            .world_mut()
+            .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()))
+            .id();
+        app.update();
+        assert!(app.world().get::<HttpServerBound>(server).is_some());
     }
 }

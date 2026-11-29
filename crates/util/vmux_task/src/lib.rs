@@ -15,7 +15,7 @@ use bevy_tasks::Task;
 
 pub use io::{IoTask, IoTaskList, IoTaskPlugin, IoTaskSet, TaskError, TaskWake};
 #[cfg(feature = "tokio")]
-pub use tokio_task::{TokioTask, TokioTaskOutcome};
+pub use tokio_task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskOutcome};
 
 mod io;
 #[cfg(feature = "tokio")]

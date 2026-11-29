@@ -23,6 +23,7 @@ use vmux_ecs::{
     ShutdownState,
 };
 use vmux_task::TokioTask;
+pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 pub use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
@@ -205,11 +206,18 @@ impl QuicServer {
         self.framed_streams
     }
 
-    fn resolve_runtime(&self, default_runtime: Option<&QuicRuntime>) -> Result<Handle, String> {
+    fn resolve_runtime(
+        &self,
+        quic_runtime: Option<&QuicRuntime>,
+        shared_runtime: Option<&TokioRuntime>,
+    ) -> Result<Handle, String> {
         if let Some(handle) = &self.runtime {
             return Ok(handle.clone());
         }
-        if let Some(runtime) = default_runtime {
+        if let Some(runtime) = quic_runtime {
+            return Ok(runtime.handle().clone());
+        }
+        if let Some(runtime) = shared_runtime {
             return Ok(runtime.handle().clone());
         }
         Handle::try_current().map_err(|_| "no tokio runtime available for QUIC server".to_string())
@@ -790,6 +798,7 @@ type PeerSlots<'w, 's> = Query<
 fn start_servers(
     mut pending: PendingServers,
     default_runtime: Option<Res<QuicRuntime>>,
+    shared_runtime: Option<Res<TokioRuntime>>,
     incoming_tx: Res<MessageSender<IncomingAttempt>>,
     wake: Option<Res<ChannelWake>>,
     shutdown: Option<Res<ShutdownState>>,
@@ -799,15 +808,16 @@ fn start_servers(
         return;
     }
     for (entity, mut server, existing_limiter) in &mut pending {
-        let handle = match server.resolve_runtime(default_runtime.as_deref()) {
-            Ok(handle) => handle,
-            Err(message) => {
-                commands
-                    .entity(entity)
-                    .insert(QuicServerError::new(message));
-                continue;
-            }
-        };
+        let handle =
+            match server.resolve_runtime(default_runtime.as_deref(), shared_runtime.as_deref()) {
+                Ok(handle) => handle,
+                Err(message) => {
+                    commands
+                        .entity(entity)
+                        .insert(QuicServerError::new(message));
+                    continue;
+                }
+            };
         let (endpoint, local_addr) = match server.take_endpoint(&handle) {
             Ok(bound) => bound,
             Err(message) => {

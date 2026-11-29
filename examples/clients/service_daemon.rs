@@ -1,18 +1,16 @@
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use vmux_app::ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_app::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_app::http::{
-    HttpRequest, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
-    HttpServerSet, Method, StatusCode,
+    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
+    StatusCode,
 };
 use vmux_app::prelude::*;
-use vmux_app::runner::HeadlessTokioRunner;
 
 #[derive(Resource, Default)]
 struct ServiceMetrics {
@@ -29,33 +27,29 @@ struct HealthPayload {
     health_checks: u64,
 }
 
-#[derive(Resource, Clone)]
-struct BoundSlot(Arc<Mutex<Option<SocketAddr>>>);
+#[derive(Resource, Clone, Copy)]
+struct HeadlessSmokeMode(bool);
 
-#[derive(Resource, Clone)]
-struct DrainedFlag(Arc<Mutex<bool>>);
+#[derive(Message, Clone)]
+struct SmokeFinished(SocketAddr);
 
 struct DaemonServicePlugin {
     bind_addr: SocketAddr,
-    runtime: tokio::runtime::Handle,
-    bound: BoundSlot,
-    drained: DrainedFlag,
+    headless: bool,
 }
 
 impl Plugin for DaemonServicePlugin {
     fn build(&self, app: &mut App) {
         let bind_addr = self.bind_addr;
-        app.add_plugins(ServerPlugins)
-            .insert_resource(HttpRuntime::new(self.runtime.clone()))
-            .insert_resource(self.bound.clone())
-            .insert_resource(self.drained.clone())
+        app.insert_resource(HeadlessSmokeMode(self.headless))
             .init_resource::<ServiceMetrics>()
+            .add_plugins(AsyncChannelPlugin::message::<SmokeFinished>())
             .add_systems(Startup, move |mut commands: Commands| {
                 commands.spawn(HttpServer::bind(bind_addr));
             })
             .add_systems(
                 Update,
-                (record_bound, serve_health)
+                (on_server_bound, serve_health, finish_smoke)
                     .chain()
                     .in_set(HttpServerSet::Serve),
             )
@@ -63,16 +57,42 @@ impl Plugin for DaemonServicePlugin {
             .add_systems(Update, finish_drain)
             .add_systems(
                 ShutdownComplete,
-                mark_complete.in_set(ShutdownSet::Complete),
+                verify_drained.in_set(ShutdownSet::Complete),
             );
     }
 }
 
-fn record_bound(servers: Query<&HttpServerBound, Added<HttpServerBound>>, slot: Res<BoundSlot>) {
-    for bound in &servers {
-        if let Ok(mut guard) = slot.0.lock() {
-            *guard = Some(bound.addr());
+fn on_server_bound(
+    servers: Query<(Entity, &HttpServerBound), Added<HttpServerBound>>,
+    headless: Res<HeadlessSmokeMode>,
+    runtime: Res<TokioRuntime>,
+    sender: Res<MessageSender<SmokeFinished>>,
+    mut commands: Commands,
+) {
+    for (entity, bound) in &servers {
+        let addr = bound.addr();
+        if !headless.0 {
+            println!("Vmux Service Daemon listening on http://{addr}/healthz");
+            continue;
         }
+        let sender = sender.clone();
+        let task = runtime.spawn(async move {
+            let body = http_get(addr, "/healthz").await;
+            assert!(body.contains("200 OK"));
+            assert!(body.contains("\"status\":\"ok\""));
+            let _ = sender.send(SmokeFinished(addr));
+        });
+        commands.entity(entity).insert(task);
+    }
+}
+
+fn finish_smoke(
+    mut finished: MessageReader<SmokeFinished>,
+    mut shutdown: MessageWriter<ShutdownRequest>,
+) {
+    for event in finished.read() {
+        println!("service daemon smoke passed on http://{}/healthz", event.0);
+        shutdown.write(ShutdownRequest::new(AppExit::Success));
     }
 }
 
@@ -117,9 +137,9 @@ fn finish_drain(
     }
 }
 
-fn mark_complete(metrics: Res<ServiceMetrics>, flag: Res<DrainedFlag>) {
-    if let Ok(mut guard) = flag.0.lock() {
-        *guard = metrics.drained;
+fn verify_drained(metrics: Res<ServiceMetrics>, headless: Res<HeadlessSmokeMode>) {
+    if headless.0 {
+        assert!(metrics.drained);
     }
 }
 
@@ -142,51 +162,19 @@ fn main() {
             .parse()
             .unwrap()
     };
+    let runner = if headless {
+        HeadlessRunnerPlugin::headless()
+    } else {
+        HeadlessRunnerPlugin::default()
+    };
 
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let bound = BoundSlot(Arc::new(Mutex::new(None)));
-    let drained = DrainedFlag(Arc::new(Mutex::new(false)));
-
-    let mut app = App::new();
-    app.add_plugins(DaemonServicePlugin {
-        bind_addr,
-        runtime: runtime.handle().clone(),
-        bound: bound.clone(),
-        drained: drained.clone(),
-    });
-
-    if headless {
-        runtime.block_on(async move {
-            let (handle, runner) = HeadlessTokioRunner::handles(tokio::runtime::Handle::current());
-            let task = tokio::spawn(runner.into_future(app));
-
-            let mut actual_addr = None;
-            for _ in 0..100 {
-                if let Some(addr) = *bound.0.lock().unwrap() {
-                    actual_addr = Some(addr);
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            let addr = actual_addr.expect("service did not bind");
-
-            let body = http_get(addr, "/healthz").await;
-            assert!(body.contains("200 OK"));
-            assert!(body.contains("\"status\":\"ok\""));
-
-            handle.shutdown();
-            let exit = task.await.unwrap();
-            assert_eq!(exit, AppExit::Success);
-            assert!(*drained.0.lock().unwrap());
-            println!("service daemon smoke passed on http://{addr} (graceful drain verified)");
-        });
-        return;
-    }
-
-    println!("Vmux Service Daemon listening on http://{bind_addr}/healthz");
-    let runner = HeadlessTokioRunner::new(runtime.handle().clone()).with_os_signals();
-    app.set_runner(runner.into_runner()).run();
+    App::new()
+        .add_plugins((
+            ServerPlugins.set(runner),
+            DaemonServicePlugin {
+                bind_addr,
+                headless,
+            },
+        ))
+        .run();
 }

@@ -1,11 +1,102 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use bevy_ecs::prelude::Component;
-use tokio::runtime::Handle;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::{Component, Resource};
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
+
+#[derive(Resource, Clone, Debug)]
+pub struct TokioRuntime {
+    handle: Handle,
+    owned: Option<Arc<Runtime>>,
+}
+
+impl TokioRuntime {
+    pub fn new() -> Self {
+        if let Ok(handle) = Handle::try_current() {
+            return Self::from_handle(handle);
+        }
+        let runtime = Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build Tokio runtime");
+        let handle = runtime.handle().clone();
+        Self {
+            handle,
+            owned: Some(Arc::new(runtime)),
+        }
+    }
+
+    pub fn from_handle(handle: Handle) -> Self {
+        Self {
+            handle,
+            owned: None,
+        }
+    }
+
+    pub fn handle(&self) -> &Handle {
+        &self.handle
+    }
+
+    pub fn spawn<F>(&self, future: F) -> TokioTask
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        TokioTask::spawn(&self.handle, future)
+    }
+}
+
+impl Default for TokioRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for TokioRuntime {
+    fn drop(&mut self) {
+        let Some(runtime) = self.owned.take() else {
+            return;
+        };
+        if Handle::try_current().is_ok()
+            && let Ok(runtime) = Arc::try_unwrap(runtime)
+        {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct TokioRuntimePlugin {
+    handle: Option<Handle>,
+}
+
+impl TokioRuntimePlugin {
+    pub fn with_handle(handle: Handle) -> Self {
+        Self {
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Plugin for TokioRuntimePlugin {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
+    fn build(&self, app: &mut App) {
+        if let Some(handle) = &self.handle {
+            app.insert_resource(TokioRuntime::from_handle(handle.clone()));
+            return;
+        }
+        if !app.world().contains_resource::<TokioRuntime>() {
+            app.insert_resource(TokioRuntime::new());
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokioTaskOutcome {

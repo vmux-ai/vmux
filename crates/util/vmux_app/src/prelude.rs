@@ -71,6 +71,8 @@ pub use vmux_page::{
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
 #[cfg(feature = "project")]
 pub use vmux_project::ProjectPlugin;
+#[cfg(feature = "runner")]
+pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "service")]
 pub use vmux_service::plugin::ServicePlugin;
 #[cfg(feature = "store")]
