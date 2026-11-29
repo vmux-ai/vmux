@@ -41,12 +41,17 @@ impl Plugin for MenuPlugin {
             .add_systems(
                 Update,
                 (
-                    forward_events.in_set(MenuSet::Forward),
+                    forward_events
+                        .in_set(MenuSet::Forward)
+                        .in_set(ForwardEventsSet),
                     cleanup_transient.in_set(MenuSet::Cleanup),
                 ),
             );
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ForwardEventsSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MenuSet {
@@ -290,7 +295,7 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
     sender.bind_waker(&wake.0);
 }
 
-pub(crate) fn forward_events(
+fn forward_events(
     inbox: Res<EventInbox>,
     entries: Query<(Entity, &Entry)>,
     mut selections: MessageWriter<Selection>,

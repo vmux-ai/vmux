@@ -32,8 +32,8 @@ impl<M: Message> Plugin for AsyncChannelPlugin<M, MessageMode> {
         app.add_systems(
             PreUpdate,
             (
-                bind_message_wake::<M>.in_set(ChannelSet::BindWake),
-                drain_messages::<M>
+                bind_wake::<M>.in_set(ChannelSet::BindWake),
+                drain::<M>
                     .in_set(ChannelSet::Drain)
                     .in_set(ChannelDrain::of::<M>()),
             ),
@@ -117,20 +117,14 @@ impl<M: Message> MessageChannel<M> {
     }
 }
 
-fn bind_message_wake<M: Message>(
-    wake: Option<Res<ChannelWake>>,
-    channel: Option<Res<MessageChannel<M>>>,
-) {
+fn bind_wake<M: Message>(wake: Option<Res<ChannelWake>>, channel: Option<Res<MessageChannel<M>>>) {
     let (Some(wake), Some(channel)) = (wake, channel) else {
         return;
     };
     channel.receiver.bind_auto_waker(&wake.0);
 }
 
-fn drain_messages<M: Message>(
-    channel: Option<Res<MessageChannel<M>>>,
-    mut writer: MessageWriter<M>,
-) {
+fn drain<M: Message>(channel: Option<Res<MessageChannel<M>>>, mut writer: MessageWriter<M>) {
     let Some(channel) = channel else {
         return;
     };

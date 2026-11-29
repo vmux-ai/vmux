@@ -2,17 +2,40 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
+use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
 use quinn::{Connection, Incoming};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use vmux_channel::ChannelWake;
-use vmux_ecs::ShutdownBarrier;
+use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_transport::framing::LengthPrefixed;
 
-use crate::QuicServerBound;
 use crate::driver::ServerRuntime;
+use crate::{HandshakeSet, QuicServerBound, QuicServerSet};
+
+pub(crate) struct PeerLifecyclePlugin;
+
+impl Plugin for PeerLifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                notify_disconnections
+                    .in_set(QuicServerSet::Receive)
+                    .after(HandshakeSet),
+                reap.in_set(QuicServerSet::Reap),
+            ),
+        )
+        .add_systems(PostUpdate, sync_shutdown_barriers)
+        .add_systems(Shutdown, begin_shutdown.in_set(ShutdownSet::Drain))
+        .add_systems(
+            ShutdownComplete,
+            finish_shutdown.in_set(ShutdownSet::Complete),
+        );
+    }
+}
 
 #[derive(Component)]
 pub struct QuicPeer {
@@ -204,7 +227,7 @@ pub(crate) type PeerSlots<'w, 's> = Query<
     ),
 >;
 
-pub(crate) fn notify_disconnections(
+fn notify_disconnections(
     mut closed: MessageReader<PeerClosed>,
     peers: Query<(), (With<QuicPeer>, Without<PeerClosing>)>,
     mut disconnected: MessageWriter<QuicPeerDisconnected>,
@@ -223,13 +246,13 @@ pub(crate) fn notify_disconnections(
     }
 }
 
-pub(crate) fn reap_peers(closing: Query<Entity, With<PeerClosing>>, mut commands: Commands) {
+fn reap(closing: Query<Entity, With<PeerClosing>>, mut commands: Commands) {
     for entity in &closing {
         commands.entity(entity).try_despawn();
     }
 }
 
-pub(crate) fn begin_shutdown(
+fn begin_shutdown(
     mut servers: Query<(Entity, &mut ServerRuntime)>,
     handshakes: Query<(Entity, &ChildOf), With<PendingHandshake>>,
     peers: Query<&ChildOf, With<QuicPeer>>,
@@ -252,7 +275,7 @@ pub(crate) fn begin_shutdown(
     }
 }
 
-pub(crate) fn sync_shutdown_barriers(
+fn sync_shutdown_barriers(
     servers: Query<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
     slots: PeerSlots,
     mut commands: Commands,
@@ -265,7 +288,7 @@ pub(crate) fn sync_shutdown_barriers(
     }
 }
 
-pub(crate) fn finish_shutdown(
+fn finish_shutdown(
     handshakes: Query<Entity, With<PendingHandshake>>,
     peers: Query<Entity, With<QuicPeer>>,
     mut servers: Query<(Entity, &mut ServerRuntime)>,

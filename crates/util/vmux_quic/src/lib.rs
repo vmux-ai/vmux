@@ -5,25 +5,22 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use bytes::Bytes;
 use driver::{PeerDriver, ServerRuntime};
 use peer::{
-    HandshakeOutcome, IncomingAttempt, PeerClosed, PeerSlots, PeerStreams, PendingHandshake,
-    begin_shutdown, finish_shutdown, notify_disconnections, reap_peers, sync_shutdown_barriers,
+    HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlots, PeerStreams,
+    PendingHandshake,
 };
 pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected};
 pub use quinn::{Connection, Endpoint, ServerConfig};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
-use vmux_ecs::{
-    Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownSet,
-    ShutdownState,
-};
+use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 use vmux_time::{Clock, RateLimitPlugin};
@@ -67,26 +64,23 @@ impl Plugin for QuicServerPlugin {
                 )
                     .chain(),
             )
+            .add_plugins(PeerLifecyclePlugin)
             .add_systems(
                 Update,
                 (
                     (start_servers, accept_incoming)
                         .chain()
                         .in_set(QuicServerSet::Accept),
-                    (complete_handshakes, notify_disconnections)
-                        .chain()
-                        .in_set(QuicServerSet::Receive),
-                    reap_peers.in_set(QuicServerSet::Reap),
+                    complete_handshakes
+                        .in_set(QuicServerSet::Receive)
+                        .in_set(HandshakeSet),
                 ),
-            )
-            .add_systems(PostUpdate, sync_shutdown_barriers)
-            .add_systems(Shutdown, begin_shutdown.in_set(ShutdownSet::Drain))
-            .add_systems(
-                ShutdownComplete,
-                finish_shutdown.in_set(ShutdownSet::Complete),
             );
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct HandshakeSet;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ServerInstalled;

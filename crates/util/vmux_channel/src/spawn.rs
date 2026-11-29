@@ -37,8 +37,8 @@ impl<B: Bundle> Plugin for AsyncChannelPlugin<B, SpawnMode> {
         app.add_systems(
             PreUpdate,
             (
-                bind_spawn_wake::<B>.in_set(ChannelSet::BindWake),
-                drain_spawns::<B>
+                bind_wake::<B>.in_set(ChannelSet::BindWake),
+                drain::<B>
                     .in_set(ChannelSet::Drain)
                     .in_set(ChannelDrain::of::<B>()),
             ),
@@ -151,7 +151,7 @@ impl<B: Bundle> SpawnReceiver<B> {
     }
 }
 
-fn bind_spawn_wake<B: Bundle>(
+fn bind_wake<B: Bundle>(
     wake: Option<Res<ChannelWake>>,
     resource: Option<Res<SpawnChannel<B>>>,
     components: Query<&SpawnReceiver<B>>,
@@ -167,7 +167,7 @@ fn bind_spawn_wake<B: Bundle>(
     }
 }
 
-fn drain_spawns<B: Bundle>(
+fn drain<B: Bundle>(
     resource: Option<Res<SpawnChannel<B>>>,
     components: Query<&SpawnReceiver<B>>,
     mut commands: Commands,

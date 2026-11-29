@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 
-use super::{About, MenuPlugin, MenuSet, Selection, forward_events};
+use super::{About, ForwardEventsSet, MenuPlugin, MenuSet, Selection};
 
 pub trait MenuAction: Component + Copy + Send + Sync + 'static {
     fn id(self) -> &'static str;
@@ -49,16 +49,16 @@ impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
         }
         app.add_message::<Selected<A>>().add_systems(
             Update,
-            forward_actions::<A>
+            forward::<A>
                 .in_set(MenuSet::Forward)
-                .after(forward_events),
+                .after(ForwardEventsSet),
         );
         if self.auto_spawn {
             if let Some(about) = &self.about {
                 app.world_mut()
                     .spawn((ActionAbout::<A>::default(), about.clone()));
             }
-            app.add_systems(Startup, spawn_actions::<A>);
+            app.add_systems(Startup, spawn::<A>);
         }
     }
 }
@@ -72,7 +72,7 @@ impl<A: MenuAction> Default for ActionAbout<A> {
     }
 }
 
-fn spawn_actions<A: MenuAction>(
+fn spawn<A: MenuAction>(
     mut commands: Commands,
     abouts: Query<(Entity, &About), With<ActionAbout<A>>>,
 ) {
@@ -84,7 +84,7 @@ fn spawn_actions<A: MenuAction>(
     A::spawn(&mut commands, about);
 }
 
-fn forward_actions<A: MenuAction>(
+fn forward<A: MenuAction>(
     mut selections: MessageReader<Selection>,
     actions: Query<&A>,
     mut selected: MessageWriter<Selected<A>>,
