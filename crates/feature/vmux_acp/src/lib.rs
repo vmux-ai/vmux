@@ -21,12 +21,10 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 mod acp;
 #[cfg(feature = "approvals")]
 pub mod approval;
-#[cfg(all(host, feature = "service"))]
-mod broker_driver;
+#[cfg(all(host, any(feature = "app", feature = "service")))]
+mod driver;
 #[cfg(all(host, feature = "app"))]
 mod host;
-#[cfg(all(host, feature = "app"))]
-mod mcp_driver;
 #[cfg(all(host, feature = "app"))]
 mod policy;
 #[cfg(all(host, feature = "service"))]
@@ -34,16 +32,8 @@ mod remote;
 #[cfg(all(host, feature = "service"))]
 mod remote_broker;
 #[cfg(all(host, feature = "service"))]
-mod remote_driver;
-#[cfg(all(host, feature = "service"))]
-mod remote_file_io;
-#[cfg(all(host, feature = "service"))]
-mod remote_io;
-#[cfg(all(host, feature = "service"))]
 mod remote_media;
 #[cfg(all(host, feature = "service"))]
 mod service;
-#[cfg(all(host, feature = "service"))]
-mod service_driver;
 #[cfg(all(host, feature = "app"))]
 mod session;

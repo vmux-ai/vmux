@@ -8,13 +8,13 @@ use vmux_api::session::RemoteSession;
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
-use super::driver::AcpMcpServers;
 use super::{
     AcpSessionAgentInfo, AcpSessionConfigRequest, AcpSessionRuntime, AcpSessionStatusRequest,
     AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession, CloseAcpSession,
     FindAcpSession, ListAcpSessions, RebindAcpSession, SendAcpPrompt, SetAcpConfig,
     SnapshotAcpSession, SpawnAcpSession, SubscribeAcpSession,
 };
+use crate::driver::acp::AcpMcpServers;
 
 impl AcpSessions {
     pub fn new(runtime: Handle, wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {

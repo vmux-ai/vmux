@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_ecs::service::{Executor, Operations, Protocols, Register, Remote, Wake};
 use vmux_process::ProcessRuntime;
 
-use crate::service_driver::AcpService;
+use crate::driver::service::AcpService;
 
 pub struct AcpServicePlugin;
 

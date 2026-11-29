@@ -11,10 +11,10 @@ use vmux_ecs::{
 };
 use vmux_session::SessionId;
 
+use super::driver::remote_task::{Accepted, Joined, Loan, RemoteIoPlugin};
+use super::driver::service::AcpService;
 use super::remote_broker::{Broker, NeedsClaim, RemoteBrokerPlugin};
-use super::remote_io::{Accepted, Joined, Loan, RemoteIoPlugin};
 use super::remote_media::{Approve, Attach, Cancel, Media, Prompt, RemoteMediaPlugin, Sessions};
-use super::service_driver::AcpService;
 
 pub(super) struct RemoteRequestPlugin;
 

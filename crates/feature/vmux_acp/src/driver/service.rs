@@ -16,9 +16,10 @@ use vmux_transport::service::{
     RemoteDriver, RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver,
 };
 
-use crate::acp::{AcpSessions, CatalogDriver, CatalogRequest};
-use crate::broker_driver::AgentBroker;
-use crate::remote_driver::AgentRemoteDriver;
+use super::broker::AgentBroker;
+use super::catalog::{CatalogDriver, CatalogRequest};
+use super::remote::AgentRemoteDriver;
+use crate::acp::AcpSessions;
 
 #[derive(Clone, Component)]
 pub(crate) struct AcpService {

@@ -6,7 +6,7 @@ use vmux_session::provider::Read as CatalogRead;
 use vmux_tool::io::WriteFile;
 
 use super::AcpLaunch;
-use super::environment_driver::AcpEnvironment;
+use super::environment::AcpEnvironment;
 use super::installed::{Checked, InstalledAgent, InstalledLaunch, InstalledSet};
 use super::package::Lease;
 

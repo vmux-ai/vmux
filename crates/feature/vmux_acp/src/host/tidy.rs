@@ -16,7 +16,7 @@ use vmux_path::FileUrl;
 use vmux_session::RunState;
 use vmux_setting::{AppSettings, SettingsSaveRequest};
 
-use super::follow_driver::AgentFileLayout;
+use super::follow_layout::AgentFileLayout;
 
 pub(super) struct TidyPlugin;
 

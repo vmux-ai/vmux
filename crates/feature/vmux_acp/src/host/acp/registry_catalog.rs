@@ -515,7 +515,7 @@ mod tests {
                 .unwrap()
                 .outcome = None;
             let agent = if registry_available {
-                Ok(crate::host::acp::installer_driver::ResolvedAgent {
+                Ok(crate::host::acp::installer::ResolvedAgent {
                     command: "/registry/agent".into(),
                     args: vec!["--registered".into()],
                     env: vec![("MODE".into(), "registry".into())],
@@ -612,7 +612,7 @@ mod tests {
                 .world_mut()
                 .entity_mut(fixture.job)
                 .insert(AcpInstallResult {
-                    agent: Ok(crate::host::acp::installer_driver::ResolvedAgent {
+                    agent: Ok(crate::host::acp::installer::ResolvedAgent {
                         command: "/registry/agent".into(),
                         args: Vec::new(),
                         env: Vec::new(),

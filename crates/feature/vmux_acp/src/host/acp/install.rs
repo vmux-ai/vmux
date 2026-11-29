@@ -80,7 +80,7 @@ fn queue(
             With<Session>,
             Without<AcpLaunchStarted>,
             Without<AcpInstallRequest>,
-            Without<crate::host::navigation_driver::RetryRequested>,
+            Without<crate::host::page_opener::RetryRequested>,
         ),
     >,
     targets: Query<&EntityTarget<Session>>,
@@ -139,7 +139,7 @@ fn start(
         (Entity, &SessionId, &AgentId, &AcpInstallRequest),
         (
             Without<AcpLaunchStarted>,
-            Without<crate::host::navigation_driver::RetryRequested>,
+            Without<crate::host::page_opener::RetryRequested>,
         ),
     >,
     jobs: Query<(Entity, &AcpInstallKey, Has<Retiring>)>,
@@ -448,7 +448,7 @@ fn prepare_mcp(
         (Entity, &SessionId, &AgentId, &Cwd, &AcpInstallWaiter),
         (
             With<Session>,
-            Without<crate::host::navigation_driver::RetryRequested>,
+            Without<crate::host::page_opener::RetryRequested>,
             Without<vmux_tool::McpResolveRequest>,
             Without<vmux_tool::McpResolveResult>,
         ),
@@ -503,7 +503,7 @@ fn deliver(
         ),
         (
             With<Session>,
-            Without<crate::host::navigation_driver::RetryRequested>,
+            Without<crate::host::page_opener::RetryRequested>,
         ),
     >,
     mut commands: Commands,

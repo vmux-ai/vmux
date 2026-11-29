@@ -11,22 +11,21 @@ use vmux_session::{AgentId, RunState, Session, SessionId};
 use vmux_setting::{AcpAgentConfig, AppSettings};
 use vmux_tool::ToolProviderBinding;
 
-use self::environment_driver::AcpEnvironment;
+use self::environment::AcpEnvironment;
 pub(super) use config::ConfigPlugin;
 
 mod config;
-mod config_driver;
-mod environment_driver;
+mod config_projection;
+mod environment;
 mod install;
 pub(super) mod installed;
 pub(super) mod installed_launch;
-mod installer_driver;
+mod installer;
 mod inventory;
 mod package;
-mod package_io;
 pub mod registry;
 mod registry_catalog;
-mod registry_driver;
+mod registry_target;
 mod tool;
 
 pub(super) struct AgentProviderPlugin;
@@ -81,11 +80,11 @@ struct PackageStarted;
 struct Retiring;
 
 #[derive(Component)]
-struct AgentReady(Result<installer_driver::ResolvedAgent, String>);
+struct AgentReady(Result<installer::ResolvedAgent, String>);
 
 #[derive(Component)]
 struct AcpInstallResult {
-    agent: Result<installer_driver::ResolvedAgent, String>,
+    agent: Result<installer::ResolvedAgent, String>,
     login_env: Vec<(String, String)>,
 }
 

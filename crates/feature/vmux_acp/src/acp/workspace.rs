@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct WorkspaceLocation {
-    pub(super) name: String,
-    pub(super) revision: String,
-    pub(super) working_directory: PathBuf,
-    pub(super) project_directory: PathBuf,
+pub(crate) struct WorkspaceLocation {
+    pub(crate) name: String,
+    pub(crate) revision: String,
+    pub(crate) working_directory: PathBuf,
+    pub(crate) project_directory: PathBuf,
 }
 
 impl WorkspaceLocation {
-    pub(super) fn new(
+    pub(crate) fn new(
         name: String,
         revision: String,
         working_directory: impl Into<PathBuf>,

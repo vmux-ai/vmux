@@ -70,7 +70,7 @@ impl Reader {
         if path.symlink_metadata().ok()?.file_type().is_symlink() {
             return None;
         }
-        let file = super::fs_io::ExternalFsIo::open(path).ok()?;
+        let file = crate::driver::fs::ExternalFsIo::open(path).ok()?;
         let mut meta = VibeMeta::default();
         for line in BoundedLines::new(BufReader::new(file)).take(160) {
             let line = line.trim();
@@ -119,7 +119,7 @@ impl ProviderReader for Reader {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
-        let entries = match super::fs_io::ExternalFsIo::read_dir(&root) {
+        let entries = match crate::driver::fs::ExternalFsIo::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),

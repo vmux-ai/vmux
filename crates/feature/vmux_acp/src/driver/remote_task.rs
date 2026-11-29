@@ -8,34 +8,34 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_ecs::service::Wake;
 use vmux_ecs::{TokioTask, TokioTaskOutcome, Uuid};
 
-pub(super) struct RemoteIoPlugin;
+pub(crate) struct RemoteIoPlugin;
 
 impl Plugin for RemoteIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, collect.in_set(super::remote::RemoteSet::Poll));
+        app.add_systems(Update, collect.in_set(crate::remote::RemoteSet::Poll));
     }
 }
 
 #[derive(Component, Clone)]
-pub(super) struct Loan {
+pub(crate) struct Loan {
     pub executor: Handle,
     pub wake: Wake,
 }
 
 #[derive(Component, Clone)]
-pub(super) struct Accepted {
+pub(crate) struct Accepted {
     pub owner: Entity,
     pub uuid: Uuid,
 }
 
 #[derive(Component)]
-pub(super) struct Joined(pub Result<(), String>);
+pub(crate) struct Joined(pub Result<(), String>);
 
 #[derive(Component)]
-pub(super) struct Output<T: Send + Sync + 'static>(oneshot::Receiver<T>);
+pub(crate) struct Output<T: Send + Sync + 'static>(oneshot::Receiver<T>);
 
 impl<T: Send + Sync + 'static> Output<T> {
-    pub(super) fn spawn_blocking(
+    pub(crate) fn spawn_blocking(
         loan: &Loan,
         accepted: Accepted,
         operation: impl FnOnce() -> T + Send + 'static,
@@ -56,7 +56,7 @@ impl<T: Send + Sync + 'static> Output<T> {
         )
     }
 
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         loan: &Loan,
         accepted: Accepted,
         future: impl Future<Output = T> + Send + 'static,
@@ -77,7 +77,7 @@ impl<T: Send + Sync + 'static> Output<T> {
         )
     }
 
-    pub(super) fn take(&mut self, joined: &Joined) -> Result<T, String> {
+    pub(crate) fn take(&mut self, joined: &Joined) -> Result<T, String> {
         if let Err(error) = &joined.0 {
             return Err(error.clone());
         }

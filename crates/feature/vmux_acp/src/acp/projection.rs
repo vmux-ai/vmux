@@ -17,7 +17,7 @@ use vmux_api::session::{AssistantBlock, Message, PlanStep};
 use vmux_ecs::Order;
 use vmux_ecs::channel::{AsyncChannelPlugin, ChannelReceived};
 
-use super::workspace_driver::WorkspaceLocation;
+use super::workspace::WorkspaceLocation;
 use super::{
     AcpHistoryReplay, AcpProjectionEvent, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared,
     SessionId,
@@ -41,7 +41,7 @@ impl Plugin for AcpProjectionPlugin {
 }
 
 #[derive(Component, Default)]
-pub(super) struct AcpProjectionOrder(u32);
+pub(crate) struct AcpProjectionOrder(u32);
 
 impl AcpProjectionOrder {
     fn next(&mut self) -> Order {
@@ -61,10 +61,10 @@ pub(super) struct AcpMessage(pub(super) Message);
 struct AcpHiddenToolCall;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub(super) struct AcpToolCallId(String);
+pub(crate) struct AcpToolCallId(String);
 
 impl AcpToolCallId {
-    pub(super) fn is_conversation_title(title: &str) -> bool {
+    pub(crate) fn is_conversation_title(title: &str) -> bool {
         title
             .trim()
             .to_ascii_lowercase()
@@ -169,7 +169,7 @@ impl AcpFileTouch {
 struct AcpFinalizedFileTouch;
 
 #[derive(Clone)]
-pub(super) struct ApprovalDetailsQuery {
+pub(crate) struct ApprovalDetailsQuery {
     call_id: String,
     name: Option<String>,
     args: Option<String>,
@@ -177,7 +177,7 @@ pub(super) struct ApprovalDetailsQuery {
 }
 
 impl ApprovalDetailsQuery {
-    pub(super) fn from_request(request: &RequestPermissionRequest) -> Self {
+    pub(crate) fn from_request(request: &RequestPermissionRequest) -> Self {
         Self {
             call_id: request.tool_call.tool_call_id.to_string(),
             name: request
@@ -198,7 +198,7 @@ impl ApprovalDetailsQuery {
         }
     }
 
-    pub(super) fn fallback(&self) -> (String, String) {
+    pub(crate) fn fallback(&self) -> (String, String) {
         let name = match self.kind {
             Some(ToolKind::Read) => "Read data",
             Some(ToolKind::Edit) => "Edit files",
@@ -232,9 +232,9 @@ impl ApprovalDetailsQuery {
     }
 }
 
-pub(super) struct ApprovalDetailsRequest {
-    pub(super) query: ApprovalDetailsQuery,
-    pub(super) response: oneshot::Sender<Option<(String, String)>>,
+pub(crate) struct ApprovalDetailsRequest {
+    pub(crate) query: ApprovalDetailsQuery,
+    pub(crate) response: oneshot::Sender<Option<(String, String)>>,
 }
 
 #[derive(EntityEvent)]
@@ -298,7 +298,7 @@ pub(super) struct RecordUserMessage {
 }
 
 #[derive(SystemParam)]
-pub(super) struct AcpTranscripts<'w, 's> {
+pub(crate) struct AcpTranscripts<'w, 's> {
     entries: Query<
         'w,
         's,
@@ -308,7 +308,7 @@ pub(super) struct AcpTranscripts<'w, 's> {
 }
 
 impl AcpTranscripts<'_, '_> {
-    pub(super) fn messages(&self, session: Entity) -> Vec<Message> {
+    pub(crate) fn messages(&self, session: Entity) -> Vec<Message> {
         let mut ordered = Vec::new();
         for (parent, order, message) in &self.entries {
             if parent.parent() == session {
@@ -1136,7 +1136,7 @@ impl AcpSessionConfigs {
         values
     }
 
-    pub(super) fn from_acp(
+    pub(crate) fn from_acp(
         config_options: &[SessionConfigOption],
         legacy: Option<&SessionModeState>,
     ) -> Self {
@@ -1522,8 +1522,8 @@ mod tests {
     use vmux_ecs::ProcessId;
     use vmux_process::ProcessRuntime;
 
-    use super::super::driver::{AcpProjectionSenders, AcpShared};
     use super::*;
+    use crate::driver::acp::{AcpProjectionSenders, AcpShared};
 
     struct ProjectionFixture {
         app: App,

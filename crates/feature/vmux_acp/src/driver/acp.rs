@@ -31,12 +31,12 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_ecs::ProcessId;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
-use super::agent_process::AgentProcess;
+use crate::acp::agent_process::AgentProcess;
 #[cfg(test)]
-use super::projection::AcpTranscripts;
-use super::projection::{AcpToolCallId, ApprovalDetailsQuery, ApprovalDetailsRequest};
-use super::workspace_driver::WorkspaceLocation;
-use super::{AcpProjectionEvent, AcpSelectionSnapshot};
+use crate::acp::projection::AcpTranscripts;
+use crate::acp::projection::{AcpToolCallId, ApprovalDetailsQuery, ApprovalDetailsRequest};
+use crate::acp::workspace::WorkspaceLocation;
+use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 #[cfg(test)]
 use bevy::prelude::{MinimalPlugins, Name};
 use vmux_api::protocol::{
@@ -54,7 +54,7 @@ use agent_client_protocol::schema::v1::PermissionOptionKind as Kind;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[derive(Default)]
-pub(super) struct AcpMcpServers {
+pub(crate) struct AcpMcpServers {
     builtin: Option<McpServer>,
     managed: Vec<ManagedMcpServer>,
     proxy_command: Option<String>,
@@ -64,7 +64,7 @@ pub(super) struct AcpMcpServers {
 }
 
 impl AcpMcpServers {
-    pub(super) fn from_sources(
+    pub(crate) fn from_sources(
         mcp_command: Option<String>,
         mcp_args: Vec<String>,
         managed_mcp_servers: Vec<ManagedMcpServer>,
@@ -115,7 +115,7 @@ impl AcpMcpServers {
         ))
     }
 
-    pub(super) fn for_capabilities(&self, capabilities: &McpCapabilities) -> Vec<McpServer> {
+    pub(crate) fn for_capabilities(&self, capabilities: &McpCapabilities) -> Vec<McpServer> {
         let mut servers = Vec::new();
         if let Some(builtin) = &self.builtin {
             servers.push(builtin.clone());
@@ -185,44 +185,44 @@ impl AcpMcpServers {
     }
 }
 
-pub(super) struct AcpConfigStateInput {
-    pub(super) config_options: Vec<SessionConfigOption>,
-    pub(super) modes: Option<SessionModeState>,
+pub(crate) struct AcpConfigStateInput {
+    pub(crate) config_options: Vec<SessionConfigOption>,
+    pub(crate) modes: Option<SessionModeState>,
 }
 
-pub(super) struct AcpSelectedConfigInput {
-    pub(super) config_id: Option<String>,
-    pub(super) value: String,
-    pub(super) config_options: Vec<SessionConfigOption>,
+pub(crate) struct AcpSelectedConfigInput {
+    pub(crate) config_id: Option<String>,
+    pub(crate) value: String,
+    pub(crate) config_options: Vec<SessionConfigOption>,
 }
 
-pub(super) struct AcpProjectionSenders {
+pub(crate) struct AcpProjectionSenders {
     events: ChannelSender<AcpProjectionEvent>,
 }
 
 impl AcpProjectionSenders {
-    pub(super) fn open_with_waker(waker: Waker) -> (Self, AsyncChannel<AcpProjectionEvent>) {
+    pub(crate) fn open_with_waker(waker: Waker) -> (Self, AsyncChannel<AcpProjectionEvent>) {
         let (events, channel) = AsyncChannel::unbounded_with_waker(waker);
         (Self { events }, channel)
     }
 
-    pub(super) fn begin_history_replay(&self) {
+    pub(crate) fn begin_history_replay(&self) {
         let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
     }
 
-    pub(super) fn session_update(&self, update: SessionUpdate) {
+    pub(crate) fn session_update(&self, update: SessionUpdate) {
         let _ = self
             .events
             .send(AcpProjectionEvent::SessionUpdate(Box::new(update)));
     }
 
-    pub(super) fn finish_history_replay(&self, loaded: bool) {
+    pub(crate) fn finish_history_replay(&self, loaded: bool) {
         let _ = self
             .events
             .send(AcpProjectionEvent::FinishHistoryReplay { loaded });
     }
 
-    pub(super) fn request_snapshot(&self) {
+    pub(crate) fn request_snapshot(&self) {
         let _ = self.events.send(AcpProjectionEvent::RequestSnapshot);
     }
 
@@ -254,7 +254,7 @@ impl AcpProjectionSenders {
             .send(AcpProjectionEvent::ApprovalResolved(call_id));
     }
 
-    pub(super) fn approval_details(
+    pub(crate) fn approval_details(
         &self,
         query: ApprovalDetailsQuery,
         response: oneshot::Sender<Option<(String, String)>>,
@@ -281,22 +281,22 @@ impl AcpProjectionSenders {
     }
 }
 
-pub(super) struct AcpPromptCommand {
-    pub(super) text: String,
-    pub(super) context: Option<String>,
-    pub(super) attachments: Vec<AgentAttachment>,
-    pub(super) preferred_mode: Option<String>,
+pub(crate) struct AcpPromptCommand {
+    pub(crate) text: String,
+    pub(crate) context: Option<String>,
+    pub(crate) attachments: Vec<AgentAttachment>,
+    pub(crate) preferred_mode: Option<String>,
 }
 
-pub(super) struct AcpApprovalCommand {
-    pub(super) call_id: String,
-    pub(super) decision: ApprovalDecision,
+pub(crate) struct AcpApprovalCommand {
+    pub(crate) call_id: String,
+    pub(crate) decision: ApprovalDecision,
 }
 
-pub(super) struct AcpConfigCommand {
-    pub(super) request_id: u64,
-    pub(super) config_id: Option<String>,
-    pub(super) value: String,
+pub(crate) struct AcpConfigCommand {
+    pub(crate) request_id: u64,
+    pub(crate) config_id: Option<String>,
+    pub(crate) value: String,
 }
 
 #[derive(Clone, Copy)]
@@ -555,15 +555,15 @@ impl AcpStderrTail {
     }
 }
 
-pub(super) type AcpProcesses = ProcessRuntime;
+pub(crate) type AcpProcesses = ProcessRuntime;
 
-pub(super) struct AcpShared {
+pub(crate) struct AcpShared {
     pub sid: String,
     cwd: Mutex<PathBuf>,
     pub anchor: ProcessId,
     pub stream_tx: broadcast::Sender<ServiceMessage>,
     projection: AcpProjectionSenders,
-    pub(super) projector_updates: watch::Sender<u64>,
+    pub(crate) projector_updates: watch::Sender<u64>,
     pub pending_perms: Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>,
     terminals: AcpTerminals,
     processes: AcpProcesses,
@@ -575,7 +575,7 @@ pub(super) struct AcpShared {
 
 impl AcpShared {
     #[cfg(test)]
-    pub(super) fn new(
+    pub(crate) fn new(
         sid: String,
         cwd: PathBuf,
         anchor: ProcessId,
@@ -586,7 +586,7 @@ impl AcpShared {
         Self::with_projection(sid, cwd, anchor, stream_tx, processes, projection)
     }
 
-    pub(super) fn with_projection(
+    pub(crate) fn with_projection(
         sid: String,
         cwd: PathBuf,
         anchor: ProcessId,
@@ -642,22 +642,22 @@ impl AcpShared {
         self.projection.status(AgentRunStatus::Errored(error));
     }
 
-    pub(super) fn snapshot_message(&self, messages: &[Message]) -> ServiceMessage {
+    pub(crate) fn snapshot_message(&self, messages: &[Message]) -> ServiceMessage {
         ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot {
             sid: self.sid.clone(),
             messages: messages.to_vec(),
         })
     }
 
-    pub(super) fn cwd(&self) -> PathBuf {
+    pub(crate) fn cwd(&self) -> PathBuf {
         self.cwd.lock().unwrap().clone()
     }
 
-    pub(super) fn set_cwd(&self, cwd: PathBuf) {
+    pub(crate) fn set_cwd(&self, cwd: PathBuf) {
         *self.cwd.lock().unwrap() = cwd;
     }
 
-    pub(super) fn publish_workspace_change(&self, workspace: &WorkspaceLocation) {
+    pub(crate) fn publish_workspace_change(&self, workspace: &WorkspaceLocation) {
         *self.cwd.lock().unwrap() = workspace.working_directory.clone();
         self.emit(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
             sid: self.sid.clone(),
@@ -668,7 +668,7 @@ impl AcpShared {
         }));
     }
 
-    pub(super) fn emit(&self, msg: ServiceMessage) {
+    pub(crate) fn emit(&self, msg: ServiceMessage) {
         let _ = self.stream_tx.send(msg);
     }
 
@@ -790,7 +790,7 @@ async fn prompt_content_blocks(
     blocks
 }
 
-pub(super) struct AcpDriver;
+pub(crate) struct AcpDriver;
 
 impl AcpDriver {
     const PROMPT_MEDIA_FILE_LIMIT: u64 = 8 * 1024 * 1024;
@@ -823,7 +823,7 @@ impl AcpDriver {
     }
 
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    pub(super) async fn run(
+    pub(crate) async fn run(
         command: String,
         args: Vec<String>,
         env: Vec<(String, String)>,
@@ -1767,7 +1767,7 @@ mod tests {
             let (wake, _) = mpsc::unbounded_channel();
             let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
             let (projection, projection_inboxes) =
-                AcpProjectionSenders::open_with_waker(super::super::AcpWake::waker(wake));
+                AcpProjectionSenders::open_with_waker(crate::acp::AcpWake::waker(wake));
             let shared = Arc::new(AcpShared::with_projection(
                 "s1".into(),
                 PathBuf::from("/tmp"),
@@ -1777,20 +1777,20 @@ mod tests {
                 projection,
             ));
             let mut app = App::new();
-            app.add_plugins(super::super::AcpRuntimePlugin);
+            app.add_plugins(crate::acp::AcpRuntimePlugin);
             let entity = app
                 .world_mut()
                 .spawn((
                     vmux_session::SessionId("s1".into()),
-                    super::super::AcpSessionShared(Arc::clone(&shared)),
-                    super::super::AcpSessionCwd(PathBuf::from("/tmp")),
-                    super::super::projection::AcpProjectionOrder::default(),
+                    crate::acp::AcpSessionShared(Arc::clone(&shared)),
+                    crate::acp::AcpSessionCwd(PathBuf::from("/tmp")),
+                    crate::acp::projection::AcpProjectionOrder::default(),
                     projection_inboxes,
-                    super::super::AcpAgentName::default(),
-                    super::super::AcpSessionConfigs::default(),
-                    super::super::AcpRunState(AgentRunStatus::Idle),
-                    super::super::AcpApprovalState::default(),
-                    super::super::AcpHistoryReplay::default(),
+                    crate::acp::AcpAgentName::default(),
+                    crate::acp::AcpSessionConfigs::default(),
+                    crate::acp::AcpRunState(AgentRunStatus::Idle),
+                    crate::acp::AcpApprovalState::default(),
+                    crate::acp::AcpHistoryReplay::default(),
                 ))
                 .id();
             Self {
@@ -1956,7 +1956,7 @@ mod tests {
             .app
             .world()
             .entity(harness.entity)
-            .get::<super::super::AcpAgentName>()
+            .get::<crate::acp::AcpAgentName>()
             .unwrap();
         assert_eq!(name.0.as_deref(), Some("Antigravity"));
     }
@@ -1979,7 +1979,7 @@ mod tests {
         )
         .category(SessionConfigOptionCategory::Model);
 
-        let configs = super::super::AcpSessionConfigs::from_acp(&[config], None);
+        let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], None);
         let info = &configs.0[0];
 
         assert_eq!(info.config_id.as_deref(), Some("llm"));
@@ -2000,7 +2000,7 @@ mod tests {
             vec![SessionConfigSelectOption::new("gpt-5", "GPT-5")],
         );
 
-        let configs = super::super::AcpSessionConfigs::from_acp(&[config], None);
+        let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], None);
         let info = &configs.0[0];
 
         assert_eq!(info.config_id.as_deref(), Some("model"));
@@ -2018,7 +2018,7 @@ mod tests {
             ],
         );
 
-        let configs = super::super::AcpSessionConfigs::from_acp(&[], Some(&modes));
+        let configs = crate::acp::AcpSessionConfigs::from_acp(&[], Some(&modes));
         let info = &configs.0[0];
 
         assert_eq!(info.config_id, None);
@@ -2046,7 +2046,7 @@ mod tests {
         )
         .category(SessionConfigOptionCategory::Mode);
 
-        let configs = super::super::AcpSessionConfigs::from_acp(&[config], Some(&legacy));
+        let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], Some(&legacy));
         let info = &configs.0[0];
 
         assert_eq!(configs.0.len(), 1);
@@ -2147,7 +2147,7 @@ mod tests {
             .app
             .world()
             .entity(harness.entity)
-            .get::<super::super::AcpSessionConfigs>()
+            .get::<crate::acp::AcpSessionConfigs>()
             .unwrap();
         assert_eq!(configs.0[0].current_value, "sonnet");
         assert_eq!(configs.0[0].values[0].name, "Claude Sonnet");
@@ -2749,7 +2749,7 @@ mod tests {
                 .app
                 .world()
                 .entity(harness.entity)
-                .get::<super::super::AcpApprovalState>()
+                .get::<crate::acp::AcpApprovalState>()
                 .unwrap()
                 .0
                 .is_none()

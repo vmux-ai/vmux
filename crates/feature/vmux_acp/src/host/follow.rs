@@ -32,7 +32,7 @@ use vmux_layout::worktree::{
 use vmux_path::FileUrl;
 use vmux_setting::AppSettings;
 
-use super::follow_driver::AgentFileLayout;
+use super::follow_layout::AgentFileLayout;
 #[cfg(test)]
 use crate::host::event::AgentRequestInput;
 use crate::host::event::CommandOrigin;
@@ -271,7 +271,7 @@ fn file_search(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::follow_driver::TestRepo;
+    use crate::host::follow_layout::TestRepo;
     use crate::host::test_support::test_settings;
     use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
     use vmux_layout::pane::PaneSplit;
