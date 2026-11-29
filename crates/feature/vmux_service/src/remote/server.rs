@@ -72,6 +72,9 @@ struct Stopping;
 struct Requested(bool);
 
 #[derive(Component)]
+struct UnentitledAssertion(String);
+
+#[derive(Component)]
 #[require(RemotePhase)]
 struct Observation;
 
@@ -111,6 +114,7 @@ type RemoteRuntimes<'w, 's> = Query<
         &'static RemoteHandler,
         &'static RemoteSessionPublisher,
         &'static RemoteExposure,
+        Option<&'static UnentitledAssertion>,
     ),
 >;
 
@@ -119,12 +123,16 @@ type OwnedDialers<'w, 's> =
 
 fn retire(
     tasks: OwnedDialers,
-    runtimes: Query<&RemoteExposure>,
+    runtimes: Query<(
+        &RemoteExposure,
+        &RemoteSessionPublisher,
+        Option<&AccountRelayCredential>,
+    )>,
     sessions: Query<&ChildOf, With<RemoteSession>>,
     mut commands: Commands,
 ) {
     for (entity, task, owner, stopping) in &tasks {
-        let Ok(exposure) = runtimes.get(owner.parent()) else {
+        let Ok((exposure, publisher, credential)) = runtimes.get(owner.parent()) else {
             continue;
         };
         if !exposure.0 && !stopping {
@@ -135,6 +143,13 @@ fn retire(
                 .iter()
                 .any(|session| session.parent() == owner.parent())
         {
+            if publisher.0.unentitled()
+                && let Some(credential) = credential
+            {
+                commands
+                    .entity(owner.parent())
+                    .insert(UnentitledAssertion(credential.assertion().to_string()));
+            }
             commands.entity(entity).despawn();
         }
     }
@@ -182,37 +197,59 @@ fn start(mut servers: StartingRemotes, mut commands: Commands) {
 }
 
 fn read(
-    mut requested: Query<(Entity, &mut Requested, Option<&AccountRelayCredential>)>,
+    mut requested: Query<(
+        Entity,
+        &mut Requested,
+        Option<&AccountRelayCredential>,
+        &RemoteSessionPublisher,
+    )>,
     mut commands: Commands,
 ) {
     let exposed = RemoteExposure::current().0;
     let current = AccountRelayCredential::read_current();
-    for (entity, mut requested, previous) in &mut requested {
+    for (entity, mut requested, previous, publisher) in &mut requested {
         requested.0 = exposed;
         match (&current, previous) {
             (Some(next), Some(existing)) if existing == next => {}
             (Some(next), _) => {
-                commands.entity(entity).insert(next.clone());
+                publisher.0.clear_unentitled();
+                commands
+                    .entity(entity)
+                    .insert(next.clone())
+                    .remove::<UnentitledAssertion>();
             }
             (None, Some(_)) => {
-                commands.entity(entity).remove::<AccountRelayCredential>();
+                publisher.0.clear_unentitled();
+                commands
+                    .entity(entity)
+                    .remove::<AccountRelayCredential>()
+                    .remove::<UnentitledAssertion>();
             }
             (None, None) => {}
         }
     }
 }
 
-fn refresh(
-    mut runtimes: Query<(
-        &RemoteLiveness,
-        &Requested,
+type RefreshRuntimes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static RemoteLiveness,
+        &'static Requested,
         Has<AccountRelayCredential>,
-        &mut RemoteExposure,
-    )>,
+        &'static RemoteSessionPublisher,
+        &'static mut RemoteExposure,
+    ),
+>;
+
+fn refresh(
+    mut runtimes: RefreshRuntimes,
     decision: Query<&Decision<bool>, With<Live>>,
+    mut commands: Commands,
 ) {
     let available = decision.single().is_ok_and(|decision| decision.value);
-    for (liveness, requested, has_credential, mut exposure) in &mut runtimes {
+    for (entity, liveness, requested, has_credential, publisher, mut exposure) in &mut runtimes {
         let current = RemoteExposure(requested.0 && available && has_credential);
         if *exposure == current {
             continue;
@@ -220,6 +257,8 @@ fn refresh(
         *exposure = current;
         if !current.0 {
             liveness.0.send_replace(false);
+            publisher.0.clear_unentitled();
+            commands.entity(entity).remove::<UnentitledAssertion>();
         }
         tracing::info!(enabled = current.0, "remote quic: exposure changed");
     }
@@ -232,10 +271,11 @@ fn dial(
     decision: Query<&Decision<bool>, With<Live>>,
     mut commands: Commands,
 ) {
-    for (entity, credential, authorizations, remote, publisher, exposure) in &runtimes {
+    for (entity, credential, authorizations, remote, publisher, exposure, unentitled) in &runtimes {
         if !exposure.0
             || active.iter().any(|owner| owner.parent() == entity)
             || sessions.iter().any(|owner| owner.parent() == entity)
+            || unentitled.is_some_and(|refused| refused.0 == credential.assertion())
         {
             continue;
         }
@@ -339,6 +379,8 @@ fn observe(
         let phase = if exposure.0 {
             if publisher.0.registered() {
                 RemotePhase::Enabled
+            } else if publisher.0.unentitled() {
+                RemotePhase::Unentitled
             } else {
                 RemotePhase::Starting
             }
@@ -507,6 +549,120 @@ mod tests {
         assert_eq!(stopped.phase, RemotePhase::Disabled);
         assert!(fixture.app.world().get_entity(dialer).is_err());
         assert!(fixture.app.world().get_entity(local).is_ok());
+        fixture.stop().await;
+    }
+
+    struct DataDirGuard(Option<std::ffi::OsString>);
+
+    impl DataDirGuard {
+        fn set(path: &std::path::Path) -> Self {
+            let previous = std::env::var_os("VMUX_DATA_DIR");
+            unsafe { std::env::set_var("VMUX_DATA_DIR", path) };
+            Self(previous)
+        }
+    }
+
+    impl Drop for DataDirGuard {
+        fn drop(&mut self) {
+            match self.0.take() {
+                Some(previous) => unsafe { std::env::set_var("VMUX_DATA_DIR", previous) },
+                None => unsafe { std::env::remove_var("VMUX_DATA_DIR") },
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[serial_test::serial]
+    async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
+        let mut fixture = Fixture::new().await;
+        let _data_dir = DataDirGuard::set(fixture._directory.path());
+        let paths = crate::RemotePaths::current();
+        if let Some(parent) = paths.state().parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(paths.state(), b"enabled\n").unwrap();
+        let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
+        AccountRelayCredential::write_at(
+            &paths.relay_assertion(),
+            &device_id,
+            "a1.deadbeef.cafebabe",
+        )
+        .unwrap();
+        let credential = AccountRelayCredential::read_current().expect("written credential");
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.root)
+            .insert(credential);
+        fixture.app.world_mut().spawn((
+            Live,
+            Decision {
+                value: true,
+                details: vmux_feature::flag::Details {
+                    variant: None,
+                    reason: vmux_feature::flag::Reason::Default,
+                    source: vmux_feature::flag::Source::Default,
+                    snapshot: None,
+                    context_generation: 0,
+                    declaration_expiry: None,
+                    retained_revision: None,
+                },
+            },
+        ));
+        let publisher = fixture
+            .app
+            .world()
+            .get::<RemoteSessionPublisher>(fixture.root)
+            .unwrap()
+            .0
+            .clone();
+        publisher.mark_unentitled();
+        let finished = tokio::spawn(async {});
+        let dialer = fixture
+            .app
+            .world_mut()
+            .spawn((
+                Name::new("Unentitled dialer"),
+                Dialer,
+                ChildOf(fixture.root),
+                TokioTask::new(finished),
+            ))
+            .id();
+        let until = Instant::now() + Duration::from_secs(5);
+        while fixture.app.world().get_entity(dialer).is_ok() {
+            fixture.app.update();
+            assert!(Instant::now() < until, "dialer was not retired");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        fixture.app.update();
+        fixture
+            .connection
+            .send(&ClientMessage::SubscribeRemoteObservations)
+            .await
+            .unwrap();
+        let ServiceMessage::RemoteObserved(observed) = fixture.receive().await else {
+            panic!("native unentitled observation required")
+        };
+        assert_eq!(observed.phase, RemotePhase::Unentitled);
+        assert_eq!(
+            fixture
+                .app
+                .world()
+                .get::<UnentitledAssertion>(fixture.root)
+                .map(|refused| refused.0.as_str()),
+            Some("a1.deadbeef.cafebabe")
+        );
+        fixture.app.update();
+        assert!(
+            fixture
+                .app
+                .world_mut()
+                .query_filtered::<Entity, With<Dialer>>()
+                .iter(fixture.app.world())
+                .next()
+                .is_none(),
+            "dialer must not respawn for the same unentitled assertion"
+        );
         fixture.stop().await;
     }
 }

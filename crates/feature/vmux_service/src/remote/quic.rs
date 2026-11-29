@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use super::authorization::RemoteAuthorizations;
 use crate::AuthorizationOutcome;
-use crate::RemotePaths;
-use crate::driver::file::{PrivateFile, RemoteFs};
 use tokio::sync::{mpsc, watch};
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedMessage};
 use vmux_transport::DeviceId;
@@ -32,6 +30,7 @@ pub(crate) struct SessionPublisher {
     started: mpsc::UnboundedSender<SessionStarted>,
     ended: mpsc::UnboundedSender<SessionEnded>,
     registered: Arc<AtomicBool>,
+    unentitled: Arc<AtomicBool>,
 }
 
 impl SessionPublisher {
@@ -47,6 +46,7 @@ impl SessionPublisher {
                 started,
                 ended,
                 registered: Arc::new(AtomicBool::new(false)),
+                unentitled: Arc::new(AtomicBool::new(false)),
             },
             started_inbox,
             ended_inbox,
@@ -57,7 +57,20 @@ impl SessionPublisher {
         self.registered.load(Ordering::Acquire)
     }
 
+    pub(crate) fn unentitled(&self) -> bool {
+        self.unentitled.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mark_unentitled(&self) {
+        self.unentitled.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn clear_unentitled(&self) {
+        self.unentitled.store(false, Ordering::Release);
+    }
+
     pub(crate) fn registration(&self) -> RegistrationLease {
+        self.unentitled.store(false, Ordering::Release);
         self.registered.store(true, Ordering::Release);
         RegistrationLease(self.registered.clone())
     }
@@ -96,49 +109,6 @@ struct SessionLease {
 impl Drop for SessionLease {
     fn drop(&mut self) {
         let _ = self.ended.send(SessionEnded { id: self.id });
-    }
-}
-
-pub(crate) struct IdentityStore(RemotePaths);
-
-impl IdentityStore {
-    pub(crate) fn current() -> Self {
-        Self(RemotePaths::current())
-    }
-
-    pub(crate) fn load_or_create(&self) -> std::io::Result<SelfSignedIdentity> {
-        let cert_path = self.0.certificate();
-        let key_path = self.0.key();
-        if let (Ok(certificate_pem), Ok(private_key_pem)) = (
-            RemoteFs::read_to_string(&cert_path),
-            RemoteFs::read_to_string(&key_path),
-        ) && !certificate_pem.trim().is_empty()
-            && !private_key_pem.trim().is_empty()
-        {
-            let identity = SelfSignedIdentity::from_pem(certificate_pem, private_key_pem)
-                .map_err(std::io::Error::other)?;
-            self.persist_fingerprint(&identity.fingerprint)?;
-            return Ok(identity);
-        }
-
-        let identity =
-            SelfSignedIdentity::generate(Self::names()).map_err(std::io::Error::other)?;
-        RemoteFs::write(&cert_path, &identity.certificate_pem)?;
-        PrivateFile::new(key_path).write(&identity.private_key_pem)?;
-        self.persist_fingerprint(&identity.fingerprint)?;
-        Ok(identity)
-    }
-
-    fn persist_fingerprint(&self, fingerprint: &str) -> std::io::Result<()> {
-        let path = self.0.fingerprint();
-        if RemoteFs::read_to_string(&path).is_ok_and(|existing| existing.trim() == fingerprint) {
-            return Ok(());
-        }
-        RemoteFs::write(&path, fingerprint)
-    }
-
-    fn names() -> Vec<String> {
-        vec!["localhost".to_string(), "127.0.0.1".to_string()]
     }
 }
 

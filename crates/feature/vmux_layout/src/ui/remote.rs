@@ -105,6 +105,7 @@ fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
         RemotePhase::Starting => Some(translate("live-stopping")),
         RemotePhase::Stopping => Some(translate("live-stopping")),
         RemotePhase::Error => Some(translate("live-attention")),
+        RemotePhase::Unentitled => Some(translate("live-subscription-required")),
     };
     let qr = if active && remote.pairing_visible && !remote.pairing_deep_link.is_empty() {
         PairingCode::svg(&remote.pairing_deep_link)
@@ -130,7 +131,7 @@ fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
                     div { class: "text-ui font-semibold", {translate("live-title")} }
                     if let Some(status) = status {
                         div {
-                            class: if remote.phase == RemotePhase::Error {
+                            class: if matches!(remote.phase, RemotePhase::Error | RemotePhase::Unentitled) {
                                 "mt-0.5 truncate text-[10px] text-destructive"
                             } else {
                                 "mt-0.5 text-[10px] text-muted-foreground"
@@ -168,6 +169,10 @@ fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
             if remote.account_required {
                 div { class: "mt-2 rounded-md border border-border/70 bg-foreground/[0.03] p-2 text-[10px] leading-4 text-muted-foreground",
                     {translate("live-account-required")}
+                }
+            } else if remote.phase == RemotePhase::Unentitled {
+                div { class: "mt-2 rounded-md border border-destructive/20 bg-destructive/5 p-2 text-[10px] leading-4 text-destructive",
+                    {translate("live-subscription-lapsed")}
                 }
             } else if remote.phase == RemotePhase::Error {
                 div { class: "mt-2 rounded-md border border-destructive/20 bg-destructive/5 p-2",

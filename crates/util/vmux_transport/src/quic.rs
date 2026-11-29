@@ -83,6 +83,7 @@ pub enum CloseCode {
     ProtocolError = 4,
     NoSuchDesktop = 5,
     AtCapacity = 6,
+    Unentitled = 7,
 }
 
 impl CloseCode {
@@ -98,6 +99,7 @@ impl CloseCode {
             4 => Some(Self::ProtocolError),
             5 => Some(Self::NoSuchDesktop),
             6 => Some(Self::AtCapacity),
+            7 => Some(Self::Unentitled),
             _ => None,
         }
     }
