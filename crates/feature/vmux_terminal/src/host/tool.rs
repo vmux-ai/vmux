@@ -175,6 +175,7 @@ fn run(
                             run,
                             placement_override,
                             request.run_block_timeout(),
+                            request.profile().map(str::to_string),
                         )));
                 } else {
                     let request = if placement_override {
@@ -294,8 +295,9 @@ impl BlockingRun {
         mut run: AgentRun,
         placement_override: bool,
         run_block_timeout: Duration,
+        profile: Option<String>,
     ) -> Result<Value, String> {
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(profile.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         let request_id = AgentRequestId::new();

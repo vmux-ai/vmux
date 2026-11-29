@@ -27,6 +27,7 @@ impl Plugin for RoutePlugin {
                 terminal,
                 layout,
                 layout_open_page,
+                layout_open_file,
                 project,
                 ask,
                 knowledge_read,
@@ -37,6 +38,7 @@ impl Plugin for RoutePlugin {
                 settings_and_vault,
                 capture,
                 simulator_pointer,
+                simulator_swipe,
                 simulator_input,
                 ui_and_misc,
             )
@@ -53,7 +55,7 @@ fn browser(
         if !invocation.command.starts_with("agent.browser.") {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -139,7 +141,7 @@ fn browser(
                 continue;
             }
         };
-        responder.spawn_tool(entity, json, anchor, tool, Value::Object(args));
+        responder.spawn_tool(entity, json, anchor, profile, tool, Value::Object(args));
     }
 }
 
@@ -151,7 +153,7 @@ fn terminal(
         if !invocation.command.starts_with("agent.terminal.") {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -180,11 +182,17 @@ fn terminal(
                     },
                     None => 600,
                 };
-                let request =
-                    responder.spawn_tool(entity, json, anchor, "run", Value::Object(args));
+                let request = responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile.clone(),
+                    "run",
+                    Value::Object(args),
+                );
                 responder.commands.entity(request).insert((
                     RunFormat,
-                    McpRequest::new(Duration::from_secs(timeout)),
+                    McpRequest::new(Duration::from_secs(timeout)).with_profile(profile),
                     HostShell(CliIo::env_var("SHELL").unwrap_or_default()),
                 ));
             }
@@ -194,7 +202,14 @@ fn terminal(
                     continue;
                 };
                 args.insert("terminal".into(), terminal.into());
-                responder.spawn_tool(entity, json, anchor, "read_terminal", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "read_terminal",
+                    Value::Object(args),
+                );
             }
             "agent.terminal.send" => {
                 let Some(text) = invocation.value("text") else {
@@ -208,7 +223,14 @@ fn terminal(
                 if invocation.flag("enter") {
                     args.insert("enter".into(), json!(true));
                 }
-                responder.spawn_tool(entity, json, anchor, "terminal_send", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "terminal_send",
+                    Value::Object(args),
+                );
             }
             other => responder.fail(
                 entity,
@@ -224,18 +246,26 @@ fn layout(
     mut responder: CliResponder,
 ) {
     for (entity, invocation) in &invocations {
-        if !invocation.command.starts_with("agent.layout.")
-            || invocation.command == "agent.layout.open_page"
-        {
+        if !matches!(
+            invocation.command.as_str(),
+            "agent.layout.read" | "agent.layout.update" | "agent.layout.select_tab"
+        ) {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.layout.read" => {
-                responder.spawn_tool(entity, json, anchor, "read_layout", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "read_layout",
+                    Value::Object(args),
+                );
             }
             "agent.layout.update" => {
                 let raw = if let Some(file) = invocation.value("file") {
@@ -253,36 +283,17 @@ fn layout(
                 });
                 match parsed {
                     Ok(payload) => {
-                        responder.spawn_tool(entity, json, anchor, "update_layout", payload);
+                        responder.spawn_tool(
+                            entity,
+                            json,
+                            anchor,
+                            profile,
+                            "update_layout",
+                            payload,
+                        );
                     }
                     Err(error) => responder.fail(entity, json, error),
                 }
-            }
-            "agent.layout.open_file" => {
-                let Some(raw) = invocation.value("path") else {
-                    responder.fail(entity, json, "missing required argument: path".into());
-                    continue;
-                };
-                let path = match CliIo::absolute_path(raw) {
-                    Ok(path) => path,
-                    Err(error) => {
-                        responder.fail(entity, json, error);
-                        continue;
-                    }
-                };
-                args.insert("path".into(), path.into());
-                if let Some(direction) = invocation.value("direction") {
-                    args.insert("direction".into(), direction.into());
-                }
-                if invocation.flag("focus") {
-                    args.insert("focus".into(), json!(true));
-                }
-                let request =
-                    responder.spawn_tool(entity, json, anchor, "open_file", Value::Object(args));
-                responder
-                    .commands
-                    .entity(request)
-                    .insert(McpRequest::new(Duration::from_secs(30)));
             }
             "agent.layout.select_tab" => {
                 let Some(raw) = invocation.value("index") else {
@@ -296,6 +307,7 @@ fn layout(
                             entity,
                             json,
                             anchor,
+                            profile,
                             "select_tab",
                             Value::Object(args),
                         );
@@ -303,8 +315,53 @@ fn layout(
                     Err(_) => responder.fail(entity, json, format!("invalid tab index: {raw}")),
                 }
             }
-            other => responder.fail(entity, json, format!("unknown layout subcommand: {other}")),
+            _ => {}
         }
+    }
+}
+
+fn layout_open_file(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation) in &invocations {
+        if invocation.command != "agent.layout.open_file" {
+            continue;
+        }
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        let Some(raw) = invocation.value("path") else {
+            responder.fail(entity, json, "missing required argument: path".into());
+            continue;
+        };
+        let path = match CliIo::absolute_path(raw) {
+            Ok(path) => path,
+            Err(error) => {
+                responder.fail(entity, json, error);
+                continue;
+            }
+        };
+        let mut args = Map::new();
+        args.insert("path".into(), path.into());
+        if let Some(direction) = invocation.value("direction") {
+            args.insert("direction".into(), direction.into());
+        }
+        if invocation.flag("focus") {
+            args.insert("focus".into(), json!(true));
+        }
+        let request = responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile.clone(),
+            "open_file",
+            Value::Object(args),
+        );
+        responder
+            .commands
+            .entity(request)
+            .insert(McpRequest::new(Duration::from_secs(30)).with_profile(profile));
     }
 }
 
@@ -316,7 +373,7 @@ fn layout_open_page(
         if invocation.command != "agent.layout.open_page" {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -339,7 +396,14 @@ fn layout_open_page(
             if focus {
                 args.insert("focus".into(), json!(true));
             }
-            responder.spawn_tool(entity, json, anchor, "open_page", Value::Object(args));
+            responder.spawn_tool(
+                entity,
+                json,
+                anchor,
+                profile,
+                "open_page",
+                Value::Object(args),
+            );
             continue;
         }
         if direction.is_some() || focus {
@@ -365,7 +429,14 @@ fn layout_open_page(
         if let Some(url) = invocation.value("url") {
             args.insert("url".into(), url.into());
         }
-        let request = responder.spawn_tool(entity, json, anchor, command_id, Value::Object(args));
+        let request = responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile,
+            command_id,
+            Value::Object(args),
+        );
         responder
             .commands
             .entity(request)
@@ -381,27 +452,68 @@ fn project(
         if !invocation.command.starts_with("agent.project.") {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.project.select" => {
-                if let Some(path) = invocation.value("path") {
-                    args.insert("path".into(), path.into());
+                if let Some(raw) = invocation
+                    .value("path")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    match CliIo::absolute_path(raw) {
+                        Ok(path) => {
+                            args.insert("path".into(), path.into());
+                        }
+                        Err(error) => {
+                            responder.fail(entity, json, error);
+                            continue;
+                        }
+                    }
                 }
-                responder.spawn_tool(entity, json, anchor, "select_project", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "select_project",
+                    Value::Object(args),
+                );
             }
             "agent.project.worktree" => {
-                for key in ["branch", "path", "task"] {
+                for key in ["branch", "task"] {
                     if let Some(value) = invocation.value(key) {
                         args.insert(key.into(), value.into());
+                    }
+                }
+                if let Some(raw) = invocation
+                    .value("path")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    match CliIo::absolute_path(raw) {
+                        Ok(path) => {
+                            args.insert("path".into(), path.into());
+                        }
+                        Err(error) => {
+                            responder.fail(entity, json, error);
+                            continue;
+                        }
                     }
                 }
                 if invocation.flag("create") {
                     args.insert("create".into(), json!(true));
                 }
-                responder.spawn_tool(entity, json, anchor, "create_worktree", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "create_worktree",
+                    Value::Object(args),
+                );
             }
             other => responder.fail(entity, json, format!("unknown project subcommand: {other}")),
         }
@@ -416,7 +528,7 @@ fn ask(
         if invocation.command != "agent.ask" {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let Some(question) = invocation.value("question") else {
@@ -432,6 +544,7 @@ fn ask(
             entity,
             json,
             anchor,
+            profile,
             "request_user_choice",
             json!({ "question": question, "options": options }),
         );
@@ -449,7 +562,7 @@ fn knowledge_read(
         ) {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -475,6 +588,7 @@ fn knowledge_read(
                     entity,
                     json,
                     anchor,
+                    profile,
                     "search_knowledge",
                     Value::Object(args),
                 );
@@ -509,6 +623,7 @@ fn knowledge_read(
                         entity,
                         json,
                         anchor,
+                        profile,
                         "read_knowledge",
                         Value::Object(args),
                     );
@@ -527,7 +642,7 @@ fn knowledge_write(
         if invocation.command != "agent.knowledge.write" {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let Some(title) = invocation.value("title") else {
@@ -551,7 +666,14 @@ fn knowledge_write(
                 if let Some(path) = invocation.value("path") {
                     args.insert("path".into(), path.into());
                 }
-                responder.spawn_tool(entity, json, anchor, "write_knowledge", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "write_knowledge",
+                    Value::Object(args),
+                );
             }
             Err(error) => responder.fail(entity, json, error),
         }
@@ -566,21 +688,34 @@ fn space(
         if !invocation.command.starts_with("agent.space.") {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.space.list" => {
-                let request =
-                    responder.spawn_tool(entity, json, anchor, "list_spaces", Value::Object(args));
+                let request = responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "list_spaces",
+                    Value::Object(args),
+                );
                 responder.commands.entity(request).insert(SpaceListFormat);
             }
             "agent.space.create" => {
                 if let Some(name) = invocation.value("name") {
                     args.insert("name".into(), name.into());
                 }
-                responder.spawn_tool(entity, json, anchor, "create_space", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "create_space",
+                    Value::Object(args),
+                );
             }
             "agent.space.rename" => {
                 let (Some(space_id), Some(name)) =
@@ -591,7 +726,14 @@ fn space(
                 };
                 args.insert("space_id".into(), space_id.into());
                 args.insert("name".into(), name.into());
-                responder.spawn_tool(entity, json, anchor, "rename_space", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "rename_space",
+                    Value::Object(args),
+                );
             }
             "agent.space.delete" => {
                 let Some(space_id) = invocation.value("space_id") else {
@@ -599,7 +741,14 @@ fn space(
                     continue;
                 };
                 args.insert("space_id".into(), space_id.into());
-                responder.spawn_tool(entity, json, anchor, "delete_space", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "delete_space",
+                    Value::Object(args),
+                );
             }
             other => responder.fail(entity, json, format!("unknown space subcommand: {other}")),
         }
@@ -616,7 +765,7 @@ fn bookmark(
         {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -626,6 +775,7 @@ fn bookmark(
                     entity,
                     json,
                     anchor,
+                    profile,
                     "bookmark_list",
                     Value::Object(args),
                 );
@@ -645,7 +795,14 @@ fn bookmark(
                         args.insert(key.into(), value.into());
                     }
                 }
-                responder.spawn_tool(entity, json, anchor, "bookmark_add", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "bookmark_add",
+                    Value::Object(args),
+                );
             }
             "agent.bookmark.remove" => {
                 let Some(uuid) = invocation.value("uuid") else {
@@ -653,7 +810,14 @@ fn bookmark(
                     continue;
                 };
                 args.insert("uuid".into(), uuid.into());
-                responder.spawn_tool(entity, json, anchor, "bookmark_remove", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "bookmark_remove",
+                    Value::Object(args),
+                );
             }
             "agent.bookmark.unpin" => {
                 let Some(uuid) = invocation.value("uuid") else {
@@ -661,7 +825,14 @@ fn bookmark(
                     continue;
                 };
                 args.insert("uuid".into(), uuid.into());
-                responder.spawn_tool(entity, json, anchor, "bookmark_unpin", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "bookmark_unpin",
+                    Value::Object(args),
+                );
             }
             "agent.bookmark.folder_create" => {
                 let Some(name) = invocation.value("name") else {
@@ -673,6 +844,7 @@ fn bookmark(
                     entity,
                     json,
                     anchor,
+                    profile,
                     "bookmark_folder_create",
                     Value::Object(args),
                 );
@@ -694,7 +866,7 @@ fn bookmark_pin(
         if invocation.command != "agent.bookmark.pin" {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -719,7 +891,14 @@ fn bookmark_pin(
                 }
             }
         } else if let Some(target) = target {
-            if target.contains("://") {
+            let is_url = target.split_once(':').is_some_and(|(scheme, rest)| {
+                !rest.is_empty()
+                    && scheme.starts_with(|ch: char| ch.is_ascii_alphabetic())
+                    && scheme.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+                    })
+            });
+            if is_url {
                 args.insert("url".into(), target.into());
                 for key in ["title", "favicon_url"] {
                     if let Some(value) = invocation.value(key) {
@@ -733,7 +912,14 @@ fn bookmark_pin(
             responder.fail(entity, json, "bookmark pin requires a UUID or URL".into());
             continue;
         }
-        responder.spawn_tool(entity, json, anchor, "bookmark_pin", Value::Object(args));
+        responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile,
+            "bookmark_pin",
+            Value::Object(args),
+        );
     }
 }
 
@@ -747,7 +933,7 @@ fn settings_and_vault(
         {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -758,8 +944,14 @@ fn settings_and_vault(
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .map(str::to_string);
-                let request =
-                    responder.spawn_tool(entity, json, anchor, "get_settings", Value::Object(args));
+                let request = responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "get_settings",
+                    Value::Object(args),
+                );
                 responder
                     .commands
                     .entity(request)
@@ -778,16 +970,37 @@ fn settings_and_vault(
                 };
                 args.insert("path".into(), path.into());
                 args.insert("value".into(), value);
-                responder.spawn_tool(entity, json, anchor, "update_settings", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "update_settings",
+                    Value::Object(args),
+                );
             }
             "agent.vault.status" => {
-                responder.spawn_tool(entity, json, anchor, "vault_status", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "vault_status",
+                    Value::Object(args),
+                );
             }
             "agent.vault.open" => {
                 if let Some(provider) = invocation.value("provider") {
                     args.insert("provider".into(), provider.into());
                 }
-                responder.spawn_tool(entity, json, anchor, "open_vault", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "open_vault",
+                    Value::Object(args),
+                );
             }
             other => responder.fail(entity, json, format!("unknown subcommand: {other}")),
         }
@@ -804,7 +1017,7 @@ fn capture(
         {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -813,12 +1026,19 @@ fn capture(
                 if let Some(pane) = invocation.value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
-                let request =
-                    responder.spawn_tool(entity, json, anchor, "screenshot", Value::Object(args));
+                let request = responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile.clone(),
+                    "screenshot",
+                    Value::Object(args),
+                );
                 if let Some(out) = invocation.value("out") {
                     responder.commands.entity(request).insert(CliToolRequest {
                         invocation: entity,
                         json,
+                        profile,
                         out_path: Some(PathBuf::from(out)),
                     });
                 }
@@ -845,15 +1065,42 @@ fn capture(
                         }
                     }
                 }
-                responder.spawn_tool(entity, json, anchor, "record_start", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "record_start",
+                    Value::Object(args),
+                );
             }
             "agent.record.stop" => {
-                for key in ["dir", "name"] {
-                    if let Some(value) = invocation.value(key) {
-                        args.insert(key.into(), value.into());
+                if let Some(raw) = invocation
+                    .value("dir")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    match CliIo::absolute_path(raw) {
+                        Ok(dir) => {
+                            args.insert("dir".into(), dir.into());
+                        }
+                        Err(error) => {
+                            responder.fail(entity, json, error);
+                            continue;
+                        }
                     }
                 }
-                responder.spawn_tool(entity, json, anchor, "record_stop", Value::Object(args));
+                if let Some(name) = invocation.value("name") {
+                    args.insert("name".into(), name.into());
+                }
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "record_stop",
+                    Value::Object(args),
+                );
             }
             other => responder.fail(entity, json, format!("unknown capture subcommand: {other}")),
         }
@@ -867,11 +1114,11 @@ fn simulator_pointer(
     for (entity, invocation) in &invocations {
         if !matches!(
             invocation.command.as_str(),
-            "agent.simulator.screenshot" | "agent.simulator.tap" | "agent.simulator.swipe"
+            "agent.simulator.screenshot" | "agent.simulator.tap"
         ) {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -881,6 +1128,7 @@ fn simulator_pointer(
                     entity,
                     json,
                     anchor,
+                    profile.clone(),
                     "simulator_screenshot",
                     Value::Object(args),
                 );
@@ -888,6 +1136,7 @@ fn simulator_pointer(
                     responder.commands.entity(request).insert(CliToolRequest {
                         invocation: entity,
                         json,
+                        profile,
                         out_path: Some(PathBuf::from(out)),
                     });
                 }
@@ -903,53 +1152,72 @@ fn simulator_pointer(
                 };
                 args.insert("x".into(), json!(x));
                 args.insert("y".into(), json!(y));
-                responder.spawn_tool(entity, json, anchor, "simulator_tap", Value::Object(args));
-            }
-            "agent.simulator.swipe" => {
-                let mut valid = true;
-                for key in ["start_x", "start_y", "end_x", "end_y"] {
-                    let Some(raw) = invocation.value(key) else {
-                        responder.fail(entity, json, format!("missing required argument: {key}"));
-                        valid = false;
-                        break;
-                    };
-                    match raw.parse::<u32>() {
-                        Ok(value) => {
-                            args.insert(key.into(), json!(value));
-                        }
-                        Err(_) => {
-                            responder.fail(
-                                entity,
-                                json,
-                                format!("invalid {key} coordinate: {raw}"),
-                            );
-                            valid = false;
-                            break;
-                        }
-                    }
-                }
-                if !valid {
-                    continue;
-                }
-                if let Some(raw) = invocation.value("duration_ms") {
-                    match raw.parse::<u64>() {
-                        Ok(ms) => {
-                            args.insert("duration_ms".into(), json!(ms));
-                        }
-                        Err(_) => {
-                            responder.fail(
-                                entity,
-                                json,
-                                format!("invalid --duration-ms value: {raw}"),
-                            );
-                            continue;
-                        }
-                    }
-                }
-                responder.spawn_tool(entity, json, anchor, "simulator_swipe", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "simulator_tap",
+                    Value::Object(args),
+                );
             }
             _ => {}
         }
+    }
+}
+
+fn simulator_swipe(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation) in &invocations {
+        if invocation.command != "agent.simulator.swipe" {
+            continue;
+        }
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        let mut args = Map::new();
+        let mut valid = true;
+        for key in ["start_x", "start_y", "end_x", "end_y"] {
+            let Some(raw) = invocation.value(key) else {
+                responder.fail(entity, json, format!("missing required argument: {key}"));
+                valid = false;
+                break;
+            };
+            match raw.parse::<u32>() {
+                Ok(value) => {
+                    args.insert(key.into(), json!(value));
+                }
+                Err(_) => {
+                    responder.fail(entity, json, format!("invalid {key} coordinate: {raw}"));
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if !valid {
+            continue;
+        }
+        if let Some(raw) = invocation.value("duration_ms") {
+            match raw.parse::<u64>() {
+                Ok(ms) => {
+                    args.insert("duration_ms".into(), json!(ms));
+                }
+                Err(_) => {
+                    responder.fail(entity, json, format!("invalid --duration-ms value: {raw}"));
+                    continue;
+                }
+            }
+        }
+        responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile,
+            "simulator_swipe",
+            Value::Object(args),
+        );
     }
 }
 
@@ -964,7 +1232,7 @@ fn simulator_input(
         ) {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -975,7 +1243,14 @@ fn simulator_input(
                     continue;
                 };
                 args.insert("text".into(), text.into());
-                responder.spawn_tool(entity, json, anchor, "simulator_type", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "simulator_type",
+                    Value::Object(args),
+                );
             }
             "agent.simulator.key" => {
                 let Some(raw) = invocation.value("keycode") else {
@@ -989,6 +1264,7 @@ fn simulator_input(
                             entity,
                             json,
                             anchor,
+                            profile,
                             "simulator_key",
                             Value::Object(args),
                         );
@@ -1008,6 +1284,7 @@ fn simulator_input(
                     entity,
                     json,
                     anchor,
+                    profile,
                     "simulator_button",
                     Value::Object(args),
                 );
@@ -1028,7 +1305,7 @@ fn ui_and_misc(
         ) {
             continue;
         }
-        let Some((json, anchor)) = responder.prepare(entity, invocation) else {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
@@ -1038,6 +1315,7 @@ fn ui_and_misc(
                     CliToolRequest {
                         invocation: entity,
                         json,
+                        profile,
                         out_path: None,
                     },
                     UiListFormat,
@@ -1068,8 +1346,8 @@ fn ui_and_misc(
                 };
                 match parsed {
                     Ok(arguments) => {
-                        let request =
-                            responder.spawn_tool(entity, json, anchor, command_id, arguments);
+                        let request = responder
+                            .spawn_tool(entity, json, anchor, profile, command_id, arguments);
                         responder
                             .commands
                             .entity(request)
@@ -1084,7 +1362,7 @@ fn ui_and_misc(
                         args.insert(key.into(), value.into());
                     }
                 }
-                responder.spawn_tool(entity, json, anchor, "notify", Value::Object(args));
+                responder.spawn_tool(entity, json, anchor, profile, "notify", Value::Object(args));
             }
             "agent.profile.rename" => {
                 let Some(name) = invocation.value("name") else {
@@ -1092,7 +1370,14 @@ fn ui_and_misc(
                     continue;
                 };
                 args.insert("name".into(), name.into());
-                responder.spawn_tool(entity, json, anchor, "rename_profile", Value::Object(args));
+                responder.spawn_tool(
+                    entity,
+                    json,
+                    anchor,
+                    profile,
+                    "rename_profile",
+                    Value::Object(args),
+                );
             }
             _ => {}
         }
@@ -1103,6 +1388,7 @@ fn ui_and_misc(
 mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
+    use std::path::Path;
 
     use vmux_ecs::JsonArguments;
     use vmux_ecs::cli::CliResult;
@@ -1229,7 +1515,31 @@ mod tests {
         assert_eq!(args["url"], "https://vmux.ai");
         assert_eq!(args["title"], "Vmux");
 
+        let (mut app, _) = dispatch("agent.bookmark.pin", &[("target", &["about:blank"])]);
+        assert_eq!(routed_tool(&mut app).1["url"], "about:blank");
+
         let (mut app, _) = dispatch("agent.bookmark.pin", &[("target", &["bm-123"])]);
         assert_eq!(routed_tool(&mut app).1["uuid"], "bm-123");
+    }
+
+    #[test]
+    fn project_select_and_record_stop_resolve_relative_paths_against_cli_cwd() {
+        let (mut app, _) = dispatch("agent.project.select", &[("path", &["."])]);
+        let resolved = routed_tool(&mut app).1["path"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(Path::new(&resolved).is_absolute());
+
+        let (mut app, _) = dispatch("agent.project.select", &[]);
+        assert!(routed_tool(&mut app).1.get("path").is_none());
+
+        let (mut app, _) = dispatch("agent.record.stop", &[("dir", &["captures"])]);
+        let dir = routed_tool(&mut app).1["dir"].as_str().unwrap().to_string();
+        assert!(Path::new(&dir).is_absolute());
+        assert!(dir.ends_with("captures"));
+
+        let (mut app, _) = dispatch("agent.record.stop", &[]);
+        assert!(routed_tool(&mut app).1.get("dir").is_none());
     }
 }

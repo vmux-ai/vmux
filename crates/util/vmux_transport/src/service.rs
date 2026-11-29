@@ -120,7 +120,15 @@ impl ServiceConnection {
     }
 
     pub async fn connect() -> std::io::Result<Self> {
-        let stream = UnixStream::connect(ServicePaths::current().socket()).await?;
+        Self::connect_for_profile(None).await
+    }
+
+    pub async fn connect_for_profile(profile: Option<&str>) -> std::io::Result<Self> {
+        let paths = match profile.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(name) => ServicePaths::for_profile(vmux_profile::Profile::named(name)),
+            None => ServicePaths::current(),
+        };
+        let stream = UnixStream::connect(paths.socket()).await?;
         let peer = LocalPeer::inspect(&stream, None)?;
         let (reader, writer) = stream.into_split();
         Ok(Self {

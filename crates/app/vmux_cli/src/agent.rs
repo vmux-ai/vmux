@@ -90,6 +90,7 @@ struct CliToolRuntime(tokio::runtime::Handle);
 pub(super) struct CliToolRequest {
     pub(super) invocation: Entity,
     pub(super) json: bool,
+    pub(super) profile: Option<String>,
     pub(super) out_path: Option<PathBuf>,
 }
 
@@ -138,15 +139,13 @@ impl CliResponder<'_, '_> {
         &mut self,
         invocation_entity: Entity,
         invocation: &CliInvocation,
-    ) -> Option<(bool, Option<ProcessId>)> {
+    ) -> Option<(bool, Option<ProcessId>, Option<String>)> {
         let json = invocation.flag("json");
-        if let Some(profile) = invocation
+        let profile = invocation
             .value("profile")
             .map(str::trim)
             .filter(|value| !value.is_empty())
-        {
-            CliIo::set_profile(profile);
-        }
+            .map(str::to_string);
         let raw_anchor = invocation
             .value("anchor")
             .map(str::trim)
@@ -167,7 +166,7 @@ impl CliResponder<'_, '_> {
             },
             None => None,
         };
-        Some((json, anchor))
+        Some((json, anchor, profile))
     }
 
     pub(super) fn spawn_tool(
@@ -175,6 +174,7 @@ impl CliResponder<'_, '_> {
         invocation: Entity,
         json: bool,
         anchor: Option<ProcessId>,
+        profile: Option<String>,
         tool: &str,
         arguments: Value,
     ) -> Entity {
@@ -182,6 +182,7 @@ impl CliResponder<'_, '_> {
             CliToolRequest {
                 invocation,
                 json,
+                profile,
                 out_path: None,
             },
             Name::new(tool.to_string()),
@@ -246,10 +247,11 @@ fn start_commands(
             }
         };
         let anchor = anchor.map(|anchor| anchor.0);
+        let profile = request.profile.clone();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
-            let _ = sender.send(CliIo::send_command(command, anchor).await);
+            let _ = sender.send(CliIo::send_command(command, anchor, profile).await);
             wake.wake();
         }));
         responder
@@ -282,10 +284,11 @@ fn start_queries(
             }
         };
         let out_path = request.out_path.clone();
+        let profile = request.profile.clone();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
-            let _ = sender.send(CliIo::send_query(query, out_path).await);
+            let _ = sender.send(CliIo::send_query(query, out_path, profile).await);
             wake.wake();
         }));
         responder

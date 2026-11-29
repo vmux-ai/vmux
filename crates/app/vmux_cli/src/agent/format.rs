@@ -334,6 +334,7 @@ mod tests {
                 CliToolRequest {
                     invocation: Entity::PLACEHOLDER,
                     json,
+                    profile: None,
                     out_path: None,
                 },
                 CliToolCompleted(outcome),

@@ -268,15 +268,28 @@ impl AgentBridge {
 #[derive(Component)]
 pub struct McpRequest {
     run_block_timeout: Duration,
+    profile: Option<String>,
 }
 
 impl McpRequest {
     pub fn new(run_block_timeout: Duration) -> Self {
-        Self { run_block_timeout }
+        Self {
+            run_block_timeout,
+            profile: None,
+        }
+    }
+
+    pub fn with_profile(mut self, profile: Option<String>) -> Self {
+        self.profile = profile;
+        self
     }
 
     pub fn run_block_timeout(&self) -> Duration {
         self.run_block_timeout
+    }
+
+    pub fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
     }
 }
 

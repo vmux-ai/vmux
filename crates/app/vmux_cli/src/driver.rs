@@ -23,10 +23,6 @@ impl CliIo {
             .filter(|value| !value.is_empty())
     }
 
-    pub(crate) fn set_profile(profile: &str) {
-        unsafe { std::env::set_var("VMUX_PROFILE", profile) };
-    }
-
     pub(crate) fn read_file(path: &str) -> Result<String, String> {
         std::fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))
     }
@@ -41,7 +37,16 @@ impl CliIo {
 
     pub(crate) fn absolute_path(raw: &str) -> Result<String, String> {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.starts_with("file:") || Path::new(trimmed).is_absolute() {
+        if trimmed.is_empty() {
+            return Ok(String::new());
+        }
+        if let Some(url) = vmux_path::FileUrl::parse(trimmed) {
+            let path = url
+                .path()
+                .ok_or_else(|| format!("invalid file URL: {trimmed}"))?;
+            return Ok(path.to_string_lossy().into_owned());
+        }
+        if Path::new(trimmed).is_absolute() {
             return Ok(trimmed.to_string());
         }
         let cwd = std::env::current_dir()
@@ -64,9 +69,10 @@ impl CliIo {
     pub(crate) async fn send_command(
         request: AgentRequest,
         anchor: Option<ProcessId>,
+        profile: Option<String>,
     ) -> Result<CliOutcome, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(profile.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         connection
@@ -113,9 +119,10 @@ impl CliIo {
     pub(crate) async fn send_query(
         query: AgentRequest,
         out_path: Option<PathBuf>,
+        profile: Option<String>,
     ) -> Result<CliOutcome, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(profile.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         connection
@@ -176,5 +183,29 @@ impl CliIo {
             image: None,
             command_ok,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absolute_path_decodes_file_urls_and_resolves_relative_paths() {
+        assert_eq!(
+            CliIo::absolute_path("file:///work/repo/main.rs").unwrap(),
+            "/work/repo/main.rs"
+        );
+        assert_eq!(
+            CliIo::absolute_path("file:///work/my%20file.rs#L10").unwrap(),
+            "/work/my file.rs"
+        );
+        assert_eq!(
+            CliIo::absolute_path("/already/absolute.rs").unwrap(),
+            "/already/absolute.rs"
+        );
+        let relative = CliIo::absolute_path("Cargo.toml").unwrap();
+        assert!(Path::new(&relative).is_absolute());
+        assert!(relative.ends_with("Cargo.toml"));
     }
 }

@@ -77,15 +77,24 @@ fn open_file(
             Ok(command) if protocol_requests.contains(entity) => {
                 let requested = args.path.clone();
                 let anchor = anchor.map(|anchor| anchor.0);
+                let profile = protocol_requests
+                    .get(entity)
+                    .ok()
+                    .and_then(|request| request.profile().map(str::to_string));
                 commands
                     .entity(entity)
                     .insert(McpExecution::new(async move {
                         if !Path::new(&requested).is_absolute() {
                             return Err("open_file.path must be an absolute path".to_string());
                         }
-                        FileToolExecution::scoped_path(anchor, Path::new(&requested), "open_file")
-                            .await?;
-                        FileToolExecution::send(command, anchor).await
+                        FileToolExecution::scoped_path(
+                            anchor,
+                            Path::new(&requested),
+                            "open_file",
+                            profile.as_deref(),
+                        )
+                        .await?;
+                        FileToolExecution::send(command, anchor, profile.as_deref()).await
                     }));
             }
             command => {
@@ -98,13 +107,16 @@ fn open_file(
 struct FileToolExecution;
 
 impl FileToolExecution {
-    async fn working_directory(anchor: Option<ProcessId>) -> Result<PathBuf, String> {
+    async fn working_directory(
+        anchor: Option<ProcessId>,
+        profile: Option<&str>,
+    ) -> Result<PathBuf, String> {
         let Some(anchor) = anchor else {
             return std::env::current_dir()
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         };
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(profile)
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         let request_id = AgentRequestId::new();
@@ -154,8 +166,9 @@ impl FileToolExecution {
         anchor: Option<ProcessId>,
         requested: &Path,
         tool: &str,
+        profile: Option<&str>,
     ) -> Result<PathBuf, String> {
-        let scope = Self::working_directory(anchor).await?;
+        let scope = Self::working_directory(anchor, profile).await?;
         Self::resolve_path(&scope, requested).ok_or_else(|| {
             format!(
                 "{tool}: path is outside the selected project; run `vmux project select` and wait for user approval first"
@@ -163,9 +176,13 @@ impl FileToolExecution {
         })
     }
 
-    async fn send(request: AgentRequest, anchor: Option<ProcessId>) -> Result<Value, String> {
+    async fn send(
+        request: AgentRequest,
+        anchor: Option<ProcessId>,
+        profile: Option<&str>,
+    ) -> Result<Value, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect()
+        let connection = ServiceConnection::connect_for_profile(profile)
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         connection
