@@ -9,7 +9,7 @@ use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
 use vmux_flex::{ComputedNode, FlexViewport, LayoutSystems, Node};
 
 use crate::driver::dom::{TuiDomNode, TuiDomTree};
-use crate::driver::effects::apply_single_effect;
+use crate::driver::effects::EffectApplier;
 use crate::driver::elements::NodeKind;
 use crate::driver::grid::{CellGrid, measure_text};
 use crate::driver::paint::{PaintContext, paint_subtree};
@@ -208,15 +208,19 @@ fn apply_effects(
     pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
     index: Res<TuiNodeIndex>,
-    computed: Query<&ComputedNode>,
+    computed: Query<&'static ComputedNode>,
 ) {
     for page in &pages {
         let Some(dom) = store.pages.get_mut(&page) else {
             continue;
         };
-        let effects = dom.drain_effects();
-        for effect in effects {
-            apply_single_effect(page, dom, effect, &index.entities, &computed);
+        let applier = EffectApplier {
+            page,
+            entities: &index.entities,
+            computed: &computed,
+        };
+        for effect in dom.drain_effects() {
+            applier.apply(dom, effect);
         }
     }
 }
