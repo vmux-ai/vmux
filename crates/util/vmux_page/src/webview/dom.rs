@@ -31,7 +31,7 @@ mod tests;
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
     host: Rc<dyn PageHost>,
-    reactor: Rc<tokio::runtime::Runtime>,
+    reactor: &'static tokio::runtime::Runtime,
     waker: Rc<dyn Wake>,
     selection: Rc<RefCell<EventSelection>>,
     listeners: Listeners,

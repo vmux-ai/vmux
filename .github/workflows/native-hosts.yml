@@ -40,6 +40,7 @@ jobs:
   linux-webkitgtk:
     name: Linux Native Host (WebKitGTK)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust toolchain
@@ -61,6 +62,7 @@ jobs:
   windows-webview2:
     name: Windows Native Host (WebView2)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust toolchain
