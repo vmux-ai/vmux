@@ -3,7 +3,6 @@ use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
 use crate::native_bridge::NativeBridge;
-use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, PagePresented};

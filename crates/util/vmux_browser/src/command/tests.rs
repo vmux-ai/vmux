@@ -2,7 +2,6 @@ use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
 use super::side_sheet::SideSheetCommandPlugin;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_command::{CommandDefinition, CommandInvocation};
 use vmux_ecs::page::HostHistory;
@@ -25,7 +24,6 @@ use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
 use vmux_setting::AppSettings;
-use vmux_terminal::{RestartPty, Terminal};
 
 #[derive(Resource, Default)]
 struct CefNavigations(Vec<Entity>);
