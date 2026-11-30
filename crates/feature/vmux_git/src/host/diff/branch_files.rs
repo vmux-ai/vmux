@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
 
 use crate::event::{GitBranchFilesNextRequest, GitBranchFilesRetryRequest};
 use crate::state::{
@@ -18,7 +19,7 @@ pub(super) struct BranchFilesPlugin;
 
 impl Plugin for BranchFilesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             GitBranchFilesNextRequest,
             GitBranchFilesRetryRequest,
         )>::default())
@@ -160,7 +161,7 @@ fn sync(
 }
 
 fn load_next(
-    trigger: On<UiInput<GitBranchFilesNextRequest>>,
+    trigger: On<UiIpcInput<GitBranchFilesNextRequest>>,
     mut pages: Query<(
         &mut GitState,
         &GitPageControllerState,
@@ -168,7 +169,7 @@ fn load_next(
     )>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((mut state, controller, query)) = pages.get_mut(entity) else {
         return;
     };
@@ -204,11 +205,11 @@ fn load_next(
 }
 
 fn retry(
-    trigger: On<UiInput<GitBranchFilesRetryRequest>>,
+    trigger: On<UiIpcInput<GitBranchFilesRetryRequest>>,
     mut states: Query<&mut GitState>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut state) = states.get_mut(entity) else {
         return;
     };

@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
 
 use crate::event::{GitCatalog, GitCatalogNextRequest};
 use crate::state::{GitCatalogPatch, GitPageControllerState, GitPanel, GitUiState};
@@ -126,7 +127,7 @@ impl CatalogContext {
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(GitCatalogNextRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(GitCatalogNextRequest,)>::default())
             .add_observer(load_next)
             .add_systems(Update, sync_catalogs.in_set(GitUpdateSet::Catalog));
     }
@@ -247,14 +248,14 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
 }
 
 fn load_next(
-    trigger: On<UiInput<GitCatalogNextRequest>>,
+    trigger: On<UiIpcInput<GitCatalogNextRequest>>,
     mut pages: Query<(
         &mut super::state::GitState,
         &mut super::state::GitCatalogRevision,
     )>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let catalog = trigger.event().payload.catalog;
     let Ok((mut state, mut revision)) = pages.get_mut(webview) else {
         return;

@@ -1,15 +1,16 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query};
 use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
-use vmux_api::{BinEvent, PageMetadata, PageReady, UiEventPermissions};
+use vmux_api::{BinEvent, PageMetadata, UiEventPermissions};
+
+use crate::ui::{UiIpcEventPlugin, UiIpcInput, UiPageReady};
 
 pub struct PageLocationPlugin;
 
 impl Plugin for PageLocationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(PageLocationRequest,)>::default(),
+            UiIpcEventPlugin::<(PageLocationRequest,)>::default(),
             crate::UiStatePlugin::<PageLocationUiState>::default(),
         ))
         .add_observer(request)
@@ -18,11 +19,11 @@ impl Plugin for PageLocationPlugin {
     }
 }
 
-fn request(event: On<UiInput<PageLocationRequest>>, mut pages: Query<&mut PageMetadata>) {
+fn request(event: On<UiIpcInput<PageLocationRequest>>, mut pages: Query<&mut PageMetadata>) {
     let Some(location) = event.payload.location() else {
         return;
     };
-    let Ok(mut metadata) = pages.get_mut(event.webview) else {
+    let Ok(mut metadata) = pages.get_mut(event.page) else {
         return;
     };
     let url = location.url(&metadata.url);
@@ -32,12 +33,12 @@ fn request(event: On<UiInput<PageLocationRequest>>, mut pages: Query<&mut PageMe
 }
 
 fn ready(
-    event: On<UiInput<PageReady>>,
+    event: On<UiPageReady>,
     pages: Query<&PageMetadata>,
     permissions: Query<&UiEventPermissions>,
     mut commands: Commands,
 ) {
-    let Ok(metadata) = pages.get(event.webview) else {
+    let Ok(metadata) = pages.get(event.page) else {
         return;
     };
     if !UiEventPermissions::allows_page(
@@ -48,7 +49,7 @@ fn ready(
         return;
     }
     commands.trigger(crate::UiStateWrite::<PageLocationUiState>::from_event(
-        event.webview,
+        event.page,
         &PageLocationUiState::from_url(&metadata.url),
     ));
 }
@@ -105,8 +106,8 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: first,
+        app.world_mut().trigger(UiIpcInput {
+            page: first,
             payload: PageLocationRequest {
                 fragment: "appearance".to_string(),
             },

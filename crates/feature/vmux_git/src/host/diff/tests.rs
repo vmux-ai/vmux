@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use vmux_ecs::UiIpcInput;
 
 use crate::event::{
     DiffKind, DiffLine, GitDiffNextRequest, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
@@ -63,11 +64,7 @@ impl BranchReads {
             "feature".to_string(),
         );
         let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
-            DiffPlugin,
-        ));
+        app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
         let page = app
             .world_mut()
             .spawn((
@@ -142,7 +139,7 @@ impl BranchReads {
     ) -> bool {
         let page = self.page;
         let mut state =
-            bevy::ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
+            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
         let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
         let has_more = diffs.complete(
             page,
@@ -162,7 +159,7 @@ impl BranchReads {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
         let mut state =
-            bevy::ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
+            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
         let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
         let job = diffs.next_job(page, &query, 0, None, &mut commands);
         state.apply(self.app.world_mut());
@@ -173,7 +170,7 @@ impl BranchReads {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
         let mut state =
-            bevy::ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
+            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
         let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
         let job = diffs.seek_job(page, &query, path, 0, &mut commands);
         state.apply(self.app.world_mut());
@@ -188,8 +185,8 @@ impl BranchReads {
     }
 
     fn seek(&mut self, generation: u64, revision: u64, path: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.page,
+        self.app.world_mut().trigger(UiIpcInput {
+            page: self.page,
             payload: GitDiffSeekRequest {
                 generation,
                 revision,
@@ -200,8 +197,8 @@ impl BranchReads {
     }
 
     fn next(&mut self) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.page,
+        self.app.world_mut().trigger(UiIpcInput {
+            page: self.page,
             payload: GitDiffNextRequest {
                 generation: 1,
                 revision: 4,

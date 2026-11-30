@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxy, WinitUserEvent};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_path::PathIdentity;
 
 use crate::event::{
@@ -131,24 +131,18 @@ impl FileGitStates<'_, '_> {
         &mut self,
         entity: Entity,
         delay: Duration,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
         discover_repository: bool,
     ) -> Option<GitStatusRefresh> {
-        let Ok(mut file) = self.files.get_mut(entity) else {
-            return None;
-        };
-        Some(Self::refresh(
-            file.bypass_change_detection(),
-            delay,
-            wake,
-            discover_repository,
-        ))
+        let mut file = self.files.get_mut(entity).ok()?;
+        let raw = file.bypass_change_detection();
+        Some(Self::refresh(raw, delay, wake, discover_repository))
     }
 
     pub(super) fn schedule_changed(
         &mut self,
         entity: Entity,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
     ) -> Option<GitStatusRefresh> {
         self.schedule(entity, Self::STATUS_DEBOUNCE, wake, true)
     }
@@ -199,7 +193,7 @@ impl FileGitStates<'_, '_> {
         &mut self,
         entity: Entity,
         event: GitOperationResult,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
     ) -> Option<GitStatusRefresh> {
         let Ok(mut file) = self.files.get_mut(entity) else {
             return None;
@@ -305,7 +299,7 @@ impl FileGitStates<'_, '_> {
     fn refresh(
         file: &mut FileGit,
         delay: Duration,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
         discover_repository: bool,
     ) -> GitStatusRefresh {
         file.generation = file.generation.wrapping_add(1).max(1);
@@ -384,9 +378,6 @@ mod tests {
     use super::*;
     use crate::host::GitDiffSource;
     use crate::host::repository::test_repo;
-    use bevy_cef::prelude::{
-        BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-    };
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_api::{UiEventPermissions, UiState as _};
     use vmux_ecs::FileUiStateUpdates;
@@ -406,15 +397,15 @@ mod tests {
     }
 
     impl Emitted {
-        fn record(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Self>) {
-            if trigger.event().id() != FileUiState::id() {
+        fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut emitted: ResMut<Self>) {
+            if trigger.event().id != FileUiState::id() {
                 return;
             }
-            trigger.event().mark_delivered();
+            trigger.event().receipt.mark_delivered();
             let frame = rkyv::from_bytes::<
                 UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
                 rkyv::rancor::Error,
-            >(trigger.event().payload())
+            >(&trigger.event().payload)
             .unwrap();
             let previous = emitted.0.pop();
             let state = match frame {
@@ -460,7 +451,7 @@ mod tests {
         test_repo::run(repo.path(), &["add", "a.txt", "b.txt"]);
         test_repo::run(repo.path(), &["commit", "-qm", "init"]);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatusPlugin));
+        app.add_plugins(StatusPlugin);
         let first_webview = app
             .world_mut()
             .spawn((
@@ -476,7 +467,8 @@ mod tests {
             .spawn((FileGit::new(&second, 5), GitDiffSource::default()))
             .id();
 
-        for _ in 0..10_000 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
             app.update();
             let first = app.world().get::<FileGit>(first_webview).unwrap();
             let second = app.world().get::<FileGit>(second_webview).unwrap();
@@ -488,7 +480,7 @@ mod tests {
                 assert!(!second.state.has_diff);
                 return;
             }
-            std::thread::yield_now();
+            std::thread::sleep(Duration::from_millis(2));
         }
         panic!("Git status batch did not complete");
     }
@@ -573,13 +565,12 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
             vmux_ecs::UiStatePlugin::<FileUiState>::default(),
             StatusPlugin,
         ))
         .init_resource::<Emitted>()
         .add_observer(Emitted::record);
-        let entity = app
+        let _entity = app
             .world_mut()
             .spawn((
                 FileUiStateUpdates::default(),
@@ -589,9 +580,10 @@ mod tests {
                     url: format!("file://{}", file.to_string_lossy()),
                     ..Default::default()
                 },
-                BinIpcSurfaceGeneration(1),
-                BinIpcNavigationRevision(1),
-                BinIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
             ))
             .id();
         app.world_mut().spawn(UiEventPermissions {
@@ -599,11 +591,9 @@ mod tests {
             owns_subtree: true,
             permissions: &[FileUiState::PERMISSION],
         });
-        let mut browsers = Browsers::default();
-        browsers.set_externally_hosted(entity);
-        app.world_mut().insert_non_send(browsers);
 
-        for _ in 0..10_000 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
             app.update();
             let published = app.world().resource::<Emitted>().0.iter().any(|state| {
                 state
@@ -615,7 +605,7 @@ mod tests {
             if published {
                 return;
             }
-            std::thread::yield_now();
+            std::thread::sleep(Duration::from_millis(2));
         }
         panic!("file git status did not publish");
     }

@@ -4,8 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_ecs::prelude::*;
 
 use super::info::RepoInfoCache;
 use super::targets::GitWatchTarget;
@@ -24,7 +23,7 @@ pub(super) struct GitWatchDeadline {
 #[derive(Default)]
 struct GitWatchDeadlineState {
     deadlines: HashMap<GitWatchDeadlineOwner, Instant>,
-    proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+    proxy: Option<std::task::Waker>,
     worker_started: bool,
 }
 
@@ -33,16 +32,16 @@ impl GitWatchDeadline {
         &self,
         owner: GitWatchDeadlineOwner,
         deadline: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
+        proxy: Option<&vmux_ecs::JobWake>,
     ) {
-        self.schedule_proxy(owner, deadline, proxy.map(|proxy| &**proxy));
+        self.schedule_proxy(owner, deadline, proxy.map(|proxy| &proxy.0));
     }
 
     pub(super) fn schedule_proxy(
         &self,
         owner: GitWatchDeadlineOwner,
         deadline: Instant,
-        proxy: Option<&bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        proxy: Option<&std::task::Waker>,
     ) {
         let Some(proxy) = proxy else {
             return;
@@ -114,7 +113,7 @@ impl GitWatchDeadline {
             let proxy = current.proxy.clone();
             drop(current);
             if let Some(proxy) = proxy {
-                let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                proxy.wake_by_ref();
             }
             let Ok(next) = lock.lock() else {
                 return;
@@ -182,7 +181,7 @@ pub(super) struct GitWatchEvents {
 }
 
 impl GitWatchEvents {
-    pub(super) fn start(proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> Self {
+    pub(super) fn start(proxy: Option<std::task::Waker>) -> Self {
         let (input_tx, input_rx) =
             mpsc::sync_channel::<Vec<PathBuf>>(RepoInfoCache::WATCH_INPUT_CAPACITY);
         let (output_tx, output_rx) =
@@ -224,7 +223,7 @@ impl GitWatchEvents {
                             break;
                         }
                         if let Some(proxy) = proxy.as_ref() {
-                            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                            proxy.wake_by_ref();
                         }
                     }
                     if disconnected {
@@ -233,7 +232,7 @@ impl GitWatchEvents {
                 }
             });
         if let Err(error) = worker {
-            bevy::log::warn!("git watch debounce init failed: {error}");
+            tracing::warn!("git watch debounce init failed: {error}");
         }
         Self {
             sender: GitWatchSender {

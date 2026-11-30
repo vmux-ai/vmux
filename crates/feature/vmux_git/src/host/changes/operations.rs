@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
 
 use crate::event::{
     GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
@@ -22,7 +23,7 @@ pub(super) struct OperationChangesPlugin;
 
 impl Plugin for OperationChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<GitOperationRequests>::default())
+        app.add_plugins(UiIpcEventPlugin::<GitOperationRequests>::default())
             .add_observer(amend_request)
             .add_observer(checkout_commit_request)
             .add_observer(cherry_pick_request)
@@ -39,11 +40,11 @@ impl Plugin for OperationChangesPlugin {
 }
 
 fn amend_request(
-    trigger: On<UiInput<GitAmendRequest>>,
+    trigger: On<UiIpcInput<GitAmendRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -58,12 +59,12 @@ fn amend_request(
 }
 
 fn checkout_commit_request(
-    trigger: On<UiInput<GitCheckoutCommitRequest>>,
+    trigger: On<UiIpcInput<GitCheckoutCommitRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -83,12 +84,12 @@ fn checkout_commit_request(
 }
 
 fn cherry_pick_request(
-    trigger: On<UiInput<GitCherryPickRequest>>,
+    trigger: On<UiIpcInput<GitCherryPickRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -108,13 +109,13 @@ fn cherry_pick_request(
 }
 
 fn create_branch_request(
-    trigger: On<UiInput<GitCreateBranchRequest>>,
+    trigger: On<UiIpcInput<GitCreateBranchRequest>>,
     authority: MutationAuthority,
     mut pending: Query<&mut PendingBranchCheckout>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -142,12 +143,12 @@ fn create_branch_request(
 }
 
 fn delete_branch_request(
-    trigger: On<UiInput<GitDeleteBranchRequest>>,
+    trigger: On<UiIpcInput<GitDeleteBranchRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -167,12 +168,12 @@ fn delete_branch_request(
 }
 
 fn fast_forward_request(
-    trigger: On<UiInput<GitFastForwardRequest>>,
+    trigger: On<UiIpcInput<GitFastForwardRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -192,12 +193,12 @@ fn fast_forward_request(
 }
 
 fn merge_request(
-    trigger: On<UiInput<GitMergeRequest>>,
+    trigger: On<UiIpcInput<GitMergeRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -217,12 +218,12 @@ fn merge_request(
 }
 
 fn rebase_request(
-    trigger: On<UiInput<GitRebaseRequest>>,
+    trigger: On<UiIpcInput<GitRebaseRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -242,12 +243,12 @@ fn rebase_request(
 }
 
 fn revert_request(
-    trigger: On<UiInput<GitRevertRequest>>,
+    trigger: On<UiIpcInput<GitRevertRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -267,12 +268,12 @@ fn revert_request(
 }
 
 fn stash_drop_request(
-    trigger: On<UiInput<GitStashDropRequest>>,
+    trigger: On<UiIpcInput<GitStashDropRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -292,12 +293,12 @@ fn stash_drop_request(
 }
 
 fn stash_pop_request(
-    trigger: On<UiInput<GitStashPopRequest>>,
+    trigger: On<UiIpcInput<GitStashPopRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
@@ -317,11 +318,11 @@ fn stash_pop_request(
 }
 
 fn stash_push_request(
-    trigger: On<UiInput<GitStashPushRequest>>,
+    trigger: On<UiIpcInput<GitStashPushRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };

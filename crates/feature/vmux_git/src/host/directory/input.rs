@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
 
 use crate::event::{
     GitDirectoryActivateRequest, GitDirectoryAscendRequest, GitDirectoryDescendRequest,
@@ -14,7 +15,7 @@ pub(super) struct DirectoryInputPlugin;
 
 impl Plugin for DirectoryInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             GitDirectoryOpenRequest,
             GitDirectorySelectRequest,
             GitDirectoryNextRequest,
@@ -37,27 +38,27 @@ impl Plugin for DirectoryInputPlugin {
     }
 }
 
-fn open_request(trigger: On<UiInput<GitDirectoryOpenRequest>>, mut commands: Commands) {
+fn open_request(trigger: On<UiIpcInput<GitDirectoryOpenRequest>>, mut commands: Commands) {
     commands.trigger(DirectoryLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         path: trigger.event().payload.path.clone(),
         came_from: String::new(),
     });
 }
 
 fn select_request(
-    trigger: On<UiInput<GitDirectorySelectRequest>>,
+    trigger: On<UiIpcInput<GitDirectorySelectRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(mut navigation) = navigation.get_mut(trigger.event().webview) else {
+    let Ok(mut navigation) = navigation.get_mut(trigger.event().page) else {
         return;
     };
     let Ok(index) = usize::try_from(trigger.event().payload.index) else {
         return;
     };
     let preview = navigation.select(index);
-    let mut entity = commands.entity(trigger.event().webview);
+    let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
         entity.insert(preview);
@@ -65,16 +66,16 @@ fn select_request(
 }
 
 fn next_request(
-    trigger: On<UiInput<GitDirectoryNextRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryNextRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(mut navigation) = navigation.get_mut(trigger.event().webview) else {
+    let Ok(mut navigation) = navigation.get_mut(trigger.event().page) else {
         return;
     };
     let next = navigation.selected.saturating_add(1);
     let preview = navigation.select(next);
-    let mut entity = commands.entity(trigger.event().webview);
+    let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
         entity.insert(preview);
@@ -82,16 +83,16 @@ fn next_request(
 }
 
 fn previous_request(
-    trigger: On<UiInput<GitDirectoryPreviousRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryPreviousRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(mut navigation) = navigation.get_mut(trigger.event().webview) else {
+    let Ok(mut navigation) = navigation.get_mut(trigger.event().page) else {
         return;
     };
     let previous = navigation.selected.saturating_sub(1);
     let preview = navigation.select(previous);
-    let mut entity = commands.entity(trigger.event().webview);
+    let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
         entity.insert(preview);
@@ -99,11 +100,11 @@ fn previous_request(
 }
 
 fn ascend_request(
-    trigger: On<UiInput<GitDirectoryAscendRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryAscendRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(navigation) = navigation.get(trigger.event().webview) else {
+    let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
     let Some(path) = navigation
@@ -114,54 +115,54 @@ fn ascend_request(
         return;
     };
     commands.trigger(DirectoryLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         path: path.to_string_lossy().into_owned(),
         came_from: trigger.event().payload.target.clone(),
     });
 }
 
 fn descend_request(
-    trigger: On<UiInput<GitDirectoryDescendRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryDescendRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(navigation) = navigation.get(trigger.event().webview) else {
+    let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
     let Some(entry) = navigation.selected_entry().filter(|entry| entry.is_dir) else {
         return;
     };
     commands.trigger(DirectoryLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         path: entry.path.clone(),
         came_from: trigger.event().payload.target.clone(),
     });
 }
 
 fn activate_request(
-    trigger: On<UiInput<GitDirectoryActivateRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryActivateRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(navigation) = navigation.get(trigger.event().webview) else {
+    let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
     let Some(entry) = navigation.selected_entry().filter(|entry| entry.is_dir) else {
         return;
     };
     commands.trigger(DirectoryLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         path: entry.path.clone(),
         came_from: String::new(),
     });
 }
 
 fn parent_request(
-    trigger: On<UiInput<GitDirectoryParentRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryParentRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(navigation) = navigation.get(trigger.event().webview) else {
+    let Ok(navigation) = navigation.get(trigger.event().page) else {
         return;
     };
     let Some(current) = navigation.current.as_ref() else {
@@ -171,24 +172,24 @@ fn parent_request(
         return;
     };
     commands.trigger(DirectoryLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         path: parent.to_string_lossy().into_owned(),
         came_from: current.path.to_string_lossy().into_owned(),
     });
 }
 
 fn toggle_hidden(
-    trigger: On<UiInput<GitDirectoryToggleHiddenRequest>>,
+    trigger: On<UiIpcInput<GitDirectoryToggleHiddenRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let Ok(mut navigation) = navigation.get_mut(trigger.event().webview) else {
+    let Ok(mut navigation) = navigation.get_mut(trigger.event().page) else {
         return;
     };
     navigation.show_hidden = !navigation.show_hidden;
     let selected = navigation.selected;
     let preview = navigation.select(selected);
-    let mut entity = commands.entity(trigger.event().webview);
+    let mut entity = commands.entity(trigger.event().page);
     entity.remove::<(PendingDirectoryPreview, DirectoryPreviewTask)>();
     if let Some(preview) = preview {
         entity.insert(preview);

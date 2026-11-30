@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_path::{PathIdentity, ScopedPath};
 
 use crate::state::GitPageControllerState;
@@ -112,7 +113,7 @@ mod tests {
     use crate::host::job::StageJob;
     use crate::host::job_runner::GitJob;
     use crate::host::repository::{GitRepository, test_repo};
-    use bevy_cef::prelude::UiInput;
+    use vmux_ecs::UiIpcInput;
 
     fn page(app: &mut App, root: &std::path::Path, file: &std::path::Path) -> Entity {
         let request = GitRepositoryRequest::at(root.to_string_lossy().into_owned());
@@ -157,11 +158,11 @@ mod tests {
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let root = repository.path().to_path_buf();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ChangesPlugin));
+        app.add_plugins(ChangesPlugin);
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(UiIpcInput {
+            page: webview,
             payload: GitStageRequest {
                 repo_root: "/tmp/untrusted".to_string(),
                 path: file.to_string_lossy().into_owned(),
@@ -190,11 +191,11 @@ mod tests {
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let outside = tempfile::NamedTempFile::new().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ChangesPlugin));
+        app.add_plugins(ChangesPlugin);
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(UiIpcInput {
+            page: webview,
             payload: GitStageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 path: outside.path().to_string_lossy().into_owned(),
@@ -212,7 +213,7 @@ mod tests {
         let repository = test_repo::init();
         let file = test_repo::write(repository.path(), "a.txt", "one\n");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ChangesPlugin));
+        app.add_plugins(ChangesPlugin);
         let webview = page(&mut app, repository.path(), &file);
         app.world_mut()
             .get_mut::<super::super::state::GitState>(webview)
@@ -220,8 +221,8 @@ mod tests {
             .snapshot
             .loading = true;
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(UiIpcInput {
+            page: webview,
             payload: GitStageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 path: file.to_string_lossy().into_owned(),

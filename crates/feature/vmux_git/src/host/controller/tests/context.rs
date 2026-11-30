@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use vmux_ecs::UiIpcInput;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{GitDirectoryOpenRequest, GitRepositoryRequest, GitRepositorySnapshot};
@@ -39,11 +40,11 @@ impl InitialRequests {
         }
     }
 
-    fn repository(trigger: On<UiInput<GitRepositoryRequest>>, mut requests: ResMut<Self>) {
+    fn repository(trigger: On<UiIpcInput<GitRepositoryRequest>>, mut requests: ResMut<Self>) {
         requests.repositories.push(trigger.event().payload.clone());
     }
 
-    fn directory(trigger: On<UiInput<GitDirectoryOpenRequest>>, mut requests: ResMut<Self>) {
+    fn directory(trigger: On<UiIpcInput<GitDirectoryOpenRequest>>, mut requests: ResMut<Self>) {
         requests
             .directories
             .push(trigger.event().payload.path.clone());
@@ -54,7 +55,7 @@ impl InitialRequests {
 fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     let repo = test_repo::init();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin, ControllerPlugin))
+    app.add_plugins((StatePlugin, ControllerPlugin))
         .init_resource::<InitialRequests>()
         .add_observer(InitialRequests::repository)
         .add_observer(InitialRequests::directory);
@@ -114,7 +115,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
 #[test]
 fn context_received_before_page_state_is_replayed_after_initialization() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin));
+    app.add_plugins(ControllerPlugin);
     let webview = app.world_mut().spawn_empty().id();
 
     app.world_mut()
@@ -138,7 +139,7 @@ fn bare_git_page_opens_repository_from_working_directory() {
     let path = repository.path().to_string_lossy().into_owned();
     let commit = "a".repeat(40);
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin))
+    app.add_plugins(ControllerPlugin)
         .init_resource::<InitialRequests>()
         .add_observer(InitialRequests::repository)
         .add_observer(InitialRequests::directory);
@@ -166,7 +167,7 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin))
+    app.add_plugins(ControllerPlugin)
         .init_resource::<InitialRequests>()
         .add_observer(InitialRequests::repository)
         .add_observer(InitialRequests::directory);
@@ -190,7 +191,7 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
 #[test]
 fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin));
+    app.add_plugins(ControllerPlugin);
     let mut request = GitRepositoryRequest::project(
         "/tmp/repository/project".into(),
         "project".into(),
@@ -224,7 +225,7 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
 #[test]
 fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin));
+    app.add_plugins(ControllerPlugin);
     let mut request = GitRepositoryRequest::project(
         "/tmp/repository/project".into(),
         "project".into(),
@@ -258,7 +259,7 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
 #[test]
 fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin, ControllerPlugin));
+    app.add_plugins((StatePlugin, ControllerPlugin));
     let request = GitRepositoryRequest::at("/tmp/cached");
     let source = app
         .world_mut()
@@ -317,7 +318,7 @@ fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
 fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch() {
     for branch in ["main", "feature/ui"] {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatePlugin, ControllerPlugin));
+        app.add_plugins((StatePlugin, ControllerPlugin));
         let path = "/tmp/cached";
         let request = GitRepositoryRequest::at(path);
         let mut controller = GitPageControllerState::for_repository("main".into());
@@ -373,7 +374,7 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
 #[test]
 fn navigation_context_restores_each_git_view_including_back_to_changes() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin));
+    app.add_plugins(ControllerPlugin);
     let path = "/tmp/repository";
     let request = GitRepositoryRequest::at(path);
     let webview = app
@@ -443,7 +444,7 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
     let repo = test_repo::init();
     let path = repo.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatePlugin, ControllerPlugin))
+    app.add_plugins((StatePlugin, ControllerPlugin))
         .insert_non_send(GitWatch::test());
     let request = GitRepositoryRequest::at(path.clone());
     let source = app

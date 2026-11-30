@@ -41,7 +41,7 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     let added = tempfile::tempdir().unwrap();
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WatchPlugin))
+    app.add_plugins(WatchPlugin)
         .insert_resource(ChannelWake(Waker::from(Arc::new(TestWake(wake_tx)))))
         .init_resource::<RecordedWatchPaths>()
         .add_systems(Update, record_paths.after(FileWatchSet::Reconcile));

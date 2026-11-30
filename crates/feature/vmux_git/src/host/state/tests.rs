@@ -55,7 +55,7 @@ impl CachedPages {
         Option<super::super::diff::GitBranchFilesQuery>,
     )> {
         self.0.world_mut().flush();
-        let mut context = bevy::ecs::system::SystemState::<RetainedPages>::new(self.0.world_mut());
+        let mut context = bevy_ecs::system::SystemState::<RetainedPages>::new(self.0.world_mut());
         context
             .get_mut(self.0.world_mut())
             .unwrap()

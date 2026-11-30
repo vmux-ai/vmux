@@ -2,8 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::winit::WinitUserEvent;
+use bevy_ecs::prelude::*;
 
 use super::super::runtime::GitTask;
 use super::super::worktree::RepoInfo;
@@ -37,7 +36,7 @@ pub struct RepoInfoCache {
     pub(super) maintenance_dirty: bool,
     pub(super) next_gc: Instant,
     pub(super) watch_cursor: usize,
-    pub(super) wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+    pub(super) wake: Option<std::task::Waker>,
 }
 
 impl RepoInfoCache {
@@ -54,7 +53,7 @@ impl RepoInfoCache {
     pub(super) const WATCH_TARGET_LIMIT: usize = 128;
     pub(super) const CANONICAL_CAP: usize = 4096;
 
-    pub(super) fn new(wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> Self {
+    pub(super) fn new(wake: Option<std::task::Waker>) -> Self {
         Self {
             entries: HashMap::new(),
             dirty: HashSet::new(),

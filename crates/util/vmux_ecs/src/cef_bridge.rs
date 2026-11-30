@@ -1,19 +1,19 @@
-use bevy_app::{App, Last, Plugin, PostUpdate};
+use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiInput,
+    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
+    BinIpcSurfaceGeneration, Browsers, UiEventSystems, UiInput,
 };
 use bevy_ecs::prelude::{
-    Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, NonSend, On, Query, Remove,
-    SystemSet, With, World,
+    Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, NonSend, On,
+    Query, Remove, Res, SystemSet, With, World,
 };
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_api::PageReady;
+use vmux_api::{BinEvent, PageReady};
 
 use crate::page::PageActivated;
 use crate::ui::{
     UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
-    UiIpcReady, UiPageActivated, UiPageReady,
+    UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw,
 };
 use crate::ui_state::{UiStateEmitSet, UiStateFlushSet};
 
@@ -33,6 +33,13 @@ impl Plugin for CefUiBridgePlugin {
             .add_observer(forward_page_activated)
             .add_observer(forward_emit)
             .add_systems(
+                Update,
+                (sync_authority, ApplyDeferred, forward_inbound)
+                    .chain()
+                    .after(UiEventSystems::Drain)
+                    .in_set(UiIpcSet::Sync),
+            )
+            .add_systems(
                 Last,
                 (sync_authority, ApplyDeferred)
                     .chain()
@@ -46,6 +53,36 @@ impl Plugin for CefUiBridgePlugin {
                     .in_set(CefUiSyncSet)
                     .before(UiStateFlushSet),
             );
+    }
+}
+
+fn forward_inbound(
+    buffer: Option<Res<BinIpcEventRawBuffer>>,
+    mut raw_events: MessageWriter<UiReceiveRaw>,
+) {
+    let Some(buffer) = buffer else {
+        return;
+    };
+    for event in &buffer.0 {
+        if event.id == PageReady::id() {
+            continue;
+        }
+        let (Some(generation), Some(navigation_revision), Some(ipc_epoch)) = (
+            event.surface_generation,
+            event.navigation_revision,
+            event.ipc_epoch,
+        ) else {
+            continue;
+        };
+        raw_events.write(UiReceiveRaw {
+            page: event.webview,
+            id: event.id.clone(),
+            payload: event.payload.clone(),
+            page_url: event.page_url.clone(),
+            generation,
+            navigation_revision,
+            ipc_epoch,
+        });
     }
 }
 
@@ -142,14 +179,18 @@ fn sync_authority(
         ipc_ready,
     ) in &targets
     {
-        if cur_gen.is_none_or(|value| value.0 != bin_gen.0)
-            || cur_rev.is_none_or(|value| value.0 != bin_rev.0)
-            || cur_epoch.is_none_or(|value| value.0 != bin_epoch.0)
+        let (live_gen, live_rev, live_epoch) = browsers
+            .as_ref()
+            .and_then(|browsers| browsers.bin_ipc_context(&entity))
+            .unwrap_or((bin_gen.0, bin_rev.0, bin_epoch.0));
+        if cur_gen.is_none_or(|value| value.0 != live_gen)
+            || cur_rev.is_none_or(|value| value.0 != live_rev)
+            || cur_epoch.is_none_or(|value| value.0 != live_epoch)
         {
             commands.entity(entity).try_insert((
-                UiIpcGeneration(bin_gen.0),
-                UiIpcNavigationRevision(bin_rev.0),
-                UiIpcEpoch(bin_epoch.0),
+                UiIpcGeneration(live_gen),
+                UiIpcNavigationRevision(live_rev),
+                UiIpcEpoch(live_epoch),
             ));
         }
         if bin_blocked && !ipc_blocked {
@@ -165,5 +206,97 @@ fn sync_authority(
         } else if !can_emit && ipc_ready {
             commands.entity(entity).try_remove::<UiIpcReady>();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_cef_core::prelude::BinIpcEventRaw;
+    use bevy_ecs::prelude::{ResMut, Resource};
+    use vmux_api::UiEventPermissions;
+
+    use super::*;
+    use crate::ui::{UiIpcEventPlugin, UiIpcInput};
+
+    #[vmux_api::ui_event(Eq)]
+    struct SampleRequest {
+        value: u32,
+    }
+
+    #[derive(Resource, Default)]
+    struct Received(Vec<u32>);
+
+    fn capture(trigger: On<UiIpcInput<SampleRequest>>, mut received: ResMut<Received>) {
+        received.0.push(trigger.event().value);
+    }
+
+    #[test]
+    fn cef_inbound_events_bridge_to_ui_ipc_input_with_authority_and_permissions() {
+        let mut app = App::new();
+        app.add_plugins(UiIpcEventPlugin::<(SampleRequest,)>::default())
+            .init_resource::<Received>()
+            .add_observer(capture);
+        let page = app
+            .world_mut()
+            .spawn((
+                BinIpcSurfaceGeneration(2),
+                BinIpcNavigationRevision(5),
+                BinIpcEpoch(3),
+            ))
+            .id();
+        app.world_mut().spawn(UiEventPermissions {
+            url: "git://",
+            owns_subtree: true,
+            permissions: &[SampleRequest::PERMISSION],
+        });
+        let encode = |value: u32| {
+            rkyv::to_bytes::<rkyv::rancor::Error>(&SampleRequest { value })
+                .unwrap()
+                .into_vec()
+        };
+        app.insert_resource(BinIpcEventRawBuffer(vec![
+            BinIpcEventRaw {
+                webview: page,
+                page_url: "git:///repo".into(),
+                surface_generation: Some(2),
+                navigation_revision: Some(5),
+                ipc_epoch: Some(3),
+                id: SampleRequest::id().into(),
+                payload: encode(11),
+            },
+            BinIpcEventRaw {
+                webview: page,
+                page_url: "git:///repo".into(),
+                surface_generation: Some(2),
+                navigation_revision: Some(4),
+                ipc_epoch: Some(3),
+                id: SampleRequest::id().into(),
+                payload: encode(99),
+            },
+            BinIpcEventRaw {
+                webview: page,
+                page_url: "vmux://denied/".into(),
+                surface_generation: Some(2),
+                navigation_revision: Some(5),
+                ipc_epoch: Some(3),
+                id: SampleRequest::id().into(),
+                payload: encode(77),
+            },
+        ]));
+        app.update();
+        assert_eq!(app.world().resource::<Received>().0, vec![11]);
+
+        app.world_mut().entity_mut(page).insert(BinIpcBlocked);
+        app.world_mut().resource_mut::<BinIpcEventRawBuffer>().0 = vec![BinIpcEventRaw {
+            webview: page,
+            page_url: "git:///repo".into(),
+            surface_generation: Some(2),
+            navigation_revision: Some(5),
+            ipc_epoch: Some(3),
+            id: SampleRequest::id().into(),
+            payload: encode(22),
+        }];
+        app.update();
+        assert_eq!(app.world().resource::<Received>().0, vec![11]);
     }
 }

@@ -1,20 +1,22 @@
-#![cfg_attr(not(feature = "host"), allow(dead_code))]
+#![cfg_attr(not(feature = "headless-host"), allow(dead_code))]
 
 use sha2::Digest;
 
 #[cfg(host)]
 pub use core::{GitError, GitRepository, worktree};
 #[cfg(all(host, feature = "host"))]
+pub use host::GitPlugin;
+#[cfg(all(host, feature = "headless-host"))]
 pub use host::{
-    FileGit, GitCheckForUpdatesRequest, GitDiffSource, GitPlugin, GitRuntime, GitTask,
+    FileGit, GitCheckForUpdatesRequest, GitDiffSource, GitHostPlugin, GitRuntime, GitTask,
     RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
     RepositoryProvisionRequest, RepositorySource,
 };
 
-#[cfg(feature = "host")]
+#[cfg(feature = "headless-host")]
 pub(crate) struct Feature;
 
-#[cfg(feature = "host")]
+#[cfg(feature = "headless-host")]
 impl vmux_feature::manifest::FeatureManifestSource for Feature {
     const SOURCE: &'static str = include_str!("feature.ron");
 }
@@ -223,7 +225,7 @@ pub mod ui;
 mod core;
 #[cfg(host)]
 mod driver;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, feature = "headless-host"))]
 mod host;
 
 #[cfg(test)]

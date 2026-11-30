@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::UiInput;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::UiIpcInput;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{GitDirectoryOpenRequest, GitOperationError, GitRepositoryRequest};
@@ -39,7 +39,7 @@ impl Plugin for ContextPlugin {
                 Update,
                 (
                     start_repository_probes,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                     poll_repository_probes,
                     deliver_repository_probes,
                 )
@@ -168,8 +168,8 @@ fn workspace_changed(
     commit_result.0 = 0;
     revealed.0.clear();
     *directory = GitDirectoryNavigation::default();
-    commands.trigger(UiInput {
-        webview,
+    commands.trigger(UiIpcInput {
+        page: webview,
         payload: GitRepositoryRequest::project(path.clone(), String::new(), branch.clone()),
     });
 }
@@ -325,8 +325,8 @@ fn directory_received(
         return;
     };
     *directory = GitDirectoryNavigation::default();
-    commands.trigger(UiInput {
-        webview: event.webview,
+    commands.trigger(UiIpcInput {
+        page: event.webview,
         payload: GitDirectoryOpenRequest {
             path: event.path.clone(),
         },
@@ -337,10 +337,10 @@ fn start_repository_probes(
     pending: Query<(Entity, &PendingRepositoryProbe)>,
     mut states: GitStates,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (owner, pending) in &pending {
         if !states.repository_requested_at(owner, Path::new(&pending.path), pending.revision) {
             commands.entity(owner).remove::<PendingRepositoryProbe>();
@@ -446,13 +446,13 @@ fn deliver_repository_probes(
             let selected_commit = controller
                 .selected_commit_is_object_id()
                 .then(|| controller.selected_commit.clone());
-            commands.trigger(UiInput {
-                webview: probe.owner,
+            commands.trigger(UiIpcInput {
+                page: probe.owner,
                 payload: GitRepositoryRequest::at(probe.path.clone()).with_commit(selected_commit),
             });
         } else {
-            commands.trigger(UiInput {
-                webview: probe.owner,
+            commands.trigger(UiIpcInput {
+                page: probe.owner,
                 payload: GitDirectoryOpenRequest {
                     path: probe.path.clone(),
                 },

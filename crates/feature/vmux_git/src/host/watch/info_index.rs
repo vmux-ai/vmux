@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
 use super::super::worktree::RepoInfo;

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::{App, Plugin, Startup, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::watch::FileWatchPlugin;
 use vmux_path::PathIdentity;
 
@@ -52,12 +52,12 @@ impl Plugin for WatchPlugin {
 
 fn initialize(world: &mut World) {
     let proxy = world
-        .get_resource::<EventLoopProxyWrapper>()
-        .map(|wrapper| (**wrapper).clone());
+        .get_resource::<vmux_ecs::JobWake>()
+        .map(|wrapper| wrapper.0.clone());
     let retry_wake = proxy
         .clone()
         .map(|proxy| (world.resource::<GitWatchDeadline>().clone(), proxy));
-    let events = GitWatch::start_events(proxy);
+    let events = GitWatchEvents::start(proxy);
     world.insert_non_send(GitWatch {
         tx: Some(events.sender),
         rx: events.receiver,
@@ -71,8 +71,8 @@ fn initialize(world: &mut World) {
     });
 }
 
-fn spawn_repo_info_cache(proxy: Option<Res<EventLoopProxyWrapper>>, mut commands: Commands) {
-    let wake = proxy.map(|wrapper| (**wrapper).clone());
+fn spawn_repo_info_cache(proxy: Option<Res<vmux_ecs::JobWake>>, mut commands: Commands) {
+    let wake = proxy.map(|wrapper| wrapper.0.clone());
     commands.spawn((Name::new("Repository info cache"), RepoInfoCache::new(wake)));
 }
 
@@ -100,10 +100,7 @@ pub(super) struct GitWatch {
     subscription_owners: HashMap<GitWatchTarget, HashSet<Entity>>,
     repo_info_subscriptions: HashMap<PathBuf, Vec<GitWatchTarget>>,
     repo_info_owners: HashMap<GitWatchTarget, HashSet<PathBuf>>,
-    retry_wake: Option<(
-        GitWatchDeadline,
-        bevy::winit::EventLoopProxy<WinitUserEvent>,
-    )>,
+    retry_wake: Option<(GitWatchDeadline, std::task::Waker)>,
 }
 
 #[derive(Default)]
@@ -113,10 +110,6 @@ struct GitWatchOwners {
 }
 
 impl GitWatch {
-    fn start_events(proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> GitWatchEvents {
-        GitWatchEvents::start(proxy)
-    }
-
     fn has_page_subscription(&self, entity: Entity, path: &Path) -> bool {
         let path = PathIdentity::lexical(path);
         self.subscriptions.get(&entity).is_some_and(|subscription| {
@@ -291,7 +284,7 @@ impl GitWatch {
             .filter(|target| !self.watch_references.contains_key(*target))
             .count();
         if self.watch_references.len().saturating_add(missing) > RepoInfoCache::WATCH_TARGET_LIMIT {
-            bevy::log::warn!(
+            tracing::warn!(
                 current = self.watch_references.len(),
                 requested = missing,
                 limit = RepoInfoCache::WATCH_TARGET_LIMIT,

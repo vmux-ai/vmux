@@ -144,7 +144,7 @@ mod order;
 pub mod overlay;
 #[cfg(all(host, feature = "cef"))]
 pub mod page;
-#[cfg(all(host, feature = "cef"))]
+#[cfg(feature = "ui")]
 pub mod page_location;
 #[cfg(feature = "contracts")]
 pub mod page_metadata;

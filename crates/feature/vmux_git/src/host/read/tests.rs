@@ -10,14 +10,14 @@ use crate::host::job_runner::JobPlugin;
 use crate::host::repository::test_repo;
 use crate::host::state::{GitState, StatePlugin};
 use crate::state::GitUiState;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiIpcInput;
 
 struct ReadPages(App);
 
 impl ReadPages {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatePlugin, JobPlugin, ControllerPlugin));
+        app.add_plugins((StatePlugin, JobPlugin, ControllerPlugin));
         Self(app)
     }
 
@@ -40,8 +40,8 @@ impl ReadPages {
             .snapshot
             .repository_request_id
             + 1;
-        self.0.world_mut().trigger(UiInput {
-            webview: page,
+        self.0.world_mut().trigger(UiIpcInput {
+            page,
             payload: GitRepositoryRequest {
                 request_id,
                 ..GitRepositoryRequest::at(path.to_string_lossy().into_owned())
@@ -285,7 +285,7 @@ fn retention_uses_the_accepted_alias_identity_before_page_removal() {
     std::fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink(second.path(), &alias).unwrap();
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
-    let mut context = bevy::ecs::system::SystemState::<super::super::state::RetainedPages>::new(
+    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPages>::new(
         pages.0.world_mut(),
     );
     assert!(
@@ -441,7 +441,7 @@ fn rewriting_a_worktree_git_file_refuses_its_retained_page() {
     assert_eq!(std::fs::metadata(&marker).unwrap().ino(), previous_inode);
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
     pages.0.world_mut().flush();
-    let mut context = bevy::ecs::system::SystemState::<super::super::state::RetainedPages>::new(
+    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPages>::new(
         pages.0.world_mut(),
     );
     assert!(

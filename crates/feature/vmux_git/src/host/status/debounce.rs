@@ -3,8 +3,7 @@ use std::collections::{BinaryHeap, HashMap};
 use std::sync::mpsc;
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxy, WinitUserEvent};
+use bevy_ecs::prelude::*;
 
 use super::scheduler::GitStatusRefresh;
 
@@ -17,7 +16,7 @@ struct ScheduledGitStatusWake {
     target: Entity,
     revision: u64,
     due: Instant,
-    wake: Option<EventLoopProxy<WinitUserEvent>>,
+    wake: Option<std::task::Waker>,
 }
 
 impl PartialEq for ScheduledGitStatusWake {
@@ -101,7 +100,7 @@ impl GitStatusScheduler {
                         wake = wake.or(next.wake);
                     }
                     if let Some(wake) = wake {
-                        let _ = wake.send_event(WinitUserEvent::WakeUp);
+                        wake.wake_by_ref();
                     }
                 }
             }

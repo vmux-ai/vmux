@@ -2,9 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use vmux_ecs::{JobWake, UiIpcEventPlugin, UiIpcInput};
 
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{
@@ -18,12 +19,9 @@ impl Plugin for SummaryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GitRuntime>()
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
-            .add_plugins(UiEventPlugin::<(RepositorySummaryRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(RepositorySummaryRequest,)>::default())
             .add_observer(subscribe)
-            .add_systems(
-                Update,
-                (start, bevy::ecs::schedule::ApplyDeferred, finish, publish).chain(),
-            );
+            .add_systems(Update, (start, ApplyDeferred, finish, publish).chain());
     }
 }
 
@@ -72,7 +70,7 @@ impl RepositorySummary {
     }
 }
 
-fn subscribe(event: On<UiInput<RepositorySummaryRequest>>, mut commands: Commands) {
+fn subscribe(event: On<UiIpcInput<RepositorySummaryRequest>>, mut commands: Commands) {
     let mut roots = Vec::new();
     for root in &event.payload.roots {
         if root.is_empty() || roots.contains(root) {
@@ -80,7 +78,7 @@ fn subscribe(event: On<UiInput<RepositorySummaryRequest>>, mut commands: Command
         }
         roots.push(root.clone());
     }
-    commands.entity(event.webview).insert(Subscription(roots));
+    commands.entity(event.page).insert(Subscription(roots));
 }
 
 #[allow(clippy::type_complexity)]
@@ -94,9 +92,10 @@ fn start(
     >,
     entries: Query<(Entity, &SummaryRoot, &SummaryState, Has<SummaryTask>)>,
     runtime: Res<GitRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let now = Instant::now();
     let mut roots = HashSet::new();
     let mut retained = HashMap::new();
@@ -127,10 +126,8 @@ fn start(
             continue;
         }
         let path = root.0.clone();
-        if let Some(task) = runtime
-            .spawn_background(proxy.as_deref().map(|proxy| (**proxy).clone()), move || {
-                RepositorySummary::read(path)
-            })
+        if let Some(task) =
+            runtime.spawn_background(wake.clone(), move || RepositorySummary::read(path))
         {
             commands.entity(entity).insert(SummaryTask(task));
         }
@@ -146,10 +143,8 @@ fn start(
             SummaryRoot(root),
             state,
         ));
-        if let Some(task) = runtime
-            .spawn_background(proxy.as_deref().map(|proxy| (**proxy).clone()), move || {
-                RepositorySummary::read(path)
-            })
+        if let Some(task) =
+            runtime.spawn_background(wake.clone(), move || RepositorySummary::read(path))
         {
             entity.insert(SummaryTask(task));
         }
@@ -229,9 +224,7 @@ mod tests {
     impl SummaryPages {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, SummaryPlugin))
-                .insert_non_send(bevy_cef::prelude::Browsers::default())
-                .add_observer(Self::deliver);
+            app.add_plugins(SummaryPlugin).add_observer(Self::deliver);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: "vmux://projects/",
                 owns_subtree: true,
@@ -240,8 +233,8 @@ mod tests {
             Self(app)
         }
 
-        fn deliver(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-            event.mark_delivered();
+        fn deliver(event: On<vmux_ecs::UiEmitEvent>) {
+            event.receipt.mark_delivered();
         }
 
         fn request(&mut self, root: &Path) -> Entity {
@@ -249,22 +242,16 @@ mod tests {
                 .0
                 .world_mut()
                 .spawn((
-                    vmux_ecs::PageMetadata {
-                        url: "vmux://projects/example".into(),
-                        ..Default::default()
-                    },
+                    vmux_ecs::UiSurface::new(
+                        "vmux://projects/example",
+                        "Projects",
+                        &["RepositorySummaryUiState"],
+                    ),
                     vmux_ecs::PagePresented,
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                    bevy_cef::prelude::BinIpcNavigationRevision(1),
-                    bevy_cef::prelude::BinIpcEpoch(1),
                 ))
                 .id();
-            self.0
-                .world_mut()
-                .non_send_mut::<bevy_cef::prelude::Browsers>()
-                .set_externally_hosted(owner);
-            self.0.world_mut().trigger(UiInput {
-                webview: owner,
+            self.0.world_mut().trigger(UiIpcInput {
+                page: owner,
                 payload: RepositorySummaryRequest {
                     roots: vec![root.to_string_lossy().into_owned()],
                 },

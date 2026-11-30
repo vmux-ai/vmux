@@ -23,6 +23,10 @@ impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
+        #[cfg(all(host, feature = "cef"))]
+        if !app.is_plugin_added::<crate::cef_bridge::CefUiBridgePlugin>() {
+            app.add_plugins(crate::cef_bridge::CefUiBridgePlugin);
+        }
         let mut registrar = EventAppRegistrar(app);
         E::register_all(&mut registrar);
     }

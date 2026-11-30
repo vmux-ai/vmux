@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::PagePresented;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchMode};
 
@@ -62,7 +62,7 @@ struct GitWatchRefreshes<'w, 's> {
     files: FileGitStates<'w, 's>,
     presented: Query<'w, 's, (), With<PagePresented>>,
     transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
-    wake: Option<Res<'w, EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
     commands: Commands<'w, 's>,
 }
 
@@ -86,7 +86,7 @@ impl GitWatchRefreshes<'_, '_> {
             }
         } else if let Some(refresh) = self
             .files
-            .schedule_changed(entity, self.wake.as_deref().map(|wake| (**wake).clone()))
+            .schedule_changed(entity, self.wake.as_deref().map(|wake| wake.0.clone()))
         {
             self.commands.entity(entity).insert(refresh);
         }
@@ -97,7 +97,7 @@ impl GitWatchRefreshes<'_, '_> {
 struct WatchRuntime<'w> {
     watch: Option<NonSendMut<'w, GitWatch>>,
     deadline: Option<Res<'w, GitWatchDeadline>>,
-    proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+    proxy: Option<Res<'w, vmux_ecs::JobWake>>,
 }
 
 type SubscriptionPages<'w, 's> = Query<
@@ -386,10 +386,10 @@ fn drain(
 fn start_relevance_tasks(
     pending: Query<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let batch = pending.0.clone();
         let fallback = batch.all();

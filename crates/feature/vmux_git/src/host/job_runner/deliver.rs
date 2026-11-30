@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationCompleted};
 
 use crate::event::{GitDiffNextRequest, GitOperationError};
@@ -182,8 +182,8 @@ fn diff_outputs(
                 && succeeded
                 && budget.is_some_and(|mut budget| budget.continue_after(loaded_lines))
             {
-                commands.trigger(bevy_cef::prelude::UiInput {
-                    webview,
+                commands.trigger(vmux_ecs::UiIpcInput {
+                    page: webview,
                     payload: next_request,
                 });
             }
@@ -271,10 +271,10 @@ fn operation_outputs(
     mut pending_branches: Query<&mut PendingBranchCheckout>,
     mut states: GitStates,
     mut files: FileGitStates,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, job, output) in &outputs {
         let result = if output.result.ok {
             Ok(())
@@ -303,8 +303,8 @@ fn operation_outputs(
                 .apply_result(webview, &output.result)
                 .unwrap_or_default();
             if let Some(branch) = branch {
-                commands.trigger(bevy_cef::prelude::UiInput {
-                    webview,
+                commands.trigger(vmux_ecs::UiIpcInput {
+                    page: webview,
                     payload: vmux_ecs::event::space::ProjectActivateRequest {
                         path: workspace.clone(),
                         branch,

@@ -244,10 +244,10 @@ impl TabWorkspacePrep<'_, '_> {
 fn start_workspace_checks(
     requests: Query<(Entity, &WorkspaceCheckRequest), Without<WorkspaceCheckTask>>,
     runtime: Res<vmux_git::GitRuntime>,
-    wake: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, request) in &requests {
         let worker_request = request.clone();
         let Some(task) = runtime.spawn(wake.clone(), move || worker_request.needs_worktree())

@@ -94,8 +94,8 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
     let page = app.world_mut().spawn(GitState::default()).id();
     let request = GitRepositoryRequest::at("/tmp/repository");
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: request.clone(),
     });
     app.update();
@@ -109,8 +109,8 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
 
     app.world_mut().entity_mut(page).remove::<GitState>();
     app.world_mut().entity_mut(page).insert(GitState::default());
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: request,
     });
     app.update();
@@ -216,10 +216,8 @@ fn page_ready_preserves_repository_loading_state() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: entity,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: entity });
     app.update();
 
     let state = app.world().get::<GitState>(entity).unwrap();
@@ -241,8 +239,8 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: GitRepositoryRequest::at("/tmp/repository").with_commit(Some(commit.clone())),
     });
     app.update();
@@ -276,8 +274,8 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
         },
     ));
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: GitRepositoryRequest::at("/tmp/repository"),
     });
     app.update();
@@ -300,12 +298,12 @@ fn duplicate_repository_request_queues_one_load() {
         ..GitRepositoryRequest::at("/tmp/repository")
     };
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: request.clone(),
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: request,
     });
     app.update();
@@ -323,8 +321,8 @@ fn stale_repository_request_is_rejected() {
     state.snapshot.workspace = "/tmp/current".to_string();
     let page = app.world_mut().spawn(state).id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: GitRepositoryRequest {
             request_id: 6,
             ..GitRepositoryRequest::at("/tmp/stale")
@@ -352,10 +350,8 @@ fn project_detail_page_owns_git_state() {
         })
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: entity,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: entity });
     app.update();
 
     assert!(app.world().entity(entity).contains::<GitState>());
@@ -372,16 +368,15 @@ fn project_detail_page_owns_git_state() {
 fn inactive_git_page_queues_repository_work_until_activation() {
     let repo = test_repo::init();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_observer(repository_request);
+    app.add_observer(repository_request);
     app.insert_non_send(GitWatch::test());
     let page = app
         .world_mut()
         .spawn((vmux_ecs::PageMetadata::default(), GitState::default()))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiIpcInput {
+        page,
         payload: GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
     });
     app.update();

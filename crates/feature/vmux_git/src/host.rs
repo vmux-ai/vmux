@@ -7,18 +7,16 @@ use crate::event::{
 use crate::host::catalog::CatalogPlugin;
 use crate::host::changes::ChangesPlugin;
 use crate::host::controller::ControllerPlugin;
+#[cfg(feature = "host")]
+pub use crate::host::desktop::GitPlugin;
 use crate::host::diff::DiffPlugin;
 use crate::host::directory::DirectoryPlugin;
 use crate::host::job_runner::JobPlugin;
-use crate::host::repository_picker::RepositoryPickerPlugin;
 use crate::host::repository_provision::RepositoryProvisionPlugin;
 use crate::host::status::StatusPlugin;
 use crate::host::watch::WatchPlugin;
-#[cfg(ui)]
-use crate::ui::GitPage;
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 pub use diff::GitDiffSource;
 pub use read::SourceIdentity as RepositorySource;
 pub use repository::{GitError, GitRepository};
@@ -27,19 +25,21 @@ pub use repository_provision::{
 };
 pub use runtime::{GitRuntime, GitTask};
 pub use status::FileGit;
-use vmux_ecs::page::{HostedPage, PrewarmPage};
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiIpcEventPlugin, UiIpcInput};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::RepoInfoCache;
 
 mod catalog;
 mod changes;
 mod controller;
+#[cfg(feature = "host")]
+mod desktop;
 mod diff;
 mod directory;
 mod job;
 mod job_runner;
 mod read;
+#[cfg(feature = "host")]
 mod repository_picker;
 mod repository_provision;
 mod runtime;
@@ -49,19 +49,16 @@ pub(crate) mod watch;
 
 mod repository_summary;
 
-#[vmux_page::page]
-pub struct GitPlugin;
+pub struct GitHostPlugin;
 
-impl Plugin for GitPlugin {
+impl Plugin for GitHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .init_resource::<GitRuntime>();
-        #[cfg(ui)]
-        app.add_plugins(GitPage::plugin());
-        app.add_systems(PreStartup, prewarm)
+            .init_resource::<GitRuntime>()
             .add_observer(normalize)
             .add_message::<GitCheckForUpdatesRequest>()
-            .add_plugins(UiEventPlugin::<(
+            .add_message::<PageOpenRequest>()
+            .add_plugins(UiIpcEventPlugin::<(
                 GitConfigEditRequest,
                 GitUpdateCheckRequest,
                 GitBranchPromptOpenRequest,
@@ -95,16 +92,9 @@ impl Plugin for GitPlugin {
                 CatalogPlugin,
                 DiffPlugin,
                 DirectoryPlugin,
-                RepositoryPickerPlugin,
                 RepositoryProvisionPlugin,
                 repository_summary::SummaryPlugin,
-            ))
-            .add_plugins(
-                Self::manifest()
-                    .plugin()
-                    .hosted(HostedPage::subtree(crate::GIT_PAGE_URL, "Git"))
-                    .alias(HostedPage::subtree(crate::GitUrl::LEGACY_PAGE_URL, "Git")),
-            );
+            ));
     }
 }
 
@@ -120,10 +110,6 @@ fn normalize(
     }
 }
 
-fn prewarm(mut commands: Commands) {
-    commands.spawn(PrewarmPage::host("git", crate::GIT_PAGE_URL, "Git", 1));
-}
-
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum GitUpdateSet {
     Watch,
@@ -137,20 +123,20 @@ enum GitUpdateSet {
 pub struct GitCheckForUpdatesRequest;
 
 fn config_edit_request(
-    trigger: On<UiInput<GitConfigEditRequest>>,
+    trigger: On<UiIpcInput<GitConfigEditRequest>>,
     child_of: Query<&ChildOf>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let target = child_of
-        .get(trigger.event().webview)
+        .get(trigger.event().page)
         .ok()
         .and_then(|stack| child_of.get(stack.parent()).ok())
         .map(|pane| PageOpenTarget::NewStackInPane(pane.parent()))
         .unwrap_or(PageOpenTarget::ActiveStack);
     let repository = GitRepository::at(trigger.event().payload.repo_root.clone());
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime.spawn(wake, move || repository.config_path()) else {
         return;
     };
@@ -188,8 +174,180 @@ fn poll_config_edits(
 }
 
 fn update_check_request(
-    _trigger: On<UiInput<GitUpdateCheckRequest>>,
+    _trigger: On<UiIpcInput<GitUpdateCheckRequest>>,
     mut requests: MessageWriter<GitCheckForUpdatesRequest>,
 ) {
     requests.write(GitCheckForUpdatesRequest);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Wake, Waker};
+    use std::time::{Duration, Instant};
+
+    use vmux_api::{BinEvent, PageReady, UiState as _, UiStateFrame};
+    use vmux_ecs::{PagePresented, UiEmitEvent, UiReceiveRaw, UiSurface};
+
+    use super::repository::test_repo;
+    use super::*;
+    use crate::event::{GitRepositoryRequest, GitStageRequest};
+    use crate::state::GitUiState;
+
+    #[derive(Resource, Default)]
+    struct RecordedGitState {
+        current: Option<GitUiState>,
+    }
+
+    struct CounterWake(Arc<AtomicUsize>);
+
+    impl Wake for CounterWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<RecordedGitState>) {
+        let event = trigger.event();
+        if event.id != GitUiState::id() {
+            return;
+        }
+        event.receipt.mark_delivered();
+        let mut aligned = rkyv::util::AlignedVec::<16>::new();
+        aligned.extend_from_slice(&event.payload);
+        let frame = rkyv::from_bytes::<
+            UiStateFrame<GitUiState, <GitUiState as vmux_api::UiState>::Update>,
+            rkyv::rancor::Error,
+        >(&aligned)
+        .expect("git ui state frame");
+        let previous = recorded.current.take();
+        recorded.current = Some(match frame {
+            UiStateFrame::Snapshot(state) => state,
+            UiStateFrame::Updates(updates) => GitUiState::from_updates(previous, updates),
+        });
+    }
+
+    #[test]
+    fn headless_git_host_loads_and_stages_via_ui_ipc_and_job_wake() {
+        let repo = test_repo::init();
+        let file = test_repo::write(repo.path(), "tracked.txt", "before\n");
+        test_repo::run(repo.path(), &["add", "tracked.txt"]);
+        test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
+        test_repo::write(repo.path(), "tracked.txt", "after\n");
+
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let mut app = App::new();
+        app.add_plugins(GitHostPlugin)
+            .insert_resource(JobWake(Waker::from(Arc::new(CounterWake(Arc::clone(
+                &wakes,
+            ))))))
+            .init_resource::<RecordedGitState>()
+            .add_observer(record_emit);
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.insert_non_send(watch::GitWatch::test());
+
+        let page_url = crate::GitUrl::from_path(repo.path()).expect("git url");
+        let mut surface = UiSurface::new(
+            crate::GIT_PAGE_URL,
+            "Git",
+            &[
+                PageReady::PERMISSION,
+                GitUiState::PERMISSION,
+                GitRepositoryRequest::PERMISSION,
+                GitStageRequest::PERMISSION,
+            ],
+        )
+        .owning_subtree();
+        surface.metadata.url = page_url.clone();
+        let page = app.world_mut().spawn((surface, PagePresented)).id();
+
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            &page_url,
+            (1, 1, 1),
+            &PageReady {},
+        ));
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            &page_url,
+            (1, 1, 1),
+            &GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        ));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (repo_root, path_bytes) = loop {
+            app.update();
+            if let Some(state) = &app.world().resource::<RecordedGitState>().current
+                && let Some(repository) = &state.snapshot.repository
+                && !state.snapshot.loading
+                && let Some(entry) = repository
+                    .files
+                    .iter()
+                    .find(|entry| entry.path == "tracked.txt")
+            {
+                assert!(entry.unstaged);
+                assert!(!entry.staged);
+                break (repository.repo_root.clone(), entry.path_bytes.clone());
+            }
+            assert!(Instant::now() < deadline, "headless git load timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(wakes.load(Ordering::SeqCst) > 0);
+
+        let stage_request = GitStageRequest {
+            repo_root,
+            path: file.to_string_lossy().into_owned(),
+            path_bytes,
+        };
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            "vmux://denied/",
+            (1, 1, 1),
+            &stage_request,
+        ));
+        for _ in 0..5 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let still_unstaged = app
+            .world()
+            .resource::<RecordedGitState>()
+            .current
+            .as_ref()
+            .and_then(|state| state.snapshot.repository.as_ref())
+            .and_then(|repo| repo.files.iter().find(|entry| entry.path == "tracked.txt"))
+            .is_some_and(|entry| entry.unstaged && !entry.staged);
+        assert!(still_unstaged);
+
+        app.world_mut().write_message(UiReceiveRaw::from_event(
+            page,
+            &page_url,
+            (1, 1, 1),
+            &stage_request,
+        ));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            let staged = app
+                .world()
+                .resource::<RecordedGitState>()
+                .current
+                .as_ref()
+                .and_then(|state| state.snapshot.repository.as_ref())
+                .and_then(|repo| repo.files.iter().find(|entry| entry.path == "tracked.txt"))
+                .is_some_and(|entry| entry.staged && !entry.unstaged);
+            if staged {
+                break;
+            }
+            assert!(Instant::now() < deadline, "headless git stage timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 
 use crate::state::GitPageControllerState;
 

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
 use super::job::RepositoryJob;
@@ -70,7 +70,7 @@ fn request(
     trigger: On<RepositoryReadRequest>,
     jobs: Query<(&RepositoryJob, &RepositoryRequestIdentity)>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -86,7 +86,7 @@ fn request(
         return;
     }
     let path = identity.source.path.clone().into_path_buf();
-    let Some(task) = runtime.spawn(wake.as_deref().map(|wake| (**wake).clone()), move || {
+    let Some(task) = runtime.spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
         GitRepository::discover_with_worktree(&path)
             .map(|(repository, is_worktree)| RepositoryDiscovery {
                 source: SourceIdentity::capture(repository.path()),
@@ -167,7 +167,7 @@ fn join(
     jobs: DiscoveredJobs,
     reads: Query<(Entity, &RepositoryRead, Has<ReadTask>)>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let mut admitted: Vec<(Entity, SourceIdentity, Instant)> = Vec::new();
@@ -209,7 +209,7 @@ fn join(
         let repository = GitRepository::at(source.path.clone().into_path_buf());
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
-        let Some(task) = runtime.spawn(wake.as_deref().map(|wake| (**wake).clone()), move || {
+        let Some(task) = runtime.spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
             RepositoryOutput(
                 GitRepositorySnapshot::load_discovered_summary(
                     repository.path(),

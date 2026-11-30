@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(highlight.take_highlighted_lines(), 0);
     }
 
-    #[cfg(feature = "host")]
+    #[cfg(feature = "headless-host")]
     #[test]
     fn canceled_file_highlighting_stops_before_the_next_requested_line() {
         let runtime = crate::GitRuntime::default();

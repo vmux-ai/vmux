@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 
 use crate::event::{GitDiscardRequest, GitRepositorySnapshot};
 use crate::state::{

@@ -271,7 +271,7 @@ struct BranchRead {
 
 fn chat_branches_request(
     trigger: On<UiInput<ChatBranchesRequest>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     runtime: Res<GitRuntime>,
     mut projections: Query<(&ChatComposerContext, &mut ChatBranchesProjection), With<SessionView>>,
     mut commands: Commands,
@@ -292,7 +292,7 @@ fn chat_branches_request(
         ),
     );
     let root = std::path::PathBuf::from(&project);
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime.spawn(wake, move || {
         let Ok(checkout) = vmux_git::worktree::CheckoutInfo::try_from(root.as_path()) else {
             return Vec::new();

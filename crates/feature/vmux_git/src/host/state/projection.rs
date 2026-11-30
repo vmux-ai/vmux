@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_ecs::page::PageReady;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
 
 use crate::event::{
     GitCatalog, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest,
@@ -29,7 +29,7 @@ pub(super) struct ProjectionPlugin;
 
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(GitRepositoryRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(GitRepositoryRequest,)>::default())
             .add_observer(page_ready)
             .add_observer(repository_request)
             .add_systems(
@@ -245,12 +245,12 @@ fn project_diff(
 }
 
 fn page_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     pages: Query<&vmux_ecs::PageMetadata>,
     states: Query<&GitState>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(page) = pages.get(entity) else {
         return;
     };
@@ -343,7 +343,7 @@ struct RepositoryViews<'w, 's> {
 }
 
 fn repository_request(
-    trigger: On<UiInput<GitRepositoryRequest>>,
+    trigger: On<UiIpcInput<GitRepositoryRequest>>,
     mut views: RepositoryViews,
     watch: Option<NonSendMut<GitWatch>>,
     loads: Repositories,
@@ -351,7 +351,7 @@ fn repository_request(
     queued_jobs: QueuedGitJobs<GitJob>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let request = &trigger.event().payload;
     if states.repository_loading_request(webview, request) {
         return;

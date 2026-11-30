@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
 use crate::event::{GitCatalog, GitOperationError};
