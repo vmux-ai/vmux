@@ -104,7 +104,7 @@ jobs:
             while true; do
               echo "Publishing ${crate} ${VERSION} (attempt ${attempt})..."
               out=$(mktemp)
-              if cargo publish --locked --no-verify --exclude-lockfile -p "${crate}" 2>&1 | tee "$out"; then
+              if cargo publish --locked --no-verify -p "${crate}" 2>&1 | tee "$out"; then
                 rm -f "$out"
                 sleep 15
                 break
