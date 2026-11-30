@@ -1,0 +1,249 @@
+use std::path::{Path, PathBuf};
+
+use bevy::prelude::*;
+use bevy::winit::EventLoopProxyWrapper;
+use bevy_cef::prelude::UiInput;
+
+use crate::event::GitRepositoryRequest;
+
+use super::super::runtime::{GitRuntime, GitTask};
+use super::super::state::{GitState, GitStates};
+use super::{DirectoryListing, DirectoryLoad, GitDirectoryNavigation};
+
+pub(super) struct DirectoryTasksPlugin;
+
+impl Plugin for DirectoryTasksPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(load).add_systems(
+            Update,
+            (
+                cleanup_inactive,
+                bevy::ecs::schedule::ApplyDeferred,
+                start_loads,
+                poll_loads,
+                start_previews,
+                poll_previews,
+            )
+                .chain(),
+        );
+    }
+}
+
+type InactiveDirectoryTaskFilter = (
+    Or<(
+        With<PendingDirectoryLoad>,
+        With<DirectoryLoadTask>,
+        With<PendingDirectoryPreview>,
+        With<DirectoryPreviewTask>,
+    )>,
+    Without<GitState>,
+);
+
+#[derive(Component, Clone)]
+struct PendingDirectoryLoad {
+    revision: u64,
+    path: PathBuf,
+    came_from: String,
+    show_hidden: bool,
+}
+
+#[derive(Component)]
+struct DirectoryLoadTask {
+    revision: u64,
+    task: GitTask<DirectoryLoadOutput>,
+}
+
+struct DirectoryLoadOutput {
+    listing: DirectoryListing,
+    selected: usize,
+    preview: Option<DirectoryListing>,
+}
+
+impl DirectoryLoadOutput {
+    fn read(path: &Path, came_from: &str, show_hidden: bool) -> Self {
+        let listing = DirectoryListing::read(path);
+        let entries = listing.visible_entries(show_hidden);
+        let selected = entries
+            .iter()
+            .position(|entry| entry.path == came_from)
+            .unwrap_or(0);
+        let preview = listing
+            .visible_entry(show_hidden, selected)
+            .filter(|entry| entry.is_dir)
+            .map(|entry| DirectoryListing::read(Path::new(&entry.path)));
+        Self {
+            listing,
+            selected,
+            preview,
+        }
+    }
+}
+
+#[derive(Component, Clone)]
+pub(super) struct PendingDirectoryPreview {
+    pub(super) revision: u64,
+    pub(super) path: PathBuf,
+}
+
+#[derive(Component)]
+pub(super) struct DirectoryPreviewTask {
+    revision: u64,
+    task: GitTask<DirectoryListing>,
+}
+
+fn cleanup_inactive(inactive: Query<Entity, InactiveDirectoryTaskFilter>, mut commands: Commands) {
+    for entity in &inactive {
+        commands.entity(entity).remove::<(
+            PendingDirectoryLoad,
+            DirectoryLoadTask,
+            PendingDirectoryPreview,
+            DirectoryPreviewTask,
+        )>();
+    }
+}
+
+fn load(
+    trigger: On<DirectoryLoad>,
+    mut navigation: Query<&mut GitDirectoryNavigation>,
+    mut states: GitStates,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    if !states.contains(entity) {
+        return;
+    }
+    let Ok(mut navigation) = navigation.get_mut(entity) else {
+        return;
+    };
+    let path = PathBuf::from(&trigger.event().path);
+    states.start_directory(entity, &path);
+    let revision = navigation.next_load_revision();
+    let pending = PendingDirectoryLoad {
+        revision,
+        path,
+        came_from: trigger.event().came_from.clone(),
+        show_hidden: navigation.show_hidden,
+    };
+    commands
+        .entity(entity)
+        .remove::<(
+            DirectoryLoadTask,
+            PendingDirectoryPreview,
+            DirectoryPreviewTask,
+        )>()
+        .insert(pending);
+}
+
+fn start_loads(
+    pending: Query<(Entity, &PendingDirectoryLoad), Without<DirectoryLoadTask>>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    for (entity, pending) in &pending {
+        let request = pending.clone();
+        let revision = request.revision;
+        let Some(task) = runtime.spawn(wake.clone(), move || {
+            DirectoryLoadOutput::read(&request.path, &request.came_from, request.show_hidden)
+        }) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<PendingDirectoryLoad>()
+            .insert(DirectoryLoadTask { revision, task });
+    }
+}
+
+fn poll_loads(
+    mut tasks: Query<(Entity, &mut DirectoryLoadTask, &mut GitDirectoryNavigation)>,
+    mut pages: Query<&mut vmux_ecs::PageMetadata>,
+    mut states: GitStates,
+    mut commands: Commands,
+) {
+    for (entity, mut task, mut navigation) in &mut tasks {
+        let Some(output) = task.task.poll() else {
+            continue;
+        };
+        commands.entity(entity).remove::<DirectoryLoadTask>();
+        let Ok(output) = output else {
+            states.finish_directory(entity);
+            continue;
+        };
+        if navigation.load_revision != task.revision {
+            continue;
+        }
+        let listing = output.listing;
+        states.start_directory(entity, &listing.path);
+        navigation.selected = output.selected;
+        navigation.preview = output.preview;
+        if let Ok(mut page) = pages.get_mut(entity)
+            && crate::GitUrl::is_page(&page.url)
+        {
+            if let Some(url) = crate::GitUrl::from_path(&listing.path) {
+                page.url = url;
+            }
+            let name = listing
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "Git".to_string());
+            page.title = format!("Git · {name}");
+        }
+        let repo_root = listing.repo_root.clone();
+        navigation.current = Some(listing);
+        let Some(repo_root) = repo_root else {
+            states.finish_directory(entity);
+            continue;
+        };
+        let repo_root = repo_root.to_string_lossy().into_owned();
+        commands.trigger(UiInput {
+            webview: entity,
+            payload: GitRepositoryRequest::at(repo_root),
+        });
+    }
+}
+
+fn start_previews(
+    pending: Query<(Entity, &PendingDirectoryPreview), Without<DirectoryPreviewTask>>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    for (entity, pending) in &pending {
+        let path = pending.path.clone();
+        let revision = pending.revision;
+        let Some(task) = runtime.spawn(wake.clone(), move || DirectoryListing::read(&path)) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<PendingDirectoryPreview>()
+            .insert(DirectoryPreviewTask { revision, task });
+    }
+}
+
+fn poll_previews(
+    mut tasks: Query<(
+        Entity,
+        &mut DirectoryPreviewTask,
+        &mut GitDirectoryNavigation,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, mut task, mut navigation) in &mut tasks {
+        let Some(output) = task.task.poll() else {
+            continue;
+        };
+        commands.entity(entity).remove::<DirectoryPreviewTask>();
+        let Ok(preview) = output else {
+            continue;
+        };
+        if navigation.preview_revision == task.revision {
+            navigation.preview = Some(preview);
+        }
+    }
+}

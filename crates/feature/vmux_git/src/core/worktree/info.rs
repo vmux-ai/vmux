@@ -1,0 +1,228 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::core::repository::{GitCommand, GitError};
+
+use super::CheckoutInfo;
+use super::branches::BranchHolder;
+
+impl CheckoutInfo {
+    pub fn initialize(dir: &Path) -> Result<Self, GitError> {
+        let dir = dir
+            .canonicalize()
+            .map_err(|error| GitError(format!("invalid workspace directory: {error}")))?;
+        if !dir.is_dir() {
+            return Err(GitError("workspace path is not a directory".to_string()));
+        }
+        let (stdout, stderr, ok) = GitCommand::run(&dir, &["init", "--quiet"])?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Self::try_from(dir.as_path())
+    }
+
+    pub fn ensure_initial_commit(&self) -> Result<(), GitError> {
+        let (_, _, has_head) = GitCommand::run(&self.root, &["rev-parse", "--verify", "HEAD"])?;
+        if has_head {
+            return Ok(());
+        }
+        let (stdout, stderr, ok) = GitCommand::run(
+            &self.root,
+            &[
+                "commit",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "--message",
+                "Initial commit",
+            ],
+        )?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Ok(())
+    }
+
+    pub fn ensure_initial_snapshot(&self, message: &str) -> Result<(), GitError> {
+        let (_, _, has_head) = GitCommand::run(&self.root, &["rev-parse", "--verify", "HEAD"])?;
+        if has_head {
+            return Ok(());
+        }
+        let (stdout, stderr, added) = GitCommand::run(&self.root, &["add", "--all"])?;
+        if !added {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        let (stdout, stderr, committed) = GitCommand::run(
+            &self.root,
+            &[
+                "-c",
+                "user.name=vmux",
+                "-c",
+                "user.email=knowledge@vmux.ai",
+                "commit",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "--message",
+                message,
+            ],
+        )?;
+        if !committed {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Ok(())
+    }
+
+    pub fn head_ref(&self) -> Result<String, GitError> {
+        if let Ok((stdout, _, true)) =
+            GitCommand::run(&self.root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        {
+            let name = stdout.trim();
+            if !name.is_empty() {
+                return Ok(name.to_string());
+            }
+        }
+        let (stdout, stderr, ok) = GitCommand::run(&self.root, &["rev-parse", "--short", "HEAD"])?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Ok(stdout.trim().to_string())
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RepoInfo {
+    pub name: String,
+    pub branch: String,
+    pub branches: Arc<[BranchHolder]>,
+    pub base_ref: String,
+    pub is_worktree: bool,
+    pub uncommitted: u32,
+    pub ahead: u32,
+    pub changed_files: u32,
+    pub insertions: u32,
+    pub deletions: u32,
+    pub repo_root: PathBuf,
+    pub(super) main_worktree_root: PathBuf,
+    pub(crate) git_dir: PathBuf,
+    pub(crate) common_dir: PathBuf,
+    pub(crate) worktrees_dir: Option<PathBuf>,
+    pub(crate) identity: PathBuf,
+}
+
+impl RepoInfo {
+    pub fn main_worktree_root(&self) -> &Path {
+        if !self.main_worktree_root.as_os_str().is_empty() {
+            return &self.main_worktree_root;
+        }
+        if self
+            .common_dir
+            .file_name()
+            .is_some_and(|name| name == ".git")
+        {
+            return self.common_dir.parent().unwrap_or(&self.repo_root);
+        }
+        &self.repo_root
+    }
+
+    pub fn main_worktree_name(&self) -> String {
+        let named = self
+            .main_worktree_root()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty());
+        named.unwrap_or_else(|| self.name.clone())
+    }
+
+    pub fn name_at(dir: &Path) -> String {
+        if let Ok((remote, _, true)) = GitCommand::read(dir, &["remote", "get-url", "origin"])
+            && let Some(name) = Self::name_from_remote(&remote)
+        {
+            return name;
+        }
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| dir.to_string_lossy().into_owned())
+    }
+
+    pub(super) fn name_from_remote(url: &str) -> Option<String> {
+        let name = url
+            .trim()
+            .trim_end_matches('/')
+            .rsplit(['/', ':'])
+            .next()?
+            .trim_end_matches(".git");
+        (!name.is_empty()).then(|| name.to_string())
+    }
+}
+
+pub struct RepoLabel {
+    pub project: String,
+    pub branch: String,
+}
+
+impl RepoLabel {
+    pub fn read(dir: &Path) -> Option<Self> {
+        let git_dir = Self::git_dir_of(dir)?;
+        let common = Self::common_dir_of(&git_dir);
+        let project = common
+            .parent()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Some(Self {
+            project,
+            branch: Self::branch_in(&git_dir).unwrap_or_default(),
+        })
+    }
+
+    fn git_dir_of(dir: &Path) -> Option<PathBuf> {
+        crate::driver::GitFsIo::git_dir_of(dir)
+    }
+
+    fn common_dir_of(git_dir: &Path) -> PathBuf {
+        crate::driver::GitFsIo::common_dir_of(git_dir)
+    }
+
+    fn branch_in(git_dir: &Path) -> Option<String> {
+        crate::driver::GitFsIo::branch_in(git_dir)
+    }
+}
+
+pub(super) struct MainWorktreeRoot<'a> {
+    pub(super) checkout: &'a Path,
+    pub(super) common: &'a Path,
+}
+
+impl MainWorktreeRoot<'_> {
+    pub(super) fn resolve(&self) -> PathBuf {
+        if self.common.file_name().is_some_and(|name| name == ".git") {
+            return self.common.parent().unwrap_or(self.checkout).to_path_buf();
+        }
+        let common = self.common.to_string_lossy();
+        if let Ok((configured, _, true)) = GitCommand::read(
+            self.checkout,
+            &[
+                "--git-dir",
+                &common,
+                "config",
+                "--path",
+                "--get",
+                "core.worktree",
+            ],
+        ) {
+            let configured = configured.strip_suffix('\n').unwrap_or(&configured);
+            if !configured.is_empty() {
+                let path = PathBuf::from(configured);
+                let root = if path.is_absolute() {
+                    path
+                } else {
+                    self.common.join(path)
+                };
+                if let Ok(root) = root.canonicalize() {
+                    return root;
+                }
+            }
+        }
+        self.checkout.to_path_buf()
+    }
+}

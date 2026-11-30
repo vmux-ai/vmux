@@ -1,0 +1,445 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::winit::EventLoopProxyWrapper;
+use vmux_ecs::PagePresented;
+use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchMode};
+
+use super::super::job::RepositoryJob;
+use super::super::job_runner::GitJob;
+use super::super::read::RepositoryRequestIdentity;
+use super::super::runtime::{GitRuntime, GitTask};
+use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
+use super::super::status::{FileGit, FileGitStates};
+use super::deadline::{GitWatchDeadline, GitWatchDeadlineOwner};
+use super::info::RepoInfoCache;
+use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
+use super::{GitSubscriptionKind, GitWatch, GitWatchOwners, WatchPhaseSet};
+
+pub(super) struct WatchPipelinePlugin;
+
+impl Plugin for WatchPipelinePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            reconcile_targets
+                .after(FileWatchSet::Receive)
+                .before(FileWatchSet::Reconcile),
+        )
+        .add_systems(
+            Update,
+            (
+                sync_page_subscriptions.run_if(page_subscriptions_changed),
+                forward_events,
+                drain,
+                start_relevance_tasks,
+                poll_relevance_tasks,
+            )
+                .chain()
+                .in_set(WatchPhaseSet::Events),
+        );
+    }
+}
+
+#[derive(Component)]
+pub(super) struct TargetRegistration;
+
+#[derive(Component, Clone)]
+struct PendingGitWatchRelevance(GitWatchRelevanceBatch);
+
+#[derive(Component)]
+struct GitWatchRelevanceTask {
+    fallback: GitWatchRelevanceOutput,
+    task: GitTask<GitWatchRelevanceOutput>,
+}
+
+#[derive(SystemParam)]
+struct GitWatchRefreshes<'w, 's> {
+    states: GitStates<'w, 's>,
+    files: FileGitStates<'w, 's>,
+    presented: Query<'w, 's, (), With<PagePresented>>,
+    transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
+    wake: Option<Res<'w, EventLoopProxyWrapper>>,
+    commands: Commands<'w, 's>,
+}
+
+impl GitWatchRefreshes<'_, '_> {
+    fn active(&self, entity: Entity) -> bool {
+        self.presented.contains(entity) || self.transitioning.contains(entity)
+    }
+
+    fn request(&mut self, entity: Entity, refresh_catalogs: bool) {
+        if self.states.contains(entity) {
+            if let Some((path, revision)) = self.states.mark_changed(entity) {
+                self.commands.spawn((
+                    GitJob::new(entity),
+                    RepositoryRequestIdentity::capture(Path::new(&path)),
+                    RepositoryJob {
+                        path: path.into(),
+                        refresh_catalogs,
+                        revision,
+                    },
+                ));
+            }
+        } else if let Some(refresh) = self
+            .files
+            .schedule_changed(entity, self.wake.as_deref().map(|wake| (**wake).clone()))
+        {
+            self.commands.entity(entity).insert(refresh);
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct WatchRuntime<'w> {
+    watch: Option<NonSendMut<'w, GitWatch>>,
+    deadline: Option<Res<'w, GitWatchDeadline>>,
+    proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+}
+
+type SubscriptionPages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut GitState,
+        Option<Ref<'static, PagePresented>>,
+        Has<vmux_ecs::PageTransition>,
+        &'static mut GitRepositoryLoadRevision,
+    ),
+>;
+
+fn page_subscriptions_changed(
+    presented: Query<(), Added<PagePresented>>,
+    transitions: Query<(), Added<vmux_ecs::PageTransition>>,
+    mut removed_presented: RemovedComponents<PagePresented>,
+    mut removed_transitions: RemovedComponents<vmux_ecs::PageTransition>,
+    mut removed_files: RemovedComponents<FileGit>,
+    watch: Option<NonSend<GitWatch>>,
+) -> bool {
+    !presented.is_empty()
+        || !transitions.is_empty()
+        || removed_presented.read().next().is_some()
+        || removed_transitions.read().next().is_some()
+        || removed_files.read().next().is_some()
+        || watch.is_some_and(|watch| watch.retry_due(Instant::now()))
+}
+
+fn sync_page_subscriptions(
+    mut repo_info: Option<Single<&mut RepoInfoCache>>,
+    runtime: WatchRuntime,
+    mut pages: SubscriptionPages,
+    files: Query<(), With<FileGit>>,
+    repository_jobs: Query<&GitJob, With<RepositoryJob>>,
+    mut removed_files: RemovedComponents<FileGit>,
+    mut commands: Commands,
+) {
+    if let Some(repo_info) = repo_info.as_mut() {
+        repo_info.bypass_change_detection().maintenance_dirty = true;
+    }
+    let Some(mut watch_handle) = runtime.watch else {
+        return;
+    };
+    let mut active_pages = HashSet::new();
+    for (entity, mut state, presented, transitioning, mut revision) in &mut pages {
+        if transitioning {
+            active_pages.insert(entity);
+        }
+        let Some(presented) = presented else {
+            continue;
+        };
+        active_pages.insert(entity);
+        if !presented.is_added() {
+            continue;
+        }
+        let path = PathBuf::from(state.workspace());
+        if path.as_os_str().is_empty() || watch_handle.has_page_subscription(entity, &path) {
+            continue;
+        }
+        if repository_jobs.iter().any(|job| job.owner() == entity) {
+            continue;
+        }
+        watch_handle.release_subscription(entity);
+        state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+        commands.spawn((
+            GitJob::new(entity),
+            RepositoryRequestIdentity::capture(&path),
+            RepositoryJob {
+                path,
+                refresh_catalogs: true,
+                revision: revision.advance(),
+            },
+        ));
+    }
+    for entity in removed_files.read() {
+        if !files.contains(entity)
+            && watch_handle
+                .subscriptions
+                .get(&entity)
+                .is_some_and(|subscription| subscription.kind == GitSubscriptionKind::File)
+        {
+            watch_handle.release_subscription(entity);
+        }
+    }
+    let inactive = watch_handle
+        .subscriptions
+        .iter()
+        .filter_map(|(entity, subscription)| {
+            (subscription.kind == GitSubscriptionKind::Page && !active_pages.contains(entity))
+                .then_some(*entity)
+        })
+        .collect::<Vec<_>>();
+    for entity in inactive {
+        watch_handle.release_subscription(entity);
+    }
+    let retry = watch_handle
+        .subscriptions
+        .iter()
+        .filter_map(|(entity, subscription)| {
+            (!subscription.complete
+                && match subscription.kind {
+                    GitSubscriptionKind::Page => active_pages.contains(entity),
+                    GitSubscriptionKind::File => files.contains(*entity),
+                })
+            .then_some(*entity)
+        })
+        .collect::<Vec<_>>();
+    let now = Instant::now();
+    for entity in retry {
+        watch_handle.retry_subscription(entity, now);
+    }
+    if let Some(deadline) = runtime.deadline.as_deref() {
+        let next_retry = watch_handle
+            .subscriptions
+            .iter()
+            .filter_map(|(entity, subscription)| {
+                (!subscription.complete
+                    && match subscription.kind {
+                        GitSubscriptionKind::Page => active_pages.contains(entity),
+                        GitSubscriptionKind::File => files.contains(*entity),
+                    })
+                .then_some(subscription.retry_at)
+            })
+            .min();
+        match next_retry {
+            Some(next_retry) => deadline.schedule(
+                GitWatchDeadlineOwner::Subscriptions,
+                next_retry,
+                runtime.proxy.as_deref(),
+            ),
+            None => deadline.cancel(GitWatchDeadlineOwner::Subscriptions),
+        }
+    }
+}
+
+fn reconcile_targets(
+    watch: Option<NonSendMut<GitWatch>>,
+    existing: Query<(Entity, &FileWatch), With<TargetRegistration>>,
+    mut commands: Commands,
+) {
+    let Some(mut watch) = watch else {
+        for (entity, _) in &existing {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    if !watch.dirty_watches {
+        return;
+    }
+    watch.dirty_watches = false;
+    let mut desired: HashMap<PathBuf, WatchMode> = HashMap::new();
+    for target in watch.watch_references.keys() {
+        let mode = if target.recursive {
+            WatchMode::Recursive
+        } else {
+            WatchMode::NonRecursive
+        };
+        let entry = desired.entry(target.path.clone()).or_insert(mode);
+        if mode == WatchMode::Recursive {
+            *entry = WatchMode::Recursive;
+        }
+    }
+    let mut kept = HashSet::new();
+    for (entity, current) in &existing {
+        let path = current.path().to_path_buf();
+        match desired.get(&path).copied() {
+            Some(mode) if current.mode() == mode && kept.insert(path) => {}
+            _ => {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+    for (path, mode) in desired {
+        if kept.contains(&path) {
+            continue;
+        }
+        let file_watch = match mode {
+            WatchMode::Recursive => FileWatch::recursive(path),
+            WatchMode::NonRecursive => FileWatch::non_recursive(path),
+        };
+        commands.spawn((Name::new("Git watch"), TargetRegistration, file_watch));
+    }
+}
+
+fn forward_events(mut events: MessageReader<FileWatchEvent>, watch: Option<NonSend<GitWatch>>) {
+    let Some(watch) = watch else {
+        events.clear();
+        return;
+    };
+    let Some(tx) = watch.tx.as_ref() else {
+        events.clear();
+        return;
+    };
+    for event in events.read() {
+        if event.error.is_some() {
+            continue;
+        }
+        let paths = watch.matching_paths(&event.paths);
+        if !paths.is_empty() {
+            tx.send(paths);
+        }
+    }
+}
+
+fn drain(
+    watch: Option<NonSendMut<GitWatch>>,
+    mut repo_info: Single<&mut RepoInfoCache>,
+    mut refreshes: GitWatchRefreshes,
+) {
+    let Some(watch) = watch else {
+        return;
+    };
+    let repo_info = repo_info.bypass_change_detection();
+    let mut changed = HashSet::new();
+    let mut overflow = false;
+    while let Ok(batch) = watch.rx.try_recv() {
+        overflow |= batch.overflow;
+        if overflow {
+            changed.clear();
+            continue;
+        }
+        for path in batch.paths {
+            changed.insert(repo_info.canonical_path(&path));
+        }
+    }
+    if changed.is_empty() && !overflow {
+        return;
+    }
+    let owners = if overflow {
+        GitWatchOwners {
+            entities: watch.subscriptions.keys().copied().collect(),
+            repo_info: watch.repo_info_subscriptions.keys().cloned().collect(),
+        }
+    } else {
+        watch.matching_owners(&changed)
+    };
+    let mut relevance = GitWatchRelevanceBatch::default();
+    for entity in owners.entities {
+        if !refreshes.active(entity) {
+            continue;
+        }
+        let Some(subscription) = watch.subscriptions.get(&entity) else {
+            continue;
+        };
+        let metadata = subscription.targets.iter().any(|target| {
+            target.kind == GitWatchKind::Metadata && changed.iter().any(|path| target.matches(path))
+        });
+        if overflow || metadata {
+            let refresh_catalogs = overflow
+                || subscription
+                    .targets
+                    .iter()
+                    .any(|target| changed.iter().any(|path| target.branches_changed(path)));
+            refreshes.request(entity, refresh_catalogs);
+        } else {
+            relevance.add_entity(entity, &subscription.targets, &changed);
+        }
+    }
+    for path in owners.repo_info {
+        let Some(targets) = watch.repo_info_subscriptions.get(&path) else {
+            continue;
+        };
+        let metadata = targets.iter().any(|target| {
+            target.kind == GitWatchKind::Metadata
+                && changed.iter().any(|changed| target.matches(changed))
+        });
+        if overflow || metadata {
+            let branches_dirty = overflow
+                || targets
+                    .iter()
+                    .any(|target| changed.iter().any(|path| target.branches_changed(path)));
+            repo_info.invalidate(&path, branches_dirty);
+        } else {
+            relevance.add_repo_info(&path, targets, &changed);
+        }
+    }
+    if !relevance.is_empty() {
+        refreshes
+            .commands
+            .spawn(PendingGitWatchRelevance(relevance));
+    }
+}
+
+fn start_relevance_tasks(
+    pending: Query<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    for (entity, pending) in &pending {
+        let batch = pending.0.clone();
+        let fallback = batch.all();
+        let Some(task) = runtime.spawn(wake.clone(), move || batch.read()) else {
+            break;
+        };
+        commands
+            .entity(entity)
+            .remove::<PendingGitWatchRelevance>()
+            .insert(GitWatchRelevanceTask { fallback, task });
+    }
+}
+
+fn poll_relevance_tasks(
+    mut tasks: Query<(Entity, &mut GitWatchRelevanceTask)>,
+    watch: Option<NonSend<GitWatch>>,
+    mut repo_info: Single<&mut RepoInfoCache>,
+    mut refreshes: GitWatchRefreshes,
+) {
+    let Some(watch) = watch else {
+        return;
+    };
+    for (task_entity, mut task) in &mut tasks {
+        let Some(output) = task.task.poll() else {
+            continue;
+        };
+        refreshes.commands.entity(task_entity).despawn();
+        let output = output.unwrap_or_else(|_| task.fallback.clone());
+        for (entity, roots) in output.entities {
+            let current = refreshes.active(entity)
+                && watch
+                    .subscriptions
+                    .get(&entity)
+                    .is_some_and(|subscription| {
+                        subscription.targets.iter().any(|target| {
+                            target.kind == GitWatchKind::Worktree && roots.contains(&target.path)
+                        })
+                    });
+            if current {
+                refreshes.request(entity, false);
+            }
+        }
+        let repo_info = repo_info.bypass_change_detection();
+        for path in output.repo_info {
+            if watch.repo_info_subscriptions.contains_key(&path) {
+                repo_info.invalidate(&path, false);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
