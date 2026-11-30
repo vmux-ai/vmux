@@ -2,8 +2,8 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
-    Add, Commands, DetectChangesMut, Entity, IntoScheduleConfigs, Mut, On, Query, Remove, ResMut,
-    Resource, SystemSet, With, World,
+    Add, Commands, DetectChangesMut, Entity, EntityEvent, IntoScheduleConfigs, Mut, On, Query,
+    Remove, ResMut, Resource, SystemSet, With, World,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
