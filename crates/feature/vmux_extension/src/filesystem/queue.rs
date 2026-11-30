@@ -1,0 +1,353 @@
+use std::collections::HashSet;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Cwd, JobWake, OperationCompleted};
+use vmux_job::{JobRequest, JobResult, JobSet};
+
+use crate::core::{
+    CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, InstallRequest, LoadCompleted,
+    LoadRequest, Root, Scope, WriteCompleted, WriteTaskRequest,
+};
+
+use super::jobs::{
+    CleanupJob, Clock, Executing, Lease, MaterializeJob, Queued, ReadJob, Starting, WriteJob,
+};
+use super::{MaterializeCompleted, MaterializeRequest};
+
+pub(super) struct QueuePlugin;
+
+impl Plugin for QueuePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                finish_reads,
+                finish_writes,
+                finish_cleanups,
+                finish_materializations,
+            )
+                .in_set(JobSet::Apply)
+                .before(ExtensionSet::Step),
+        )
+        .add_systems(
+            Update,
+            (
+                receive_reads,
+                receive_cleanups,
+                receive_writes,
+                receive_materializations,
+                start,
+            )
+                .chain()
+                .after(ExtensionSet::Step),
+        )
+        .add_observer(read)
+        .add_observer(write)
+        .add_observer(cleanup)
+        .add_observer(materialize);
+    }
+}
+
+fn receive_reads(
+    mut requests: MessageReader<LoadRequest>,
+    roots: Query<(Entity, &Root, &Scope)>,
+    mut completed: MessageWriter<LoadCompleted>,
+    mut clock: ResMut<Clock>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.0;
+        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        if roots.iter().any(|(owner, root, _)| {
+            owner != ticket.owner
+                && vmux_path::PathIdentity::resolve(&root.0).as_path() == directory
+        }) {
+            completed.write(LoadCompleted {
+                ticket: ticket.clone(),
+                result: Err("extension store has multiple owners".into()),
+            });
+            continue;
+        }
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(_, root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+        {
+            continue;
+        }
+        commands.spawn((
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            ReadJob {
+                directory,
+                request: request.clone(),
+            },
+        ));
+    }
+}
+
+fn receive_cleanups(
+    mut requests: MessageReader<CleanupRequest>,
+    roots: Query<(&Root, &Scope)>,
+    mut clock: ResMut<Clock>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+        {
+            continue;
+        }
+        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        commands.spawn((
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            CleanupJob {
+                directory,
+                request: request.clone(),
+            },
+        ));
+    }
+}
+
+fn receive_writes(
+    mut requests: MessageReader<WriteTaskRequest>,
+    roots: Query<(&Root, &Scope)>,
+    mut clock: ResMut<Clock>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+        {
+            continue;
+        }
+        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        commands.spawn((
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            WriteJob {
+                directory,
+                request: request.clone(),
+            },
+        ));
+    }
+}
+
+fn receive_materializations(
+    mut requests: MessageReader<MaterializeRequest>,
+    roots: Query<(&Root, &Scope)>,
+    mut clock: ResMut<Clock>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+        {
+            continue;
+        }
+        let directory = vmux_path::PathIdentity::resolve(&ticket.directory).into_path_buf();
+        commands.spawn((
+            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            MaterializeJob {
+                directory,
+                request: request.clone(),
+            },
+        ));
+    }
+}
+
+fn start(
+    queued: Query<(Entity, &Cwd, &Queued, &Lease, Option<&MaterializeJob>)>,
+    active: Query<&Cwd, With<Executing>>,
+    roots: Query<(&Root, &Scope)>,
+    installs: Query<(&InstallRequest, &InstallOwner, &vmux_ecs::OperationState)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let mut occupied = HashSet::new();
+    for directory in &active {
+        occupied.insert(directory.0.clone());
+    }
+    let mut pending = Vec::new();
+    for (entity, directory, queued, lease, materialize) in &queued {
+        pending.push((queued.0, entity, directory, &lease.0, materialize));
+    }
+    pending.sort_by_key(|pending| pending.0);
+    for (_, entity, directory, ticket, materialize) in pending {
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket)
+        {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if let Some(job) = materialize
+            && !installs
+                .get(job.request.operation)
+                .is_ok_and(|(install, _, state)| {
+                    install.ticket == job.request.ticket
+                        && install.id == job.request.entry.id
+                        && matches!(
+                            state,
+                            vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
+                        )
+                })
+        {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !occupied.insert(directory.0.clone()) {
+            continue;
+        }
+        commands.entity(entity).remove::<Queued>().insert(Executing);
+        commands.trigger(Starting { entity });
+        if let Some(wake) = &wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn read(event: On<Starting>, jobs: Query<&ReadJob>, mut commands: Commands) {
+    if let Ok(job) = jobs.get(event.entity) {
+        commands
+            .entity(event.entity)
+            .insert(JobRequest(job.clone()));
+    }
+}
+
+fn write(event: On<Starting>, jobs: Query<&WriteJob>, mut commands: Commands) {
+    if let Ok(job) = jobs.get(event.entity) {
+        commands
+            .entity(event.entity)
+            .insert(JobRequest(job.clone()));
+    }
+}
+
+fn cleanup(event: On<Starting>, jobs: Query<&CleanupJob>, mut commands: Commands) {
+    if let Ok(job) = jobs.get(event.entity) {
+        commands
+            .entity(event.entity)
+            .insert(JobRequest(job.clone()));
+    }
+}
+
+fn materialize(event: On<Starting>, jobs: Query<&MaterializeJob>, mut commands: Commands) {
+    if let Ok(job) = jobs.get(event.entity) {
+        commands
+            .entity(event.entity)
+            .insert(JobRequest(job.clone()));
+    }
+}
+
+fn finish_reads(
+    tasks: Query<(Entity, &ReadJob, &JobResult<ReadJob>), With<Executing>>,
+    mut completed: MessageWriter<LoadCompleted>,
+    mut commands: Commands,
+) {
+    for (entity, job, result) in &tasks {
+        let result = match &result.0 {
+            Ok(result) => result.clone(),
+            Err(error) => Err(error.clone()),
+        };
+        let completion = match &result {
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.clone()),
+        };
+        completed.write(LoadCompleted {
+            ticket: job.request.0.clone(),
+            result,
+        });
+        commands.trigger(OperationCompleted {
+            entity,
+            result: completion,
+        });
+        commands.entity(entity).despawn();
+    }
+}
+
+fn finish_writes(
+    tasks: Query<(Entity, &WriteJob, &JobResult<WriteJob>), With<Executing>>,
+    mut completed: MessageWriter<WriteCompleted>,
+    mut commands: Commands,
+) {
+    for (entity, job, result) in &tasks {
+        let result = match &result.0 {
+            Ok(result) => result.clone(),
+            Err(error) => Err(error.clone()),
+        };
+        let completion = match &result {
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.clone()),
+        };
+        completed.write(WriteCompleted {
+            ticket: job.request.ticket.clone(),
+            operation: job.request.operation,
+            revision: job.request.revision,
+            result,
+        });
+        commands.trigger(OperationCompleted {
+            entity,
+            result: completion,
+        });
+        commands.entity(entity).despawn();
+    }
+}
+
+fn finish_cleanups(
+    tasks: Query<(Entity, &CleanupJob, &JobResult<CleanupJob>), With<Executing>>,
+    mut completed: MessageWriter<CleanupCompleted>,
+    mut commands: Commands,
+) {
+    for (entity, job, result) in &tasks {
+        let result = match &result.0 {
+            Ok(result) => result.clone(),
+            Err(error) => Err(error.clone()),
+        };
+        let completion = match &result {
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.clone()),
+        };
+        completed.write(CleanupCompleted {
+            ticket: job.request.ticket.clone(),
+            id: job.request.id.clone(),
+            profile: job.request.profile.clone(),
+            result,
+        });
+        commands.trigger(OperationCompleted {
+            entity,
+            result: completion,
+        });
+        commands.entity(entity).despawn();
+    }
+}
+
+fn finish_materializations(
+    tasks: Query<(Entity, &MaterializeJob, &JobResult<MaterializeJob>), With<Executing>>,
+    mut completed: MessageWriter<MaterializeCompleted>,
+    mut commands: Commands,
+) {
+    for (entity, job, result) in &tasks {
+        let result = match &result.0 {
+            Ok(result) => result.clone(),
+            Err(error) => Err(error.clone()),
+        };
+        let completion = match &result {
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.clone()),
+        };
+        completed.write(MaterializeCompleted {
+            ticket: job.request.ticket.clone(),
+            operation: job.request.operation,
+            result,
+        });
+        commands.trigger(OperationCompleted {
+            entity,
+            result: completion,
+        });
+        commands.entity(entity).despawn();
+    }
+}

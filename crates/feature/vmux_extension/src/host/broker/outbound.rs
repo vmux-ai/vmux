@@ -1,0 +1,162 @@
+use std::collections::HashSet;
+use std::time::Instant;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_ecs::SequenceCounter;
+
+use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
+
+use super::super::DrainBridgeSet;
+use super::super::bridge::ExtensionBridgeServer;
+use super::super::model::{ExtensionModel, ExtensionModelEvent};
+use super::super::project::ExtensionProjectionSet;
+use super::{BridgeEvent, BridgeOrder, BridgeSubscription, ConformanceWake, PendingBridgeEvent};
+
+pub(super) struct OutboundPlugin;
+
+impl Plugin for OutboundPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            forward_model_events
+                .after(ExtensionProjectionSet)
+                .after(DrainBridgeSet),
+        )
+        .add_systems(Update, fire_conformance_wake_timer.after(DrainBridgeSet));
+    }
+}
+
+#[derive(SystemParam)]
+struct PendingEventDispatch<'w, 's> {
+    sequence: Single<'w, 's, &'static mut SequenceCounter<BridgeEvent>>,
+    pending: Query<'w, 's, &'static crate::Id, With<PendingBridgeEvent>>,
+    commands: Commands<'w, 's>,
+}
+
+impl PendingEventDispatch<'_, '_> {
+    fn queue(
+        &mut self,
+        server: &ExtensionBridgeServer,
+        extension_id: &str,
+        namespace: &str,
+        event_name: &str,
+        arguments: serde_json::Value,
+    ) {
+        let count = self
+            .pending
+            .iter()
+            .filter(|id| id.0 == extension_id)
+            .count();
+        if count >= BridgeEvent::MAX_PENDING_EVENTS {
+            bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
+            if let Err(error) = server.send(
+                extension_id,
+                BridgeServerMessage::Fatal(ExtensionApiError::new(
+                    "event_queue_overflow",
+                    "extension bridge event queue exceeded 256 entries",
+                )),
+            ) {
+                bevy::log::warn!("failed to send extension bridge error: {error}");
+            }
+            return;
+        }
+        let sequence = self.sequence.next();
+        let event = ApiEvent {
+            sequence,
+            namespace: namespace.into(),
+            event: event_name.into(),
+            arguments: arguments.clone(),
+        };
+        self.commands.spawn((
+            Name::new("Extension bridge pending event"),
+            crate::Id(extension_id.into()),
+            PendingBridgeEvent {
+                sequence,
+                namespace: namespace.into(),
+                event: event_name.into(),
+                arguments,
+            },
+        ));
+        if let Err(error) = server.send(extension_id, BridgeServerMessage::Event(event)) {
+            bevy::log::warn!("failed to send extension bridge event: {error}");
+        }
+    }
+}
+
+fn forward_model_events(
+    mut events: MessageReader<ExtensionModelEvent>,
+    subscriptions: Query<(&crate::Id, &BridgeSubscription)>,
+    server: Single<&ExtensionBridgeServer>,
+    mut pending: PendingEventDispatch,
+) {
+    for event in events.read() {
+        let mut conformance_sent = HashSet::new();
+        let mut window_sent = HashSet::new();
+        let window_payload = PendingBridgeEvent::window_payload(event);
+        for (id, subscription) in &subscriptions {
+            let extension_id = id.0.as_str();
+            if server.authorization(extension_id).is_none() {
+                continue;
+            }
+            if subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE
+                && subscription.event == BridgeOrder::MODEL_CHANGED_EVENT
+                && conformance_sent.insert(extension_id)
+            {
+                let Ok(value) = serde_json::to_value(event) else {
+                    bevy::log::error!("failed to serialize extension model event");
+                    continue;
+                };
+                pending.queue(
+                    &server,
+                    extension_id,
+                    BridgeOrder::CONFORMANCE_NAMESPACE,
+                    BridgeOrder::MODEL_CHANGED_EVENT,
+                    serde_json::json!([value]),
+                );
+            }
+            if let Some((event_name, arguments)) = &window_payload
+                && subscription.namespace == "windows"
+                && subscription.event == *event_name
+                && window_sent.insert(extension_id)
+            {
+                pending.queue(
+                    &server,
+                    extension_id,
+                    "windows",
+                    event_name,
+                    arguments.clone(),
+                );
+            }
+        }
+    }
+}
+
+fn fire_conformance_wake_timer(
+    mut wakes: Query<(&crate::Id, &mut ConformanceWake)>,
+    model: Single<&ExtensionModel>,
+    server: Single<&ExtensionBridgeServer>,
+    mut pending: PendingEventDispatch,
+) {
+    let now = Instant::now();
+    for (id, mut wake) in &mut wakes {
+        let Some(deadline) = wake.deadline else {
+            continue;
+        };
+        if deadline > now {
+            continue;
+        }
+        wake.deadline = None;
+        let Ok(snapshot) = serde_json::to_value(*model) else {
+            bevy::log::error!("failed to serialize extension model snapshot");
+            continue;
+        };
+        pending.queue(
+            &server,
+            &id.0,
+            BridgeOrder::CONFORMANCE_NAMESPACE,
+            BridgeOrder::MODEL_CHANGED_EVENT,
+            serde_json::json!([snapshot]),
+        );
+    }
+}

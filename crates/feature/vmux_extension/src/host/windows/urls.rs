@@ -1,0 +1,149 @@
+use std::collections::HashSet;
+
+use bevy::prelude::*;
+use serde_json::{Map, Value};
+
+use crate::protocol::ExtensionApiError;
+
+use super::super::model::{ExtensionModel, ExtensionTabSnapshot};
+use super::VirtualWindows;
+
+pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
+
+impl VirtualWindowUrls {
+    pub(super) fn same_document(expected: &str, actual: &str) -> bool {
+        let (Ok(mut expected), Ok(mut actual)) =
+            (url::Url::parse(expected), url::Url::parse(actual))
+        else {
+            return expected == actual;
+        };
+        expected.set_fragment(None);
+        actual.set_fragment(None);
+        expected == actual
+    }
+
+    pub(super) fn page_matches(expected: &str, actual: &str) -> bool {
+        if Self::same_document(expected, actual) {
+            return true;
+        }
+        let (Ok(expected), Ok(actual)) = (url::Url::parse(expected), url::Url::parse(actual))
+        else {
+            return false;
+        };
+        expected.scheme() == "chrome-extension"
+            && expected.scheme() == actual.scheme()
+            && expected.host_str() == actual.host_str()
+            && expected.path() == actual.path()
+    }
+}
+
+pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>);
+
+impl VirtualWindowTabs {
+    pub(super) fn snapshots(&self, model: &ExtensionModel) -> Vec<ExtensionTabSnapshot> {
+        let mut tabs = Vec::new();
+        for id in &self.0 {
+            if let Some(tab) = model.tabs.iter().find(|tab| tab.id == *id) {
+                tabs.push(tab.clone());
+            }
+        }
+        tabs
+    }
+
+    pub(super) fn refresh(
+        &mut self,
+        window_id: i32,
+        urls: &[String],
+        has_popup: bool,
+        model: &ExtensionModel,
+        claimed: &mut HashSet<i32>,
+    ) {
+        self.0
+            .retain(|id| model.tabs.iter().any(|tab| tab.id == *id));
+        claimed.extend(self.0.iter().copied());
+        for tab in &model.tabs {
+            if tab.window_id == window_id && !claimed.contains(&tab.id) {
+                self.0.push(tab.id);
+                claimed.insert(tab.id);
+            }
+        }
+        for url in urls.iter().skip(usize::from(has_popup)) {
+            if let Some(tab) = model.tabs.iter().find(|tab| {
+                !claimed.contains(&tab.id) && VirtualWindowUrls::same_document(url, &tab.url)
+            }) {
+                self.0.push(tab.id);
+                claimed.insert(tab.id);
+            }
+        }
+        self.0.sort_unstable();
+        self.0.dedup();
+    }
+}
+
+pub struct CloseExtensionWindowRequest {
+    pub window_id: Option<i32>,
+    pub tab_ids: Vec<i32>,
+    pub urls: Vec<String>,
+}
+
+impl CloseExtensionWindowRequest {
+    pub(super) fn matches_document(&self, actual: &str) -> bool {
+        self.urls
+            .iter()
+            .any(|expected| VirtualWindowUrls::same_document(expected, actual))
+    }
+
+    pub(super) fn matches_page(&self, actual: &str) -> bool {
+        self.urls
+            .iter()
+            .any(|expected| VirtualWindowUrls::page_matches(expected, actual))
+    }
+}
+
+impl VirtualWindows<'_, '_> {
+    pub(super) fn parse_create_urls(
+        fields: &Map<String, Value>,
+        extension_id: &str,
+    ) -> Result<Vec<String>, ExtensionApiError> {
+        match fields.get("url") {
+            Some(Value::String(url)) => Ok(vec![Self::resolve_create_url(url, extension_id)?]),
+            Some(Value::Array(values)) => {
+                let mut urls = Vec::with_capacity(values.len());
+                for value in values {
+                    let Some(url) = value.as_str() else {
+                        return Err(ExtensionApiError::new(
+                            "invalid_arguments",
+                            "window URL is invalid",
+                        ));
+                    };
+                    urls.push(Self::resolve_create_url(url, extension_id)?);
+                }
+                Ok(urls)
+            }
+            Some(_) => Err(ExtensionApiError::new(
+                "invalid_arguments",
+                "window URL is invalid",
+            )),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    fn resolve_create_url(url: &str, extension_id: &str) -> Result<String, ExtensionApiError> {
+        let parsed = url::Url::parse(url).or_else(|_| {
+            url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url)
+        });
+        let parsed =
+            parsed.map_err(|_| ExtensionApiError::new("invalid_url", "window URL is invalid"))?;
+        match parsed.scheme() {
+            "http" | "https" => {}
+            "chrome-extension" if parsed.host_str() == Some(extension_id) => {}
+            _ => {
+                return Err(ExtensionApiError::new(
+                    "invalid_url",
+                    "window URL uses an unsupported scheme",
+                ));
+            }
+        }
+        Ok(parsed.to_string())
+    }
+}
