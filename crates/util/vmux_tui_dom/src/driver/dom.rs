@@ -159,6 +159,9 @@ impl TuiDom {
         next.insert_str(insert_at, &cleaned);
         let next_caret = insert_at + cleaned.len();
         if let Some(node) = self.tree.node_mut(input_id) {
+            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
+                *value = next.clone();
+            }
             node.caret_override = Some(next_caret);
         }
         let event = Event::new(
@@ -283,6 +286,9 @@ impl TuiDom {
             _ => return false,
         }
         if let Some(node) = self.tree.node_mut(input_id) {
+            if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
+                *value = next.clone();
+            }
             node.caret_override = Some(pos);
         }
         let event = Event::new(
