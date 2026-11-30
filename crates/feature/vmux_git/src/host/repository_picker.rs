@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
-use vmux_ecs::{JobWake, UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{JobWake, UiIpcInput, UiPlugin};
 
 use crate::event::GitRepositoryPickerRequest;
 use crate::state::{GitRepositoryPicked, GitUiState};
@@ -12,7 +12,7 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(GitRepositoryPickerRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<GitRepositoryPickerRequest>())
             .add_observer(request)
             .add_systems(Update, poll_repository_pickers);
     }

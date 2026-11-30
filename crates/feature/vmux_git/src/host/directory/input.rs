@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitDirectoryActivateRequest, GitDirectoryAscendRequest, GitDirectoryDescendRequest,
@@ -15,7 +15,7 @@ pub(super) struct DirectoryInputPlugin;
 
 impl Plugin for DirectoryInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitDirectoryOpenRequest,
             GitDirectorySelectRequest,
             GitDirectoryNextRequest,
@@ -25,16 +25,16 @@ impl Plugin for DirectoryInputPlugin {
             GitDirectoryActivateRequest,
             GitDirectoryParentRequest,
             GitDirectoryToggleHiddenRequest,
-        )>::default())
-            .add_observer(open_request)
-            .add_observer(select_request)
-            .add_observer(next_request)
-            .add_observer(previous_request)
-            .add_observer(ascend_request)
-            .add_observer(descend_request)
-            .add_observer(activate_request)
-            .add_observer(parent_request)
-            .add_observer(toggle_hidden);
+        )>())
+        .add_observer(open_request)
+        .add_observer(select_request)
+        .add_observer(next_request)
+        .add_observer(previous_request)
+        .add_observer(ascend_request)
+        .add_observer(descend_request)
+        .add_observer(activate_request)
+        .add_observer(parent_request)
+        .add_observer(toggle_hidden);
     }
 }
 

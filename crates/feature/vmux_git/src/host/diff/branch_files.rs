@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{GitBranchFilesNextRequest, GitBranchFilesRetryRequest};
 use crate::state::{
@@ -19,14 +19,14 @@ pub(super) struct BranchFilesPlugin;
 
 impl Plugin for BranchFilesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitBranchFilesNextRequest,
             GitBranchFilesRetryRequest,
-        )>::default())
-            .add_observer(cleanup_continuations)
-            .add_observer(load_next)
-            .add_observer(retry)
-            .add_systems(Update, sync.in_set(DiffPhaseSet::BranchFiles));
+        )>())
+        .add_observer(cleanup_continuations)
+        .add_observer(load_next)
+        .add_observer(retry)
+        .add_systems(Update, sync.in_set(DiffPhaseSet::BranchFiles));
     }
 }
 

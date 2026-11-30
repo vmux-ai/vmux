@@ -3,19 +3,17 @@ use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query};
 use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
 use vmux_api::{BinEvent, PageMetadata, UiEventPermissions};
 
-use crate::ui::{UiIpcEventPlugin, UiIpcInput, UiPageReady};
+use crate::UiPlugin;
+use crate::ui::{UiIpcInput, UiPageReady};
 
 pub struct PageLocationPlugin;
 
 impl Plugin for PageLocationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            UiIpcEventPlugin::<(PageLocationRequest,)>::default(),
-            crate::UiStatePlugin::<PageLocationUiState>::default(),
-        ))
-        .add_observer(request)
-        .add_observer(ready)
-        .add_systems(Update, sync);
+        app.add_plugins(UiPlugin::<PageLocationUiState, PageLocationRequest>::default())
+            .add_observer(request)
+            .add_observer(ready)
+            .add_systems(Update, sync);
     }
 }
 

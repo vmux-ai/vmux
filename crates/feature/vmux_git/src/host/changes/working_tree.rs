@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
@@ -22,7 +22,7 @@ pub(super) struct WorkingTreeChangesPlugin;
 
 impl Plugin for WorkingTreeChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitStageRequest,
             GitUnstageRequest,
             GitDiscardRequest,
@@ -32,16 +32,16 @@ impl Plugin for WorkingTreeChangesPlugin {
             GitPushRequest,
             GitStageAllRequest,
             GitHunkRequest,
-        )>::default())
-            .add_observer(stage_request)
-            .add_observer(unstage_request)
-            .add_observer(discard_request)
-            .add_observer(commit_request)
-            .add_observer(fetch_request)
-            .add_observer(pull_request)
-            .add_observer(push_request)
-            .add_observer(stage_all_request)
-            .add_observer(hunk_request);
+        )>())
+        .add_observer(stage_request)
+        .add_observer(unstage_request)
+        .add_observer(discard_request)
+        .add_observer(commit_request)
+        .add_observer(fetch_request)
+        .add_observer(pull_request)
+        .add_observer(push_request)
+        .add_observer(stage_all_request)
+        .add_observer(hunk_request);
     }
 }
 

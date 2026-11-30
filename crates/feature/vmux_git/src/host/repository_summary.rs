@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_ecs::{JobWake, UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{JobWake, UiIpcInput, UiPlugin};
 
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{
@@ -19,7 +19,7 @@ impl Plugin for SummaryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GitRuntime>()
             .add_plugins(vmux_ecs::UiStatePlugin::<RepositorySummaryUiState>::default())
-            .add_plugins(UiIpcEventPlugin::<(RepositorySummaryRequest,)>::default())
+            .add_plugins(UiPlugin::events::<RepositorySummaryRequest>())
             .add_observer(subscribe)
             .add_systems(Update, (start, ApplyDeferred, finish, publish).chain());
     }

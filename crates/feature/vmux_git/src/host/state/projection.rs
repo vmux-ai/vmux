@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitCatalog, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest,
@@ -29,7 +29,7 @@ pub(super) struct ProjectionPlugin;
 
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(GitRepositoryRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<GitRepositoryRequest>())
             .add_observer(page_ready)
             .add_observer(repository_request)
             .add_systems(

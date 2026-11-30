@@ -25,7 +25,7 @@ pub use repository_provision::{
 };
 pub use runtime::{GitRuntime, GitTask};
 pub use status::FileGit;
-use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiIpcInput, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::RepoInfoCache;
 
@@ -58,7 +58,7 @@ impl Plugin for GitHostPlugin {
             .add_observer(normalize)
             .add_message::<GitCheckForUpdatesRequest>()
             .add_message::<PageOpenRequest>()
-            .add_plugins(UiIpcEventPlugin::<(
+            .add_plugins(UiPlugin::events::<(
                 GitConfigEditRequest,
                 GitUpdateCheckRequest,
                 GitBranchPromptOpenRequest,
@@ -67,7 +67,7 @@ impl Plugin for GitHostPlugin {
                 GitBranchSubmitRequest,
                 GitCommitDraftRequest,
                 GitCommitSubmitRequest,
-            )>::default())
+            )>())
             .add_observer(config_edit_request)
             .add_observer(update_check_request)
             .add_systems(Update, poll_config_edits)

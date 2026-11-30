@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{GitCatalog, GitCatalogNextRequest};
 use crate::state::{GitCatalogPatch, GitPageControllerState, GitPanel, GitUiState};
@@ -127,7 +127,7 @@ impl CatalogContext {
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(GitCatalogNextRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<GitCatalogNextRequest>())
             .add_observer(load_next)
             .add_systems(Update, sync_catalogs.in_set(GitUpdateSet::Catalog));
     }

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     FileGitBranch, FileGitBranchesRequest, GitCommitDraftRequest, GitCommitRequest,
@@ -17,7 +17,7 @@ pub(super) struct FileEditorPlugin;
 
 impl Plugin for FileEditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(FileGitBranchesRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<FileGitBranchesRequest>())
             .add_observer(load_branches)
             .add_observer(edit_commit)
             .add_observer(submit_commit)

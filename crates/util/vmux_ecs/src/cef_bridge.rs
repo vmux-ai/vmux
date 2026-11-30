@@ -216,7 +216,8 @@ mod tests {
     use vmux_api::UiEventPermissions;
 
     use super::*;
-    use crate::ui::{UiIpcEventPlugin, UiIpcInput};
+    use crate::UiPlugin;
+    use crate::ui::UiIpcInput;
 
     #[vmux_api::ui_event(Eq)]
     struct SampleRequest {
@@ -233,7 +234,7 @@ mod tests {
     #[test]
     fn cef_inbound_events_bridge_to_ui_ipc_input_with_authority_and_permissions() {
         let mut app = App::new();
-        app.add_plugins(UiIpcEventPlugin::<(SampleRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<SampleRequest>())
             .init_resource::<Received>()
             .add_observer(capture);
         let page = app

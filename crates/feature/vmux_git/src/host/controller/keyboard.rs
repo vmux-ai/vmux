@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::event::space::ProjectActivateRequest;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
@@ -24,14 +24,14 @@ pub(super) struct KeyboardPlugin;
 
 impl Plugin for KeyboardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitKeyRequest,
             GitPanelSelectRequest,
             GitShortcutHelpRequest,
-        )>::default())
-            .add_observer(key_request)
-            .add_observer(panel_select_request)
-            .add_observer(shortcut_help_request);
+        )>())
+        .add_observer(key_request)
+        .add_observer(panel_select_request)
+        .add_observer(shortcut_help_request);
     }
 }
 

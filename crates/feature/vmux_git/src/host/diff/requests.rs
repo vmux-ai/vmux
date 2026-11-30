@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitDiffNextRequest, GitDiffRetryRequest, GitDiffRevealRequest, GitDiffSeekRequest,
@@ -20,18 +20,18 @@ pub(super) struct DiffRequestsPlugin;
 
 impl Plugin for DiffRequestsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitDiffRevealRequest,
             GitDiffNextRequest,
             GitDiffSeekRequest,
             GitDiffRetryRequest,
-        )>::default())
-            .add_observer(seed)
-            .add_observer(file_refresh)
-            .add_observer(reveal)
-            .add_observer(load_next)
-            .add_observer(seek)
-            .add_observer(retry);
+        )>())
+        .add_observer(seed)
+        .add_observer(file_refresh)
+        .add_observer(reveal)
+        .add_observer(load_next)
+        .add_observer(seek)
+        .add_observer(retry);
     }
 }
 

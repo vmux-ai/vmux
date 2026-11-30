@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitBranchCollectionSelectRequest, GitBranchDiffSelectRequest, GitBranchDraftRequest,
@@ -17,7 +17,7 @@ pub(super) struct SelectionPlugin;
 
 impl Plugin for SelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitFileSelectRequest,
             GitBranchFileSelectRequest,
             GitBranchCollectionSelectRequest,
@@ -26,21 +26,21 @@ impl Plugin for SelectionPlugin {
             GitCommitSelectRequest,
             GitStashSelectRequest,
             GitDiscardFileRequest,
-        )>::default())
-            .add_observer(file_select_request)
-            .add_observer(branch_file_select_request)
-            .add_observer(select_branch_collection)
-            .add_observer(branch_select_request)
-            .add_observer(branch_diff_select_request)
-            .add_observer(commit_select_request)
-            .add_observer(stash_select_request)
-            .add_observer(discard_file_request)
-            .add_observer(open_branch_prompt)
-            .add_observer(close_branch_prompt)
-            .add_observer(edit_branch_draft)
-            .add_observer(submit_branch)
-            .add_observer(edit_commit_draft)
-            .add_observer(submit_commit);
+        )>())
+        .add_observer(file_select_request)
+        .add_observer(branch_file_select_request)
+        .add_observer(select_branch_collection)
+        .add_observer(branch_select_request)
+        .add_observer(branch_diff_select_request)
+        .add_observer(commit_select_request)
+        .add_observer(stash_select_request)
+        .add_observer(discard_file_request)
+        .add_observer(open_branch_prompt)
+        .add_observer(close_branch_prompt)
+        .add_observer(edit_branch_draft)
+        .add_observer(submit_branch)
+        .add_observer(edit_commit_draft)
+        .add_observer(submit_commit);
     }
 }
 

@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput};
+use vmux_ecs::{UiIpcInput, UiPlugin};
 
 use crate::event::{
     GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
@@ -23,7 +23,7 @@ pub(super) struct OperationChangesPlugin;
 
 impl Plugin for OperationChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<GitOperationRequests>::default())
+        app.add_plugins(UiPlugin::events::<GitOperationRequests>())
             .add_observer(amend_request)
             .add_observer(checkout_commit_request)
             .add_observer(cherry_pick_request)
