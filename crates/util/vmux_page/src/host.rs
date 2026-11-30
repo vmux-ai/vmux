@@ -48,8 +48,7 @@ impl Plugin for PageHostPlugin {
         if !app.is_plugin_added::<WindowViewportPlugin>() {
             app.add_plugins(WindowViewportPlugin);
         }
-        let native_enabled =
-            self.mode == PageHostMode::Auto && cfg!(native_host);
+        let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
             .add_plugins(PageHostInteractionPlugin)
@@ -142,12 +141,8 @@ fn mount(
     mut pages: UnmountedPages,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] proxy: Option<
-        Res<bevy_winit::EventLoopProxyWrapper>,
-    >,
-    #[cfg(native_host)] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
+    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
     mut commands: Commands,
 ) {
     let native = mode.0;
@@ -284,9 +279,7 @@ fn sync_bounds(
     mut pages: BoundsQuery,
     windows: TargetWindows,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
         let next = if let Some(node) = computed.filter(|node| !node.is_empty()) {
@@ -321,9 +314,7 @@ type ChangedAppearanceQuery<'w, 's> = Query<
 fn sync_appearance(
     pages: ChangedAppearanceQuery,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     for (entity, appearance) in &pages {
         #[cfg(native_host)]
@@ -337,9 +328,7 @@ fn sync_appearance(
 fn render(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     #[cfg(native_host)]
     if mode.0 {

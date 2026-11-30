@@ -329,7 +329,7 @@ impl<'a> SpdxEvaluator<'a> {
 
     fn eval_or(&self, expr: &str) -> bool {
         let stripped = Self::strip_outer_parens(expr);
-        let parts = Self::split_top_level(stripped, " OR ");
+        let parts = Self::split_top_level(stripped, b"OR");
         if parts.len() > 1 {
             return parts.into_iter().any(|part| self.eval_or(part));
         }
@@ -338,7 +338,7 @@ impl<'a> SpdxEvaluator<'a> {
 
     fn eval_and(&self, expr: &str) -> bool {
         let stripped = Self::strip_outer_parens(expr);
-        let parts = Self::split_top_level(stripped, " AND ");
+        let parts = Self::split_top_level(stripped, b"AND");
         if parts.len() > 1 {
             return parts.into_iter().all(|part| self.eval_or(part));
         }
@@ -352,29 +352,25 @@ impl<'a> SpdxEvaluator<'a> {
                 return trimmed;
             }
             let mut depth = 0usize;
-            let mut wraps_all = true;
-            for (index, ch) in trimmed.char_indices() {
-                match ch {
-                    '(' => depth += 1,
-                    ')' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 && index + ch.len_utf8() < trimmed.len() {
-                            wraps_all = false;
-                            break;
-                        }
+            let wraps_all = trimmed.char_indices().all(|(index, ch)| {
+                if ch == '(' {
+                    depth += 1;
+                } else if ch == ')' {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 && index + 1 < trimmed.len() {
+                        return false;
                     }
-                    _ => {}
                 }
-            }
-            if wraps_all {
-                expr = &trimmed[1..trimmed.len() - 1];
-            } else {
+                true
+            });
+            if !wraps_all {
                 return trimmed;
             }
+            expr = &trimmed[1..trimmed.len() - 1];
         }
     }
 
-    fn split_top_level<'b>(expr: &'b str, operator: &str) -> Vec<&'b str> {
+    fn split_top_level<'b>(expr: &'b str, operator: &[u8]) -> Vec<&'b str> {
         let mut parts = Vec::new();
         let mut depth = 0usize;
         let mut start = 0usize;
@@ -384,7 +380,7 @@ impl<'a> SpdxEvaluator<'a> {
             match bytes[index] {
                 b'(' => depth += 1,
                 b')' => depth = depth.saturating_sub(1),
-                _ if depth == 0 && expr[index..].starts_with(operator) => {
+                _ if depth == 0 && Self::is_operator_at(bytes, index, operator) => {
                     parts.push(expr[start..index].trim());
                     index += operator.len();
                     start = index;
@@ -396,6 +392,18 @@ impl<'a> SpdxEvaluator<'a> {
         }
         parts.push(expr[start..].trim());
         parts
+    }
+
+    fn is_operator_at(bytes: &[u8], index: usize, operator: &[u8]) -> bool {
+        let end = index + operator.len();
+        if end > bytes.len() || &bytes[index..end] != operator {
+            return false;
+        }
+        let left_ok =
+            index > 0 && (bytes[index - 1].is_ascii_whitespace() || bytes[index - 1] == b')');
+        let right_ok =
+            end < bytes.len() && (bytes[end].is_ascii_whitespace() || bytes[end] == b'(');
+        left_ok && right_ok
     }
 }
 
@@ -533,7 +541,9 @@ mod tests {
         assert!(audit.is_expression_allowed("MIT/Apache-2.0"));
         assert!(audit.is_expression_allowed("MPL-2.0"));
         assert!(audit.is_expression_allowed("MIT OR GPL-3.0-only AND GPL-2.0-only"));
+        assert!(audit.is_expression_allowed("(MIT OR Apache-2.0)AND BSD-3-Clause"));
         assert!(!audit.is_expression_allowed("(MIT OR GPL-3.0-only) AND GPL-2.0-only"));
+        assert!(!audit.is_expression_allowed("é"));
         assert!(!audit.is_expression_allowed("GPL-3.0-or-later"));
         assert!(!audit.is_expression_allowed("MIT AND GPL-3.0-only"));
         assert!(!audit.is_expression_allowed("AGPL-3.0-only"));

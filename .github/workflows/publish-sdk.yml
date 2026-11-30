@@ -43,9 +43,10 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.confirm_publish }}" != "PUBLISH" ]; then
+          if [ "$CONFIRM_PUBLISH" != "PUBLISH" ]; then
             echo "::error::confirm_publish must equal PUBLISH when dry_run is false"
             exit 1
           fi

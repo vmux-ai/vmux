@@ -43,9 +43,7 @@ fn deliver(
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let event = trigger.event();
     let entity = event.target;
@@ -84,9 +82,7 @@ fn evaluate_script(
     trigger: On<PageScriptRequest>,
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let request = trigger.event();
     let Ok(mut lifecycle) = lifecycles.get_mut(request.page) else {
@@ -114,9 +110,7 @@ fn focus(
     trigger: On<PageFocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event().page;
     if !pages.contains(entity) {
@@ -133,9 +127,7 @@ fn block(
     trigger: On<Add, UiIpcBlocked>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {
@@ -156,9 +148,7 @@ fn restore(
     trigger: On<Remove, UiIpcBlocked>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<
-        crate::driver::NativeRenderer,
-    >,
+    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {

@@ -73,6 +73,17 @@ jobs:
       - name: Test native page, menu, window, and SDK crates on Windows
         shell: pwsh
         run: |
+          foreach ($candidate in @(
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+          )) {
+            if (Test-Path $candidate) {
+              $env:CHROME_BIN = $candidate
+              break
+            }
+          }
           cargo test --locked -p vmux_page --features native --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_menu --features native --lib

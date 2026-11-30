@@ -330,7 +330,7 @@ type MenuBarQuery<'w, 's> = Query<
     (
         Entity,
         Option<&'static Children>,
-        Option<&'static NativeMenuWindow>,
+        Option<Ref<'static, NativeMenuWindow>>,
         Ref<'static, MenuBar>,
     ),
 >;
@@ -353,14 +353,24 @@ fn sync_bar(
         }
         return;
     };
-    let needs_rebuild =
-        native.root_entity != Some(bar_entity) || bar.is_added() || !changed_children.is_empty();
+    let window_changed = window
+        .as_ref()
+        .is_some_and(|target| target.is_added() || target.is_changed());
+    let needs_rebuild = native.root_entity != Some(bar_entity)
+        || bar.is_added()
+        || window_changed
+        || !changed_children.is_empty();
     if needs_rebuild {
         let root_children = children
             .map(|list| list.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         if NativeMenu::available() {
-            tree.rebuild_bar(&mut native, bar_entity, window.copied(), &root_children);
+            tree.rebuild_bar(
+                &mut native,
+                bar_entity,
+                window.map(|target| *target),
+                &root_children,
+            );
         } else {
             native.root_entity = Some(bar_entity);
             tree.mark_headless_tree(&root_children);

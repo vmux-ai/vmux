@@ -199,6 +199,10 @@ impl Plugin for WindowHostPlugin {
         if !self.config.headless && !app.is_plugin_added::<vmux_menu::NativeMenuPlugin>() {
             app.add_plugins(vmux_menu::NativeMenuPlugin);
         }
+        #[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
+        if !self.config.headless {
+            app.add_systems(Update, attach_windows_menu_bar);
+        }
     }
 }
 
@@ -336,6 +340,42 @@ fn hide_all(mut requests: MessageReader<HideAllWindowsRequest>, mut windows: Que
     }
     for mut window in &mut windows {
         window.visible = false;
+    }
+}
+
+#[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
+fn attach_windows_menu_bar(
+    primary: Query<Entity, With<PrimaryWindow>>,
+    bars: Query<
+        Entity,
+        (
+            With<vmux_menu::MenuBar>,
+            bevy_ecs::prelude::Without<vmux_menu::NativeMenuWindow>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    if bars.is_empty() {
+        return;
+    }
+    let Ok(window_entity) = primary.single() else {
+        return;
+    };
+    let hwnd = bevy_winit::WINIT_WINDOWS.with_borrow(|windows| {
+        let window = windows.get_window(window_entity)?;
+        let handle = raw_window_handle::HasWindowHandle::window_handle(&**window).ok()?;
+        match handle.as_raw() {
+            raw_window_handle::RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+            _ => None,
+        }
+    });
+    let Some(hwnd) = hwnd else {
+        return;
+    };
+    for bar in &bars {
+        commands
+            .entity(bar)
+            .try_insert(vmux_menu::NativeMenuWindow(hwnd));
     }
 }
 

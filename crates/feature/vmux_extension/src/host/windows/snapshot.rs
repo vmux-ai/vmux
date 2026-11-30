@@ -5,6 +5,7 @@ use crate::protocol::ApiRequest;
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::{ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot};
+use super::WINDOW_ID_NONE;
 
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowSnapshot {

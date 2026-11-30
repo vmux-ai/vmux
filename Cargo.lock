@@ -11830,6 +11830,7 @@ dependencies = [
  "bevy_window",
  "bevy_winit",
  "dioxus",
+ "raw-window-handle 0.6.2",
  "serde",
  "tracing",
  "vmux_api",
