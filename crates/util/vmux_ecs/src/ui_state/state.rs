@@ -98,7 +98,7 @@ pub struct UiState<S: UiStateContract> {
     pub(super) key: Option<String>,
     pub(super) authority: Option<(u64, u64, u64)>,
     pub(super) delivery_attempts: u8,
-    state: PhantomData<fn() -> S>,
+    pub(super) state: PhantomData<fn() -> S>,
 }
 
 impl<S: UiStateContract> Default for UiState<S> {
