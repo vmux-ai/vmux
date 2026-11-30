@@ -1,0 +1,312 @@
+use super::menu::{
+    AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
+    ProjectMenuOpen,
+};
+use super::rows::PaletteRowsSnapshot;
+use super::{PaletteContext, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
+use crate::ResolvedLocale;
+use bevy::prelude::*;
+use std::time::Instant;
+use vmux_api::command_bar::{
+    CommandBarPicker, CommandBarUiState, CommandPaletteProjection, CommandPaletteUiState, OpenId,
+};
+use vmux_api::open_target::OpenTarget;
+use vmux_ecs::UiStateWrite;
+use vmux_ecs::launcher::{CommandBarContribution, CommandBarQueryChanged};
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PaletteProjection;
+
+pub(super) struct PalettePipelinePlugin;
+
+impl Plugin for PalettePipelinePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (
+                query,
+                queue_results,
+                rows,
+                project.in_set(PaletteProjection),
+                publish,
+            )
+                .chain(),
+        );
+    }
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct PublishedQuery {
+    open_id: OpenId,
+    query: String,
+    start: bool,
+    open: Option<OpenTarget>,
+    picker: Option<CommandBarPicker>,
+    numbered: bool,
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct PaletteContributionRows(pub(super) Vec<Entity>);
+
+impl PaletteContributionRows {
+    fn append_matching(
+        &mut self,
+        contributed: &mut Vec<(Entity, &CommandBarContribution)>,
+        projection: &mut CommandPaletteProjection,
+        locale: Option<&ResolvedLocale>,
+    ) -> Option<usize> {
+        contributed.sort_by(|(left_entity, left), (right_entity, right)| {
+            left.rank
+                .cmp(&right.rank)
+                .then_with(|| left.row.title.cmp(&right.row.title))
+                .then_with(|| left_entity.cmp(right_entity))
+        });
+        let mut entities = Vec::with_capacity(contributed.len());
+        let mut preferred = None;
+        let mut numbered_count = 0;
+        for (entity, contribution) in contributed.iter() {
+            if contribution.preferred && preferred.is_none() {
+                preferred = Some(projection.rows.len());
+            }
+            if contribution.numbered {
+                numbered_count += 1;
+            }
+            entities.push(*entity);
+            let mut row = contribution.row.clone();
+            if !contribution.title_message_id.is_empty() {
+                row.title = locale.map_or_else(
+                    || vmux_ui::i18n::translate(&contribution.title_message_id),
+                    |locale| locale.0.translate(&contribution.title_message_id),
+                );
+            }
+            if !contribution.subtitle_message_id.is_empty() {
+                row.subtitle = locale.map_or_else(
+                    || vmux_ui::i18n::translate(&contribution.subtitle_message_id),
+                    |locale| locale.0.translate(&contribution.subtitle_message_id),
+                );
+            }
+            projection.rows.push(row);
+        }
+        projection.numbered_count = numbered_count;
+        if self.0 != entities {
+            self.0 = entities;
+        }
+        preferred
+    }
+}
+
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(super) struct ProjectionBuilds(pub(super) u32);
+
+type ProjectionTargets<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PaletteOpen,
+        &'static mut PaletteDraftInput,
+        Option<&'static PaletteMenuCursor>,
+        &'static mut PaletteContext,
+        &'static mut PaletteSnapshot,
+        &'static PaletteRowsSnapshot,
+        &'static mut PaletteContributionRows,
+        Has<AgentMenuOpen>,
+        Has<ModelMenuOpen>,
+        Has<PermissionMenuOpen>,
+        Has<ProjectMenuOpen>,
+        Has<BranchMenuOpen>,
+    ),
+>;
+
+fn query(
+    mut palettes: Query<(
+        Entity,
+        &PaletteOpen,
+        &PaletteDraftInput,
+        &mut PublishedQuery,
+    )>,
+    mut commands: Commands,
+) {
+    for (target, opened, input, mut published) in &mut palettes {
+        let query = if input.surface.is_start() {
+            input.result_query.clone()
+        } else {
+            input.query.clone()
+        };
+        let next = PublishedQuery {
+            open_id: opened.0.open_id,
+            query,
+            start: input.surface.is_start(),
+            open: opened.0.target,
+            picker: opened.0.picker.clone(),
+            numbered: opened.0.picker_numbered,
+        };
+        if *published == next {
+            continue;
+        }
+        *published = next.clone();
+        commands.trigger(CommandBarQueryChanged {
+            target,
+            open_id: next.open_id,
+            query: next.query,
+            start: next.start,
+            open: next.open,
+            picker: next.picker,
+            numbered: next.numbered,
+        });
+    }
+}
+
+fn queue_results(mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>) {
+    let now = Instant::now();
+    for (opened, mut input) in &mut palettes {
+        if input.open_id != opened.0.open_id {
+            continue;
+        }
+        input.synchronize_results(now);
+    }
+}
+
+fn rows(
+    mut palettes: Query<(
+        &PaletteOpen,
+        &PaletteDraftInput,
+        &PaletteSnapshot,
+        &mut PaletteRowsSnapshot,
+    )>,
+) {
+    for (opened, input, snapshot, mut projected) in &mut palettes {
+        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+            continue;
+        }
+        if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
+            continue;
+        }
+        let next = PaletteRowsSnapshot::build(opened, input, snapshot, &input.result_query);
+        if *projected != next {
+            *projected = next;
+        }
+    }
+}
+
+fn project(
+    mut palettes: ProjectionTargets,
+    contributions: Query<(Entity, &CommandBarContribution, Option<&ChildOf>)>,
+    locale: Option<Res<ResolvedLocale>>,
+    #[cfg(test)] mut builds: Option<ResMut<ProjectionBuilds>>,
+) {
+    for (
+        target,
+        opened,
+        mut input,
+        cursor,
+        mut context,
+        mut snapshot,
+        projected_rows,
+        mut projected_contributions,
+        agent_menu,
+        model_menu,
+        permission_menu,
+        project_menu,
+        branch_menu,
+    ) in &mut palettes
+    {
+        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+            continue;
+        }
+        #[cfg(test)]
+        if let Some(builds) = builds.as_deref_mut() {
+            builds.0 += 1;
+        }
+        let current = snapshot.bypass_change_detection();
+        if input.open_id != opened.0.open_id || current.open_id != opened.0.open_id {
+            continue;
+        }
+        let (mut projection, composer) = projected_rows.project_ui(opened, &input);
+        projection.history_recalling = input.history_cursor.is_some();
+
+        let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
+        for (entity, contribution, parent) in &contributions {
+            if parent.is_none_or(|parent| parent.parent() == target)
+                && opened.0.picker == contribution.picker
+                && !PaletteDraftInput::only_files(&input.result_query)
+                && contribution.matches(&input.result_query)
+            {
+                contributed.push((entity, contribution));
+            }
+        }
+        let preferred = projected_contributions.append_matching(
+            &mut contributed,
+            &mut projection,
+            locale.as_deref(),
+        );
+        let selected = if projected_contributions.0.is_empty() {
+            projected_rows.selected(input.selected)
+        } else if !input.navigating {
+            preferred.unwrap_or(input.selected.min(projection.rows.len().saturating_sub(1)))
+        } else {
+            input.selected.min(projection.rows.len().saturating_sub(1))
+        };
+        if input.selected != selected {
+            input.selected = selected;
+        }
+        projection.selected = selected as u32;
+        projection.navigating = input.navigating;
+        projection.menus.agent = agent_menu;
+        projection.menus.model = model_menu;
+        projection.menus.permission = permission_menu;
+        projection.menus.project = project_menu;
+        projection.menus.branch = branch_menu;
+        projection.menu_cursor = cursor.map_or(0, |cursor| cursor.0 as u32);
+        projection.input_revision = input.input_revision;
+        projection.close_revision = input.close_revision;
+        let agent = if !composer.model_agent_key.is_empty() {
+            composer.model_agent_key
+        } else {
+            composer.permission_agent_key
+        };
+        let next_context = PaletteContext {
+            open_id: opened.0.open_id,
+            agent,
+            cwd: composer.cwd,
+            project: composer.project,
+        };
+        if *context != next_context {
+            *context = next_context;
+        }
+        if current.projection != projection {
+            snapshot.projection = projection;
+        }
+    }
+}
+
+fn publish(
+    snapshots: Query<(Entity, &PaletteSnapshot), Changed<PaletteSnapshot>>,
+    mut commands: Commands,
+) {
+    for (target, snapshot) in &snapshots {
+        let ui_state = CommandPaletteUiState {
+            open_id: snapshot.open_id,
+            projection: snapshot.projection.clone(),
+            completions: snapshot.completions.clone(),
+            completions_partial: snapshot.completions_partial,
+            completions_total: snapshot.completions_total,
+            history: snapshot.history.clone(),
+            prompt_history: snapshot.prompt_history.clone(),
+            branch_project: snapshot.branch_project.clone(),
+            branches: snapshot.branches.clone(),
+            media_query: snapshot.media_query.clone(),
+            media_entries: snapshot.media_entries.clone(),
+            media_options: snapshot.media_options.clone(),
+            media_loading: snapshot.media_loading,
+            media_selected: snapshot.media_selected,
+            attachments: snapshot.attachments.clone(),
+            composer_attachments: snapshot.composer_attachments.clone(),
+            attachment_sequence: snapshot.attachment_sequence,
+        };
+        commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
+            target, &ui_state,
+        ));
+    }
+}

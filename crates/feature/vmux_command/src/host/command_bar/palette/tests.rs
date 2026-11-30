@@ -4,11 +4,12 @@ use crate::host::command_bar::CommandBarDismiss;
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
-    CommandBarTab, CommandPaletteActivateRequest, CommandPaletteHighlightRequest,
-    CommandPaletteHistoryMoveRequest, CommandPaletteSubmitRequest, ExRequest, InvokeRequest,
-    OpenRequest, PathEntry, PickRequest, SwitchTabRequest,
+    CommandBarTab, CommandBarUiState, CommandPaletteActivateRequest,
+    CommandPaletteHighlightRequest, CommandPaletteHistoryMoveRequest, CommandPaletteSubmitRequest,
+    ExRequest, InvokeRequest, OpenRequest, PathEntry, PickRequest, SwitchTabRequest,
 };
 use vmux_api::prompt_media::ChatAttachPaths;
+use vmux_ecs::UiStateWrite;
 
 #[derive(Component, Default)]
 struct CapturedPaletteOutputs {

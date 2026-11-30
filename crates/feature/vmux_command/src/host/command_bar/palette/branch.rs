@@ -18,7 +18,9 @@ impl Plugin for PaletteBranchPlugin {
             .add_systems(PreUpdate, attach)
             .add_systems(
                 PostUpdate,
-                (update, request_branches).chain().before(super::project),
+                (update, request_branches)
+                    .chain()
+                    .before(super::PaletteProjection),
             );
     }
 }
