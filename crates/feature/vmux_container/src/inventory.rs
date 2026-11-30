@@ -6,21 +6,22 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::Revision;
 use vmux_runner::WinitWake;
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
-use crate::control::{
-    Changed, Finished, RemoveContainers, RestartContainers, StartContainers, StopContainers, Target,
-};
 use crate::driver::inventory::Cache;
 use crate::event::{
-    ContainerChangeOperationRequests, ContainerChangeRemoveRequest, ContainerChangeRestartRequest,
-    ContainerChangeStartRequest, ContainerChangeStopRequest, ContainerEntry,
-    ContainerInspectRequest, ContainerPort,
+    ContainerChangeOperationRequests, ContainerEntry, ContainerInspectRequest, ContainerPort,
 };
-use crate::host::{ContainerSet, EngineView, Observed, PageView};
+use crate::host::{ContainerSet, EngineView, Observed};
+
+use self::control::InventoryControlPlugin;
+use self::logs::ContainerLogsPlugin;
+
+mod control;
+mod logs;
 
 pub(crate) struct InventoryPlugin;
 
@@ -28,18 +29,26 @@ impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiEventPlugin::<ContainerChangeOperationRequests>::default())
             .add_plugins(UiEventPlugin::<(ContainerInspectRequest,)>::default())
-            .add_observer(start)
-            .add_observer(stop)
-            .add_observer(restart)
-            .add_observer(remove)
-            .add_observer(select)
-            .add_systems(
+            .add_plugins((InventoryControlPlugin, ContainerLogsPlugin))
+            .configure_sets(
                 Update,
-                (begin, poll, begin_save, poll_save, begin_logs, poll_logs)
+                (InventorySet::Sync, InventorySet::Logs)
                     .chain()
                     .in_set(ContainerSet::Inventory),
+            )
+            .add_systems(
+                Update,
+                (begin, poll, begin_save, poll_save)
+                    .chain()
+                    .in_set(InventorySet::Sync),
             );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InventorySet {
+    Sync,
+    Logs,
 }
 
 #[derive(Component, Default)]
@@ -157,25 +166,12 @@ impl Catalog<'_, '_> {
     }
 }
 
-#[derive(Component)]
-struct Selection {
-    id: String,
-    logs: bool,
-    next: Instant,
-}
-
 #[derive(Component, Default)]
 pub(crate) struct Output {
     pub(crate) id: String,
     pub(crate) text: String,
     pub(crate) error: String,
     pub(crate) ready: bool,
-}
-
-#[derive(Component)]
-struct LogTask {
-    id: String,
-    task: Task<io::Result<String>>,
 }
 
 type InspectedEngines<'w, 's> = Query<
@@ -367,203 +363,6 @@ fn poll_save(
         commands.entity(entity).remove::<SaveTask>();
         if let Err(error) = result {
             warn!(%error, "could not cache container inventory");
-        }
-    }
-}
-
-#[derive(SystemParam)]
-struct ControlInputs<'w, 's> {
-    pages: Query<'w, 's, (), With<PageView>>,
-    engines: Query<'w, 's, (Entity, &'static Settings, &'static Observed), With<EngineView>>,
-    catalog: Catalog<'w, 's>,
-    commands: Commands<'w, 's>,
-}
-
-impl ControlInputs<'_, '_> {
-    fn validate(
-        &mut self,
-        page: Entity,
-        ids: &[String],
-        needs_ready: bool,
-    ) -> Option<(Entity, Target)> {
-        if !self.pages.contains(page) || ids.is_empty() {
-            return None;
-        }
-        let Ok((entity, settings, observed)) = self.engines.single() else {
-            return None;
-        };
-        if needs_ready
-            && !(observed.0.docker_ready
-                || (observed.0.running && observed.0.phase == vmux_vm::Phase::Ready))
-        {
-            self.commands.trigger(Finished::<Changed> {
-                entity,
-                result: Err("Docker is not ready".into()),
-                mutates: true,
-                requester: page,
-            });
-            return None;
-        }
-        for id in ids {
-            if !self.catalog.contains(entity, id) {
-                self.commands.trigger(Finished::<Changed> {
-                    entity,
-                    result: Err(format!("container {id} is no longer present")),
-                    mutates: true,
-                    requester: page,
-                });
-                return None;
-            }
-        }
-        Some((
-            entity,
-            Target {
-                reply: entity,
-                settings: settings.clone(),
-                requester: page,
-            },
-        ))
-    }
-}
-
-fn start(trigger: On<UiInput<ContainerChangeStartRequest>>, mut inputs: ControlInputs) {
-    let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, false) else {
-        return;
-    };
-    inputs.commands.trigger(StartContainers {
-        entity,
-        target,
-        ids: event.payload.ids.clone(),
-    });
-}
-
-fn stop(trigger: On<UiInput<ContainerChangeStopRequest>>, mut inputs: ControlInputs) {
-    let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
-        return;
-    };
-    inputs.commands.trigger(StopContainers {
-        entity,
-        target,
-        ids: event.payload.ids.clone(),
-    });
-}
-
-fn restart(trigger: On<UiInput<ContainerChangeRestartRequest>>, mut inputs: ControlInputs) {
-    let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
-        return;
-    };
-    inputs.commands.trigger(RestartContainers {
-        entity,
-        target,
-        ids: event.payload.ids.clone(),
-    });
-}
-
-fn remove(trigger: On<UiInput<ContainerChangeRemoveRequest>>, mut inputs: ControlInputs) {
-    let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
-        return;
-    };
-    inputs.commands.trigger(RemoveContainers {
-        entity,
-        target,
-        ids: event.payload.ids.clone(),
-    });
-}
-
-fn select(
-    trigger: On<UiInput<ContainerInspectRequest>>,
-    pages: Query<Option<&Output>, With<PageView>>,
-    engines: Query<Entity, With<EngineView>>,
-    catalog: Catalog,
-    mut commands: Commands,
-) {
-    let event = trigger.event();
-    let Ok(previous) = pages.get(event.webview) else {
-        return;
-    };
-    let Ok(engine) = engines.single() else {
-        return;
-    };
-    if !event.payload.id.is_empty() && !catalog.contains(engine, &event.payload.id) {
-        return;
-    }
-    commands.entity(event.webview).insert(Selection {
-        id: event.payload.id.clone(),
-        logs: event.payload.logs,
-        next: Instant::now(),
-    });
-    if previous.is_none_or(|output| output.id != event.payload.id) {
-        commands.entity(event.webview).insert(Output {
-            id: event.payload.id.clone(),
-            ..Default::default()
-        });
-    }
-}
-
-type LogPages<'w, 's> =
-    Query<'w, 's, (Entity, &'static Selection, Option<&'static LogTask>), With<PageView>>;
-
-fn begin_logs(
-    pages: LogPages,
-    engines: Query<(&Settings, &Observed), With<EngineView>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
-    let Ok((settings, observed)) = engines.single() else {
-        return;
-    };
-    if !observed.0.docker_ready {
-        return;
-    }
-    for (page, selection, task) in &pages {
-        if !selection.logs
-            || selection.id.is_empty()
-            || task.is_some()
-            || Instant::now() < selection.next
-        {
-            continue;
-        }
-        let socket = settings.socket();
-        let id = selection.id.clone();
-        let request_id = id.clone();
-        let wake = WinitWake::beside(proxy.as_deref());
-        commands.entity(page).insert(LogTask {
-            id,
-            task: IoTaskPool::get().spawn(async move {
-                let result = DockerClient::new(&socket).logs(&request_id);
-                drop(wake);
-                result
-            }),
-        });
-    }
-}
-
-fn poll_logs(
-    mut pages: Query<(Entity, &mut Selection, &mut Output, &mut LogTask), With<PageView>>,
-    mut commands: Commands,
-) {
-    for (page, mut selection, mut output, mut task) in &mut pages {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
-            continue;
-        };
-        commands.entity(page).remove::<LogTask>();
-        if selection.id != task.id {
-            continue;
-        }
-        selection.next = Instant::now() + Duration::from_secs(2);
-        output.ready = true;
-        match result {
-            Ok(text) => {
-                output.text = text;
-                output.error.clear();
-            }
-            Err(error) => {
-                output.error = error.to_string();
-            }
         }
     }
 }

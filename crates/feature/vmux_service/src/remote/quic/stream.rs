@@ -1,0 +1,160 @@
+use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedMessage};
+use vmux_transport::framing::Frame;
+use vmux_transport::quic::MessageType;
+
+use super::{Rejection, RemoteConnection, RemoteState};
+
+pub(super) struct ControlStream {
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+}
+
+impl ControlStream {
+    pub(super) fn new(send: quinn::SendStream, recv: quinn::RecvStream) -> Self {
+        Self { send, recv }
+    }
+
+    pub(super) async fn dispatch(mut self, state: RemoteState) {
+        let frame = match RemoteConnection::CONTROL.accept(&mut self.recv).await {
+            Ok(frame) => frame,
+            Err(error) => {
+                self.refuse(Rejection::from(error));
+                return;
+            }
+        };
+        match frame.message_type {
+            MessageType::CONTROL_REQUEST | MessageType::SESSION_EVENTS => {}
+            unserved => {
+                tracing::debug!(
+                    ?unserved,
+                    "remote quic: stream refused, unserved message type"
+                );
+                self.refuse(Rejection::Malformed);
+                return;
+            }
+        }
+
+        let Ok(request) = rkyv::from_bytes::<SharedMessage, rkyv::rancor::Error>(&frame.body)
+        else {
+            self.refuse(Rejection::Malformed);
+            return;
+        };
+
+        if frame.message_type == MessageType::SESSION_EVENTS {
+            let Some(events) = SessionEvents::new(state, request) else {
+                return;
+            };
+            events.stream(self.send).await;
+            return;
+        }
+
+        let response = state.remote.dispatch(request).await;
+        let Ok(encoded) = rkyv::to_bytes::<rkyv::rancor::Error>(&response) else {
+            self.refuse(Rejection::Malformed);
+            return;
+        };
+        let frame = Frame::new(MessageType::CONTROL_RESPONSE, encoded.to_vec());
+        if RemoteConnection::CONTROL
+            .open(&mut self.send, &frame)
+            .await
+            .is_ok()
+        {
+            let _ = self.send.finish();
+        }
+    }
+
+    fn refuse(&mut self, rejection: Rejection) {
+        let code = quinn::VarInt::from(rejection.close_code().as_u32());
+        let _ = self.send.reset(code);
+        let _ = self.recv.stop(code);
+    }
+}
+
+struct SessionEvents {
+    state: RemoteState,
+    sid: String,
+}
+
+impl SessionEvents {
+    fn new(state: RemoteState, request: SharedMessage) -> Option<Self> {
+        let sid = state.remote.subscription(&request)?;
+        Some(Self { state, sid })
+    }
+
+    async fn stream(self, send: quinn::SendStream) {
+        let Some(mut events) = self.state.remote.subscribe(self.sid.clone()).await else {
+            let mut writer = SessionEventWriter::new(send);
+            writer.finish();
+            return;
+        };
+        let mut writer = SessionEventWriter::new(send);
+        if let Some(snapshot) = self.snapshot().await
+            && writer.write(&snapshot).await.is_err()
+        {
+            return;
+        }
+
+        loop {
+            match events.recv().await {
+                Ok(message) => {
+                    let ServiceMessage::Shared(event) = message else {
+                        continue;
+                    };
+                    let Some(event) = self.state.remote.resolve(self.sid.clone(), event).await
+                    else {
+                        continue;
+                    };
+                    if writer.write(&event).await.is_err() {
+                        return;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let Some(snapshot) = self.snapshot().await else {
+                        return;
+                    };
+                    if writer.write(&snapshot).await.is_err() {
+                        return;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    writer.finish();
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn snapshot(&self) -> Option<SharedEvent> {
+        self.state.remote.snapshot(self.sid.clone()).await
+    }
+}
+
+struct SessionEventWriter {
+    send: quinn::SendStream,
+    opened: bool,
+}
+
+impl SessionEventWriter {
+    fn new(send: quinn::SendStream) -> Self {
+        Self {
+            send,
+            opened: false,
+        }
+    }
+
+    async fn write(&mut self, event: &SharedEvent) -> Result<(), ()> {
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(event).map_err(|_| ())?;
+        let frame = Frame::new(MessageType::SESSION_EVENT, bytes.to_vec());
+        let written = if self.opened {
+            RemoteConnection::CONTROL.send(&mut self.send, &frame).await
+        } else {
+            self.opened = true;
+            RemoteConnection::CONTROL.open(&mut self.send, &frame).await
+        };
+        written.map_err(|_| ())
+    }
+
+    fn finish(&mut self) {
+        let _ = self.send.finish();
+    }
+}

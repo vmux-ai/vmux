@@ -1,31 +1,40 @@
 use std::collections::{HashMap, VecDeque};
 
-use bevy::{ecs::relationship::Relationship, prelude::*};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_api::protocol::{ClientMessage, ProcessId};
+use bevy::prelude::*;
+use bevy_cef::prelude::UiEventPlugin;
+use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::{
     ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,
     ProcessSearchRequest, ProcessUsageUiState, ProcessesUiState,
 };
-use vmux_command::{CommandInvocation, ResolvedLocale};
-use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::service::ServiceConnected;
-use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_command::CommandInvocation;
+use vmux_ecs::service::ServiceMessageSet;
+use vmux_ecs::{Order, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_history::LastActivatedAt;
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_layout::hosted_page::HostedUiPlugin;
+use vmux_layout::stack::{OpenPolicy, OpenRequest};
+use vmux_ui::i18n::Locale;
 
-use super::input_queue::TerminalProcessIndex;
-use super::process_sampler::{LocalProcess, ProcSample, ProcessSampler};
-use crate::Terminal;
-use crate::plugin::ReattachedTerminalBundle;
-use vmux_ecs::{KeyboardOwner, Order};
-use vmux_layout::{
-    hosted_page::HostedUiPlugin,
-    stack::{ActiveTabParam, LayoutFocus, OpenRequest, Stack},
-};
+pub use process::Usage;
+
+use super::process_sampler::ProcessSampler;
+#[cfg(test)]
+use super::process_sampler::{LocalProcess, ProcSample};
+use formatting::{ProcessMemory, Sparkline};
+use interaction::MonitorInteractionPlugin;
+use polling::MonitorPollingPlugin;
+#[cfg(test)]
+use process::LocalVmuxProcess;
+use process::ServiceProcess;
+
+mod formatting;
+mod interaction;
+mod polling;
+mod process;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+struct MonitorReconcileSet;
 
 #[vmux_page::page(page = "process_monitor")]
 struct ProcessMonitorPageManifest;
@@ -53,161 +62,18 @@ impl Plugin for ProcessMonitorPlugin {
             .add_plugins(UiStatePlugin::<ProcessesUiState>::default())
             .add_systems(
                 Update,
-                (
-                    reconcile_service_processes,
-                    (
-                        request_process_list,
-                        sample_process_usage,
-                        broadcast_to_monitors,
-                    )
-                        .chain()
-                        .run_if(Activity::<ProcessMonitorView>::active),
-                )
-                    .chain()
-                    .after(vmux_ecs::service::ServiceMessageSet),
+                reconcile_service_processes
+                    .in_set(MonitorReconcileSet)
+                    .after(ServiceMessageSet),
             )
             .add_systems(
                 Update,
                 open_services.before(vmux_ecs::workspace::StackCommandSet),
             )
-            .add_observer(process_navigate)
-            .add_observer(process_kill)
-            .add_observer(process_kill_all)
-            .add_observer(search)
+            .add_plugins((MonitorPollingPlugin, MonitorInteractionPlugin))
             .add_plugins(HostedUiPlugin::<ProcessMonitorView>::new(
                 ProcessMonitorPageManifest::manifest(),
             ));
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ProcessMemory(u64);
-
-impl ProcessMemory {
-    fn label(self) -> String {
-        let mb = 1024.0 * 1024.0;
-        let gb = mb * 1024.0;
-        let bytes = self.0 as f64;
-        if self.0 == 0 {
-            "—".to_string()
-        } else if bytes < mb {
-            "<1 MB".to_string()
-        } else if bytes < gb {
-            format!("{:.0} MB", bytes / mb)
-        } else {
-            format!("{:.1} GB", bytes / gb)
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ProcessUptime(u64);
-
-impl ProcessUptime {
-    fn label(self, locale: &Locale) -> String {
-        let seconds = self.0;
-        if seconds < 60 {
-            locale.translate_with(
-                "services-uptime-seconds",
-                &[("seconds", TranslationValue::Number(seconds as i64))],
-            )
-        } else if seconds < 3600 {
-            locale.translate_with(
-                "services-uptime-minutes",
-                &[
-                    ("minutes", TranslationValue::Number((seconds / 60) as i64)),
-                    ("seconds", TranslationValue::Number((seconds % 60) as i64)),
-                ],
-            )
-        } else if seconds < 86400 {
-            locale.translate_with(
-                "services-uptime-hours",
-                &[
-                    ("hours", TranslationValue::Number((seconds / 3600) as i64)),
-                    (
-                        "minutes",
-                        TranslationValue::Number(((seconds % 3600) / 60) as i64),
-                    ),
-                ],
-            )
-        } else {
-            locale.translate_with(
-                "services-uptime-days",
-                &[
-                    ("days", TranslationValue::Number((seconds / 86400) as i64)),
-                    (
-                        "hours",
-                        TranslationValue::Number(((seconds % 86400) / 3600) as i64),
-                    ),
-                ],
-            )
-        }
-    }
-}
-
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct Sparkline {
-    line: String,
-    area: String,
-}
-
-impl Sparkline {
-    fn plot(samples: &[f32], minimum_span: f32) -> Self {
-        let samples = if samples.is_empty() {
-            vec![0.0, 0.0]
-        } else if samples.len() == 1 {
-            vec![samples[0], samples[0]]
-        } else {
-            samples.to_vec()
-        };
-        let minimum = samples.iter().copied().fold(f32::INFINITY, f32::min);
-        let maximum = samples.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let sample_span = maximum - minimum;
-        let span = (sample_span * 1.1).max(minimum_span).max(1.0);
-        let center = (minimum + maximum) / 2.0;
-        let mut lower = center - span / 2.0;
-        let mut upper = center + span / 2.0;
-        if lower < 0.0 {
-            upper -= lower;
-            lower = 0.0;
-        }
-        let last = (samples.len() - 1) as f32;
-        let mut points = Vec::with_capacity(samples.len());
-        for (index, sample) in samples.iter().enumerate() {
-            let x = index as f32 / last * 100.0;
-            let y = 39.0 - ((sample - lower) / (upper - lower)).clamp(0.0, 1.0) * 37.0;
-            points.push((x, y));
-        }
-        let segments = Self::curve_segments(&points);
-        let line = format!("M {:.2} {:.2}{segments}", points[0].0, points[0].1);
-        let area = format!(
-            "M 0 40 L {:.2} {:.2}{segments} L 100 40 Z",
-            points[0].0, points[0].1
-        );
-        Self { line, area }
-    }
-
-    fn curve_segments(points: &[(f32, f32)]) -> String {
-        let mut path = String::new();
-        for index in 0..points.len() - 1 {
-            let previous = points[index.saturating_sub(1)];
-            let current = points[index];
-            let next = points[index + 1];
-            let following = points[(index + 2).min(points.len() - 1)];
-            let control_a = (
-                current.0 + (next.0 - previous.0) / 6.0,
-                current.1 + (next.1 - previous.1) / 6.0,
-            );
-            let control_b = (
-                next.0 - (following.0 - current.0) / 6.0,
-                next.1 - (following.1 - current.1) / 6.0,
-            );
-            path.push_str(&format!(
-                " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
-                control_a.0, control_a.1, control_b.0, control_b.1, next.0, next.1
-            ));
-        }
-        path
     }
 }
 
@@ -244,13 +110,13 @@ fn open_services(
     for _ in requests.read() {
         stack_requests.write(OpenRequest {
             url: Some(ProcessMonitorPageManifest::url().to_string()),
-            policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+            policy: OpenPolicy::ReplaceStartup,
         });
     }
 }
 
 #[derive(Message)]
-pub(crate) struct ServiceProcessSnapshot(pub(crate) Vec<vmux_api::protocol::ProcessInfo>);
+pub(crate) struct ServiceProcessSnapshot(pub(crate) Vec<ProcessInfo>);
 
 #[derive(Component)]
 struct ProcessMonitor {
@@ -274,141 +140,6 @@ struct ProcessMonitorDirty;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ProcessPid(u32);
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-struct ServiceProcess {
-    shell: String,
-    cwd: String,
-    cols: u16,
-    rows: u16,
-    uptime_secs: u64,
-}
-
-impl From<&vmux_api::protocol::ProcessInfo> for ServiceProcess {
-    fn from(process: &vmux_api::protocol::ProcessInfo) -> Self {
-        Self {
-            shell: process.shell.clone(),
-            cwd: process.cwd.clone(),
-            cols: process.cols,
-            rows: process.rows,
-            uptime_secs: process.created_at_secs,
-        }
-    }
-}
-
-impl ServiceProcess {
-    fn entry(
-        &self,
-        id: ProcessId,
-        pid: ProcessPid,
-        usage: Usage,
-        attached: bool,
-        locale: &Locale,
-    ) -> ProcessEntry {
-        ProcessEntry {
-            id: id.to_string(),
-            managed: true,
-            shell: self.shell.clone(),
-            shell_label: self
-                .shell
-                .rsplit('/')
-                .next()
-                .unwrap_or(&self.shell)
-                .to_string(),
-            cwd: self.cwd.clone(),
-            cwd_label: match self.cwd.as_str() {
-                "" | "/" => None,
-                cwd => Some(cwd.to_string()),
-            },
-            cols: self.cols,
-            rows: self.rows,
-            pid: pid.0,
-            uptime_secs: self.uptime_secs,
-            uptime_label: ProcessUptime(self.uptime_secs).label(locale),
-            cpu_percent: usage.cpu_percent,
-            cpu_label: format!("{:.1}", usage.cpu_percent),
-            mem_bytes: usage.mem_bytes,
-            memory_label: ProcessMemory(usage.mem_bytes).label(),
-            attached,
-            preview_lines: Vec::new(),
-        }
-    }
-}
-
-#[derive(Component, Clone, Copy, Default, Debug, PartialEq)]
-pub struct Usage {
-    pub cpu_percent: f32,
-    pub mem_bytes: u64,
-}
-
-impl Usage {
-    fn subtree(root: u32, processes: &HashMap<u32, ProcSample>) -> Self {
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (&pid, sample) in processes {
-            if let Some(parent) = sample.parent {
-                children.entry(parent).or_default().push(pid);
-            }
-        }
-        let mut total = Self::default();
-        let mut seen = std::collections::HashSet::new();
-        let mut stack = vec![root];
-        while let Some(pid) = stack.pop() {
-            if !seen.insert(pid) {
-                continue;
-            }
-            if let Some(sample) = processes.get(&pid) {
-                total.cpu_percent += sample.cpu;
-                total.mem_bytes += sample.mem;
-                if let Some(children) = children.get(&pid) {
-                    stack.extend(children.iter().copied());
-                }
-            }
-        }
-        total
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq)]
-struct LocalVmuxProcess(LocalProcess);
-
-impl LocalVmuxProcess {
-    fn entry(&self, pid: ProcessPid, usage: Usage, locale: &Locale) -> ProcessEntry {
-        let process = &self.0;
-        ProcessEntry {
-            id: format!("system:{}", pid.0),
-            managed: false,
-            shell: process.shell.clone(),
-            shell_label: process
-                .shell
-                .rsplit('/')
-                .next()
-                .unwrap_or(&process.shell)
-                .to_string(),
-            cwd: process.cwd.clone(),
-            cwd_label: match process.cwd.as_str() {
-                "" | "/" => None,
-                cwd => Some(cwd.to_string()),
-            },
-            cols: 0,
-            rows: 0,
-            pid: pid.0,
-            uptime_secs: process.uptime_secs,
-            uptime_label: ProcessUptime(process.uptime_secs).label(locale),
-            cpu_percent: usage.cpu_percent,
-            cpu_label: format!("{:.1}", usage.cpu_percent),
-            mem_bytes: usage.mem_bytes,
-            memory_label: ProcessMemory(usage.mem_bytes).label(),
-            attached: false,
-            preview_lines: Vec::new(),
-        }
-    }
-}
-
-impl From<LocalProcess> for LocalVmuxProcess {
-    fn from(process: LocalProcess) -> Self {
-        Self(process)
-    }
-}
 
 fn spawn(mut commands: Commands) {
     commands.spawn((Name::new("Process monitor"), ProcessMonitor::default()));
@@ -447,194 +178,6 @@ fn reconcile_service_processes(
     if let Ok(entity) = runtime.single() {
         commands.entity(entity).insert(ProcessMonitorDirty);
     }
-}
-
-fn request_process_list(
-    time: Res<Time>,
-    mut runtime: Query<&mut ProcessMonitor>,
-    connected: Option<Single<(), With<ServiceConnected>>>,
-    monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    if monitors.is_empty() {
-        return;
-    }
-    let Ok(mut runtime) = runtime.single_mut() else {
-        return;
-    };
-    runtime.process_poll.tick(time.delta());
-    if (!claimed.is_empty() || runtime.process_poll.just_finished()) && connected.is_some() {
-        service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
-    }
-}
-
-fn sample_process_usage(
-    time: Res<Time>,
-    mut runtime: Query<(Entity, &mut ProcessMonitor)>,
-    monitors: Query<(), (With<ProcessMonitorView>, With<KeyboardOwner>)>,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
-    opened: Query<(), Added<ProcessMonitorView>>,
-    mut service_processes: Query<(&ProcessPid, &mut Usage), With<ServiceProcess>>,
-    local_processes: Query<(Entity, &ProcessPid), With<LocalVmuxProcess>>,
-    mut commands: Commands,
-) {
-    if monitors.is_empty() {
-        return;
-    }
-    let Ok((runtime_entity, mut runtime)) = runtime.single_mut() else {
-        return;
-    };
-    let service_roots = service_processes
-        .iter_mut()
-        .map(|(pid, _)| pid.0)
-        .collect::<Vec<_>>();
-    let Some(snapshot) = runtime.sampler.refresh(
-        time.delta(),
-        !claimed.is_empty(),
-        !opened.is_empty() || !claimed.is_empty(),
-        service_roots,
-    ) else {
-        return;
-    };
-    runtime.cpu_ready = snapshot.cpu_ready;
-
-    for (pid, mut usage) in &mut service_processes {
-        *usage = Usage::subtree(pid.0, &snapshot.samples);
-    }
-
-    let mut existing = HashMap::new();
-    for (entity, pid) in &local_processes {
-        existing.insert(pid.0, entity);
-    }
-    for (pid, details) in snapshot.local {
-        let pid = ProcessPid(pid);
-        let usage = snapshot
-            .samples
-            .get(&pid.0)
-            .map(|sample| Usage {
-                cpu_percent: sample.cpu,
-                mem_bytes: sample.mem,
-            })
-            .unwrap_or_default();
-        if let Some(entity) = existing.remove(&pid.0) {
-            commands
-                .entity(entity)
-                .insert((LocalVmuxProcess::from(details), usage));
-        } else {
-            commands.spawn((
-                Name::new(format!("Vmux process {}", pid.0)),
-                pid,
-                LocalVmuxProcess::from(details),
-                usage,
-            ));
-        }
-    }
-    for entity in existing.into_values() {
-        commands.entity(entity).despawn();
-    }
-    commands.entity(runtime_entity).insert(ProcessMonitorDirty);
-}
-
-fn broadcast_to_monitors(
-    runtime: Query<(Entity, &ProcessMonitor, Has<ProcessMonitorDirty>)>,
-    service_processes: Query<(&ProcessId, &ProcessPid, &ServiceProcess, &Usage, &Order)>,
-    local_processes: Query<(&ProcessPid, &LocalVmuxProcess, &Usage)>,
-    connected: Option<Single<(), With<ServiceConnected>>>,
-    mut monitors: Query<
-        (
-            Entity,
-            &mut ProcessMonitorView,
-            Has<ProcessMonitorViewDirty>,
-        ),
-        (With<PageReady>, With<KeyboardOwner>),
-    >,
-    claimed: Query<(), (With<ProcessMonitorView>, Added<KeyboardOwner>)>,
-    terminal_pids: Query<&ProcessId, With<Terminal>>,
-    locale: Option<Res<ResolvedLocale>>,
-    mut commands: Commands,
-) {
-    if monitors.is_empty() {
-        return;
-    }
-    let Ok((runtime_entity, runtime, dirty)) = runtime.single() else {
-        return;
-    };
-    if !dirty && claimed.is_empty() && monitors.iter().all(|(_, _, view_dirty)| !view_dirty) {
-        return;
-    }
-
-    let connected = connected.is_some();
-    let locale = locale
-        .as_deref()
-        .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
-    let attached_ids: std::collections::HashSet<ProcessId> =
-        terminal_pids.iter().copied().collect();
-    let mut managed_pids = std::collections::HashSet::new();
-    let mut ordered = Vec::new();
-    for (id, pid, process, usage, order) in &service_processes {
-        managed_pids.insert(pid.0);
-        ordered.push((
-            order.0,
-            process.entry(*id, *pid, *usage, attached_ids.contains(id), &locale),
-        ));
-    }
-    ordered.sort_by_key(|(order, _)| *order);
-    let mut processes =
-        Vec::with_capacity(service_processes.iter().len() + local_processes.iter().len());
-    for (_, process) in ordered {
-        processes.push(process);
-    }
-    let mut local = Vec::new();
-    for (pid, process, usage) in &local_processes {
-        if !managed_pids.contains(&pid.0) {
-            local.push((pid.0, process.entry(*pid, *usage, &locale)));
-        }
-    }
-    local.sort_by_key(|(pid, _)| *pid);
-    for (_, process) in local {
-        processes.push(process);
-    }
-
-    if !runtime.cpu_ready {
-        for process in &mut processes {
-            process.cpu_label.clear();
-        }
-    }
-    let total_count = processes.len() as u32;
-    let managed_count = processes.iter().filter(|process| process.managed).count() as u32;
-    let total_cpu_percent = processes
-        .iter()
-        .map(|process| process.cpu_percent)
-        .sum::<f32>();
-    let total_memory_bytes = processes
-        .iter()
-        .map(|process| process.mem_bytes)
-        .sum::<u64>();
-
-    for (entity, mut monitor, view_dirty) in &mut monitors {
-        if dirty || monitor.cpu_history.is_empty() {
-            monitor.record_sample(total_cpu_percent, total_memory_bytes);
-        }
-        let state = monitor.project_ui_state(
-            connected,
-            runtime.cpu_ready,
-            total_count,
-            managed_count,
-            total_cpu_percent,
-            total_memory_bytes,
-            &processes,
-            &locale,
-        );
-        commands.trigger(UiStateWrite::<ProcessesUiState>::from_event(entity, &state));
-        if view_dirty {
-            commands.entity(entity).remove::<ProcessMonitorViewDirty>();
-        }
-    }
-    commands
-        .entity(runtime_entity)
-        .remove::<ProcessMonitorDirty>();
 }
 
 impl ProcessMonitorView {
@@ -735,127 +278,6 @@ impl ProcessMonitorView {
     }
 }
 
-fn search(
-    trigger: On<UiInput<ProcessSearchRequest>>,
-    mut monitors: Query<&mut ProcessMonitorView>,
-    mut commands: Commands,
-) {
-    let target = trigger.event().webview;
-    let Ok(mut monitor) = monitors.get_mut(target) else {
-        return;
-    };
-    let query = trigger.event().payload.query.trim().to_string();
-    if monitor.query == query {
-        return;
-    }
-    monitor.query = query;
-    commands.entity(target).insert(ProcessMonitorViewDirty);
-}
-
-fn process_navigate(
-    trigger: On<UiInput<ProcessNavigateEvent>>,
-    process_index: Single<&TerminalProcessIndex>,
-    terminals: Query<&ChildOf, With<Terminal>>,
-    tab_parent: Query<&ChildOf, With<Stack>>,
-    active_tab_param: ActiveTabParam,
-    focus: LayoutFocus,
-    mut commands: Commands,
-) {
-    let pid = &trigger.event().payload.process_id;
-    let Ok(process_id) = pid.parse::<ProcessId>() else {
-        warn!("Invalid process ID from navigate event: {pid}");
-        return;
-    };
-    if let Some(entity) = process_index.get(&process_id)
-        && let Ok(content_child_of) = terminals.get(entity)
-    {
-        let tab = content_child_of.get();
-        commands.entity(tab).insert(LastActivatedAt::now());
-        if let Ok(tab_child_of) = tab_parent.get(tab) {
-            commands
-                .entity(tab_child_of.get())
-                .insert(LastActivatedAt::now());
-        }
-        return;
-    }
-    let (_, active_pane, _) = focus.resolve(active_tab_param.get());
-    let Some(pane) = active_pane else { return };
-
-    let tab = commands
-        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
-        .id();
-    commands.spawn((ReattachedTerminalBundle::new(process_id), ChildOf(tab)));
-}
-
-fn process_kill(
-    trigger: On<UiInput<ProcessKillEvent>>,
-    service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
-    runtime: Query<Entity, With<ProcessMonitor>>,
-    process_index: Single<&TerminalProcessIndex>,
-    terminals: Query<&ChildOf, With<Terminal>>,
-    tab_parent: Query<&ChildOf, With<Stack>>,
-    mut commands: Commands,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    let pid = &trigger.event().payload.process_id;
-
-    if let Ok(process_id) = pid.parse::<ProcessId>() {
-        service_requests.write(ServiceRequest(ClientMessage::KillProcess { process_id }));
-        for (entity, id) in &service_processes {
-            if *id == process_id {
-                commands.entity(entity).despawn();
-            }
-        }
-        if let Ok(entity) = runtime.single() {
-            commands.entity(entity).insert(ProcessMonitorDirty);
-        }
-        service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
-
-        if let Some(entity) = process_index.get(&process_id)
-            && let Ok(content_child_of) = terminals.get(entity)
-        {
-            let tab = content_child_of.get();
-            if tab_parent.get(tab).is_ok() || commands.get_entity(tab).is_ok() {
-                commands.entity(tab).despawn();
-            }
-        }
-    }
-}
-
-fn process_kill_all(
-    _trigger: On<UiInput<ProcessKillAllEvent>>,
-    service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
-    runtime: Query<Entity, With<ProcessMonitor>>,
-    process_index: Single<&TerminalProcessIndex>,
-    terminals: Query<&ChildOf, With<Terminal>>,
-    mut commands: Commands,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    let process_ids: Vec<(Entity, ProcessId)> = service_processes
-        .iter()
-        .map(|(entity, id)| (entity, *id))
-        .collect();
-
-    for (process_entity, process_id) in &process_ids {
-        service_requests.write(ServiceRequest(ClientMessage::KillProcess {
-            process_id: *process_id,
-        }));
-        commands.entity(*process_entity).despawn();
-
-        if let Some(entity) = process_index.get(process_id)
-            && let Ok(content_child_of) = terminals.get(entity)
-        {
-            commands.entity(content_child_of.get()).despawn();
-        }
-    }
-    if !process_ids.is_empty() {
-        if let Ok(entity) = runtime.single() {
-            commands.entity(entity).insert(ProcessMonitorDirty);
-        }
-        service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -884,8 +306,8 @@ mod tests {
         ProcessId([byte; 16])
     }
 
-    fn process_info(id: ProcessId) -> vmux_api::protocol::ProcessInfo {
-        vmux_api::protocol::ProcessInfo {
+    fn process_info(id: ProcessId) -> ProcessInfo {
+        ProcessInfo {
             id,
             shell: "/bin/sh".to_string(),
             cwd: String::new(),

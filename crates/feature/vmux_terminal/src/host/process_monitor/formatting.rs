@@ -1,0 +1,132 @@
+use vmux_ui::i18n::{Locale, TranslationValue};
+
+#[derive(Clone, Copy)]
+pub(super) struct ProcessMemory(pub(super) u64);
+
+impl ProcessMemory {
+    pub(super) fn label(self) -> String {
+        let mb = 1024.0 * 1024.0;
+        let gb = mb * 1024.0;
+        let bytes = self.0 as f64;
+        if self.0 == 0 {
+            "—".to_string()
+        } else if bytes < mb {
+            "<1 MB".to_string()
+        } else if bytes < gb {
+            format!("{:.0} MB", bytes / mb)
+        } else {
+            format!("{:.1} GB", bytes / gb)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ProcessUptime(pub(super) u64);
+
+impl ProcessUptime {
+    pub(super) fn label(self, locale: &Locale) -> String {
+        let seconds = self.0;
+        if seconds < 60 {
+            locale.translate_with(
+                "services-uptime-seconds",
+                &[("seconds", TranslationValue::Number(seconds as i64))],
+            )
+        } else if seconds < 3600 {
+            locale.translate_with(
+                "services-uptime-minutes",
+                &[
+                    ("minutes", TranslationValue::Number((seconds / 60) as i64)),
+                    ("seconds", TranslationValue::Number((seconds % 60) as i64)),
+                ],
+            )
+        } else if seconds < 86400 {
+            locale.translate_with(
+                "services-uptime-hours",
+                &[
+                    ("hours", TranslationValue::Number((seconds / 3600) as i64)),
+                    (
+                        "minutes",
+                        TranslationValue::Number(((seconds % 3600) / 60) as i64),
+                    ),
+                ],
+            )
+        } else {
+            locale.translate_with(
+                "services-uptime-days",
+                &[
+                    ("days", TranslationValue::Number((seconds / 86400) as i64)),
+                    (
+                        "hours",
+                        TranslationValue::Number(((seconds % 86400) / 3600) as i64),
+                    ),
+                ],
+            )
+        }
+    }
+}
+
+#[allow(unknown_lints, vmux_ecs_ownership)]
+pub(super) struct Sparkline {
+    pub(super) line: String,
+    pub(super) area: String,
+}
+
+impl Sparkline {
+    pub(super) fn plot(samples: &[f32], minimum_span: f32) -> Self {
+        let samples = if samples.is_empty() {
+            vec![0.0, 0.0]
+        } else if samples.len() == 1 {
+            vec![samples[0], samples[0]]
+        } else {
+            samples.to_vec()
+        };
+        let minimum = samples.iter().copied().fold(f32::INFINITY, f32::min);
+        let maximum = samples.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let sample_span = maximum - minimum;
+        let span = (sample_span * 1.1).max(minimum_span).max(1.0);
+        let center = (minimum + maximum) / 2.0;
+        let mut lower = center - span / 2.0;
+        let mut upper = center + span / 2.0;
+        if lower < 0.0 {
+            upper -= lower;
+            lower = 0.0;
+        }
+        let last = (samples.len() - 1) as f32;
+        let mut points = Vec::with_capacity(samples.len());
+        for (index, sample) in samples.iter().enumerate() {
+            let x = index as f32 / last * 100.0;
+            let y = 39.0 - ((sample - lower) / (upper - lower)).clamp(0.0, 1.0) * 37.0;
+            points.push((x, y));
+        }
+        let segments = Self::curve_segments(&points);
+        let line = format!("M {:.2} {:.2}{segments}", points[0].0, points[0].1);
+        let area = format!(
+            "M 0 40 L {:.2} {:.2}{segments} L 100 40 Z",
+            points[0].0, points[0].1
+        );
+        Self { line, area }
+    }
+
+    fn curve_segments(points: &[(f32, f32)]) -> String {
+        let mut path = String::new();
+        for index in 0..points.len() - 1 {
+            let previous = points[index.saturating_sub(1)];
+            let current = points[index];
+            let next = points[index + 1];
+            let following = points[(index + 2).min(points.len() - 1)];
+            let control_a = (
+                current.0 + (next.0 - previous.0) / 6.0,
+                current.1 + (next.1 - previous.1) / 6.0,
+            );
+            let control_b = (
+                next.0 - (following.0 - current.0) / 6.0,
+                next.1 - (following.1 - current.1) / 6.0,
+            );
+            path.push_str(&format!(
+                " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
+                control_a.0, control_a.1, control_b.0, control_b.1, next.0, next.1
+            ));
+        }
+        path
+    }
+}

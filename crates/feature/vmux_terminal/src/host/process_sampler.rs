@@ -1,66 +1,19 @@
+#[cfg(target_os = "macos")]
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(any(target_os = "macos", test))]
+use std::time::Instant;
 
 use bevy::prelude::*;
 
-pub(super) struct ProcessSnapshot {
-    pub samples: HashMap<u32, ProcSample>,
-    pub local: Vec<(u32, LocalProcess)>,
-    pub cpu_ready: bool,
-}
+use discovery::DiscoveryGate;
+pub(super) use discovery::{LocalProcess, ProcSample, ProcessSnapshot};
+#[cfg(not(target_os = "macos"))]
+use monitored::MonitoredProcesses;
 
-pub(super) struct ProcSample {
-    pub parent: Option<u32>,
-    pub cpu: f32,
-    pub mem: u64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct LocalProcess {
-    pub shell: String,
-    pub cwd: String,
-    pub uptime_secs: u64,
-}
-
-struct DiscoveryGate {
-    poll: Timer,
-    requested: bool,
-    last: Option<Instant>,
-}
-
-impl Default for DiscoveryGate {
-    fn default() -> Self {
-        Self {
-            poll: Timer::from_seconds(Self::POLL_INTERVAL_SECONDS, TimerMode::Repeating),
-            requested: false,
-            last: None,
-        }
-    }
-}
-
-impl DiscoveryGate {
-    const POLL_INTERVAL_SECONDS: f32 = 300.0;
-    const REQUEST_MIN_INTERVAL: Duration = Duration::from_secs(2);
-
-    fn tick(&mut self, delta: Duration, requested: bool) {
-        self.poll.tick(delta);
-        self.requested |= requested || self.poll.just_finished();
-    }
-
-    fn due(&self, undiscovered: bool) -> bool {
-        undiscovered
-            || (self.requested
-                && self
-                    .last
-                    .is_none_or(|last| last.elapsed() >= Self::REQUEST_MIN_INTERVAL))
-    }
-
-    fn finish(&mut self) {
-        self.poll.reset();
-        self.requested = false;
-        self.last = Some(Instant::now());
-    }
-}
+mod discovery;
+#[cfg(not(target_os = "macos"))]
+mod monitored;
 
 pub(super) struct ProcessSampler {
     sample_poll: Timer,
@@ -454,116 +407,6 @@ impl ProcessSampler {
         });
         self.sampled = true;
         Some(snapshot)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-struct MonitoredProcesses {
-    pids: Vec<sysinfo::Pid>,
-    local: HashSet<u32>,
-}
-
-#[cfg(not(target_os = "macos"))]
-impl MonitoredProcesses {
-    fn new(system: &sysinfo::System, service_roots: impl IntoIterator<Item = u32>) -> Self {
-        let mut roots = service_roots.into_iter().collect::<HashSet<_>>();
-        let mut local = HashSet::new();
-        let mut children = HashMap::<u32, Vec<u32>>::new();
-        for (pid, process) in system.processes() {
-            let pid = pid.as_u32();
-            if let Some(parent) = process.parent() {
-                children.entry(parent.as_u32()).or_default().push(pid);
-            }
-            let name = process.name().to_string_lossy();
-            let executable = process
-                .exe()
-                .map(|path| path.to_string_lossy())
-                .unwrap_or_default();
-            if LocalProcess::matches(&name, &executable) {
-                roots.insert(pid);
-                local.insert(pid);
-            }
-        }
-        let mut selected = roots.clone();
-        let mut pending = roots.into_iter().collect::<Vec<_>>();
-        while let Some(parent) = pending.pop() {
-            let Some(descendants) = children.get(&parent) else {
-                continue;
-            };
-            for child in descendants {
-                if selected.len() >= ProcessSampler::PROCESS_TREE_LIMIT {
-                    pending.clear();
-                    break;
-                }
-                if selected.insert(*child) {
-                    pending.push(*child);
-                }
-            }
-        }
-        let mut pids = selected
-            .into_iter()
-            .map(sysinfo::Pid::from_u32)
-            .collect::<Vec<_>>();
-        pids.sort_by_key(|pid| pid.as_u32());
-        Self { pids, local }
-    }
-
-    fn snapshot(&self, system: &sysinfo::System) -> ProcessSnapshot {
-        let mut samples = HashMap::new();
-        let mut local = Vec::new();
-        for pid in &self.pids {
-            let Some(process) = system.process(*pid) else {
-                continue;
-            };
-            samples.insert(
-                pid.as_u32(),
-                ProcSample {
-                    parent: process.parent().map(|parent| parent.as_u32()),
-                    cpu: process.cpu_usage(),
-                    mem: process.memory(),
-                },
-            );
-            if self.local.contains(&pid.as_u32()) {
-                let name = process.name().to_string_lossy().into_owned();
-                let executable = process
-                    .exe()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                local.push((
-                    pid.as_u32(),
-                    LocalProcess {
-                        shell: if executable.is_empty() {
-                            name
-                        } else {
-                            executable
-                        },
-                        cwd: process
-                            .cwd()
-                            .map(|path| path.to_string_lossy().into_owned())
-                            .unwrap_or_default(),
-                        uptime_secs: process.run_time(),
-                    },
-                ));
-            }
-        }
-        ProcessSnapshot {
-            samples,
-            local,
-            cpu_ready: false,
-        }
-    }
-}
-
-impl LocalProcess {
-    fn matches(name: &str, executable: &str) -> bool {
-        let executable_name = executable.rsplit('/').next().unwrap_or(executable);
-        Self::matches_name(name) || Self::matches_name(executable_name)
-    }
-
-    fn matches_name(name: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        matches!(name.as_str(), "vmux" | "vmux_desktop" | "vmux_service")
-            || name.starts_with("vmux_desktop helper")
     }
 }
 

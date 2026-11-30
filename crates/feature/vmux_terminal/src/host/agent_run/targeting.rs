@@ -1,0 +1,313 @@
+use std::path::Path;
+
+use bevy::ecs::relationship::Relationship;
+use bevy::prelude::*;
+use vmux_api::protocol::ProcessId;
+use vmux_ecs::PageMetadata;
+use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter, SpawnSeq};
+use vmux_layout::stack::Stack;
+use vmux_layout::tab::Tab;
+use vmux_space::WorkspaceCwd;
+
+use crate::launch::TerminalLaunch;
+use crate::{AgentRunTerminal, ProcessExited, Terminal};
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct AgentTerminalRegion {
+    pub(super) run_terminal: Option<ProcessId>,
+    pub(super) run_pane: Option<Entity>,
+}
+
+impl AgentTerminalRegion {
+    pub(super) fn choose_reusable_terminal(
+        &self,
+        agent_pane: Entity,
+        candidates: &[RunTerminalCandidate],
+    ) -> Option<RunTerminalCandidate> {
+        if let Some(pid) = self.run_terminal
+            && let Some(candidate) = candidates.iter().find(|candidate| candidate.pid == pid)
+        {
+            return Some(*candidate);
+        }
+        if let Some(pane) = self.run_pane
+            && let Some(candidate) = candidates
+                .iter()
+                .filter(|candidate| candidate.pane == pane)
+                .max_by_key(|candidate| candidate.pane_spawn_seq)
+        {
+            return Some(*candidate);
+        }
+        candidates
+            .iter()
+            .filter(|c| c.pane != agent_pane)
+            .max_by_key(|c| c.pane_spawn_seq)
+            .copied()
+    }
+
+    pub(super) fn choose_bucket_pane(
+        &self,
+        agent_pane: Entity,
+        candidates: &[RunTerminalCandidate],
+    ) -> Option<Entity> {
+        self.choose_reusable_terminal(agent_pane, candidates)
+            .map(|c| c.pane)
+            .or_else(|| self.run_pane.filter(|pane| *pane != agent_pane))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RunTerminalCandidate {
+    pub(super) terminal: Entity,
+    pub(super) pid: ProcessId,
+    pub(super) stack: Entity,
+    pub(super) pane: Entity,
+    pub(super) pane_spawn_seq: u64,
+}
+
+impl RunTerminalCandidate {
+    fn launch_matches_canonical_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
+        let Some(launch_cwd) = WorkspaceCwd::try_from(launch_cwd)
+            .ok()
+            .and_then(WorkspaceCwd::into_path)
+        else {
+            return false;
+        };
+        let launch_cwd = launch_cwd.canonicalize().unwrap_or(launch_cwd);
+        launch_cwd == desired_cwd
+    }
+
+    #[cfg(test)]
+    pub(super) fn launch_matches_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
+        let desired_cwd = desired_cwd
+            .canonicalize()
+            .unwrap_or_else(|_| desired_cwd.to_path_buf());
+        Self::launch_matches_canonical_cwd(launch_cwd, &desired_cwd)
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct RunTerminals<'w, 's> {
+    candidates: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ProcessId,
+            &'static TerminalLaunch,
+            Has<AgentRunTerminal>,
+        ),
+        (With<Terminal>, Without<ProcessExited>),
+    >,
+    terminals: Query<'w, 's, (Entity, &'static ProcessId), With<Terminal>>,
+    launches: Query<'w, 's, &'static TerminalLaunch>,
+}
+
+impl RunTerminals<'_, '_> {
+    pub(super) fn candidates(
+        &self,
+        agent_pane: Entity,
+        panes: &AgentPanes,
+        desired_cwd: &Path,
+    ) -> Vec<RunTerminalCandidate> {
+        let Some(agent_tab) = panes.tab(agent_pane) else {
+            return Vec::new();
+        };
+        let desired_cwd = desired_cwd
+            .canonicalize()
+            .unwrap_or_else(|_| desired_cwd.to_path_buf());
+        self.candidates
+            .iter()
+            .filter_map(|(terminal, pid, launch, agent_run)| {
+                if !agent_run {
+                    return None;
+                }
+                let stack = panes.parents.get(terminal).ok()?.get();
+                let pane = panes.parents.get(stack).ok()?.get();
+                if pane == agent_pane {
+                    return None;
+                }
+                if panes.tab(pane) != Some(agent_tab) {
+                    return None;
+                }
+                if !RunTerminalCandidate::launch_matches_canonical_cwd(&launch.cwd, &desired_cwd) {
+                    return None;
+                }
+                Some(RunTerminalCandidate {
+                    terminal,
+                    pid: *pid,
+                    stack,
+                    pane,
+                    pane_spawn_seq: panes.sequences.get(pane).map(|s| s.0).unwrap_or(0),
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn pane(&self, process_id: ProcessId, panes: &AgentPanes) -> Option<Entity> {
+        let (terminal, _) = self
+            .terminals
+            .iter()
+            .find(|(_, candidate)| **candidate == process_id)?;
+        let stack = panes.parents.get(terminal).ok()?.get();
+        panes.parents.get(stack).ok().map(Relationship::get)
+    }
+
+    pub(super) fn launch(&self, process_id: ProcessId) -> Result<TerminalLaunch, String> {
+        let Some(entity) = self
+            .terminals
+            .iter()
+            .find_map(|(entity, candidate)| (*candidate == process_id).then_some(entity))
+        else {
+            return Err(format!("run.terminal page not found: {process_id}"));
+        };
+        self.launches
+            .get(entity)
+            .cloned()
+            .map_err(|_| format!("run terminal launch not found: {process_id}"))
+    }
+
+    pub(super) fn cwd(&self, entity: Entity) -> Option<String> {
+        self.launches
+            .get(entity)
+            .ok()
+            .map(|launch| launch.cwd.clone())
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct AgentPanes<'w, 's> {
+    pub(super) parents: Query<'w, 's, &'static ChildOf>,
+    tabs: Query<'w, 's, (), With<Tab>>,
+    children: Query<'w, 's, &'static Children>,
+    pub(super) leaves: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
+    stacks: Query<'w, 's, (), With<Stack>>,
+    metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
+    sequences: Query<'w, 's, &'static SpawnSeq>,
+    placements: vmux_ecs::page::PagePlacementCatalog<'w, 's>,
+}
+
+impl AgentPanes<'_, '_> {
+    fn tab(&self, pane: Entity) -> Option<Entity> {
+        let mut current = pane;
+        for _ in 0..128 {
+            if self.tabs.contains(current) {
+                return Some(current);
+            }
+            current = self.parents.get(current).ok()?.parent();
+        }
+        None
+    }
+
+    pub(super) fn activation_entities(&self, candidate: RunTerminalCandidate) -> Vec<Entity> {
+        let mut entities = vec![candidate.stack, candidate.pane];
+        if let Some(tab) = self.tab(candidate.pane) {
+            entities.push(tab);
+        }
+        entities
+    }
+
+    pub(super) fn bucket(&self, agent_pane: Entity, pane: Entity) -> bool {
+        if agent_pane == pane
+            || !self.leaves.contains(pane)
+            || self.tab(pane) != self.tab(agent_pane)
+        {
+            return false;
+        }
+        let Ok(children) = self.children.get(pane) else {
+            return false;
+        };
+        let mut found = false;
+        for stack in children {
+            if !self.stacks.contains(*stack) {
+                continue;
+            }
+            found = true;
+            let Ok(page) = self.metadata.get(*stack) else {
+                return false;
+            };
+            if !self
+                .placements
+                .same_group(&page.url, crate::TerminalPlugin::url())
+            {
+                return false;
+            }
+        }
+        found
+    }
+
+    pub(super) fn newest_bucket(&self, agent_pane: Entity) -> Option<Entity> {
+        let mut newest = None;
+        for pane in &self.leaves {
+            if !self.bucket(agent_pane, pane) {
+                continue;
+            }
+            let sequence = self.sequences.get(pane).map_or(0, |sequence| sequence.0);
+            if newest.is_none_or(|(_, old)| sequence > old) {
+                newest = Some((pane, sequence));
+            }
+        }
+        newest.map(|(pane, _)| pane)
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(in crate::host) struct AgentRunContext<'w, 's> {
+    agent_terminals: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
+    pub(super) terminals: RunTerminals<'w, 's>,
+    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_session::Session>>,
+    sessions: Query<'w, 's, &'static vmux_ecs::Cwd, With<vmux_session::Session>>,
+    pub(super) panes: AgentPanes<'w, 's>,
+    tabs: Query<'w, 's, &'static Tab>,
+}
+
+impl AgentRunContext<'_, '_> {
+    pub(super) fn resolve_pane(&self, anchor: ProcessId) -> Option<(Entity, Entity)> {
+        let (terminal, _, terminal_parent) = self
+            .agent_terminals
+            .iter()
+            .find(|(_, process_id, _)| **process_id == anchor)?;
+        let stack = terminal_parent.get();
+        let pane = self.panes.parents.get(stack).ok()?.get();
+        Some((terminal, pane))
+    }
+
+    pub(super) fn tab_cwd(&self, pane: Entity) -> Option<String> {
+        let mut current = pane;
+        loop {
+            if let Ok(tab) = self.tabs.get(current) {
+                return tab.startup_dir.clone();
+            }
+            current = self.panes.parents.get(current).ok()?.parent();
+        }
+    }
+
+    pub(super) fn agent_cwd(&self, terminal: Entity) -> Option<String> {
+        self.terminals.cwd(terminal).or_else(|| {
+            let mut current = terminal;
+            loop {
+                if let Ok(target) = self.session_targets.get(current)
+                    && let Ok(cwd) = self.sessions.get(target.entity())
+                {
+                    return Some(cwd.0.to_string_lossy().into_owned());
+                }
+                current = self.panes.parents.get(current).ok()?.parent();
+            }
+        })
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct NextPaneSpawnSequence<'w, 's> {
+    counter: Single<'w, 's, &'static mut SpawnCounter>,
+    sequences: Query<'w, 's, &'static SpawnSeq>,
+}
+
+impl NextPaneSpawnSequence<'_, '_> {
+    pub(super) fn take(&mut self) -> SpawnSeq {
+        for sequence in &self.sequences {
+            self.counter.0 = self.counter.0.max(sequence.0);
+        }
+        self.counter.0 += 1;
+        SpawnSeq(self.counter.0)
+    }
+}

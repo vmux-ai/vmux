@@ -1,0 +1,311 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_cef::prelude::UiInput;
+use vmux_command::{ResolvedLocale, WriteCommandRequests};
+use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
+use vmux_ecs::profile::Projects;
+use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_git::worktree::CheckoutInfo;
+use vmux_layout::tab::Tab;
+use vmux_session::event::ChatChoiceSelected;
+use vmux_session::host::{ChatSynced, PendingAgentChoice, SessionView};
+use vmux_ui::i18n::Locale;
+
+use super::super::agent_workspace::AgentWorkspaceRequestSet;
+use super::AgentWorkspaceState;
+
+pub(super) struct WorkspaceSelectionPlugin;
+
+impl Plugin for WorkspaceSelectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(initialize_git_agent_choice).add_systems(
+            Update,
+            drain_picker_tasks
+                .after(AgentWorkspaceRequestSet)
+                .in_set(WriteCommandRequests)
+                .after(ServiceMessageSet),
+        );
+    }
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(super) struct InitializeGitAgentChoice {
+    pub(crate) tab_entity: Entity,
+    pub(crate) workspace: PathBuf,
+}
+
+impl InitializeGitAgentChoice {
+    pub(super) const QUESTION_ID: &'static str = "space-initialize-git-question";
+    pub(super) const OPTION_IDS: [&'static str; 2] = ["space-initialize-git", "space-not-now"];
+}
+
+#[derive(Component)]
+pub(crate) struct PendingWorkspacePicker {
+    tab_entity: Entity,
+    agent_entity: Entity,
+    session_entity: Entity,
+    task: Task<Option<PathBuf>>,
+}
+
+impl PendingWorkspacePicker {
+    pub(crate) const SELECTION_REQUESTED: &'static str = "Project selection requested. Stop this turn and wait. vmux will resume this same conversation after the user chooses or cancels.";
+
+    pub(crate) const SELECTION_PENDING: &'static str = "Project selection is already pending. Stop this turn and wait. vmux will resume this same conversation after the user chooses or cancels.";
+
+    pub(crate) fn new(
+        tab_entity: Entity,
+        agent_entity: Entity,
+        session_entity: Entity,
+        task: Task<Option<PathBuf>>,
+    ) -> Self {
+        Self {
+            tab_entity,
+            agent_entity,
+            session_entity,
+            task,
+        }
+    }
+
+    pub(super) fn git_ready_continuation(path: &Path) -> String {
+        format!(
+            "VMUX PROJECT SELECTION COMPLETED: Git project {} is ready for reading and inspection. Continue the original user request in this same conversation. Immediately before the first edit, write, test, build, or other mutation, call create_worktree; if it reports multiple candidates, ask the user whether to create or choose an existing worktree.",
+            path.display()
+        )
+    }
+
+    fn new_git_ready_continuation(path: &Path) -> String {
+        format!(
+            "VMUX NEW PROJECT READY: Git project {} is the dedicated project root. Continue the original user request immediately in this directory. Do not call create_worktree for this project.",
+            path.display()
+        )
+    }
+
+    pub(super) fn plain_ready_continuation(path: &Path) -> String {
+        format!(
+            "VMUX PROJECT SELECTION COMPLETED: Project {} is ready without Git. Continue the original user request in this same conversation. Do not call create_worktree unless Git is initialized later.",
+            path.display()
+        )
+    }
+
+    fn git_initialization_failed_continuation(path: &Path, error: &str) -> String {
+        format!(
+            "VMUX GIT INITIALIZATION FAILED: {error}. Project {} remains selected and usable without Git. Continue the original user request in this same conversation. Do not call create_worktree.",
+            path.display()
+        )
+    }
+
+    pub(super) fn failed_continuation(message: &str) -> String {
+        format!(
+            "VMUX PROJECT SELECTION DID NOT COMPLETE: {message}. Do not retry automatically. Wait for the user to request project selection again."
+        )
+    }
+}
+
+#[derive(SystemParam)]
+pub(in crate::host) struct AgentWorkspacePicker<'w, 's> {
+    pickers: Query<'w, 's, &'static PendingWorkspacePicker>,
+    choices: Query<'w, 's, &'static PendingAgentChoice>,
+    session_roots: Query<'w, 's, (), With<AgentSessionRoot>>,
+    projects: Projects<'w, 's>,
+    proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+}
+
+impl AgentWorkspacePicker<'_, '_> {
+    pub(in crate::host) fn pending_tabs(&self) -> HashSet<Entity> {
+        self.pickers
+            .iter()
+            .map(|picker| picker.tab_entity)
+            .collect()
+    }
+
+    pub(in crate::host) fn choice_pending(&self, agent: Entity) -> bool {
+        self.choices.contains(agent)
+    }
+
+    pub(in crate::host) fn session(
+        &self,
+        entity: Entity,
+        child_of: &Query<&ChildOf>,
+    ) -> Option<Entity> {
+        let mut current = entity;
+        loop {
+            if self.session_roots.contains(current) {
+                return Some(current);
+            }
+            current = child_of.get(current).ok()?.parent();
+        }
+    }
+
+    pub(in crate::host) fn choose(&self, requested: Option<PathBuf>) -> Task<Option<PathBuf>> {
+        let wake = self.proxy.as_deref().map(|proxy| (**proxy).clone());
+        let initial_dir = requested
+            .filter(|path| path.is_dir())
+            .or_else(|| self.projects.path().ok().map(Path::to_path_buf))
+            .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| PathBuf::from("/"));
+        IoTaskPool::get().spawn(async move {
+            let selected = rfd::AsyncFileDialog::new()
+                .set_title("Choose existing project")
+                .set_directory(initial_dir)
+                .pick_folder()
+                .await
+                .map(|handle| handle.path().to_path_buf());
+            if let Some(wake) = wake {
+                let _ = wake.send_event(WinitUserEvent::WakeUp);
+            }
+            selected
+        })
+    }
+
+    pub(in crate::host) fn accept(&self, path: PathBuf) -> Task<Option<PathBuf>> {
+        let wake = self.proxy.as_deref().map(|proxy| (**proxy).clone());
+        IoTaskPool::get().spawn(async move {
+            if let Some(wake) = wake {
+                let _ = wake.send_event(WinitUserEvent::WakeUp);
+            }
+            Some(path)
+        })
+    }
+
+    pub(in crate::host) fn trusted(&self, path: &Path) -> bool {
+        self.projects.contains(path)
+    }
+}
+
+fn initialize_git_agent_choice(
+    trigger: On<UiInput<ChatChoiceSelected>>,
+    choices: Query<(&PendingAgentChoice, &InitializeGitAgentChoice)>,
+    mut continuations: MessageWriter<AgentContinuationRequest>,
+    tabs: Query<(), With<Tab>>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let Ok((choice, initialize)) = choices.get(event.webview) else {
+        return;
+    };
+    if choice.options.get(event.payload.index as usize).is_none() {
+        return;
+    }
+    let continuation = if !tabs.contains(initialize.tab_entity) {
+        PendingWorkspacePicker::failed_continuation("The project tab no longer exists")
+    } else if event.payload.index == 0 {
+        match CheckoutInfo::initialize(&initialize.workspace) {
+            Ok(checkout) => PendingWorkspacePicker::new_git_ready_continuation(&checkout.root),
+            Err(error) => PendingWorkspacePicker::git_initialization_failed_continuation(
+                &initialize.workspace,
+                &error.0,
+            ),
+        }
+    } else {
+        PendingWorkspacePicker::plain_ready_continuation(&initialize.workspace)
+    };
+    continuations.write(AgentContinuationRequest {
+        session: choice.session_entity,
+        context: continuation,
+    });
+    commands
+        .entity(event.webview)
+        .remove::<(PendingAgentChoice, InitializeGitAgentChoice)>()
+        .remove::<ChatSynced>();
+}
+
+fn drain_picker_tasks(
+    mut pickers: Query<(Entity, &mut PendingWorkspacePicker)>,
+    chat_views: Query<(), With<SessionView>>,
+    mut workspace: AgentWorkspaceState,
+    mut commands: Commands,
+    mut continuations: MessageWriter<AgentContinuationRequest>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    locale: Option<Res<ResolvedLocale>>,
+) {
+    let locale = locale
+        .as_deref()
+        .map(|resolved| resolved.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    for (picker_entity, mut picker) in &mut pickers {
+        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
+            continue;
+        };
+        let continuation = match selected {
+            None => Some(PendingWorkspacePicker::failed_continuation(
+                "The user cancelled project selection",
+            )),
+            Some(selected) => match selected.canonicalize() {
+                Ok(selected) if selected.is_dir() => {
+                    if workspace.tabs.get(picker.tab_entity).is_err() {
+                        Some(PendingWorkspacePicker::failed_continuation(
+                            "The project tab no longer exists",
+                        ))
+                    } else {
+                        match workspace.activate_selected(
+                            picker.tab_entity,
+                            picker.agent_entity,
+                            &selected,
+                            &mut commands,
+                        ) {
+                            Ok((execution_dir, rebind, is_git)) => {
+                                if let Some(message) = rebind {
+                                    service_requests.write(ServiceRequest(message));
+                                }
+                                if is_git {
+                                    Some(PendingWorkspacePicker::git_ready_continuation(
+                                        &execution_dir,
+                                    ))
+                                } else if chat_views.contains(picker.agent_entity) {
+                                    commands
+                                        .entity(picker.agent_entity)
+                                        .insert((
+                                            PendingAgentChoice {
+                                                session_entity: picker.session_entity,
+                                                question: locale.translate(
+                                                    InitializeGitAgentChoice::QUESTION_ID,
+                                                ),
+                                                options: InitializeGitAgentChoice::OPTION_IDS
+                                                    .into_iter()
+                                                    .map(|id| locale.translate(id))
+                                                    .collect(),
+                                            },
+                                            InitializeGitAgentChoice {
+                                                tab_entity: picker.tab_entity,
+                                                workspace: execution_dir,
+                                            },
+                                        ))
+                                        .remove::<ChatSynced>();
+                                    None
+                                } else {
+                                    Some(format!(
+                                        "VMUX PROJECT SELECTION COMPLETED: Project {} is ready without Git. Ask the user: \"Initialize Git repository?\" If yes, initialize Git in this exact project and continue directly in the project root without calling create_worktree. If no, continue the original request without a worktree.",
+                                        execution_dir.display()
+                                    ))
+                                }
+                            }
+                            Err(error) => Some(PendingWorkspacePicker::failed_continuation(
+                                &format!("The selected project could not be prepared: {error}"),
+                            )),
+                        }
+                    }
+                }
+                Ok(_) => Some(PendingWorkspacePicker::failed_continuation(
+                    "The selected project is not a directory",
+                )),
+                Err(error) => Some(PendingWorkspacePicker::failed_continuation(&format!(
+                    "The selected project directory is invalid: {error}"
+                ))),
+            },
+        };
+        if let Some(continuation) = continuation {
+            continuations.write(AgentContinuationRequest {
+                session: picker.session_entity,
+                context: continuation,
+            });
+        }
+        commands.entity(picker_entity).despawn();
+    }
+}

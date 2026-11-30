@@ -1,0 +1,474 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use bevy::reflect::PartialReflect;
+use bevy_world_serialization::{DynamicEntity, DynamicWorld};
+use vmux_api::session::Message;
+use vmux_ecs::store::{StoreAppExt, WorkspaceRestoreValidator};
+use vmux_ecs::{CreatedAt, PrimitivesPlugin};
+use vmux_layout::pane::PaneId;
+use vmux_layout::space::SpaceId;
+use vmux_path::AtomicFile;
+use vmux_session::{ConversationEvent, MessageContent, Session, SessionId};
+
+use super::super::recovery::WorkspaceLoad;
+use super::super::schema::STORE_SCHEMA_VERSION;
+use super::super::snapshot::SnapshotWriter;
+use super::super::*;
+use super::{HomeEnvGuard, WorkspaceSaveFixture, store_body_with_key, test_settings};
+
+struct WorkspaceRestoreFixture {
+    app: App,
+    store: Entity,
+    path: PathBuf,
+    _home: HomeEnvGuard,
+}
+
+impl WorkspaceRestoreFixture {
+    fn live_entities(&self) -> HashSet<Entity> {
+        let mut entities = HashSet::new();
+        for archetype in self.app.world().archetypes().iter() {
+            for entity in archetype.entities() {
+                entities.insert(entity.id());
+            }
+        }
+        entities
+    }
+
+    fn new(name: &str) -> Self {
+        let home = HomeEnvGuard::use_temp_home(name);
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            (PrimitivesPlugin, SchemaPlugin),
+        ))
+        .register_stored::<SpaceId>()
+        .register_stored::<PaneId>()
+        .register_stored::<SessionId>()
+        .add_plugins(WorkspaceStorePlugin);
+        app.world_mut()
+            .spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
+        app.world_mut()
+            .spawn(WorkspaceRestoreValidator::unique::<PaneId>("Pane ID"));
+        app.world_mut()
+            .spawn(WorkspaceRestoreValidator::unique::<SessionId>("Session ID"));
+        app.update();
+        let store = app
+            .world_mut()
+            .query_filtered::<Entity, With<AutoSave<WorkspaceStore>>>()
+            .single(app.world())
+            .unwrap();
+        let path = app.world().get::<StorePath>(store).unwrap().0.clone();
+        Self {
+            app,
+            store,
+            path,
+            _home: home,
+        }
+    }
+
+    fn load(&mut self, snapshot: DynamicWorld) -> String {
+        let body = snapshot
+            .serialize(&self.app.world().resource::<AppTypeRegistry>().read())
+            .unwrap();
+        AtomicFile::write(&self.path, body.as_bytes()).unwrap();
+        SnapshotWriter::write_schema_version(&self.path).unwrap();
+        self.app.world_mut().commands().queue(WorkspaceLoad {
+            load: Some(LoadWorld::default_from_file(self.path.clone())),
+            store: self.store,
+            path: self.path.clone(),
+        });
+        self.app.update();
+        body
+    }
+
+    fn preserved(&self) -> PathBuf {
+        self.app
+            .world()
+            .get::<RestoreFailure>(self.store)
+            .unwrap()
+            .backup
+            .clone()
+            .unwrap()
+    }
+}
+
+#[derive(Reflect)]
+struct Unspawnable;
+
+#[derive(Component)]
+struct LiveChild;
+
+#[test]
+fn duplicate_restored_ids_are_rejected_before_live_state_is_replaced() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    for kind in ["space", "pane", "session"] {
+        let mut fixture = WorkspaceRestoreFixture::new("duplicate-restored-id");
+        let live = fixture.app.world_mut().spawn(SpaceId("shared".into())).id();
+        let mut entities = Vec::new();
+        for entity in [Entity::from_bits(1), Entity::from_bits(2)] {
+            let component: Box<dyn PartialReflect> = match kind {
+                "space" => Box::new(SpaceId("shared".into())),
+                "pane" => Box::new(PaneId("shared".into())),
+                _ => Box::new(SessionId::new("shared")),
+            };
+            entities.push(DynamicEntity {
+                entity,
+                components: vec![component],
+            });
+        }
+        let body = fixture.load(DynamicWorld {
+            resources: Vec::new(),
+            entities,
+        });
+        assert!(fixture.app.world().get::<SpaceId>(live).is_some());
+        assert!(
+            fixture
+                .app
+                .world()
+                .resource::<Messages<LayoutRestoreRequest>>()
+                .is_empty()
+        );
+        assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), body);
+        assert_eq!(std::fs::read_to_string(fixture.preserved()).unwrap(), body);
+        assert_eq!(
+            std::fs::read_to_string(RestoreFailure::version(&fixture.preserved())).unwrap(),
+            std::fs::read_to_string(RestoreFailure::store_version(&fixture.path)).unwrap()
+        );
+    }
+}
+
+#[test]
+fn validated_ids_are_scoped_to_the_snapshot_and_then_request_layout_restore() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let mut fixture = WorkspaceRestoreFixture::new("valid-restored-id");
+    fixture.app.world_mut().spawn(SpaceId("shared".into()));
+    fixture.load(DynamicWorld {
+        resources: Vec::new(),
+        entities: vec![DynamicEntity {
+            entity: Entity::from_bits(1),
+            components: vec![Box::new(SpaceId("shared".into()))],
+        }],
+    });
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<RestoreFailure>(fixture.store)
+            .is_none()
+    );
+    assert_eq!(
+        fixture
+            .app
+            .world_mut()
+            .query::<&SpaceId>()
+            .iter(fixture.app.world())
+            .count(),
+        1
+    );
+    assert_eq!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<LayoutRestoreRequest>>()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn failed_materialization_removes_partial_entities_and_preserves_the_store() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let mut fixture = WorkspaceRestoreFixture::new("failed-materialization");
+    fixture.app.register_type::<Unspawnable>();
+    let live = fixture
+        .app
+        .world_mut()
+        .spawn(Name::new("live runtime"))
+        .id();
+    let baseline = fixture.live_entities();
+    let body = fixture.load(DynamicWorld {
+        resources: Vec::new(),
+        entities: vec![
+            DynamicEntity {
+                entity: Entity::from_bits(1),
+                components: vec![Box::new(Unspawnable)],
+            },
+            DynamicEntity {
+                entity: Entity::from_bits(2),
+                components: Vec::new(),
+            },
+        ],
+    });
+    assert_eq!(fixture.live_entities(), baseline);
+    assert!(fixture.app.world().get::<Name>(live).is_some());
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<LayoutRestoreRequest>>()
+            .is_empty()
+    );
+    assert_eq!(std::fs::read_to_string(fixture.preserved()).unwrap(), body);
+    let restore = fixture
+        .app
+        .world()
+        .get::<WorkspaceRestore>(fixture.store)
+        .unwrap();
+    assert!(restore.complete);
+    assert!(!restore.store_present);
+}
+
+#[test]
+fn restored_timestamp_only_session_children_are_removed_without_losing_conversation_content() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let mut fixture = WorkspaceSaveFixture::new("empty-session-children");
+    std::fs::write(&fixture.path, "original workspace snapshot").unwrap();
+    let session = fixture.app.world_mut().spawn(Session).id();
+    let empty = fixture
+        .app
+        .world_mut()
+        .spawn((CreatedAt(1), ChildOf(session)))
+        .id();
+    let live = fixture
+        .app
+        .world_mut()
+        .spawn((CreatedAt(2), ChildOf(session), LiveChild))
+        .id();
+    let fresh = fixture
+        .app
+        .world_mut()
+        .spawn((CreatedAt(3), ChildOf(session)))
+        .id();
+    let message = Message::user("Keep this conversation");
+    let content = fixture
+        .app
+        .world_mut()
+        .spawn((
+            CreatedAt(4),
+            ChildOf(session),
+            ConversationEvent,
+            MessageContent(message.clone()),
+        ))
+        .id();
+    let other = fixture.app.world_mut().spawn_empty().id();
+    let unrelated = fixture
+        .app
+        .world_mut()
+        .spawn((CreatedAt(5), ChildOf(other)))
+        .id();
+    fixture.app.world_mut().trigger(Loaded {
+        entity_map: [empty, live, content, unrelated]
+            .into_iter()
+            .map(|entity| (entity, entity))
+            .collect(),
+    });
+    fixture.app.world_mut().flush();
+    assert!(fixture.app.world().get_entity(empty).is_err());
+    for retained in [live, fresh, content, unrelated] {
+        assert!(fixture.app.world().get_entity(retained).is_ok());
+    }
+    assert_eq!(
+        fixture
+            .app
+            .world()
+            .get::<MessageContent>(content)
+            .unwrap()
+            .0,
+        message
+    );
+    assert_eq!(
+        fixture
+            .app
+            .world()
+            .get::<Children>(session)
+            .unwrap()
+            .iter()
+            .collect::<HashSet<_>>(),
+        [live, fresh, content].into_iter().collect::<HashSet<_>>(),
+    );
+    let backup = fixture
+        .path
+        .with_extension("ron.before-empty-session-children");
+    assert_eq!(
+        std::fs::read_to_string(backup).unwrap(),
+        "original workspace snapshot"
+    );
+}
+
+#[test]
+fn newer_store_schema_is_preserved_and_startup_refused() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
+    let store = ProfilePaths::current().store().join("store.ron");
+    let version = RestoreFailure::store_version(&store);
+    let newer = (STORE_SCHEMA_VERSION + 1).to_string();
+    for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
+        std::fs::write(&store, body).unwrap();
+        std::fs::write(&version, &newer).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(test_settings())
+            .add_plugins(WorkspaceStorePlugin);
+        app.update();
+        assert_eq!(std::fs::read_to_string(&version).unwrap(), newer);
+        assert_eq!(std::fs::read(&store).unwrap(), body);
+        assert!(app.world().contains_resource::<WorkspaceLoadRefused>());
+        assert_eq!(app.should_exit(), Some(AppExit::error()));
+    }
+}
+
+#[test]
+fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
+    let store = ProfilePaths::current().store().join("store.ron");
+    let version = RestoreFailure::store_version(&store);
+    let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
+    std::fs::write(&store, &original).unwrap();
+    std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, (PrimitivesPlugin, SchemaPlugin)))
+        .register_stored::<Space>()
+        .insert_resource(test_settings())
+        .add_plugins(WorkspaceStorePlugin);
+    app.update();
+
+    let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0"));
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+    assert!(!store.exists());
+    assert!(!app.world().contains_resource::<WorkspaceLoadRefused>());
+    assert_eq!(app.should_exit(), None);
+    app.world_mut()
+        .spawn((Save, Space, Name::new("New workspace")));
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert!(
+        std::fs::read_to_string(&store)
+            .unwrap()
+            .contains("New workspace")
+    );
+    assert_eq!(
+        RestoreFailure::schema_version(&store),
+        Some(STORE_SCHEMA_VERSION)
+    );
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+}
+
+#[test]
+fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
+    let store = ProfilePaths::current().store().join("store.ron");
+    let store_version = RestoreFailure::store_version(&store);
+    for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
+        if let Some(version) = version {
+            std::fs::write(&store_version, version).unwrap();
+        }
+        let original = format!("(resources: {{}}, entities: {{}})\n{sequence}");
+        std::fs::write(&store, &original).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(test_settings())
+            .add_plugins(WorkspaceStorePlugin);
+        app.update();
+        let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.{sequence}"));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+        let mut schema = backup.as_os_str().to_owned();
+        schema.push(".version");
+        let schema = PathBuf::from(schema);
+        if let Some(version) = version {
+            assert_eq!(std::fs::read_to_string(schema).unwrap(), version);
+        } else {
+            assert!(!schema.exists());
+        }
+        assert!(!store.exists());
+        assert!(!app.world().contains_resource::<WorkspaceLoadRefused>());
+        assert_eq!(app.should_exit(), None);
+    }
+    assert_eq!(
+        std::fs::read_to_string(
+            store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.1.version"))
+        )
+        .unwrap(),
+        "3"
+    );
+}
+
+#[test]
+fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
+    let store = ProfilePaths::current().store().join("store.ron");
+    let version = RestoreFailure::store_version(&store);
+    let original = "(resources: {}, entities: {})";
+    std::fs::write(&store, original).unwrap();
+    std::fs::write(&version, "3").unwrap();
+    std::fs::create_dir(store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0.version")))
+        .unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(test_settings())
+        .add_plugins(WorkspaceStorePlugin);
+    app.update();
+    assert_eq!(std::fs::read_to_string(&store).unwrap(), original);
+    assert_eq!(std::fs::read_to_string(&version).unwrap(), "3");
+    assert!(app.world().contains_resource::<WorkspaceLoadRefused>());
+    assert_eq!(app.should_exit(), Some(AppExit::error()));
+}
+
+#[test]
+fn truncated_and_invalid_registered_components_recover_from_current_schema_stores() {
+    if HomeEnvGuard::isolated() {
+        return;
+    }
+    let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
+    let store = ProfilePaths::current().store().join("store.ron");
+    let version = RestoreFailure::store_version(&store);
+    let invalid_component = store_body_with_key("bevy_ecs::name::Name");
+    for body in ["(resources: {}, entities: {", invalid_component.as_str()] {
+        std::fs::write(&store, body).unwrap();
+        std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .register_type::<Name>()
+            .insert_resource(test_settings())
+            .add_plugins(WorkspaceStorePlugin);
+        app.update();
+        let failure = app
+            .world_mut()
+            .query::<&RestoreFailure>()
+            .single(app.world())
+            .unwrap();
+        let backup = failure.backup.as_ref().unwrap();
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), body);
+        assert_eq!(std::fs::read_to_string(&store).unwrap(), body);
+        assert!(!app.world().contains_resource::<WorkspaceLoadRefused>());
+        assert_eq!(app.should_exit(), None);
+        let restore = app
+            .world_mut()
+            .query::<&WorkspaceRestore>()
+            .single(app.world())
+            .unwrap();
+        assert!(restore.complete);
+        assert!(!restore.store_present);
+    }
+}
