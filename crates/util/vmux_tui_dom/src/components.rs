@@ -71,7 +71,7 @@ pub fn View(
             .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::Box,
             id,
@@ -80,7 +80,7 @@ pub fn View(
         },
         listeners,
         Some(children),
-    )
+    ))
 }
 
 #[component]
@@ -120,7 +120,7 @@ pub fn Text(
         },
         ..TuiStyle::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::Text(text),
             id,
@@ -129,7 +129,7 @@ pub fn Text(
         },
         NodeListeners::default(),
         None,
-    )
+    ))
 }
 
 #[component]
@@ -168,7 +168,7 @@ pub fn ScrollView(
             .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::ScrollView {
                 scroll_x,
@@ -181,7 +181,7 @@ pub fn ScrollView(
         },
         listeners,
         Some(children),
-    )
+    ))
 }
 
 #[component]
@@ -226,7 +226,7 @@ pub fn TextInput(
         on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::TextInput {
                 value,
@@ -241,7 +241,7 @@ pub fn TextInput(
         },
         listeners,
         None,
-    )
+    ))
 }
 
 #[component]
@@ -310,7 +310,7 @@ pub fn Modal(
         on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::Modal { backdrop },
             id,
@@ -319,7 +319,7 @@ pub fn Modal(
         },
         listeners,
         Some(children),
-    )
+    ))
 }
 
 #[component]
@@ -352,7 +352,7 @@ pub fn Popover(
         z_index,
         ..TuiStyle::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::Box,
             id,
@@ -361,7 +361,7 @@ pub fn Popover(
         },
         NodeListeners::default(),
         Some(children),
-    )
+    ))
 }
 
 #[component]
@@ -392,7 +392,7 @@ pub fn Rule(
             .map(|handler| NodeListeners::mouse(move |event| handler.call(*event.data()))),
         ..NodeListeners::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::Rule { vertical },
             id: None,
@@ -401,7 +401,7 @@ pub fn Rule(
         },
         listeners,
         None,
-    )
+    ))
 }
 
 #[component]
@@ -457,7 +457,7 @@ pub fn MatrixRain(
         },
         ..TuiStyle::default()
     };
-    build_node(
+    Ok(build_node(
         NodeSpec {
             kind: NodeKind::MatrixRain { tick },
             id: None,
@@ -466,5 +466,5 @@ pub fn MatrixRain(
         },
         NodeListeners::default(),
         None,
-    )
+    ))
 }

@@ -7,6 +7,8 @@ use dioxus_core::{
 use crate::driver::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
 use crate::style::TuiStyle;
 
+type DomNodeId = ElementId;
+
 #[derive(Clone, Debug)]
 pub struct TuiDomNode {
     pub id: ElementId,
@@ -212,7 +214,7 @@ impl TuiDomTree {
             .map(|node| node.id)
     }
 
-    fn alloc_temp_id(&mut self) -> ElementId {
+    fn alloc_temp_id(&mut self) -> DomNodeId {
         let id = ElementId(self.next_anonymous);
         self.next_anonymous = self.next_anonymous.wrapping_add(1);
         id
@@ -221,8 +223,8 @@ impl TuiDomTree {
     fn build_template_node(
         &mut self,
         template_node: &TemplateNode,
-        assigned_id: Option<ElementId>,
-    ) -> ElementId {
+        assigned_id: Option<DomNodeId>,
+    ) -> DomNodeId {
         let id = assigned_id.unwrap_or_else(|| self.alloc_temp_id());
         let mut node = match template_node {
             TemplateNode::Element { attrs, .. } => {

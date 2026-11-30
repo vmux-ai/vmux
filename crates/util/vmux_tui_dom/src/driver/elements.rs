@@ -117,7 +117,7 @@ impl NodeListeners {
     }
 }
 
-pub fn build_node(spec: NodeSpec, listeners: NodeListeners, children: Option<Element>) -> Element {
+pub fn build_node(spec: NodeSpec, listeners: NodeListeners, children: Option<Element>) -> VNode {
     let attrs: Box<[Box<[Attribute]>]> = Box::new([
         Box::new([Attribute::new(
             NODE_SPEC_ATTR,
@@ -135,7 +135,7 @@ pub fn build_node(spec: NodeSpec, listeners: NodeListeners, children: Option<Ele
         Some(Ok(node)) => DynamicNode::Fragment(vec![node]),
         _ => DynamicNode::Placeholder(Default::default()),
     };
-    Ok(VNode::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs))
+    VNode::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs)
 }
 
 fn listener_attr(name: &'static str, callback: Option<ListenerCallback>) -> Box<[Attribute]> {
