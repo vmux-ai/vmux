@@ -1,0 +1,206 @@
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::event::*;
+
+use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
+use crate::host::editor::FileView;
+use crate::host::explorer::{
+    ExplorerDirectoryExpanded, ExplorerState, ExplorerTreeChanged, ExplorerTreeDirty,
+    ExplorerTreeUsers, RevealCurrent, UsesExplorerTree,
+};
+
+pub(super) struct ActionsPlugin;
+
+impl Plugin for ActionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(mark_dirty)
+            .add_observer(request_reveal)
+            .add_observer(reveal_current)
+            .add_observer(collapse_all)
+            .add_observer(toggle)
+            .add_observer(prefetch)
+            .add_observer(refresh)
+            .add_observer(evict_subtree)
+            .add_observer(refresh_directory);
+    }
+}
+
+fn mark_dirty(
+    trigger: On<ExplorerTreeChanged>,
+    trees: Query<&ExplorerTreeUsers>,
+    mut commands: Commands,
+) {
+    let Ok(views) = trees.get(trigger.event().0) else {
+        return;
+    };
+    for entity in &views.0 {
+        commands.entity(*entity).insert(ExplorerTreeDirty);
+    }
+}
+
+fn toggle(
+    trigger: On<UiInput<ExplorerTreeToggle>>,
+    query: Query<&UsesExplorerTree>,
+    mut actions: ExplorerTreeActions,
+) {
+    let entity = trigger.event().webview;
+    let path = PathBuf::from(&trigger.event().payload.path);
+    let Ok(tree_of) = query.get(entity) else {
+        return;
+    };
+    let existing = actions.find_directory(tree_of.0, &path);
+    if let Some((dir_entity, true, _, _)) = existing {
+        if let Ok((_, mut tree)) = actions.trees.get_mut(tree_of.0) {
+            tree.use_now();
+        }
+        actions
+            .commands
+            .entity(dir_entity)
+            .remove::<ExplorerDirectoryExpanded>();
+        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+        return;
+    }
+    let allowed = actions
+        .trees
+        .get(tree_of.0)
+        .is_ok_and(|(_, tree)| tree.allows(&path));
+    if !allowed {
+        return;
+    }
+    actions.ensure_and_load(tree_of.0, &path, true, false);
+    actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+}
+
+fn prefetch(
+    trigger: On<UiInput<ExplorerTreePrefetch>>,
+    query: Query<&UsesExplorerTree>,
+    mut actions: ExplorerTreeActions,
+) {
+    let entity = trigger.event().webview;
+    let path = PathBuf::from(&trigger.event().payload.path);
+    let Ok(tree_of) = query.get(entity) else {
+        return;
+    };
+    let allowed = actions
+        .trees
+        .get(tree_of.0)
+        .is_ok_and(|(_, tree)| tree.allows(&path));
+    if allowed && actions.ensure_and_load(tree_of.0, &path, false, false) {
+        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+    }
+}
+
+fn refresh(
+    trigger: On<UiInput<ExplorerTreeRefresh>>,
+    query: Query<&UsesExplorerTree>,
+    mut actions: ExplorerTreeActions,
+) {
+    let entity = trigger.event().webview;
+    let path = PathBuf::from(&trigger.event().payload.path);
+    let Ok(tree_of) = query.get(entity) else {
+        return;
+    };
+    let allowed = actions
+        .trees
+        .get(tree_of.0)
+        .is_ok_and(|(_, tree)| tree.allows(&path));
+    if !allowed {
+        return;
+    }
+    let mut targets = vec![path.clone()];
+    for (_, parent, dir, expanded, _, _) in &actions.directories {
+        if parent.parent() == tree_of.0
+            && expanded
+            && dir.path != path
+            && dir.path.starts_with(&path)
+        {
+            targets.push(dir.path.clone());
+        }
+    }
+    let mut changed = false;
+    for target in targets {
+        changed |= actions.ensure_and_load(tree_of.0, &target, false, true);
+    }
+    if changed {
+        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+    }
+}
+
+fn evict_subtree(trigger: On<ExplorerTreeSubtreeEvict>, mut actions: ExplorerTreeActions) {
+    let tree_entity = trigger.tree;
+    let path = &trigger.path;
+    let Ok((_, mut tree)) = actions.trees.get_mut(tree_entity) else {
+        return;
+    };
+    tree.use_now();
+    let mut to_remove = Vec::new();
+    for (dir_entity, parent, dir, _, _, _) in &actions.directories {
+        if parent.parent() == tree_entity && dir.path.starts_with(path) {
+            to_remove.push(dir_entity);
+        }
+    }
+    for dir_entity in to_remove {
+        actions.commands.entity(dir_entity).despawn();
+    }
+    actions.commands.trigger(ExplorerTreeChanged(tree_entity));
+}
+
+fn refresh_directory(trigger: On<ExplorerTreeDirRefresh>, mut actions: ExplorerTreeActions) {
+    let tree_entity = trigger.tree;
+    if actions.ensure_and_load(tree_entity, &trigger.path, false, true) {
+        actions.commands.trigger(ExplorerTreeChanged(tree_entity));
+    }
+}
+
+fn request_reveal(trigger: On<UiInput<ExplorerRevealCurrent>>, mut commands: Commands) {
+    commands.trigger(RevealCurrent {
+        entity: trigger.event().webview,
+        reveal: ExplorerReveal::Requested,
+    });
+}
+
+fn reveal_current(
+    trigger: On<RevealCurrent>,
+    mut query: Query<(&FileView, &mut ExplorerState, &UsesExplorerTree)>,
+    mut actions: ExplorerTreeActions,
+) {
+    let entity = trigger.event().entity;
+    let Ok((view, mut state, tree_of)) = query.get_mut(entity) else {
+        return;
+    };
+    actions.reveal(entity, &view.path, &mut state, tree_of.0);
+    actions.focus(entity, &view.path, trigger.event().reveal, &mut state);
+}
+
+fn collapse_all(
+    trigger: On<UiInput<ExplorerCollapseAll>>,
+    query: Query<&UsesExplorerTree>,
+    mut actions: ExplorerTreeActions,
+) {
+    let entity = trigger.event().webview;
+    let Ok(tree_of) = query.get(entity) else {
+        return;
+    };
+    let root = match actions.trees.get_mut(tree_of.0) {
+        Ok((_, mut tree)) => {
+            tree.use_now();
+            tree.root().to_path_buf()
+        }
+        Err(_) => return,
+    };
+    let mut collapsed = Vec::new();
+    for (dir_entity, parent, dir, expanded, _, _) in &actions.directories {
+        if parent.parent() == tree_of.0 && expanded && dir.path != root {
+            collapsed.push(dir_entity);
+        }
+    }
+    for dir_entity in collapsed {
+        actions
+            .commands
+            .entity(dir_entity)
+            .remove::<ExplorerDirectoryExpanded>();
+    }
+    actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+}

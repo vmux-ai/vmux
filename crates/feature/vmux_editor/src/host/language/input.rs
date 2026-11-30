@@ -1,0 +1,352 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::{UiEventSystems, UiInput};
+use vmux_ecs::event::*;
+
+use super::{
+    EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,
+    EditorFormatSelectionRequest, EditorImplementationRequest, EditorRenameRequest,
+    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, LspEditDirty,
+};
+use crate::event::*;
+use crate::host::editor::{EditReadOnly, EditReadOnlyItem, FileView};
+use crate::host::markdown::ParsedNote;
+
+pub(super) struct InputPlugin;
+
+impl Plugin for InputPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(request_hover)
+            .add_observer(dismiss_hover)
+            .add_observer(request_definition)
+            .add_observer(request_references)
+            .add_observer(request_rename)
+            .add_observer(edit_rename)
+            .add_observer(dismiss_rename)
+            .add_observer(open_command_palette)
+            .add_observer(request_code_action)
+            .add_observer(request_declaration)
+            .add_observer(request_type_definition)
+            .add_observer(request_implementation)
+            .add_observer(request_format_document)
+            .add_observer(request_format_selection)
+            .add_observer(request_rename_prompt)
+            .add_observer(copy_selection)
+            .add_observer(cut_selection)
+            .add_observer(paste)
+            .add_observer(select_occurrences)
+            .add_observer(request_completion)
+            .add_systems(
+                Update,
+                flush_lsp_changes
+                    .before(vmux_lsp::Set::Documents)
+                    .after(UiEventSystems::Flush),
+            );
+    }
+}
+
+fn request_hover(
+    trigger: On<UiInput<FileHoverRequest>>,
+    views: Query<EditReadOnly>,
+    manager: crate::lsp::manager::LspManager<'_, '_>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = trigger.event().payload;
+    let Ok(edit) = views.get(entity) else {
+        return;
+    };
+    let (line, utf16_col, char_col, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let request = manager.hover(
+        entity,
+        &edit.core.buffer.path,
+        line,
+        utf16_col,
+        char_col as u32,
+    );
+    if let Some(request) = request {
+        commands.spawn(request.bundle());
+    }
+}
+
+fn dismiss_hover(trigger: On<UiInput<FileHoverDismissRequest>>, mut commands: Commands) {
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        trigger.event().webview,
+        &FileHoverState::default(),
+    ));
+}
+
+fn request_definition(
+    trigger: On<UiInput<FileDefinitionRequest>>,
+    views: Query<EditReadOnly>,
+    manager: crate::lsp::manager::LspManager<'_, '_>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = trigger.event().payload;
+    let Ok(edit) = views.get(entity) else {
+        return;
+    };
+    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let request = manager.definition(entity, &edit.core.buffer.path, line, utf16_col);
+    if let Some(request) = request {
+        commands.spawn(request.bundle());
+    }
+}
+
+fn open_command_palette(
+    trigger: On<UiInput<FileEditorCommandPaletteRequest>>,
+    mut command_invocations: MessageWriter<vmux_command::CommandInvocation>,
+) {
+    command_invocations.write(vmux_command::CommandInvocation::new(
+        trigger.event().webview,
+        "command_bar_open",
+    ));
+}
+
+fn request_code_action(trigger: On<UiInput<FileEditorCodeActionRequest>>, mut commands: Commands) {
+    commands.trigger(EditorCodeActionRequest::from(trigger.event().webview));
+}
+
+fn request_declaration(
+    trigger: On<UiInput<FileEditorGotoDeclarationRequest>>,
+    mut commands: Commands,
+) {
+    commands.trigger(EditorDeclarationRequest::from(trigger.event().webview));
+}
+
+fn request_type_definition(
+    trigger: On<UiInput<FileEditorGotoTypeDefinitionRequest>>,
+    mut commands: Commands,
+) {
+    commands.trigger(EditorTypeDefinitionRequest::from(trigger.event().webview));
+}
+
+fn request_implementation(
+    trigger: On<UiInput<FileEditorGotoImplementationRequest>>,
+    mut commands: Commands,
+) {
+    commands.trigger(EditorImplementationRequest::from(trigger.event().webview));
+}
+
+fn request_format_document(
+    trigger: On<UiInput<FileEditorFormatDocumentRequest>>,
+    mut commands: Commands,
+) {
+    commands.trigger(EditorFormatDocumentRequest::from(trigger.event().webview));
+}
+
+fn request_format_selection(
+    trigger: On<UiInput<FileEditorFormatSelectionRequest>>,
+    mut commands: Commands,
+) {
+    commands.trigger(EditorFormatSelectionRequest::from(trigger.event().webview));
+}
+
+fn request_rename_prompt(trigger: On<UiInput<FileEditorRenameRequest>>, mut commands: Commands) {
+    commands.trigger(EditorRenameRequest::from(trigger.event().webview));
+}
+
+fn copy_selection(
+    trigger: On<UiInput<FileEditorCopyRequest>>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let Ok(revision) = documents.get(trigger.event().webview) else {
+        return;
+    };
+    commands.trigger(crate::host::editing::document::OperatorRequest {
+        entity: trigger.event().webview,
+        document: Some(revision.identity),
+        operator: crate::edit::command::Operator::Yank,
+        target: crate::edit::command::Target::Selection,
+        register: None,
+    });
+}
+
+fn cut_selection(
+    trigger: On<UiInput<FileEditorCutRequest>>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let Ok(revision) = documents.get(trigger.event().webview) else {
+        return;
+    };
+    commands.trigger(crate::host::editing::document::OperatorRequest {
+        entity: trigger.event().webview,
+        document: Some(revision.identity),
+        operator: crate::edit::command::Operator::Delete,
+        target: crate::edit::command::Target::Selection,
+        register: None,
+    });
+}
+
+fn paste(
+    trigger: On<UiInput<FileEditorPasteRequest>>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let Ok(revision) = documents.get(trigger.event().webview) else {
+        return;
+    };
+    commands.trigger(crate::host::editing::effects::PasteRequest {
+        entity: trigger.event().webview,
+        document: Some(revision.identity),
+    });
+}
+
+fn select_occurrences(
+    trigger: On<UiInput<FileEditorChangeAllOccurrencesRequest>>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let Ok(revision) = documents.get(trigger.event().webview) else {
+        return;
+    };
+    commands.trigger(crate::host::editing::document::SelectOccurrencesRequest {
+        entity: trigger.event().webview,
+        document: Some(revision.identity),
+    });
+}
+
+fn request_rename(
+    trigger: On<UiInput<FileRenameRequest>>,
+    views: Query<EditReadOnly>,
+    manager: crate::lsp::manager::LspManager<'_, '_>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    commands.entity(entity).remove::<FileRenamePrompt>();
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        entity,
+        &FileRenameState::default(),
+    ));
+    let request = &trigger.event().payload;
+    if request.new_name.trim().is_empty() {
+        return;
+    }
+    let Ok(edit) = views.get(entity) else {
+        return;
+    };
+    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let request = manager.rename(
+        entity,
+        &edit.core.buffer.path,
+        line,
+        utf16_col,
+        &request.new_name,
+    );
+    if let Some(request) = request {
+        commands.spawn(request.bundle());
+    }
+}
+
+fn edit_rename(
+    trigger: On<UiInput<FileRenameDraftRequest>>,
+    mut prompts: Query<&mut FileRenamePrompt>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(mut prompt) = prompts.get_mut(entity) else {
+        return;
+    };
+    if !prompt.open {
+        return;
+    }
+    prompt.draft.clone_from(&trigger.event().payload.draft);
+    let state = prompt.snapshot();
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
+}
+
+fn dismiss_rename(trigger: On<UiInput<FileRenameDismissRequest>>, mut commands: Commands) {
+    let entity = trigger.event().webview;
+    commands.entity(entity).remove::<FileRenamePrompt>();
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+        entity,
+        &FileRenameState::default(),
+    ));
+}
+
+fn request_references(
+    trigger: On<UiInput<FileReferencesRequest>>,
+    views: Query<EditReadOnly>,
+    manager: crate::lsp::manager::LspManager<'_, '_>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = trigger.event().payload;
+    let Ok(edit) = views.get(entity) else {
+        return;
+    };
+    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let request = manager.references(entity, &edit.core.buffer.path, line, utf16_col);
+    if let Some(request) = request {
+        commands.spawn(request.bundle());
+    }
+}
+
+fn request_completion(
+    trigger: On<UiInput<FileCompletionRequest>>,
+    views: Query<EditReadOnly>,
+    graph: vmux_knowledge::KnowledgeGraph,
+    mut commands: Commands,
+    manager: crate::lsp::manager::LspManager<'_, '_>,
+) {
+    let entity = trigger.event().webview;
+    let request = trigger.event().payload;
+    let Ok(edit) = views.get(entity) else {
+        return;
+    };
+    if let Some((owner, index)) = graph.index()
+        && index.loaded()
+        && edit.core.buffer.path.starts_with(index.root())
+        && ParsedNote::supports(&edit.core.buffer.path)
+        && let Some((line, replace_from_col, prefix)) =
+            edit.core.buffer.wiki_prefix(edit.core.primary().head)
+    {
+        let entries = graph.completions(owner, &prefix, 32);
+        commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
+            entity,
+            entries,
+            replace_from_col,
+            line,
+        ));
+        return;
+    }
+    let (line, utf16_col, char_col, line_text) =
+        edit.lsp_position_at_cell(request.line, request.col);
+    let request = manager.completion(
+        entity,
+        &edit.core.buffer.path,
+        line,
+        utf16_col,
+        EditReadOnlyItem::word_start_col(&line_text, char_col),
+    );
+    if let Some(request) = request {
+        commands.spawn(request.bundle());
+    }
+}
+
+fn flush_lsp_changes(
+    time: Res<Time>,
+    mut views: Query<(Entity, &FileView, EditReadOnly, &mut LspChangeElapsed), With<LspEditDirty>>,
+    mut lsp_changes: Option<MessageWriter<vmux_lsp::ChangeDocument>>,
+    mut commands: Commands,
+) {
+    for (entity, view, edit, mut elapsed) in &mut views {
+        elapsed.0 += time.delta();
+        if elapsed.0 < std::time::Duration::from_millis(150) {
+            continue;
+        }
+        if let Some(lsp_changes) = lsp_changes.as_mut() {
+            lsp_changes.write(vmux_lsp::ChangeDocument {
+                owner: entity,
+                path: view.path.clone(),
+                text: edit.core.buffer.text(),
+                revision: Some(edit.core.content_version()),
+            });
+        }
+        commands
+            .entity(entity)
+            .remove::<(LspEditDirty, LspChangeElapsed)>();
+    }
+}

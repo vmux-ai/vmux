@@ -1,0 +1,449 @@
+use super::{Creating, ExecutableFor, Files};
+use crate::driver::lsp_install::MakeExecutable;
+use vmux_ecs::{Operation, OperationTarget};
+use vmux_tool::io::TemporaryTransfer;
+
+use bevy::prelude::*;
+use vmux_ecs::event::InstallPhase;
+use vmux_ecs::{OperationRetained, OperationState};
+use vmux_job::{JobRequest, JobResult};
+use vmux_tool::io::{CloseTemporary, TemporaryDirectory};
+
+use super::{
+    Activating, CleanupFailed, CleanupFor, Completed, ConfigurationPending, Downloading,
+    InstallStage, Lease, LinkFor, Linking, Outcome, Progress, Released, Request, Retry, Source,
+    Writing,
+};
+use crate::driver::lsp_install::{Link, WriteReceipt};
+use crate::host::lsp::activation::{self, Request as Activation};
+use crate::host::lsp::store::Receipt;
+
+pub(super) struct FinalizePlugin;
+
+impl Plugin for FinalizePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (receipt, receipted, activated, linked, progress, retry)
+                .chain()
+                .in_set(InstallStage::Finalize),
+        )
+        .add_systems(
+            PostUpdate,
+            (drain, closed, wake)
+                .chain()
+                .after(vmux_job::JobSet::Cleanup),
+        );
+    }
+}
+
+type ReceiptRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Receipt,
+        &'static TemporaryDirectory,
+        &'static OperationState,
+    ),
+    (
+        With<Files>,
+        Without<Writing>,
+        Without<Activating>,
+        Without<Linking>,
+        Without<Outcome>,
+    ),
+>;
+
+fn receipt(
+    requests: ReceiptRequests<'_, '_>,
+    probes: Query<(Entity, &ExecutableFor, Option<&JobResult<MakeExecutable>>)>,
+    mut commands: Commands,
+) {
+    for (entity, receipt, staging, state) in &requests {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let mut pending = false;
+        let mut failure = None;
+        for (_, owner, result) in &probes {
+            if owner.0 != entity {
+                continue;
+            }
+            match result {
+                None => pending = true,
+                Some(JobResult(Ok(Ok(())))) => {}
+                Some(JobResult(Ok(Err(error)) | Err(error))) => failure = Some(error.clone()),
+            }
+        }
+        if pending {
+            continue;
+        }
+        for (probe, owner, _) in &probes {
+            if owner.0 == entity {
+                commands.entity(probe).despawn();
+            }
+        }
+        if let Some(error) = failure {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error)), OperationState::Failed));
+            continue;
+        }
+        commands.entity(entity).remove::<Files>().insert((
+            Writing,
+            JobRequest(WriteReceipt {
+                staging: staging.clone(),
+                receipt: receipt.clone(),
+            }),
+        ));
+    }
+}
+
+type ReceiptedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Request,
+        &'static Source,
+        &'static TemporaryDirectory,
+        &'static JobResult<WriteReceipt>,
+        &'static OperationState,
+    ),
+    With<Writing>,
+>;
+
+fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, request, source, staging, result, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Writing, JobResult<WriteReceipt>)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        match &result.0 {
+            Ok(Ok(())) => {
+                let activation = commands
+                    .spawn((
+                        Operation::bundle("lsp.package.activation")
+                            .unwrap()
+                            .running(),
+                        OperationRetained,
+                        Activation {
+                            owner: entity,
+                            store: request.store.clone(),
+                            name: source.name.clone(),
+                            backup: staging.path().join("previous"),
+                        },
+                        staging.clone(),
+                    ))
+                    .id();
+                commands.entity(entity).insert(Activating(activation));
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            }
+        }
+    }
+}
+
+fn activated(
+    requests: Query<(Entity, &Request, &Receipt, &Activating, &OperationState)>,
+    activations: Query<(
+        Option<&activation::Completed>,
+        Option<&vmux_ecs::OperationError>,
+        Has<activation::RestoreFailed>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, request, receipt, activation, state) in &requests {
+        let Ok((result, error, failed)) = activations.get(activation.0) else {
+            continue;
+        };
+        if failed {
+            if let Some(error) = error {
+                commands.entity(entity).insert((
+                    Outcome(Err(error.message().into())),
+                    Completed(Err(error.message().into())),
+                    OperationState::Failed,
+                ));
+            }
+            continue;
+        }
+        let Some(result) = result else { continue };
+        commands.entity(activation.0).despawn();
+        commands.entity(entity).remove::<Activating>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        if let Err(error) = &result.0 {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            continue;
+        }
+        for (name, file) in &receipt.bin {
+            commands.spawn((
+                LinkFor(entity),
+                Operation::bundle("lsp.package.link").unwrap().running(),
+                OperationRetained,
+                OperationTarget::new(entity),
+                JobRequest(Link {
+                    store: request.store.clone(),
+                    package: receipt.name.clone(),
+                    name: name.clone(),
+                    file: file.clone(),
+                }),
+            ));
+        }
+        commands.entity(entity).insert(Linking);
+    }
+}
+
+fn linked(
+    requests: Query<(Entity, &Receipt, &OperationState), With<Linking>>,
+    links: Query<(Entity, &LinkFor, Option<&JobResult<Link>>)>,
+    mut commands: Commands,
+) {
+    for (entity, receipt, state) in &requests {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let mut pending = false;
+        let mut failure = None;
+        for (_, owner, result) in &links {
+            if owner.0 != entity {
+                continue;
+            }
+            match result {
+                None => pending = true,
+                Some(JobResult(Ok(Ok(())))) => {}
+                Some(JobResult(Ok(Err(error)) | Err(error))) => failure = Some(error.clone()),
+            }
+        }
+        if pending {
+            continue;
+        }
+        for (link, owner, _) in &links {
+            if owner.0 == entity {
+                commands.entity(link).despawn();
+            }
+        }
+        commands.entity(entity).remove::<Linking>();
+        match failure {
+            Some(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error)), OperationState::Failed));
+            }
+            None => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Ok(receipt.clone())), OperationState::Succeeded));
+            }
+        }
+    }
+}
+
+fn progress(mut downloads: Query<(&Source, &Downloading, &mut Progress)>) {
+    for (source, updates, mut progress) in &mut downloads {
+        for update in updates.0.try_iter() {
+            let pct = update
+                .total
+                .filter(|total| *total > 0)
+                .map(|total| ((update.bytes.saturating_mul(100) / total).min(100)) as u8);
+            *progress = source.progress(InstallPhase::Downloading, pct, "downloading");
+        }
+    }
+}
+
+fn retry(
+    mut requests: MessageReader<Retry>,
+    activations: Query<&Activating>,
+    failed: Query<(), With<activation::RestoreFailed>>,
+    cleanup: Query<(Entity, &CleanupFor, &TemporaryDirectory), With<CleanupFailed>>,
+    mut restore: MessageWriter<activation::Retry>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        if let Ok(activation) = activations.get(request.entity)
+            && failed.contains(activation.0)
+        {
+            restore.write(activation::Retry {
+                entity: activation.0,
+            });
+        }
+        for (entity, owner, staging) in &cleanup {
+            if owner.0 == request.entity {
+                commands
+                    .entity(entity)
+                    .remove::<CleanupFailed>()
+                    .insert(JobRequest(CloseTemporary {
+                        staging: staging.clone(),
+                    }));
+            }
+        }
+    }
+}
+
+type DrainRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static Outcome>,
+        Option<&'static TemporaryDirectory>,
+        Option<&'static TemporaryTransfer>,
+        Has<ConfigurationPending>,
+    ),
+    (With<Request>, Without<Released>, Without<Activating>),
+>;
+
+fn drain(
+    requests: DrainRequests<'_, '_>,
+    native: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    probes: Query<(Entity, &ExecutableFor)>,
+    links: Query<(Entity, &LinkFor)>,
+    cleanup: Query<&CleanupFor>,
+    mut commands: Commands,
+) {
+    for (entity, state, outcome, staging, transfer, configuration) in &requests {
+        if matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        if native.iter().any(|target| {
+            target.entity() == entity
+                || probes
+                    .get(target.entity())
+                    .is_ok_and(|(_, owner)| owner.0 == entity)
+                || links
+                    .get(target.entity())
+                    .is_ok_and(|(_, owner)| owner.0 == entity)
+        }) {
+            continue;
+        }
+        if let Some(transfer) = transfer {
+            commands
+                .entity(entity)
+                .remove::<(Creating, TemporaryTransfer)>();
+            if let Some(staging) = transfer.take() {
+                commands.entity(entity).insert(staging);
+                continue;
+            }
+        }
+        for (probe, owner) in &probes {
+            if owner.0 == entity {
+                commands.entity(probe).despawn();
+            }
+        }
+        for (link, owner) in &links {
+            if owner.0 == entity {
+                commands.entity(link).despawn();
+            }
+        }
+        if cleanup.iter().any(|owner| owner.0 == entity) {
+            continue;
+        }
+        let result = outcome
+            .map(|outcome| outcome.0.clone())
+            .unwrap_or_else(|| Err("LSP install canceled".into()));
+        if let Some(staging) = staging {
+            if !staging.exclusive() {
+                continue;
+            }
+            commands.spawn((
+                CleanupFor(entity),
+                Operation::bundle("lsp.package.cleanup").unwrap().running(),
+                OperationRetained,
+                staging.clone(),
+                JobRequest(CloseTemporary {
+                    staging: staging.clone(),
+                }),
+            ));
+            commands.entity(entity).remove::<TemporaryDirectory>();
+        } else {
+            let mut owner = commands.entity(entity);
+            if !configuration {
+                owner.remove::<Lease>();
+            }
+            owner.insert((Completed(result), Released));
+        }
+    }
+}
+
+type ClosedCleanup<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CleanupFor,
+        Option<&'static JobResult<CloseTemporary>>,
+        Has<CleanupFailed>,
+    ),
+>;
+
+fn closed(
+    cleanup: ClosedCleanup<'_, '_>,
+    owners: Query<(Option<&Outcome>, Has<ConfigurationPending>), With<Request>>,
+    mut commands: Commands,
+) {
+    for (entity, owner, result, failed) in &cleanup {
+        if failed {
+            continue;
+        }
+        let Some(result) = result else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(())) => {
+                let Ok((result, configuration)) = owners.get(owner.0) else {
+                    commands.entity(entity).despawn();
+                    continue;
+                };
+                let outcome = result
+                    .map(|outcome| outcome.0.clone())
+                    .unwrap_or_else(|| Err("LSP install canceled".into()));
+                if !configuration {
+                    commands.entity(owner.0).try_remove::<Lease>();
+                }
+                commands
+                    .entity(owner.0)
+                    .try_insert((Completed(outcome), Released));
+                commands.entity(entity).despawn();
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<JobResult<CloseTemporary>>()
+                    .insert(CleanupFailed);
+                commands
+                    .entity(owner.0)
+                    .try_insert(Completed(Err(format!("LSP cleanup failed: {error}"))));
+            }
+        }
+    }
+}
+
+type WakeProgress<'w, 's> =
+    Query<'w, 's, Entity, Or<(Changed<Progress>, Added<TemporaryDirectory>)>>;
+
+type WakeCleanup<'w, 's> = Query<'w, 's, Entity, Or<(Added<CleanupFor>, Changed<CleanupFailed>)>>;
+
+type WakeComplete<'w, 's> = Query<'w, 's, Entity, Or<(Added<Completed>, Added<Released>)>>;
+
+fn wake(
+    progress: WakeProgress<'_, '_>,
+    cleanup: WakeCleanup<'_, '_>,
+    complete: WakeComplete<'_, '_>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+) {
+    if (!progress.is_empty() || !cleanup.is_empty() || !complete.is_empty())
+        && let Some(wake) = wake
+    {
+        wake.0.wake_by_ref();
+    }
+}

@@ -1,0 +1,406 @@
+use super::{LspRequestOperation, LspSynced};
+use crate::lsp::store;
+use std::path::Path;
+#[cfg(test)]
+use vmux_ecs::event::FileLine;
+use vmux_setting::AppSettings;
+
+use bevy::prelude::*;
+use bevy_cef::prelude::Browsers;
+use vmux_ecs::FileUiStateWrite;
+use vmux_ecs::event::{
+    DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
+};
+use vmux_ecs::page::PageReady;
+use vmux_lsp::{DocumentBinding, ServerBinding};
+use vmux_path::PathIdentity;
+
+use super::{
+    CodeActionSelection, DiagSent, DiagnosticsSet, DocumentPhase, DocumentSet, LintDiagnostics,
+    LintRan, LspDiagnostics, LspInitialized, LspLine, LspManager, LspOpened, LspPendingRequest,
+    LspStatusSent, OfferedCodeActions, ReqKind,
+};
+use crate::host::editor::{EditReadOnly, FileView};
+use crate::lsp::registry::LspRegistry;
+use crate::lsp::{LintDiagnosticsInbox, LintDiagnosticsSender};
+
+pub(super) struct DiagnosticsPlugin;
+
+impl Plugin for DiagnosticsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(binding_removed::<DocumentBinding>)
+            .add_observer(binding_removed::<ServerBinding>)
+            .add_systems(
+                Update,
+                (
+                    prune_diagnostics,
+                    drain_diagnostics,
+                    drain_lint,
+                    emit_diagnostics,
+                )
+                    .chain()
+                    .in_set(DiagnosticsSet)
+                    .after(vmux_lsp::Set::Diagnostics)
+                    .after(DocumentSet),
+            )
+            .add_systems(
+                Update,
+                (lint_on_open, publish_status)
+                    .chain()
+                    .in_set(DocumentPhase::Status),
+            );
+    }
+}
+
+impl LspManager<'_, '_> {
+    pub(super) fn send_doc_request_at(
+        &self,
+        entity: Entity,
+        path: &Path,
+        method: &str,
+        params_extra: serde_json::Value,
+        kind: ReqKind,
+    ) -> Option<LspPendingRequest> {
+        let key = self.document_key_for(entity, path)?;
+        let uri = LspManager::uri_for(path)?;
+        let client = self.client(key)?;
+        if !client.provides(method) {
+            return None;
+        }
+        let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
+        if let (Some(obj), Some(ex)) = (params.as_object_mut(), params_extra.as_object()) {
+            for (k, v) in ex {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let stamp = self.request_stamp(entity, path)?;
+        let buffers = self.request_buffers(&kind, stamp.core.server);
+        let request = self.lookup.request(entity, path, method, params)?;
+        Some(LspPendingRequest {
+            request,
+            projection: LspRequestOperation {
+                target: entity,
+                kind,
+                stamp,
+            },
+            buffers,
+        })
+    }
+
+    pub(crate) fn format_document(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
+        self.send_format(
+            entity,
+            path,
+            "textDocument/formatting",
+            serde_json::json!({}),
+        )
+    }
+
+    pub(crate) fn format_range(
+        &self,
+        entity: Entity,
+        path: &Path,
+        from_line: u32,
+        to_line: u32,
+    ) -> Option<LspPendingRequest> {
+        let end_col = self.line_len_utf16(path, to_line);
+        self.send_format(
+            entity,
+            path,
+            "textDocument/rangeFormatting",
+            serde_json::json!({
+                "range": {
+                    "start": { "line": from_line, "character": 0 },
+                    "end": { "line": to_line, "character": end_col },
+                }
+            }),
+        )
+    }
+
+    pub(crate) fn rename(
+        &self,
+        entity: Entity,
+        path: &Path,
+        line: u32,
+        utf16_col: u32,
+        new_name: &str,
+    ) -> Option<LspPendingRequest> {
+        let root = self
+            .document_key_for(entity, path)
+            .map(|key| key.root().to_path_buf())?;
+        self.send_doc_request(
+            entity,
+            path,
+            "textDocument/rename",
+            line,
+            utf16_col,
+            serde_json::json!({ "newName": new_name }),
+            ReqKind::Rename { root },
+        )
+    }
+
+    pub(super) fn line_len_utf16(&self, path: &Path, line: u32) -> u32 {
+        let Some(text) = Self::read_text(path) else {
+            return 0;
+        };
+        let Some(l) = text.lines().nth(line as usize) else {
+            return 0;
+        };
+        l.chars().map(|c| c.len_utf16() as u32).sum()
+    }
+}
+
+impl LspDiagnostics {
+    #[cfg(test)]
+    pub(super) fn from_lines(
+        lines: &[FileLine],
+        diagnostics: &[lsp_types::Diagnostic],
+    ) -> Vec<FileDiagnostic> {
+        Self::map(diagnostics, |line| {
+            lines
+                .get(line as usize)
+                .map(LspLine::from_file_line)
+                .unwrap_or_default()
+        })
+    }
+
+    fn map(
+        diagnostics: &[lsp_types::Diagnostic],
+        line_text: impl Fn(u32) -> LspLine,
+    ) -> Vec<FileDiagnostic> {
+        diagnostics
+            .iter()
+            .map(|diagnostic| {
+                let line = diagnostic.range.start.line;
+                let text = line_text(line);
+                let start_col = text.char_col(diagnostic.range.start.character);
+                let end_col = if diagnostic.range.end.line == line {
+                    text.char_col(diagnostic.range.end.character).max(start_col)
+                } else {
+                    text.as_str().chars().count() as u32
+                };
+                FileDiagnostic {
+                    line,
+                    start_col,
+                    end_col,
+                    severity: Self::severity(diagnostic.severity),
+                    message: diagnostic.message.clone(),
+                    source: diagnostic.source.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn severity(severity: Option<lsp_types::DiagnosticSeverity>) -> DiagSeverity {
+        match severity {
+            Some(value) if value == lsp_types::DiagnosticSeverity::ERROR => DiagSeverity::Error,
+            Some(value) if value == lsp_types::DiagnosticSeverity::WARNING => DiagSeverity::Warning,
+            Some(value) if value == lsp_types::DiagnosticSeverity::HINT => DiagSeverity::Hint,
+            _ => DiagSeverity::Info,
+        }
+    }
+}
+
+fn binding_removed<C: Component>(trigger: On<Remove, C>, mut commands: Commands) {
+    commands.entity(trigger.entity).try_remove::<(
+        LspOpened,
+        LspInitialized,
+        LspDiagnostics,
+        OfferedCodeActions,
+        CodeActionSelection,
+    )>();
+}
+
+fn emit_diagnostics(
+    q: Query<(Entity, &FileView, Option<&DiagSent>), With<PageReady>>,
+    lsp_diagnostics: Query<&LspDiagnostics>,
+    lint_diagnostics: Query<&LintDiagnostics>,
+    browsers: NonSend<Browsers>,
+    mut commands: Commands,
+) {
+    for (entity, fv, sent) in &q {
+        if !browsers.can_emit_to(&entity) {
+            continue;
+        }
+        let mut merged: Vec<FileDiagnostic> = Vec::new();
+        if let Ok(diagnostics) = lsp_diagnostics.get(entity) {
+            merged.extend(diagnostics.mapped.iter().cloned());
+        }
+        if let Ok(diagnostics) = lint_diagnostics.get(entity) {
+            merged.extend(diagnostics.0.iter().cloned());
+        }
+        match sent {
+            Some(s) if s.0 == merged => continue,
+            None if merged.is_empty() => continue,
+            _ => {}
+        }
+        commands.trigger(FileUiStateWrite::from_event(
+            entity,
+            &FileDiagnostics {
+                path: fv.path.to_string_lossy().into_owned(),
+                diagnostics: merged.clone(),
+            },
+        ));
+        commands.entity(entity).insert(DiagSent(merged));
+    }
+}
+
+fn prune_diagnostics(
+    diagnostics: Query<(Entity, &LspDiagnostics)>,
+    lookup: vmux_lsp::Lookup,
+    mut commands: Commands,
+) {
+    for (entity, _) in &diagnostics {
+        if lookup.diagnostics(entity).is_none() {
+            commands.entity(entity).remove::<LspDiagnostics>();
+        }
+    }
+}
+
+fn drain_diagnostics(
+    views: Query<(Entity, &FileView, EditReadOnly, Option<&LspDiagnostics>)>,
+    bindings: Query<&DocumentBinding>,
+    diagnostics: Query<Ref<vmux_lsp::Diagnostics>>,
+    synced: Query<&LspSynced>,
+    lookup: vmux_lsp::Lookup,
+    mut commands: Commands,
+) {
+    for (owner, view, editor, previous) in &views {
+        let Ok(binding) = bindings.get(owner) else {
+            continue;
+        };
+        let Ok(diagnostics) = diagnostics.get(binding.document()) else {
+            continue;
+        };
+        let Some(stamp) = lookup.document(owner, &view.path) else {
+            continue;
+        };
+        if lookup.diagnostics(owner).is_none() {
+            continue;
+        }
+        if synced.get(owner).is_ok_and(|synced| {
+            synced.0 != editor.core.content_version() || synced.1 != stamp.version
+        }) {
+            commands.entity(owner).remove::<LspDiagnostics>();
+            continue;
+        }
+        let source = (stamp.document, stamp.version, editor.core.content_version());
+        if !diagnostics.is_changed()
+            && previous.is_some_and(|previous| previous.source == Some(source))
+        {
+            continue;
+        }
+        let mapped = LspDiagnostics::map(diagnostics.items(), |line| {
+            LspLine::from_rope(&editor.core.buffer.rope, line)
+        });
+        commands.entity(owner).insert(LspDiagnostics {
+            mapped,
+            source: Some(source),
+        });
+    }
+}
+
+fn drain_lint(
+    inbox: Single<&LintDiagnosticsInbox>,
+    views: Query<(Entity, &FileView)>,
+    mut commands: Commands,
+) {
+    for (path, diags) in inbox.drain() {
+        let target = PathIdentity::resolve(&path);
+        for (entity, view) in &views {
+            if PathIdentity::resolve(&view.path) == target {
+                commands
+                    .entity(entity)
+                    .insert(LintDiagnostics(diags.clone()));
+            }
+        }
+    }
+}
+
+fn lint_on_open(
+    q: Query<(Entity, &FileView, EditReadOnly), Without<LintRan>>,
+    outbox: Single<&LintDiagnosticsSender>,
+    registry: Single<&LspRegistry>,
+    mut commands: Commands,
+) {
+    let store = store::PackageStore::lsp();
+    for (entity, fv, _edit) in &q {
+        commands.entity(entity).insert(LintRan);
+        let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        let Some(spec) = registry.linter(ext) else {
+            continue;
+        };
+        if matches!(
+            store.resolve_command(&spec.command),
+            store::Resolution::Missing
+        ) {
+            continue;
+        }
+        let path = fv.path.clone();
+        let sink = LintDiagnosticsSender::clone(&outbox);
+        std::thread::spawn(move || {
+            let diags = spec.run(&path);
+            sink.send((path, diags));
+        });
+    }
+}
+
+fn publish_status(
+    q: Query<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
+    registry: Single<&LspRegistry>,
+    settings: Res<AppSettings>,
+    manager: LspManager,
+    browsers: NonSend<Browsers>,
+    mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,
+    mut commands: Commands,
+) {
+    let overrides = LspManager::server_overrides(&settings);
+    let store = store::PackageStore::lsp();
+    for (entity, fv, sent) in &q {
+        let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        let Some(spec) = registry.server(ext, &overrides) else {
+            continue;
+        };
+        let desired = match store.resolve_command(&spec.command) {
+            store::Resolution::Missing => LspServerState::Missing,
+            _ if manager.document_for(entity, &fv.path).is_some() => LspServerState::Ready,
+            _ => LspServerState::Starting,
+        };
+        if sent.is_some_and(|s| s.state == desired && s.path == fv.path) {
+            continue;
+        }
+        if !browsers.can_emit_to(&entity) {
+            continue;
+        }
+        let package = (!overrides.contains_key(ext))
+            .then(|| registry.package(ext))
+            .flatten()
+            .map(str::to_string);
+        commands.trigger(FileUiStateWrite::from_event(
+            entity,
+            &FileLspStatus {
+                path: fv.path.to_string_lossy().into_owned(),
+                server: spec.command.clone(),
+                package: package.clone(),
+                state: desired,
+                capabilities: manager.menu_capabilities(entity, &fv.path),
+            },
+        ));
+        if desired == LspServerState::Missing
+            && let Some(name) = package
+        {
+            installs.write(crate::lsp::manager_page::PackageInstallRequest {
+                target: entity,
+                name,
+            });
+        }
+        commands.entity(entity).insert(LspStatusSent {
+            state: desired,
+            path: fv.path.clone(),
+        });
+    }
+}

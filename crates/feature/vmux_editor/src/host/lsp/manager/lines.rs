@@ -1,0 +1,190 @@
+use super::{LspOrigin, LspRequestOperation};
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(test)]
+use vmux_ecs::event::FileLine;
+
+use bevy::prelude::*;
+
+use super::{LspManager, LspPendingRequest, ReqKind};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LspLine(String);
+
+impl LspLine {
+    pub(crate) fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_file_line(line: &FileLine) -> Self {
+        Self(line.spans.iter().map(|span| span.text.as_str()).collect())
+    }
+
+    pub(super) fn from_rope(rope: &ropey::Rope, line: u32) -> Self {
+        let line = line as usize;
+        if line >= rope.len_lines() {
+            return Self::default();
+        }
+        Self(
+            rope.line(line)
+                .chars()
+                .filter(|character| *character != '\n' && *character != '\r')
+                .collect(),
+        )
+    }
+
+    pub(crate) fn read(path: &Path, line: u32) -> Self {
+        let Ok(content) = crate::driver::fs::EditorFsIo::read_to_string(path) else {
+            return Self::default();
+        };
+        Self(
+            content
+                .lines()
+                .nth(line as usize)
+                .unwrap_or_default()
+                .to_string(),
+        )
+    }
+
+    pub(crate) fn char_col(&self, utf16_col: u32) -> u32 {
+        let mut utf16 = 0u32;
+        let mut chars = 0u32;
+        for character in self.0.chars() {
+            if utf16 >= utf16_col {
+                return chars;
+            }
+            utf16 += character.len_utf16() as u32;
+            chars += 1;
+        }
+        chars
+    }
+
+    pub(crate) fn utf16_col(&self, char_col: u32) -> u32 {
+        self.0
+            .chars()
+            .take(char_col as usize)
+            .map(|character| character.len_utf16() as u32)
+            .sum()
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
+}
+
+#[derive(Message)]
+pub struct LspFolds {
+    pub entity: Entity,
+    pub path: PathBuf,
+    pub regions: Vec<crate::fold::FoldRegion>,
+    pub origin: Option<LspOrigin>,
+}
+
+impl LspFolds {
+    pub(super) fn regions(value: &serde_json::Value) -> Vec<crate::fold::FoldRegion> {
+        value
+            .as_array()
+            .map(|ranges| {
+                ranges
+                    .iter()
+                    .filter_map(|range| {
+                        let start = range.get("startLine")?.as_u64()? as u32;
+                        let end = range.get("endLine")?.as_u64()? as u32;
+                        (end > start).then_some(crate::fold::FoldRegion { start, end })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl LspManager<'_, '_> {
+    pub(super) fn send_format(
+        &self,
+        entity: Entity,
+        path: &Path,
+        method: &str,
+        extra: serde_json::Value,
+    ) -> Option<LspPendingRequest> {
+        let key = self.document_key_for(entity, path)?;
+        let uri = LspManager::uri_for(path)?;
+        let client = self.client(key)?;
+        let root = key.root().to_path_buf();
+        if !client.provides(method) {
+            return None;
+        }
+        let mut params = serde_json::json!({
+            "textDocument": { "uri": uri },
+            "options": { "tabSize": 4, "insertSpaces": true },
+        });
+        if let (Some(obj), Some(ex)) = (params.as_object_mut(), extra.as_object()) {
+            for (k, v) in ex {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let stamp = self.request_stamp(entity, path)?;
+        let request = self.lookup.request(entity, path, method, params)?;
+        Some(LspPendingRequest {
+            request,
+            projection: LspRequestOperation {
+                target: entity,
+                kind: ReqKind::Formatting {
+                    path: path.to_path_buf(),
+                    root,
+                },
+                stamp,
+            },
+            buffers: None,
+        })
+    }
+
+    pub(crate) fn completion(
+        &self,
+        entity: Entity,
+        path: &Path,
+        line: u32,
+        utf16_col: u32,
+        replace_from_col: u32,
+    ) -> Option<LspPendingRequest> {
+        self.send_doc_request(
+            entity,
+            path,
+            "textDocument/completion",
+            line,
+            utf16_col,
+            serde_json::json!({}),
+            ReqKind::Completion {
+                line,
+                replace_from_col,
+            },
+        )
+    }
+
+    pub(crate) fn document_symbol(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
+        let key = self.document_key_for(entity, path)?;
+        let uri = LspManager::uri_for(path)?;
+        let client = self.client(key)?;
+        if !client.provides("textDocument/documentSymbol") {
+            return None;
+        }
+        let params = serde_json::json!({ "textDocument": { "uri": uri } });
+        let stamp = self.request_stamp(entity, path)?;
+        let request = self
+            .lookup
+            .request(entity, path, "textDocument/documentSymbol", params)?;
+        Some(LspPendingRequest {
+            request,
+            projection: LspRequestOperation {
+                target: entity,
+                kind: ReqKind::DocumentSymbol,
+                stamp,
+            },
+            buffers: None,
+        })
+    }
+}

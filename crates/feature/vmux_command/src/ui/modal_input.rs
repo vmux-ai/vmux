@@ -1,4 +1,4 @@
-use crate::ui::chrome::{CommandBarControlButton, PaletteGlyphIcon, PaletteModeChip};
+use crate::ui::controls::{CommandBarControlButton, PaletteGlyphIcon, PaletteModeChip};
 use crate::ui::input::CommandBarField;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{

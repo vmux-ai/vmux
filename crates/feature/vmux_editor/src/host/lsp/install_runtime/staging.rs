@@ -1,0 +1,419 @@
+use super::{Activating, CleanupFailed, CleanupFor, Downloading, Released, RetriedCleanup};
+use crate::driver::lsp_install::Download;
+use crate::lsp::activation;
+use bevy::prelude::*;
+use std::collections::HashSet;
+use vmux_ecs::event::InstallPhase;
+use vmux_ecs::{OperationState, OperationTarget};
+use vmux_job::{JobRequest, JobResult};
+use vmux_tool::io::{Authorization, CreateTemporary, Get, TemporaryDirectory};
+use vmux_tool::io::{CloseTemporary, TemporaryTransfer};
+
+use super::{
+    Creating, InstallStage, Lease, Outcome, Preparing, ReleaseMetadata, Request, Resolving,
+    SelectedAsset, Source, Toolchain,
+};
+use crate::driver::lsp_install::Prepare;
+use crate::host::lsp::catalog::Package;
+use crate::host::lsp::package_path::PackagePath;
+use crate::host::lsp::purl::Purl;
+use crate::host::lsp::target::PlatformTarget;
+
+pub(super) struct StagingPlugin;
+
+impl Plugin for StagingPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                retire,
+                retry_pending,
+                begin,
+                created,
+                prepared,
+                metadata,
+                release,
+            )
+                .chain()
+                .in_set(InstallStage::Staging),
+        );
+    }
+}
+
+fn retire(
+    requests: Query<(Entity, &Request, Option<&Source>, &OperationState), Without<Released>>,
+    packages: Query<&Package>,
+    children: Query<(Entity, &OperationTarget)>,
+    mut commands: Commands,
+) {
+    for (entity, request, source, state) in &requests {
+        let current = packages.get(request.package).ok();
+        let valid = current.is_some_and(|package| {
+            source.is_none_or(|source| {
+                package.name == source.name
+                    && package.source_id == source.id
+                    && package.assets == source.assets
+                    && package.bin == source.bin
+            })
+        });
+        if !valid && matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).insert(OperationState::Canceled);
+        }
+        if valid && matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        for (child, parent) in &children {
+            if parent.entity() == entity {
+                commands.entity(child).try_insert(OperationState::Canceled);
+            }
+        }
+    }
+}
+
+type RetryPendingRequests<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Request, &'static OperationState),
+    (Without<Lease>, Without<RetriedCleanup>, Without<Released>),
+>;
+
+fn retry_pending(
+    requests: RetryPendingRequests<'_, '_>,
+    leases: Query<(&Lease, Option<&Activating>)>,
+    failed: Query<(), With<activation::RestoreFailed>>,
+    cleanup: Query<(Entity, &CleanupFor, &TemporaryDirectory), With<CleanupFailed>>,
+    mut retries: MessageWriter<activation::Retry>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let mut retried = false;
+        for (lease, activation) in &leases {
+            if lease.0 != request.store.path() {
+                continue;
+            }
+            if let Some(activation) = activation
+                && failed.contains(activation.0)
+            {
+                retries.write(activation::Retry {
+                    entity: activation.0,
+                });
+                retried = true;
+            }
+        }
+        for (child, owner, staging) in &cleanup {
+            if !leases
+                .get(owner.0)
+                .is_ok_and(|(lease, _)| lease.0 == request.store.path())
+            {
+                continue;
+            }
+            commands
+                .entity(child)
+                .remove::<CleanupFailed>()
+                .insert(JobRequest(CloseTemporary {
+                    staging: staging.clone(),
+                }));
+            retried = true;
+        }
+        if retried {
+            commands.entity(entity).insert(RetriedCleanup);
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
+        }
+    }
+}
+
+type BeginRequests<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Request, &'static OperationState),
+    (Without<Lease>, Without<Outcome>, Without<Released>),
+>;
+
+fn begin(
+    requests: BeginRequests<'_, '_>,
+    packages: Query<&Package>,
+    leases: Query<&Lease>,
+    mut commands: Commands,
+) {
+    let mut busy = HashSet::new();
+    for lease in &leases {
+        busy.insert(lease.0.clone());
+    }
+    for (entity, request, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        if !busy.insert(request.store.path().to_path_buf()) {
+            continue;
+        }
+        let Ok(package) = packages.get(request.package) else {
+            continue;
+        };
+        let Some(purl) = Purl::parse(&package.source_id) else {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err("bad purl".into())), OperationState::Failed));
+            continue;
+        };
+        let source = Source {
+            name: package.name.clone(),
+            id: package.source_id.clone(),
+            purl,
+            assets: package.assets.clone(),
+            bin: package.bin.clone(),
+        };
+        let mut owner = commands.entity(entity);
+        owner.insert((
+            Lease(request.store.path().to_path_buf()),
+            source.progress(InstallPhase::Resolving, None, "selecting source"),
+        ));
+        if source.purl.kind == "github" {
+            let Some(asset) = PlatformTarget::current().select(&source.assets).cloned() else {
+                owner.insert((
+                    Outcome(Err("no prebuilt asset for this platform".into())),
+                    OperationState::Failed,
+                ));
+                continue;
+            };
+            let binary = asset
+                .bin
+                .clone()
+                .unwrap_or_else(|| PackagePath::from(&package.name));
+            owner.insert(SelectedAsset { asset, binary });
+        } else if source.purl.toolchain().is_some() {
+            owner.insert(Toolchain);
+        } else {
+            owner.insert((
+                Outcome(Err(format!(
+                    "install source '{}' not yet supported",
+                    source.purl.kind
+                ))),
+                OperationState::Failed,
+            ));
+            continue;
+        }
+        let transfer = TemporaryTransfer::default();
+        owner.insert((
+            source,
+            Creating,
+            OperationState::Running,
+            transfer.clone(),
+            JobRequest(CreateTemporary {
+                root: request.store.staging_dir(),
+                transfer,
+            }),
+        ));
+    }
+}
+
+fn created(
+    requests: Query<
+        (
+            Entity,
+            &TemporaryTransfer,
+            &JobResult<CreateTemporary>,
+            &OperationState,
+        ),
+        With<Creating>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, transfer, result, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Creating, JobResult<CreateTemporary>)>();
+        if let Some(staging) = transfer.take() {
+            if *state == OperationState::Running {
+                commands.entity(entity).insert((
+                    Preparing,
+                    JobRequest(Prepare {
+                        staging: staging.clone(),
+                    }),
+                ));
+            }
+            commands.entity(entity).insert(staging);
+        }
+        commands.entity(entity).remove::<TemporaryTransfer>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        if let Ok(Err(error)) | Err(error) = &result.0 {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error.clone())), OperationState::Failed));
+        }
+    }
+}
+
+type PreparedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static JobResult<Prepare>,
+        &'static OperationState,
+        Has<Toolchain>,
+    ),
+    With<Preparing>,
+>;
+
+fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, result, state, toolchain) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Preparing, JobResult<Prepare>)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        if let Ok(Err(error)) | Err(error) = &result.0 {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            continue;
+        }
+        if toolchain {
+            continue;
+        }
+        let url = match source.release_url() {
+            Ok(url) => url,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error)), OperationState::Failed));
+                continue;
+            }
+        };
+        let authorization =
+            Authorization::from_environment("GITHUB_TOKEN", "https://api.github.com")
+                .expect("GitHub API origin is valid");
+        commands.entity(entity).insert((
+            Resolving,
+            JobRequest(Get {
+                url,
+                limit: 8 * 1024 * 1024,
+                authorization,
+            }),
+        ));
+    }
+}
+
+fn metadata(
+    requests: Query<(Entity, &JobResult<Get>, &OperationState), With<Resolving>>,
+    mut commands: Commands,
+) {
+    for (entity, result, state) in &requests {
+        commands.entity(entity).remove::<JobResult<Get>>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        let bytes = match &result.0 {
+            Ok(Ok(bytes)) => &bytes.0,
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error.clone())), OperationState::Failed));
+                continue;
+            }
+        };
+        let Some(bytes) = bytes else {
+            commands.entity(entity).insert((
+                Outcome(Err("GitHub release metadata missing".into())),
+                OperationState::Failed,
+            ));
+            continue;
+        };
+        match serde_json::from_slice::<ReleaseMetadata>(bytes) {
+            Ok(metadata) => {
+                commands.entity(entity).insert(metadata);
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error.to_string())), OperationState::Failed));
+            }
+        }
+    }
+}
+
+type ReleaseRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static SelectedAsset,
+        &'static TemporaryDirectory,
+        &'static ReleaseMetadata,
+        &'static OperationState,
+    ),
+    With<Resolving>,
+>;
+
+fn release(
+    requests: ReleaseRequests<'_, '_>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, source, selected, staging, metadata, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Resolving, ReleaseMetadata)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        let mut matched = None;
+        for asset in &metadata.assets {
+            if asset.name == selected.asset.file.as_str() {
+                matched = Some(asset);
+                break;
+            }
+        }
+        let Some(asset) = matched else {
+            commands.entity(entity).insert((
+                Outcome(Err("GitHub release asset not found".into())),
+                OperationState::Failed,
+            ));
+            continue;
+        };
+        let artifact = match asset.artifact() {
+            Ok(artifact) => artifact,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error)), OperationState::Failed));
+                continue;
+            }
+        };
+        if selected
+            .asset
+            .sha256
+            .as_ref()
+            .is_some_and(|expected| expected != &artifact.sha256)
+        {
+            commands.entity(entity).insert((
+                Outcome(Err("catalog and GitHub asset digests disagree".into())),
+                OperationState::Failed,
+            ));
+            continue;
+        }
+        let (progress, updates) = crossbeam_channel::bounded(16);
+        commands.entity(entity).insert((
+            source.progress(InstallPhase::Downloading, Some(0), &artifact.url),
+            Downloading(updates),
+            JobRequest(Download {
+                artifact,
+                staging: staging.clone(),
+                file: selected.asset.file.clone(),
+                progress,
+                wake: wake.as_ref().map(|wake| wake.0.clone()),
+            }),
+        ));
+    }
+}

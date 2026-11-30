@@ -1,41 +1,31 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::event::{
     ExplorerGoto, ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
-    ExplorerSearchEvent, ExplorerSearchFile, ExplorerSearchGroupToggle, ExplorerSearchOpen,
-    ExplorerSearchRequest,
+    ExplorerSearchFile, ExplorerSearchGroupToggle, ExplorerSearchOpen,
 };
 
-use super::panel::StackExplorerVisibility;
-use super::{ExplorerPanelDefaults, ExplorerPanelSent};
-use crate::host::editor::{FileNavigateRequest, FileView};
-use crate::host::navigation::PendingGoto;
+mod execution;
+mod input;
 
 pub(super) struct SearchPlugin;
 
 impl Plugin for SearchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
-            ExplorerGoto,
-            ExplorerSearchOpen,
-            ExplorerSearchGroupToggle,
-            ExplorerSearchCollapseAll,
-            ExplorerSearchClear,
-            ExplorerSearchDraftRequest,
-        )>::default())
-            .add_systems(Update, (queue, apply, emit).chain())
-            .add_observer(goto)
-            .add_observer(open)
-            .add_observer(toggle_group)
-            .add_observer(collapse_all)
-            .add_observer(clear)
-            .add_observer(draft)
-            .add_observer(begin)
-            .add_observer(adopt_completed)
-            .add_observer(navigate);
+        app.add_plugins((
+            UiEventPlugin::<(
+                ExplorerGoto,
+                ExplorerSearchOpen,
+                ExplorerSearchGroupToggle,
+                ExplorerSearchCollapseAll,
+                ExplorerSearchClear,
+                ExplorerSearchDraftRequest,
+            )>::default(),
+            execution::ExecutionPlugin,
+            input::InputPlugin,
+        ));
     }
 }
 
@@ -167,385 +157,17 @@ impl PendingGlobalSearch {
     }
 }
 
-type GlobalSearchDirtyReady = (
-    With<ExplorerSearchQuery>,
-    With<GlobalSearchDirty>,
-    With<vmux_ecs::page::PageReady>,
-);
-
-fn goto(
-    trigger: On<UiInput<ExplorerGoto>>,
-    views: Query<&FileView>,
-    mut writer: MessageWriter<crate::lsp::manager::LspGoto>,
-) {
-    let entity = trigger.event().webview;
-    let Ok(file_view) = views.get(entity) else {
-        return;
-    };
-    writer.write(crate::lsp::manager::LspGoto {
-        entity,
-        path: file_view.path.clone(),
-        line: trigger.event().payload.line,
-        utf16_col: 0,
-        origin: None,
-    });
-}
-
-fn queue(mut reader: MessageReader<GlobalSearchRequest>, mut commands: Commands) {
-    for request in reader.read() {
-        commands.spawn(PendingGlobalSearch::new(request.clone()));
-    }
-}
-
-fn apply(
-    mut pending: Query<(Entity, &mut PendingGlobalSearch)>,
-    views: Query<(Entity, &FileView, Option<&ChildOf>)>,
-    mut queries: Query<&mut ExplorerSearchQuery>,
-    visibility: Query<&StackExplorerVisibility>,
-    panel: Single<&ExplorerPanelDefaults>,
-    mut commands: Commands,
-) {
-    for (pending_entity, mut pending_request) in &mut pending {
-        let request = &pending_request.request;
-        let Some((entity, _, parent)) = views
-            .iter()
-            .find(|(_, view, _)| view.path == request.target_path)
-        else {
-            if !pending_request.retry() {
-                commands.entity(pending_entity).despawn();
-            }
-            continue;
-        };
-        let scope = parent.map(ChildOf::parent).unwrap_or(entity);
-        if let Ok(search) = queries.get(entity)
-            && !search.matches_form(
-                &request.query,
-                request.regex,
-                request.case_sensitive,
-                request.whole_word,
-            )
-        {
-            commands.entity(pending_entity).despawn();
-            continue;
-        }
-        let explorer_visible = visibility
-            .get(scope)
-            .map(|state| state.visible)
-            .unwrap_or(panel.default_visible);
-        if !explorer_visible {
-            commands
-                .entity(scope)
-                .insert(StackExplorerVisibility { visible: true });
-            for (view, _, parent) in &views {
-                let view_scope = parent.map(ChildOf::parent).unwrap_or(view);
-                if view_scope == scope {
-                    commands.entity(view).remove::<ExplorerPanelSent>();
-                }
-            }
-        }
-        let request = pending_request.request.clone();
-        if let Ok(mut query) = queries.get_mut(entity) {
-            query.query = request.query;
-            query.regex = request.regex;
-            query.case_sensitive = request.case_sensitive;
-            query.whole_word = request.whole_word;
-        } else {
-            commands.entity(entity).insert(ExplorerSearchQuery {
-                query: request.query,
-                regex: request.regex,
-                case_sensitive: request.case_sensitive,
-                whole_word: request.whole_word,
-                generation: 1,
-            });
-        }
-        commands.entity(entity).insert((
-            ExplorerSearchResults {
-                root: request.root,
-                files: request.files,
-                capped: request.capped,
-                collapsed: Vec::new(),
-                opened: String::new(),
-            },
-            GlobalSearchDirty,
-        ));
-        commands.entity(pending_entity).despawn();
-    }
-}
-
-fn adopt_completed(
-    trigger: On<ExplorerSearchCompleted>,
-    views: Query<(Entity, Option<&ChildOf>), With<FileView>>,
-    queries: Query<&ExplorerSearchQuery>,
-    visibility: Query<&StackExplorerVisibility>,
-    panel: Option<Single<&ExplorerPanelDefaults>>,
-    mut commands: Commands,
-) {
-    let entity = trigger.entity;
-    let Ok(query) = queries.get(entity) else {
-        return;
-    };
-    if query.generation != trigger.generation
-        || !query.matches_form(
-            &trigger.query,
-            trigger.regex,
-            trigger.case_sensitive,
-            trigger.whole_word,
-        )
-    {
-        return;
-    }
-    if let Ok((_, parent)) = views.get(entity) {
-        let scope = parent.map(ChildOf::parent).unwrap_or(entity);
-        let default_visible = panel.is_some_and(|panel| panel.default_visible);
-        let explorer_visible = visibility
-            .get(scope)
-            .map(|state| state.visible)
-            .unwrap_or(default_visible);
-        if !explorer_visible {
-            commands
-                .entity(scope)
-                .insert(StackExplorerVisibility { visible: true });
-            for (view, parent) in &views {
-                let view_scope = parent.map(ChildOf::parent).unwrap_or(view);
-                if view_scope == scope {
-                    commands.entity(view).remove::<ExplorerPanelSent>();
-                }
-            }
-        }
-    }
-    commands.entity(entity).insert((
-        ExplorerSearchResults {
-            root: trigger.root.clone(),
-            files: trigger.files.clone(),
-            capped: trigger.capped,
-            collapsed: Vec::new(),
-            opened: String::new(),
-        },
-        GlobalSearchDirty,
-    ));
-}
-
-fn emit(
-    query: Query<
-        (Entity, &ExplorerSearchQuery, Option<&ExplorerSearchResults>),
-        GlobalSearchDirtyReady,
-    >,
-    browsers: crate::host::delivery::Surface,
-    mut commands: Commands,
-) {
-    if !browsers.available() {
-        return;
-    }
-    for (entity, form, results) in &query {
-        if !browsers.can_emit_to(&entity) {
-            continue;
-        }
-        let event = match results {
-            Some(results) => ExplorerSearchEvent {
-                root: results.root.clone(),
-                query: form.query.clone(),
-                regex: form.regex,
-                case_sensitive: form.case_sensitive,
-                whole_word: form.whole_word,
-                files: results.files.clone(),
-                capped: results.capped,
-                collapsed: results.collapsed.clone(),
-                opened: results.opened.clone(),
-            },
-            None => ExplorerSearchEvent {
-                query: form.query.clone(),
-                regex: form.regex,
-                case_sensitive: form.case_sensitive,
-                whole_word: form.whole_word,
-                ..Default::default()
-            },
-        };
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
-        commands.entity(entity).remove::<GlobalSearchDirty>();
-    }
-}
-
-fn draft(
-    trigger: On<UiInput<ExplorerSearchDraftRequest>>,
-    mut queries: Query<&mut ExplorerSearchQuery>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let request = &trigger.event().payload;
-    if let Ok(mut query) = queries.get_mut(entity) {
-        if query.matches_form(
-            &request.query,
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        ) {
-            return;
-        }
-        query.set_form(
-            request.query.clone(),
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        );
-    } else {
-        commands.entity(entity).insert(ExplorerSearchQuery {
-            query: request.query.clone(),
-            regex: request.regex,
-            case_sensitive: request.case_sensitive,
-            whole_word: request.whole_word,
-            generation: 1,
-        });
-    }
-    commands.trigger(ExplorerSearchCancelRequest { entity });
-    commands
-        .entity(entity)
-        .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
-}
-
-fn begin(
-    trigger: On<UiInput<ExplorerSearchRequest>>,
-    mut queries: Query<&mut ExplorerSearchQuery>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let request = &trigger.event().payload;
-    let generation = if let Ok(mut query) = queries.get_mut(entity) {
-        query.set_form(
-            request.query.clone(),
-            request.regex,
-            request.case_sensitive,
-            request.whole_word,
-        )
-    } else {
-        commands.entity(entity).insert(ExplorerSearchQuery {
-            query: request.query.clone(),
-            regex: request.regex,
-            case_sensitive: request.case_sensitive,
-            whole_word: request.whole_word,
-            generation: 1,
-        });
-        1
-    };
-    commands.trigger(ExplorerSearchCancelRequest { entity });
-    commands
-        .entity(entity)
-        .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
-    commands.trigger(ExplorerSearchRunRequest {
-        entity,
-        generation,
-        query: request.query.clone(),
-        regex: request.regex,
-        case_sensitive: request.case_sensitive,
-        whole_word: request.whole_word,
-    });
-}
-
-fn open(
-    trigger: On<UiInput<ExplorerSearchOpen>>,
-    mut results: Query<&mut ExplorerSearchResults>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let request = &trigger.event().payload;
-    if let Ok(mut search) = results.get_mut(entity) {
-        search.opened =
-            vmux_ecs::event::ExplorerSearchMatch::key_at(&request.path, request.line, request.col);
-        commands.entity(entity).insert(GlobalSearchDirty);
-    }
-    commands.trigger(FileNavigateRequest::new(
-        entity,
-        PathBuf::from(&request.path),
-        request.line.saturating_sub(1),
-    ));
-    commands.entity(entity).insert(PendingGoto::selection(
-        request.line.saturating_sub(1),
-        request.col,
-        request.end_col,
-    ));
-}
-
-fn toggle_group(
-    trigger: On<UiInput<ExplorerSearchGroupToggle>>,
-    mut results: Query<&mut ExplorerSearchResults>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let Ok(mut search) = results.get_mut(entity) else {
-        return;
-    };
-    let path = &trigger.event().payload.path;
-    if let Some(index) = search.collapsed.iter().position(|entry| entry == path) {
-        search.collapsed.remove(index);
-    } else {
-        search.collapsed.push(path.clone());
-    }
-    commands.entity(entity).insert(GlobalSearchDirty);
-}
-
-fn collapse_all(
-    trigger: On<UiInput<ExplorerSearchCollapseAll>>,
-    mut results: Query<&mut ExplorerSearchResults>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let Ok(mut search) = results.get_mut(entity) else {
-        return;
-    };
-    let mut collapsed = Vec::with_capacity(search.files.len());
-    for file in &search.files {
-        collapsed.push(file.path.clone());
-    }
-    search.collapsed = collapsed;
-    commands.entity(entity).insert(GlobalSearchDirty);
-}
-
-fn clear(
-    trigger: On<UiInput<ExplorerSearchClear>>,
-    mut queries: Query<&mut ExplorerSearchQuery>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    if let Ok(mut query) = queries.get_mut(entity) {
-        query.clear();
-    } else {
-        commands.entity(entity).insert(ExplorerSearchQuery {
-            generation: 1,
-            ..Default::default()
-        });
-    }
-    commands.trigger(ExplorerSearchCancelRequest { entity });
-    commands
-        .entity(entity)
-        .remove::<ExplorerSearchResults>()
-        .insert(GlobalSearchDirty);
-}
-
-fn navigate(
-    trigger: On<FileNavigateRequest>,
-    mut results: Query<&mut ExplorerSearchResults>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut search) = results.get_mut(entity) else {
-        return;
-    };
-    let path = trigger.event().path.to_string_lossy();
-    let prefix = format!("{path}:");
-    if search.opened.starts_with(&prefix) {
-        return;
-    }
-    search.opened.clear();
-    commands.entity(entity).insert(GlobalSearchDirty);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::contract::ContractPlugin;
+    use crate::host::editor::FileView;
+    use crate::host::explorer::ExplorerPanelDefaults;
+    use crate::host::explorer::panel::StackExplorerVisibility;
     use bevy::ecs::message::Messages;
+    use bevy_cef::prelude::UiInput;
     use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
+    use vmux_ecs::event::ExplorerSearchRequest;
 
     use crate::lsp::manager::LspGoto;
 

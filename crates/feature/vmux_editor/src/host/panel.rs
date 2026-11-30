@@ -1,29 +1,26 @@
-use crate::host::editor::{Edit, EditReadOnly, EditReadOnlyItem};
-use std::path::PathBuf;
+use crate::host::editor::EditReadOnlyItem;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::event::{
     CompletionItem, FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick,
     FilePanelState, RefItem,
 };
 
-use crate::host::editor::{Editor, FileView};
-use crate::lsp::manager::{GuardedResponse, LspLine, LspOrigin};
+use crate::lsp::manager::LspOrigin;
+
+mod interaction;
+mod updates;
 
 pub(super) struct PanelPlugin;
 
 impl Plugin for PanelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(FilePanelPick,)>::default())
-            .add_observer(receive_completion)
-            .add_observer(receive_references)
-            .add_observer(select_next_item)
-            .add_observer(select_previous_item)
-            .add_observer(choose_item)
-            .add_observer(dismiss)
-            .add_observer(receive_pick)
-            .add_systems(PostUpdate, (clear_navigated_panels, refresh_changed_panels));
+        app.add_plugins((
+            UiEventPlugin::<(FilePanelPick,)>::default(),
+            updates::UpdatesPlugin,
+            interaction::InteractionPlugin,
+        ));
     }
 }
 
@@ -353,217 +350,13 @@ impl ReferencesResult {
     }
 }
 
-fn receive_completion(
-    trigger: On<CompletionResult>,
-    mut panels: Query<(EditReadOnly, &mut FilePanel)>,
-    mut commands: Commands,
-) {
-    let event = trigger.event();
-    let Ok((edit, mut panel)) = panels.get_mut(trigger.event_target()) else {
-        return;
-    };
-    panel.show_completion(
-        event.items.clone(),
-        event.replace_from_col,
-        event.line,
-        &edit,
-    );
-    panel.origin = event.origin;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        trigger.event_target(),
-        &panel.state(),
-    ));
-}
-
-fn receive_references(
-    trigger: On<ReferencesResult>,
-    mut panels: Query<&mut FilePanel>,
-    mut commands: Commands,
-) {
-    let Ok(mut panel) = panels.get_mut(trigger.event_target()) else {
-        return;
-    };
-    panel.show_references(trigger.event().items.clone());
-    panel.origin = trigger.event().origin;
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        trigger.event_target(),
-        &panel.state(),
-    ));
-}
-
-type PanelChanges = Or<(
-    Changed<crate::edit::buffer::TextBuffer>,
-    Changed<crate::edit::document::Carets>,
-    Changed<Editor>,
-)>;
-
-fn refresh_changed_panels(
-    mut panels: Query<(Entity, EditReadOnly, &mut FilePanel), PanelChanges>,
-    mut commands: Commands,
-) {
-    for (entity, edit, mut panel) in &mut panels {
-        if !panel.refresh(&edit) {
-            continue;
-        }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
-    }
-}
-
-fn clear_navigated_panels(
-    mut panels: Query<(Entity, &mut FilePanel), Changed<FileView>>,
-    mut commands: Commands,
-) {
-    for (entity, mut panel) in &mut panels {
-        if !panel.reset() {
-            continue;
-        }
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
-    }
-}
-
-fn receive_pick(trigger: On<UiInput<FilePanelPick>>, mut commands: Commands) {
-    commands.trigger(FilePanelChooseRequest {
-        entity: trigger.event().webview,
-        index: Some(trigger.event().payload.index),
-    });
-}
-
-fn select_next_item(
-    trigger: On<FilePanelNextRequest>,
-    mut panels: Query<&mut FilePanel>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut panel) = panels.get_mut(entity) else {
-        return;
-    };
-    if !panel.select_next() {
-        return;
-    }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
-}
-
-fn select_previous_item(
-    trigger: On<FilePanelPreviousRequest>,
-    mut panels: Query<&mut FilePanel>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut panel) = panels.get_mut(entity) else {
-        return;
-    };
-    if !panel.select_previous() {
-        return;
-    }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
-}
-
-fn choose_item(
-    trigger: On<FilePanelChooseRequest>,
-    mut panel_params: ParamSet<(
-        crate::lsp::manager::LspManager,
-        Query<(&mut FilePanel, Edit)>,
-    )>,
-    mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event_target();
-    let origin = {
-        let panels = panel_params.p1();
-        let Ok((panel, _)) = panels.get(entity) else {
-            return;
-        };
-        panel.origin
-    };
-    let stale = origin.is_some_and(|origin| !panel_params.p0().origin_current(&origin));
-    let mut panels = panel_params.p1();
-    let Ok((mut panel, edit)) = panels.get_mut(entity) else {
-        return;
-    };
-    if stale {
-        panel.reset();
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
-        return;
-    }
-    let mut chosen = false;
-    if let Some(item) = panel.choose_reference(trigger.event().index) {
-        chosen = true;
-        let path = PathBuf::from(item.path);
-        let line_text = LspLine::read(&path, item.line);
-        let utf16_col = line_text.utf16_col(item.col);
-        goto.write(crate::lsp::manager::LspGoto {
-            entity,
-            path,
-            line: item.line,
-            utf16_col,
-            origin,
-        });
-    } else if let Some((item, replace_from_col, line)) =
-        panel.choose_completion(trigger.event().index)
-    {
-        chosen = true;
-        let request = crate::host::editing::document::CompletionInsertRequest {
-            entity,
-            document: Some(edit.core.revision.identity),
-            text: item.insert_text,
-            line,
-            replace_from_col,
-        };
-        if let Some(origin) = origin {
-            commands.queue(GuardedResponse {
-                origin,
-                event: request,
-            });
-        } else {
-            commands.trigger(request);
-        }
-    }
-    if chosen {
-        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-            entity,
-            &panel.state(),
-        ));
-    }
-}
-
-fn dismiss(
-    trigger: On<FilePanelDismissRequest>,
-    mut panels: Query<&mut FilePanel>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event_target();
-    let Ok(mut panel) = panels.get_mut(entity) else {
-        return;
-    };
-    if !panel.dismiss() {
-        return;
-    }
-    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        entity,
-        &panel.state(),
-    ));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::edit::EditMode;
     use crate::host::edit::highlight_cache::HighlightCache;
+    use crate::host::editor::{EditReadOnly, Editor};
+    use std::path::PathBuf;
 
     struct CompletionFixture {
         world: World,

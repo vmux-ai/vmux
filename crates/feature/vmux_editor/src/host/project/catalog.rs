@@ -1,0 +1,378 @@
+use crate::project::{ProjectId, ProjectView};
+
+use bevy::prelude::*;
+use bevy::tasks::futures_lite::future;
+use bevy::winit::EventLoopProxyWrapper;
+use vmux_api::avatar::IdenticonSpec;
+use vmux_session::CatalogSnapshot;
+use vmux_session::host::ScopeProjectionRequest;
+
+use super::{
+    Choices, Details, ProjectCatalogTask, ProjectPageCatalog, ProjectPageQueries,
+    ProjectPageRevision, ProjectPostSet, ProjectUpdateSet,
+};
+use crate::host::project_store::{ProjectSaved, Registrations};
+use crate::project::{ProjectRoute, ProjectUiState};
+
+pub(super) struct CatalogPlugin;
+
+impl Plugin for CatalogPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (queue, sync_icons, finish_catalogs)
+                .chain()
+                .in_set(ProjectUpdateSet::Catalog),
+        )
+        .add_systems(
+            PostUpdate,
+            (sync_session_counts, saved, refresh)
+                .chain()
+                .in_set(ProjectPostSet::Catalog),
+        );
+    }
+}
+
+fn queue(
+    mut queries: ProjectPageQueries,
+    settings: Res<vmux_setting::AppSettings>,
+    projects: vmux_ecs::profile::Projects,
+    registrations: Registrations,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let mut ready = Vec::new();
+    for (entity, mut page) in &mut queries.pages {
+        let url = page.url.clone();
+        let collection_view = queries.collection_views.get(entity);
+        if !ProjectRoute::is_page(&url) {
+            let Ok(mut revision) = queries.revisions.get_mut(entity) else {
+                continue;
+            };
+            if revision.advance_to(&url).is_none() {
+                continue;
+            }
+            commands.entity(entity).remove::<ProjectCatalogTask>();
+            commands.trigger(ScopeProjectionRequest {
+                webview: entity,
+                cwd: None,
+            });
+            continue;
+        }
+        if let Ok(root) = projects.path() {
+            match registrations.ready(root) {
+                Ok(false) => continue,
+                Ok(true) => {}
+                Err(error) => {
+                    commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                        entity,
+                        &ProjectUiState {
+                            view: ProjectView::Error(error),
+                            collection_view,
+                        },
+                    ));
+                    continue;
+                }
+            }
+        }
+        let revision = match queries.revisions.get_mut(entity) {
+            Ok(mut revision) => {
+                let Some(revision) = revision.advance_to(&url) else {
+                    continue;
+                };
+                revision
+            }
+            Err(_) => {
+                commands
+                    .entity(entity)
+                    .insert(ProjectPageRevision::new(&url));
+                1
+            }
+        };
+        let root = match projects.path() {
+            Ok(root) => root.to_path_buf(),
+            Err(error) => {
+                commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    entity,
+                    &ProjectUiState {
+                        view: ProjectView::Error(error),
+                        collection_view,
+                    },
+                ));
+                continue;
+            }
+        };
+        ready.push((entity, url, root, revision, collection_view));
+        let _ = &mut page;
+    }
+    for (entity, url, root, revision, collection_view) in ready {
+        if ProjectRoute::is_root(&url) {
+            queries.queue_root(
+                entity,
+                &root,
+                revision,
+                collection_view,
+                &registrations,
+                proxy.as_deref(),
+                &mut commands,
+            );
+        } else {
+            queries.queue_detail(
+                entity,
+                &url,
+                &root,
+                revision,
+                collection_view,
+                &settings,
+                &registrations,
+                proxy.as_deref(),
+                &mut commands,
+            );
+        }
+    }
+}
+
+fn sync_icons(
+    settings: Res<vmux_setting::AppSettings>,
+    mut pages: Query<(
+        Entity,
+        &mut vmux_ecs::PageMetadata,
+        &vmux_ecs::UiState<ProjectUiState>,
+    )>,
+    mut commands: Commands,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    for (entity, mut page, state) in &mut pages {
+        if !ProjectRoute::is_page(&page.url) {
+            continue;
+        }
+        let Some(current) = state.current() else {
+            continue;
+        };
+        let next = current.clone().identified();
+        if let ProjectView::Detail(detail) = &next.view {
+            page.title.clone_from(&detail.name);
+            let seed = if detail.identity.is_empty() {
+                &detail.path
+            } else {
+                &detail.identity
+            };
+            page.icon = vmux_api::PageIcon::favicon(IdenticonSpec::favicon_with_variant(
+                seed,
+                settings.appearance.project_icon,
+            ));
+        }
+        if next != *current {
+            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                entity, &next,
+            ));
+        }
+    }
+}
+
+type CatalogReads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut ProjectCatalogTask,
+        &'static vmux_ecs::PageMetadata,
+        &'static ProjectPageRevision,
+        Option<&'static ProjectId>,
+        Option<&'static bevy_cef::prelude::BinIpcEpoch>,
+    ),
+>;
+
+fn finish_catalogs(
+    mut tasks: CatalogReads,
+    catalog: Option<Res<CatalogSnapshot>>,
+    projects: vmux_ecs::profile::Projects,
+    registrations: Registrations,
+    details: Details,
+    mut commands: Commands,
+) {
+    let Ok(root) = projects.path() else {
+        return;
+    };
+    let archived = registrations.snapshot(root).archived;
+    for (entity, mut task, page, revision, id, epoch) in &mut tasks {
+        if !ProjectRoute::is_page(&page.url) || revision.value != task.revision {
+            commands.entity(entity).remove::<ProjectCatalogTask>();
+            continue;
+        }
+        if epoch.is_some_and(|epoch| epoch.0 == 0) {
+            continue;
+        }
+        if !ProjectRoute::is_root(&page.url) {
+            let expected = registrations
+                .canonical_id(root, &page.url)
+                .unwrap_or_else(|| ProjectId(page.url.clone()));
+            if id != Some(&expected) {
+                continue;
+            }
+        }
+        let Some(branches) = future::block_on(future::poll_once(&mut task.task)) else {
+            continue;
+        };
+        commands.entity(entity).remove::<ProjectCatalogTask>();
+        let state = Details::catalog(&registrations.snapshot(root), &branches);
+        let mut state = if ProjectRoute::is_root(&page.url) {
+            match catalog.as_deref() {
+                Some(catalog) => Details::with_session_counts(state, catalog),
+                None => state,
+            }
+        } else {
+            let Some(id) = id else {
+                continue;
+            };
+            let choices = state.choices();
+            let Some(projected) = details.snapshot(entity, id, page, Some(choices)) else {
+                continue;
+            };
+            projected
+        };
+        match &mut state.view {
+            ProjectView::Catalog(catalog) => {
+                for entry in &mut catalog.entries {
+                    entry.archived = archived.contains(&entry.url);
+                }
+            }
+            ProjectView::Detail(detail) => {
+                for entry in &mut detail.choices {
+                    entry.archived = archived.contains(&entry.url);
+                }
+            }
+            ProjectView::Loading | ProjectView::Error(_) => {}
+        }
+        state.collection_view = details.collections.get(entity);
+        let state = state.identified();
+        if let ProjectView::Catalog(catalog) = &state.view {
+            commands.entity(entity).insert(ProjectPageCatalog {
+                entries: catalog.entries.clone(),
+                operation_pending: catalog.operation_pending,
+            });
+        } else {
+            commands.entity(entity).remove::<ProjectPageCatalog>();
+        }
+        commands.entity(entity).insert(Choices(state.choices()));
+        commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+            entity, &state,
+        ));
+    }
+}
+
+fn sync_session_counts(
+    catalog: Option<Res<CatalogSnapshot>>,
+    pages: Query<(
+        Entity,
+        &vmux_ecs::PageMetadata,
+        &vmux_ecs::UiState<ProjectUiState>,
+    )>,
+    mut commands: Commands,
+) {
+    let Some(catalog) = catalog else {
+        return;
+    };
+    if !catalog.is_changed() {
+        return;
+    }
+    for (entity, page, state) in &pages {
+        if !ProjectRoute::is_root(&page.url) {
+            continue;
+        }
+        let Some(current) = state.current() else {
+            continue;
+        };
+        let next = Details::with_session_counts(current.clone(), &catalog);
+        if next == *current {
+            continue;
+        }
+        commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+            entity, &next,
+        ));
+    }
+}
+
+fn saved(
+    mut events: MessageReader<ProjectSaved>,
+    mut pages: Query<(
+        Entity,
+        &mut vmux_ecs::PageMetadata,
+        &ProjectPageRevision,
+        &ProjectId,
+    )>,
+    details: Details,
+    mut commands: Commands,
+) {
+    let Ok(root) = details.projects.path() else {
+        return;
+    };
+    for event in events.read() {
+        if vmux_path::PathIdentity::resolve(root) != vmux_path::PathIdentity::resolve(&event.root) {
+            continue;
+        }
+        for (entity, mut page, _, id) in &mut pages {
+            if !ProjectRoute::is_page(&page.url)
+                || ProjectRoute::is_root(&page.url)
+                || *id != event.id
+                || details.registrations.canonical_id(root, &page.url).as_ref() != Some(id)
+            {
+                continue;
+            }
+            page.title.clone_from(&event.name);
+            commands.trigger(ScopeProjectionRequest {
+                webview: entity,
+                cwd: Some(event.directory.clone()),
+            });
+            if let Some(state) = details.snapshot(entity, id, &page, None) {
+                commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    entity, &state,
+                ));
+            }
+        }
+    }
+}
+
+fn refresh(
+    mut changed: MessageReader<vmux_project::ProjectChanged>,
+    projects: vmux_ecs::profile::Projects,
+    registrations: Registrations,
+    pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let Ok(root) = projects.path() else {
+        return;
+    };
+    if !changed.read().any(|change| change.root == root) {
+        return;
+    }
+    let snapshot = registrations.snapshot(root);
+    for (entity, page, revision) in &pages {
+        if !ProjectRoute::is_page(&page.url) {
+            continue;
+        }
+        if !ProjectRoute::is_root(&page.url)
+            && registrations.canonical_id(root, &page.url).is_none()
+        {
+            commands.entity(entity).remove::<ProjectCatalogTask>();
+            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                entity,
+                &ProjectUiState {
+                    view: ProjectView::Error(vmux_ui::i18n::translate("error-page-not-found")),
+                    ..Default::default()
+                },
+            ));
+            continue;
+        }
+        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        commands.entity(entity).insert(ProjectCatalogTask::spawn(
+            root.to_path_buf(),
+            revision.value,
+            wake,
+            snapshot.clone(),
+        ));
+    }
+}
