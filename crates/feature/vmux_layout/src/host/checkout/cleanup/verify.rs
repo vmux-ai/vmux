@@ -1,0 +1,315 @@
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use vmux_git::worktree::WorktreeCommand;
+use vmux_job::JobResult;
+
+use super::super::{
+    Destination, Effects, Job, LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity,
+    RequestedBranch, custody, lease,
+};
+use super::VerifySet;
+use crate::driver;
+
+pub(super) struct VerifyPlugin;
+
+impl Plugin for VerifyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (registration, identity, head, revision, status)
+                .chain()
+                .in_set(VerifySet),
+        );
+    }
+}
+
+fn registration(
+    operations: Query<(
+        Entity,
+        &RepositoryIdentity,
+        &RepositoryGuard,
+        &Destination,
+        &RequestedBranch,
+        &Progress,
+        Option<&Job>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: Effects,
+) {
+    for (operation, repository, guard, destination, expected, progress, job) in &operations {
+        if progress.0 != Phase::CleanupRegistration {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: repository.0.root.clone(),
+                    arguments: vec![
+                        "worktree".into(),
+                        "list".into(),
+                        "--porcelain".into(),
+                        "-z".into(),
+                    ],
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((output, _, true))) => {
+                let mut path = None;
+                let mut branch = None;
+                let mut matching = false;
+                for field in output.split('\0').chain(std::iter::once("")) {
+                    if field.is_empty() {
+                        if path.as_deref() == Some(destination.0.as_path())
+                            && branch == Some(expected.0.as_str())
+                        {
+                            matching = true;
+                        }
+                        path = None;
+                        branch = None;
+                    } else if let Some(value) = field.strip_prefix("worktree ") {
+                        path = Some(std::path::PathBuf::from(value));
+                    } else if let Some(value) = field.strip_prefix("branch refs/heads/") {
+                        branch = Some(value);
+                    }
+                }
+                if matching {
+                    effects.finish(operation, job.0, Phase::CleanupIdentity);
+                } else {
+                    effects.retain(
+                        operation,
+                        Some(job.0),
+                        "worktree registration changed before cleanup".into(),
+                    );
+                }
+            }
+            Ok(Ok((_, error, _))) => {
+                effects.retain(operation, Some(job.0), error.trim().to_string())
+            }
+            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn identity(
+    operations: Query<(
+        Entity,
+        &Destination,
+        &LeaseCheckout,
+        &Progress,
+        Option<&Job>,
+    )>,
+    identities: Query<(&lease::Identity, Has<lease::DirectoryGuard>)>,
+    completed: Query<&JobResult<driver::checkout::Inspect>>,
+    mut effects: Effects,
+) {
+    for (operation, destination, checkout, progress, job) in &operations {
+        if progress.0 != Phase::CleanupIdentity {
+            continue;
+        }
+        let Ok((identity, true)) = identities.get(checkout.0) else {
+            effects.retain(
+                operation,
+                None,
+                "checkout has no verified creation identity".into(),
+            );
+            continue;
+        };
+        let Some(job) = job else {
+            let task = effects.request(operation, driver::checkout::Inspect(destination.0.clone()));
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(Some(metadata))) if identity.matches(metadata) => {
+                effects.finish(operation, job.0, Phase::CleanupHead);
+            }
+            Ok(Ok(_)) => effects.retain(
+                operation,
+                Some(job.0),
+                "checkout directory changed before cleanup".into(),
+            ),
+            Ok(Err(error)) | Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn head(
+    operations: Query<(
+        Entity,
+        &Destination,
+        &RepositoryGuard,
+        &RequestedBranch,
+        &Progress,
+        Option<&Job>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: Effects,
+) {
+    for (operation, destination, guard, expected, progress, job) in &operations {
+        if progress.0 != Phase::CleanupHead {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: destination.0.clone(),
+                    arguments: vec![
+                        "symbolic-ref".into(),
+                        "--quiet".into(),
+                        "--short".into(),
+                        "HEAD".into(),
+                    ],
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((current, _, true))) if current.trim() == expected.0 => {
+                effects.finish(operation, job.0, Phase::CleanupRevision);
+            }
+            Ok(Ok(_)) => effects.retain(
+                operation,
+                Some(job.0),
+                "worktree HEAD changed before cleanup".into(),
+            ),
+            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn revision(
+    operations: Query<(
+        Entity,
+        &Destination,
+        &RepositoryGuard,
+        &LeaseCheckout,
+        &Progress,
+        Option<&Job>,
+    )>,
+    revisions: Query<&lease::InitialRevision>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: Effects,
+) {
+    for (operation, destination, guard, checkout, progress, job) in &operations {
+        if progress.0 != Phase::CleanupRevision {
+            continue;
+        }
+        let Ok(expected) = revisions.get(checkout.0) else {
+            effects.retain(
+                operation,
+                None,
+                "checkout has no verified creation revision".into(),
+            );
+            continue;
+        };
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: destination.0.clone(),
+                    arguments: vec!["rev-parse".into(), "--verify".into(), "HEAD".into()],
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((current, _, true))) if current.trim() == expected.0 => {
+                effects.finish(operation, job.0, Phase::CleanupStatus);
+            }
+            Ok(Ok(_)) => effects.retain(
+                operation,
+                Some(job.0),
+                "worktree revision changed before cleanup".into(),
+            ),
+            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn status(
+    operations: Query<(
+        Entity,
+        &Destination,
+        &RepositoryGuard,
+        &Progress,
+        Option<&Job>,
+        Has<custody::Moved>,
+        Has<custody::Inspected>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: Effects,
+) {
+    for (operation, destination, guard, progress, job, moved, inspected) in &operations {
+        if progress.0 != Phase::CleanupStatus {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: destination.0.clone(),
+                    arguments: vec![
+                        "status".into(),
+                        "--porcelain=v1".into(),
+                        "--untracked-files=all".into(),
+                        "--ignored=matching".into(),
+                    ],
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((output, _, true))) if output.trim().is_empty() => {
+                let next = if inspected {
+                    Phase::CleanupRemove
+                } else if moved {
+                    Phase::CleanupReferences
+                } else {
+                    Phase::CleanupCustodyPlan
+                };
+                effects.finish(operation, job.0, next);
+            }
+            Ok(Ok((_, error, true))) => effects.retain(
+                operation,
+                Some(job.0),
+                format!("checkout contains local files and was retained: {error}"),
+            ),
+            Ok(Ok((_, error, _))) => {
+                effects.retain(operation, Some(job.0), error.trim().to_string())
+            }
+            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+        }
+    }
+}

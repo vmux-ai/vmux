@@ -2,7 +2,13 @@ use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_ecs::store::StoreAppExt;
-use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order, SplitAxis};
+use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order};
+
+pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
+pub(super) use nodes::{Id, Leaf, Slot, Split, Weight};
+
+mod metadata;
+mod nodes;
 
 pub(super) struct TopologyPlugin;
 
@@ -38,91 +44,6 @@ impl Plugin for TopologyPlugin {
 #[require(Save)]
 #[type_path = "vmux_layout::archive"]
 pub(super) struct Root;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct TabGroup;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Origin {
-    pub(super) space_id: String,
-    pub(super) tab_index: Option<usize>,
-}
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct TabDirectory(pub(super) Option<String>);
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Id(pub(super) String);
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Split(pub(super) crate::pane::PaneSplitDirection);
-
-impl Split {
-    pub(super) fn new(axis: SplitAxis) -> Self {
-        match axis {
-            SplitAxis::Row => Self(crate::pane::PaneSplitDirection::Row),
-            SplitAxis::Column => Self(crate::pane::PaneSplitDirection::Column),
-        }
-    }
-
-    pub(super) fn axis(&self) -> SplitAxis {
-        match self.0 {
-            crate::pane::PaneSplitDirection::Row => SplitAxis::Row,
-            crate::pane::PaneSplitDirection::Column => SplitAxis::Column,
-        }
-    }
-}
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Leaf;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Slot;
-
-#[derive(Component, Reflect)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Weight(pub(super) f32);
-
-impl Default for Weight {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct Materialized;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-#[type_path = "vmux_layout::archive"]
-pub(super) struct InvalidTopology(pub(super) String);
 
 #[derive(SystemParam)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
@@ -251,7 +172,7 @@ impl Materializer<'_, '_> {
             }
         };
         let validation = Root::validate_position(&position)
-            .and_then(|()| Self::validate_membership(world, root, &metadata, tab.as_ref()))
+            .and_then(|()| Origin::validate_membership(world, root, &metadata, tab.as_ref()))
             .and_then(|()| Self::validate_existing(world, root, &position));
         if let Err(error) = validation {
             world
@@ -287,37 +208,6 @@ impl Materializer<'_, '_> {
             .remove::<(ArchivedPagePosition, ArchivedTabPage)>();
     }
 
-    fn validate_membership(
-        world: &World,
-        root: Entity,
-        page: &ArchivedPage,
-        tab: Option<&ArchivedTabPage>,
-    ) -> Result<(), String> {
-        let Some(origin) = world.get::<Origin>(root) else {
-            return Err("archive origin is missing".into());
-        };
-        if origin.space_id != page.space_id
-            || origin.tab_index != page.tab_index
-            || world
-                .get::<CreatedAt>(root)
-                .is_none_or(|time| time.0 != page.closed_at)
-            || world.get::<InvalidTopology>(root).is_some()
-        {
-            return Err("archive group membership conflicts".into());
-        }
-        if let Some(tab) = tab
-            && (world
-                .get::<Name>(root)
-                .is_none_or(|name| name.as_str() != tab.tab_name)
-                || world
-                    .get::<TabDirectory>(root)
-                    .is_none_or(|directory| directory.0 != tab.tab_startup_dir))
-        {
-            return Err("archive tab metadata conflicts".into());
-        }
-        Ok(())
-    }
-
     fn validate_existing(
         world: &mut World,
         root: Entity,
@@ -346,7 +236,7 @@ impl Materializer<'_, '_> {
                         return Err("archive split order conflicts".into());
                     }
                 }
-                let children = Self::ordered_children(world, split);
+                let children = Split::ordered_children(world, split);
                 if children.len() != step.flex_weights.len() {
                     return Err("archive split child count conflicts".into());
                 }
@@ -371,7 +261,7 @@ impl Materializer<'_, '_> {
                 } else {
                     position.pane_path[depth - 1].child_index as u32
                 };
-                Self::validate_slot_replacement(world, parent, order, existing)?;
+                Split::validate_slot_replacement(world, parent, order, existing)?;
             }
             parent = existing;
         }
@@ -392,7 +282,7 @@ impl Materializer<'_, '_> {
             {
                 return Err("archive leaf order conflicts".into());
             }
-            if Self::ordered_children(world, leaf).iter().any(|page| {
+            if Split::ordered_children(world, leaf).iter().any(|page| {
                 world
                     .get::<Order>(*page)
                     .is_some_and(|order| order.0 == position.stack_index as u32)
@@ -405,23 +295,9 @@ impl Materializer<'_, '_> {
                 .pane_path
                 .last()
                 .map_or(0, |step| step.child_index as u32);
-            Self::validate_slot_replacement(world, parent, order, existing)?;
+            Split::validate_slot_replacement(world, parent, order, existing)?;
         }
         Ok(())
-    }
-
-    fn ordered_children(world: &World, parent: Entity) -> Vec<Entity> {
-        let mut children = world
-            .get::<Children>(parent)
-            .map(|children| children.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        children.sort_by_key(|child| {
-            (
-                world.get::<Order>(*child).map_or(u32::MAX, |order| order.0),
-                child.to_bits(),
-            )
-        });
-        children
     }
 
     fn materialize_position(
@@ -456,14 +332,14 @@ impl Materializer<'_, '_> {
             };
             if depth > 0 {
                 let previous = &position.pane_path[depth - 1];
-                Self::replace_slot(world, parent, previous.child_index as u32, split);
+                Split::replace_slot(world, parent, previous.child_index as u32, split);
                 world.entity_mut(split).insert((
                     Order(previous.child_index as u32),
                     Weight(previous.flex_weights[previous.child_index]),
                 ));
             }
             for (index, weight) in step.flex_weights.iter().enumerate() {
-                Self::ensure_slot(world, split, index as u32, *weight)?;
+                Split::ensure_slot(world, split, index as u32, *weight)?;
             }
             parent = split;
         }
@@ -488,7 +364,7 @@ impl Materializer<'_, '_> {
                 .id(),
         };
         if let Some(step) = position.pane_path.last() {
-            Self::replace_slot(world, parent, step.child_index as u32, leaf);
+            Split::replace_slot(world, parent, step.child_index as u32, leaf);
             world.entity_mut(leaf).insert((
                 Order(step.child_index as u32),
                 Weight(step.flex_weights[step.child_index]),
@@ -516,69 +392,5 @@ impl Materializer<'_, '_> {
             }
         }
         None
-    }
-
-    fn validate_slot_replacement(
-        world: &World,
-        parent: Entity,
-        order: u32,
-        node: Option<Entity>,
-    ) -> Result<(), String> {
-        for child in Self::ordered_children(world, parent) {
-            if world
-                .get::<Order>(child)
-                .is_some_and(|value| value.0 == order)
-                && Some(child) != node
-                && world.get::<Slot>(child).is_none()
-            {
-                return Err("archive siblings have conflicting identity or order".into());
-            }
-        }
-        Ok(())
-    }
-
-    fn ensure_slot(
-        world: &mut World,
-        parent: Entity,
-        order: u32,
-        weight: f32,
-    ) -> Result<(), String> {
-        let children = world
-            .get::<Children>(parent)
-            .map(|children| children.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for child in children {
-            if world
-                .get::<Order>(child)
-                .is_some_and(|value| value.0 == order)
-            {
-                if world
-                    .get::<Weight>(child)
-                    .is_some_and(|value| value.0 != weight)
-                {
-                    return Err("archive sibling weight conflicts".into());
-                }
-                return Ok(());
-            }
-        }
-        world.spawn((Slot, Order(order), Weight(weight), ChildOf(parent)));
-        Ok(())
-    }
-
-    fn replace_slot(world: &mut World, parent: Entity, order: u32, node: Entity) {
-        let children = world
-            .get::<Children>(parent)
-            .map(|children| children.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for child in children {
-            if child != node
-                && world.get::<Slot>(child).is_some()
-                && world
-                    .get::<Order>(child)
-                    .is_some_and(|value| value.0 == order)
-            {
-                world.despawn(child);
-            }
-        }
     }
 }

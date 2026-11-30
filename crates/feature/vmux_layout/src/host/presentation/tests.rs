@@ -1,0 +1,943 @@
+use std::time::{Duration, Instant};
+
+use bevy::ecs::message::Messages;
+use bevy::ecs::system::RunSystemOnce;
+use bevy_cef::prelude::HostWindow;
+use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::{Active, PageMetadata, PageNavigation, PageOpenId, PagePresented};
+use vmux_flex::prelude::*;
+use vmux_history::LastActivatedAt;
+
+use crate::hosted_page::{SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady};
+use crate::page_slot::{Current as SlotCurrent, PageSlotPlugin, Transition as SlotTransition};
+use crate::pane::Pane;
+use crate::space::Space;
+use crate::tab::TabWorkspace;
+use crate::toggle::LayoutTransition;
+
+use super::motion::RectMotion;
+use super::*;
+
+#[derive(Component)]
+struct NativeReuseCandidate;
+
+fn present_native_fixture(
+    candidates: Query<Entity, With<NativeReuseCandidate>>,
+    mut reused: MessageWriter<NativeSurfaceReused>,
+    mut commands: Commands,
+) {
+    for surface in &candidates {
+        commands
+            .entity(surface)
+            .insert((PagePresented, SurfacePresentationReady))
+            .remove::<NativeReuseCandidate>();
+        reused.write(NativeSurfaceReused { surface });
+    }
+}
+
+struct NativeSelectionFixture {
+    app: App,
+    incoming: Entity,
+    outgoing: Entity,
+    surfaces: Vec<Entity>,
+}
+
+impl NativeSelectionFixture {
+    fn new(tab: bool, proofs: &[bool]) -> Self {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, PresentationPlugin))
+            .add_systems(
+                PostUpdate,
+                present_native_fixture
+                    .in_set(NativePresentationSet::Place)
+                    .after(LayoutSystems::Layout),
+            );
+        let (incoming, outgoing) = if tab {
+            let outgoing = app.world_mut().spawn(Tab::default()).id();
+            let incoming = app
+                .world_mut()
+                .spawn((Tab::default(), Active, Transition::retain(outgoing)))
+                .id();
+            (incoming, outgoing)
+        } else {
+            let outgoing = app.world_mut().spawn(Stack::default()).id();
+            let incoming = app
+                .world_mut()
+                .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+                .id();
+            (incoming, outgoing)
+        };
+        let mut surfaces = Vec::new();
+        for proof in proofs {
+            let stack = if tab {
+                let pane = app.world_mut().spawn((Pane, ChildOf(incoming))).id();
+                app.world_mut()
+                    .spawn((Stack::default(), Active, ChildOf(pane)))
+                    .id()
+            } else {
+                incoming
+            };
+            let surface = app
+                .world_mut()
+                .spawn((Browser, HostsPage, PageReady, ChildOf(stack)))
+                .id();
+            if *proof {
+                app.world_mut()
+                    .entity_mut(surface)
+                    .insert(NativeReuseCandidate);
+            } else {
+                app.world_mut()
+                    .entity_mut(surface)
+                    .insert((PagePresented, SurfacePresentationReady));
+            }
+            app.world_mut()
+                .entity_mut(stack)
+                .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+            surfaces.push(surface);
+        }
+        Self {
+            app,
+            incoming,
+            outgoing,
+            surfaces,
+        }
+    }
+}
+
+#[test]
+fn cached_native_selection_commits_after_placement_in_the_same_frame() {
+    for tab in [false, true] {
+        let mut fixture = NativeSelectionFixture::new(tab, &[true]);
+
+        fixture.app.update();
+
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<Transition>(fixture.incoming)
+                .is_none()
+        );
+        assert_eq!(
+            fixture.app.world().get::<Layer>(fixture.incoming),
+            Some(&Layer::Current)
+        );
+        assert_eq!(
+            fixture.app.world().get::<Layer>(fixture.outgoing),
+            Some(&Layer::Hidden)
+        );
+        assert_eq!(
+            fixture
+                .app
+                .world_mut()
+                .resource_mut::<Messages<NativeSelectionCommitted>>()
+                .drain()
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn native_tab_selection_waits_for_every_active_stack_to_be_reused() {
+    let mut fixture = NativeSelectionFixture::new(true, &[true, false]);
+
+    fixture.app.update();
+
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<Transition>(fixture.incoming)
+            .is_some()
+    );
+    assert_eq!(
+        fixture.app.world().get::<Layer>(fixture.outgoing),
+        Some(&Layer::Retained)
+    );
+}
+
+#[test]
+fn native_reuse_cannot_release_a_blocked_surface_or_a_retiring_transition() {
+    for retiring in [false, true] {
+        let mut fixture = NativeSelectionFixture::new(false, &[true]);
+        if retiring {
+            fixture
+                .app
+                .world_mut()
+                .entity_mut(fixture.incoming)
+                .insert(Transition::retiring(
+                    fixture.outgoing,
+                    fixture.outgoing,
+                    None,
+                ));
+            fixture
+                .app
+                .world_mut()
+                .entity_mut(fixture.outgoing)
+                .insert(Retiring);
+        } else {
+            fixture
+                .app
+                .world_mut()
+                .entity_mut(fixture.surfaces[0])
+                .insert(SurfaceBlocked);
+        }
+
+        fixture.app.update();
+
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<Transition>(fixture.incoming)
+                .is_some()
+        );
+        assert_eq!(
+            fixture.app.world().get::<Layer>(fixture.incoming),
+            Some(&Layer::Incoming)
+        );
+        assert_eq!(
+            fixture.app.world().get::<Layer>(fixture.outgoing),
+            Some(&Layer::Retained)
+        );
+    }
+}
+
+#[test]
+fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let node = ComputedNode {
+        size: Vec2::new(100.0, 80.0),
+        center: Vec2::new(50.0, 40.0),
+        ..Default::default()
+    };
+    let pane = app.world_mut().spawn((Pane, node)).id();
+    let stack = app
+        .world_mut()
+        .spawn((Stack::default(), node, StackRect(node), ChildOf(pane)))
+        .id();
+    app.update();
+    app.world_mut()
+        .entity_mut(pane)
+        .insert(ComputedNode::default());
+    app.world_mut().entity_mut(stack).insert(RectMotion {
+        from: node,
+        target: node,
+        started: Duration::ZERO,
+        window: None,
+    });
+    app.update();
+    assert!(app.world().get::<StackRect>(stack).unwrap().0.is_empty());
+    assert!(app.world().get::<RectMotion>(stack).is_none());
+    app.world_mut().entity_mut(pane).insert(node);
+    app.update();
+    let presented = app.world().get::<StackRect>(stack).unwrap().0;
+    assert_eq!(presented.center, node.center);
+    assert_eq!(presented.size, node.size);
+    assert!(app.world().get::<RectMotion>(stack).is_none());
+}
+
+#[test]
+fn finishing_a_layout_transition_commits_its_final_rectangle_without_another_animation() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let window = app.world_mut().spawn(LayoutTransition::finished()).id();
+    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let before = ComputedNode {
+        size: Vec2::new(100.0, 80.0),
+        center: Vec2::new(50.0, 40.0),
+        ..Default::default()
+    };
+    let pane = app.world_mut().spawn((Pane, before, ChildOf(root))).id();
+    let stack = app
+        .world_mut()
+        .spawn((Stack::default(), before, StackRect(before), ChildOf(pane)))
+        .id();
+    app.update();
+    let after = ComputedNode {
+        center: Vec2::new(250.0, 90.0),
+        size: Vec2::new(200.0, 100.0),
+        ..Default::default()
+    };
+    app.world_mut()
+        .entity_mut(window)
+        .remove::<LayoutTransition>();
+    app.world_mut().entity_mut(pane).insert(after);
+    app.update();
+    let presented = app.world().get::<StackRect>(stack).unwrap().0;
+    assert_eq!(presented.center, after.center);
+    assert_eq!(presented.size, after.size);
+    assert!(app.world().get::<RectMotion>(stack).is_none());
+}
+
+#[test]
+fn stack_rectangles_move_and_resize_from_the_presented_position() {
+    let from = ComputedNode {
+        center: Vec2::new(50.0, 40.0),
+        size: Vec2::new(100.0, 80.0),
+        ..Default::default()
+    };
+    let target = ComputedNode {
+        center: Vec2::new(250.0, 90.0),
+        size: Vec2::new(200.0, 100.0),
+        ..Default::default()
+    };
+    let started = Duration::from_secs(5);
+    let motion = RectMotion {
+        from,
+        target,
+        started,
+        window: None,
+    };
+    let (first, complete) = motion.value(started);
+    assert_eq!(first.min(), Vec2::ZERO);
+    assert!(!complete);
+    let (middle, complete) = motion.value(started + Duration::from_millis(60));
+    assert!(middle.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
+    assert!(middle.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
+    assert!(!complete);
+    assert!(motion.value(started + Duration::from_millis(120)).1);
+}
+
+#[test]
+fn projection_assigns_one_incoming_and_one_retained_layer() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn(Tab::bundle()).id();
+    let incoming = app
+        .world_mut()
+        .spawn((Tab::bundle(), Active, Transition::retain(outgoing)))
+        .id();
+
+    app.update();
+
+    assert_eq!(app.world().get::<Layer>(incoming), Some(&Layer::Incoming));
+    assert_eq!(app.world().get::<Layer>(outgoing), Some(&Layer::Retained));
+}
+
+#[test]
+fn newly_added_inactive_tab_is_hidden_without_an_active_change() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    app.world_mut()
+        .spawn((Tab::default(), Active, Node::default(), Visibility::Visible));
+    app.update();
+    let inactive = app
+        .world_mut()
+        .spawn((Tab::default(), Node::default(), Visibility::Visible))
+        .id();
+
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Node>(inactive).unwrap().display,
+        Display::None
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(inactive),
+        Some(&Visibility::Hidden)
+    );
+}
+
+#[test]
+fn replacing_a_transition_keeps_all_commit_obligations() {
+    let outgoing = Entity::from_bits(1);
+    let first_retire = Entity::from_bits(2);
+    let second_retire = Entity::from_bits(3);
+    let tab = Entity::from_bits(4);
+    let pending = Transition::retiring(outgoing, first_retire, None).reset_tab(tab);
+
+    let next = Transition::retiring(outgoing, second_retire, Some(&pending));
+
+    assert_eq!(next.retired(), [second_retire, first_retire]);
+    assert_eq!(next.reset_tab, Some(tab));
+}
+
+#[test]
+fn presented_successor_retires_the_outgoing_item() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let incoming = app
+        .world_mut()
+        .spawn((
+            Stack::default(),
+            Active,
+            Transition::retiring(outgoing, outgoing, None),
+        ))
+        .id();
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(incoming),
+    ));
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_none());
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_err());
+    assert!(app.world().get::<Transition>(incoming).is_none());
+}
+
+#[test]
+fn unpresented_successor_retains_the_outgoing_item() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn(Stack::default()).id();
+    let incoming = app
+        .world_mut()
+        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .id();
+    app.world_mut()
+        .spawn((Browser, PageReady {}, ChildOf(incoming)));
+
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Transition>(incoming),
+        Some(&Transition::retain(outgoing)),
+    );
+}
+
+#[test]
+fn expired_transition_restores_the_outgoing_branch() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app
+        .world_mut()
+        .spawn((Stack::default(), Retiring, LastActivatedAt(1)))
+        .id();
+    let mut transition = Transition::retain(outgoing);
+    transition.deadline = Instant::now() - Duration::from_millis(1);
+    let incoming = app
+        .world_mut()
+        .spawn((Stack::default(), Active, transition))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get::<Transition>(incoming).is_none());
+    assert!(app.world().get::<Retiring>(outgoing).is_none());
+    assert!(app.world().get::<LastActivatedAt>(outgoing).unwrap().0 > 1);
+}
+
+#[test]
+fn expired_committed_transition_applies_tab_reset() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab {
+                name: "Worktree".into(),
+                startup_dir: Some("/tmp/worktree".into()),
+            },
+            TabWorkspace {
+                project_dir: "/tmp/worktree".into(),
+            },
+        ))
+        .id();
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let mut transition = Transition::retiring(outgoing, outgoing, None).reset_tab(tab);
+    transition.deadline = Instant::now() - Duration::from_millis(1);
+    let incoming = app
+        .world_mut()
+        .spawn((Stack::default(), Active, transition))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get::<Transition>(incoming).is_none());
+    assert_eq!(app.world().get::<Tab>(tab).unwrap().startup_dir, None);
+    assert!(app.world().get::<TabWorkspace>(tab).is_none());
+    assert!(app.world().get_entity(outgoing).is_err());
+}
+
+#[test]
+fn delegated_close_commits_when_the_transition_expires() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let mut transition = Transition::retain(outgoing);
+    transition.retire(outgoing);
+    transition.deadline = Instant::now() - Duration::from_millis(1);
+    let incoming = app
+        .world_mut()
+        .spawn((Stack::default(), Active, transition))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get::<Transition>(incoming).is_none());
+    assert!(app.world().get_entity(outgoing).is_err());
+}
+
+#[test]
+fn hosted_successor_retires_only_after_the_page_slot_commits() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let incoming = app
+        .world_mut()
+        .spawn((
+            Stack::bundle(),
+            Active,
+            Transition::retiring(outgoing, outgoing, None),
+        ))
+        .id();
+    let surface = app
+        .world_mut()
+        .spawn((
+            Browser,
+            HostsPage,
+            PageReady {},
+            PagePresented,
+            ChildOf(incoming),
+        ))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_some());
+
+    app.world_mut()
+        .entity_mut(incoming)
+        .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+    for _ in 0..3 {
+        app.update();
+    }
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_some());
+
+    app.world_mut()
+        .entity_mut(surface)
+        .insert(SurfacePresentationReady);
+    app.update();
+    app.update();
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_err());
+    assert!(app.world().get::<Transition>(incoming).is_none());
+}
+
+#[test]
+fn retained_stack_surface_cannot_make_the_incoming_stack_ready() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::bundle(), Retiring)).id();
+    let surface = app
+        .world_mut()
+        .spawn((
+            Browser,
+            HostsPage,
+            PageReady {},
+            PagePresented,
+            SurfacePresentationReady,
+            ChildOf(outgoing),
+        ))
+        .id();
+    let incoming = app
+        .world_mut()
+        .spawn((
+            Stack::bundle(),
+            Active,
+            Transition::retiring(outgoing, outgoing, None),
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(incoming)
+        .insert(SlotCurrent::new(Some(surface), PageMetadata::default()));
+
+    for _ in 0..3 {
+        app.update();
+    }
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_some());
+}
+
+#[test]
+fn projection_keeps_the_entire_outgoing_chain_visible() {
+    let mut app = App::new();
+    let first = app.world_mut().spawn_empty().id();
+    let middle = app.world_mut().spawn(Transition::retain(first)).id();
+    let incoming = app.world_mut().spawn(Transition::retain(middle)).id();
+
+    let visible = app
+        .world_mut()
+        .run_system_once(move |projection: Projection| projection.visible(incoming, first))
+        .unwrap();
+
+    assert!(visible);
+}
+
+#[test]
+fn retained_owner_prefers_the_active_transition() {
+    let mut app = App::new();
+    let retained = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn(Transition::retain(retained));
+    let active = app
+        .world_mut()
+        .spawn((Active, Transition::retain(retained)))
+        .id();
+
+    let owner = app
+        .world_mut()
+        .run_system_once(move |projection: Projection| projection.retaining(retained))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(owner.0, active);
+}
+
+#[test]
+fn inactive_transition_does_not_own_a_retained_stack() {
+    let mut app = App::new();
+    let retained = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn(Transition::retain(retained));
+
+    let owner = app
+        .world_mut()
+        .run_system_once(move |projection: Projection| projection.retaining(retained))
+        .unwrap();
+
+    assert!(owner.is_none());
+}
+
+#[test]
+fn returning_to_a_retained_stack_cancels_the_transition() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let pane = app.world_mut().spawn(Pane).id();
+    let first = app
+        .world_mut()
+        .spawn((Stack::default(), ChildOf(pane)))
+        .id();
+    let second = app
+        .world_mut()
+        .spawn((Stack::default(), ChildOf(pane)))
+        .id();
+
+    app.world_mut().write_message(FocusChanged {
+        previous: ActiveStack {
+            tab: None,
+            pane: Some(pane),
+            stack: Some(first),
+        },
+        current: ActiveStack {
+            tab: None,
+            pane: Some(pane),
+            stack: Some(second),
+        },
+    });
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Transition>(second),
+        Some(&Transition::retain(first))
+    );
+
+    app.world_mut().write_message(FocusChanged {
+        previous: ActiveStack {
+            tab: None,
+            pane: Some(pane),
+            stack: Some(second),
+        },
+        current: ActiveStack {
+            tab: None,
+            pane: Some(pane),
+            stack: Some(first),
+        },
+    });
+    app.update();
+
+    assert!(app.world().get::<Transition>(second).is_none());
+}
+
+#[test]
+fn focus_between_panes_does_not_retain_the_previous_stack() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let first_pane = app.world_mut().spawn(Pane).id();
+    let second_pane = app.world_mut().spawn(Pane).id();
+    let first = app
+        .world_mut()
+        .spawn((Stack::default(), ChildOf(first_pane)))
+        .id();
+    let second = app
+        .world_mut()
+        .spawn((Stack::default(), ChildOf(second_pane)))
+        .id();
+
+    app.world_mut().write_message(FocusChanged {
+        previous: ActiveStack {
+            tab: None,
+            pane: Some(first_pane),
+            stack: Some(first),
+        },
+        current: ActiveStack {
+            tab: None,
+            pane: Some(second_pane),
+            stack: Some(second),
+        },
+    });
+    app.update();
+
+    assert!(app.world().get::<Transition>(second).is_none());
+}
+
+#[test]
+fn focus_between_spaces_does_not_retain_the_previous_tab() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let first_space = app.world_mut().spawn(Space).id();
+    let second_space = app.world_mut().spawn(Space).id();
+    let first = app
+        .world_mut()
+        .spawn((Tab::default(), ChildOf(first_space)))
+        .id();
+    let second = app
+        .world_mut()
+        .spawn((Tab::default(), ChildOf(second_space)))
+        .id();
+
+    app.world_mut().write_message(FocusChanged {
+        previous: ActiveStack {
+            tab: Some(first),
+            pane: None,
+            stack: None,
+        },
+        current: ActiveStack {
+            tab: Some(second),
+            pane: None,
+            stack: None,
+        },
+    });
+    app.update();
+
+    assert!(app.world().get::<Transition>(second).is_none());
+}
+
+#[test]
+fn committing_a_nested_transition_retires_the_entire_chain() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let first = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let second = app
+        .world_mut()
+        .spawn((
+            Stack::default(),
+            Retiring,
+            Transition::retiring(first, first, None),
+        ))
+        .id();
+    let third = app
+        .world_mut()
+        .spawn((
+            Stack::default(),
+            Active,
+            Transition::retiring(second, second, None),
+        ))
+        .id();
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(third),
+    ));
+
+    app.update();
+    app.update();
+
+    assert!(app.world().get_entity(first).is_err());
+    assert!(app.world().get_entity(second).is_err());
+    assert!(app.world().get_entity(third).is_ok());
+}
+
+#[test]
+fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageSlotPlugin, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let incoming = app
+        .world_mut()
+        .spawn((
+            Stack::bundle(),
+            Active,
+            Transition::retiring(outgoing, outgoing, None),
+            PageNavigation::new(PageOpenId::new()),
+        ))
+        .id();
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(incoming),
+    ));
+    let navigation = app.world().get::<PageNavigation>(incoming).unwrap().id();
+    app.world_mut().spawn((
+        Browser,
+        HostsPage,
+        PageMetadata::default(),
+        SurfaceHandoff::new(Vec::new(), navigation, 0, Duration::ZERO),
+        ChildOf(incoming),
+    ));
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_some());
+    assert!(app.world().get::<SlotTransition>(incoming).is_some());
+}
+
+#[test]
+fn split_tab_waits_for_every_active_stack() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let incoming = app
+        .world_mut()
+        .spawn((
+            Tab::bundle(),
+            Active,
+            Transition::retiring(outgoing, outgoing, None),
+        ))
+        .id();
+    let first_pane = app.world_mut().spawn(ChildOf(incoming)).id();
+    let first_stack = app
+        .world_mut()
+        .spawn((Stack::default(), Active, ChildOf(first_pane)))
+        .id();
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(first_stack),
+    ));
+    let second_pane = app.world_mut().spawn(ChildOf(incoming)).id();
+    let second_stack = app
+        .world_mut()
+        .spawn((Stack::default(), Active, ChildOf(second_pane)))
+        .id();
+    let second_surface = app
+        .world_mut()
+        .spawn((Browser, PageReady {}, ChildOf(second_stack)))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_some());
+
+    app.world_mut()
+        .entity_mut(second_surface)
+        .insert((PagePresented, SurfacePresentationReady));
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_ok());
+    assert!(app.world().get::<Transition>(incoming).is_none());
+
+    app.update();
+
+    assert!(app.world().get_entity(outgoing).is_err());
+    assert!(app.world().get::<Transition>(incoming).is_none());
+}
+
+#[test]
+fn inactive_superseded_transition_cannot_retire_a_shared_outgoing_stack() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn((Stack::default(), Retiring)).id();
+    let superseded = app
+        .world_mut()
+        .spawn((
+            Stack::default(),
+            Transition::retiring(outgoing, outgoing, None),
+        ))
+        .id();
+    let current = app
+        .world_mut()
+        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get::<Transition>(superseded).is_none());
+    assert!(app.world().get_entity(outgoing).is_ok());
+
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(current),
+    ));
+    for _ in 0..3 {
+        app.update();
+    }
+
+    assert!(app.world().get_entity(outgoing).is_err());
+}
+
+#[test]
+fn superseded_transition_transfers_retirement_and_tab_reset() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PresentationPlugin));
+    let outgoing = app.world_mut().spawn(Stack::default()).id();
+    let retired = app.world_mut().spawn(Stack::default()).id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab {
+                name: "Worktree".into(),
+                startup_dir: Some("/tmp/worktree".into()),
+            },
+            TabWorkspace {
+                project_dir: "/tmp/worktree".into(),
+            },
+        ))
+        .id();
+    let superseded = app
+        .world_mut()
+        .spawn(Transition::retiring(outgoing, retired, None).reset_tab(tab))
+        .id();
+    let current = app
+        .world_mut()
+        .spawn((Stack::default(), Active, Transition::retain(outgoing)))
+        .id();
+
+    app.update();
+
+    assert!(app.world().get::<Transition>(superseded).is_none());
+    let transferred = app.world().get::<Transition>(current).unwrap();
+    assert_eq!(transferred.retired(), [retired]);
+    assert_eq!(transferred.reset_tab, Some(tab));
+
+    app.world_mut().spawn((
+        Browser,
+        PageReady {},
+        PagePresented,
+        SurfacePresentationReady,
+        ChildOf(current),
+    ));
+    for _ in 0..3 {
+        app.update();
+    }
+
+    assert!(app.world().get_entity(retired).is_err());
+    assert_eq!(app.world().get::<Tab>(tab).unwrap().startup_dir, None);
+    assert!(app.world().get::<TabWorkspace>(tab).is_none());
+}

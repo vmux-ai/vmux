@@ -1,0 +1,315 @@
+use bevy::ecs::system::Commands;
+use bevy::prelude::*;
+use vmux_ecs::{Bookmark, BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
+
+use super::request::{
+    MovePinRequest, MoveRequest, PinRequest, PinUrlRequest, RenameRequest, ReorderPinRequest,
+    ToggleForUrlRequest, UnpinRequest,
+};
+use super::{AddRequest, BookmarkEntities, EntryPhase, PinPhase, RemoveRequest};
+
+pub(super) struct EntryPlugin;
+
+impl Plugin for EntryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                toggle,
+                add,
+                remove,
+                rename,
+                move_item,
+                move_pin,
+                reorder_pin,
+            )
+                .chain()
+                .in_set(EntryPhase),
+        )
+        .add_systems(Update, (pin, pin_url, unpin).chain().in_set(PinPhase));
+    }
+}
+
+fn toggle(
+    mut reader: MessageReader<ToggleForUrlRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
+    pinned: Query<(Entity, &PageMetadata), With<Pin>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let metadata = &request.metadata;
+        let existing = bookmarks
+            .iter()
+            .find(|(_, candidate)| candidate.url == metadata.url)
+            .map(|(entity, _)| entity);
+        if let Some(entity) = existing {
+            if pinned.get(entity).is_ok() {
+                commands
+                    .entity(entity)
+                    .remove::<Bookmark>()
+                    .remove::<ChildOf>();
+            } else {
+                commands.entity(entity).despawn();
+            }
+        } else if let Some((entity, _)) = pinned
+            .iter()
+            .find(|(_, candidate)| candidate.url == metadata.url)
+        {
+            commands.entity(entity).insert((Bookmark, metadata.clone()));
+        } else {
+            commands.spawn((
+                Bookmark,
+                entities.new_uuid(),
+                metadata.clone(),
+                entities.next_order(),
+            ));
+        }
+    }
+}
+
+fn add(
+    mut reader: MessageReader<AddRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
+    pinned: Query<(Entity, &PageMetadata), With<Pin>>,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
+            let entity = entities.find(folder_uuid)?;
+            folders.get(entity).ok().map(|_| entity)
+        });
+        if request.folder.is_some() && folder_entity.is_none() {
+            continue;
+        }
+        if let Some((entity, _)) = bookmarks
+            .iter()
+            .find(|(_, metadata)| metadata.url == request.metadata.url)
+        {
+            let mut entity_commands = commands.entity(entity);
+            entity_commands.insert(request.metadata.clone());
+            if let Some(folder_entity) = folder_entity {
+                entity_commands.insert(ChildOf(folder_entity));
+            }
+            continue;
+        }
+        if let Some((entity, _)) = pinned
+            .iter()
+            .find(|(_, metadata)| metadata.url == request.metadata.url)
+        {
+            let mut entity_commands = commands.entity(entity);
+            entity_commands.insert((Bookmark, request.metadata.clone()));
+            if let Some(folder_entity) = folder_entity {
+                entity_commands.insert(ChildOf(folder_entity));
+            }
+            continue;
+        }
+        let mut entity = commands.spawn((
+            Bookmark,
+            entities.new_uuid(),
+            request.metadata.clone(),
+            entities.next_order(),
+        ));
+        if let Some(folder_entity) = folder_entity {
+            entity.insert(ChildOf(folder_entity));
+        }
+    }
+}
+
+fn remove(
+    mut reader: MessageReader<RemoveRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<(), With<Bookmark>>,
+    pinned: Query<(), With<Pin>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(entity) = entities.find(&request.uuid)
+            && (bookmarks.get(entity).is_ok() || pinned.get(entity).is_ok())
+        {
+            if bookmarks.get(entity).is_ok() && pinned.get(entity).is_ok() {
+                commands
+                    .entity(entity)
+                    .remove::<Bookmark>()
+                    .remove::<ChildOf>();
+            } else {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+}
+
+fn rename(
+    mut reader: MessageReader<RenameRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<&PageMetadata, With<Bookmark>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let name = request.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(entity) = entities.find(&request.uuid)
+            && let Ok(metadata) = bookmarks.get(entity)
+        {
+            let mut metadata = metadata.clone();
+            metadata.title = name.to_string();
+            commands.entity(entity).insert(metadata);
+        }
+    }
+}
+
+fn move_item(
+    mut reader: MessageReader<MoveRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<(), With<Bookmark>>,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(entity) = entities.find(&request.uuid)
+            && bookmarks.get(entity).is_ok()
+        {
+            if let Some(folder_uuid) = &request.folder
+                && let Some(folder_entity) = entities.find(folder_uuid)
+                && folders.get(folder_entity).is_ok()
+            {
+                commands.entity(entity).insert(ChildOf(folder_entity));
+            } else if request.folder.is_none() {
+                commands.entity(entity).remove::<ChildOf>();
+            }
+        }
+    }
+}
+
+fn move_pin(
+    mut reader: MessageReader<MovePinRequest>,
+    entities: BookmarkEntities,
+    pinned: Query<(), With<Pin>>,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
+            let entity = entities.find(folder_uuid)?;
+            folders.get(entity).ok().map(|_| entity)
+        });
+        if request.folder.is_some() && folder_entity.is_none() {
+            continue;
+        }
+        if let Some(entity) = entities.find(&request.uuid)
+            && pinned.get(entity).is_ok()
+        {
+            let mut entity_commands = commands.entity(entity);
+            entity_commands.insert(Bookmark);
+            if let Some(folder_entity) = folder_entity {
+                entity_commands.insert(ChildOf(folder_entity));
+            } else {
+                entity_commands.remove::<ChildOf>();
+            }
+        }
+    }
+}
+
+fn reorder_pin(
+    mut reader: MessageReader<ReorderPinRequest>,
+    pin_orders: Query<(Entity, &Uuid, &BookmarkOrder), With<Pin>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let mut pins = pin_orders
+            .iter()
+            .map(|(entity, uuid, order)| (entity, uuid.0.clone(), order.0))
+            .collect::<Vec<_>>();
+        pins.sort_by_key(|(entity, _, order)| (*order, entity.to_bits()));
+        let Some(source_index) = pins.iter().position(|(_, id, _)| id == &request.uuid) else {
+            continue;
+        };
+        let Some(target_index) = pins
+            .iter()
+            .position(|(_, id, _)| id == &request.target_uuid)
+        else {
+            continue;
+        };
+        if source_index == target_index {
+            continue;
+        }
+        let order_values = pins.iter().map(|(_, _, order)| *order).collect::<Vec<_>>();
+        let moved = pins.remove(source_index);
+        pins.insert(target_index, moved);
+        for ((entity, _, _), order) in pins.into_iter().zip(order_values) {
+            commands.entity(entity).insert(BookmarkOrder(order));
+        }
+    }
+}
+
+fn pin(
+    mut reader: MessageReader<PinRequest>,
+    entities: BookmarkEntities,
+    bookmarks: Query<(), With<Bookmark>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(entity) = entities.find(&request.uuid)
+            && bookmarks.get(entity).is_ok()
+        {
+            commands.entity(entity).insert(Pin);
+        }
+    }
+}
+
+fn pin_url(
+    mut reader: MessageReader<PinUrlRequest>,
+    entities: BookmarkEntities,
+    pinned: Query<(Entity, &PageMetadata), With<Pin>>,
+    bookmarks: Query<(Entity, &PageMetadata), With<Bookmark>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some((entity, _)) = pinned
+            .iter()
+            .find(|(_, metadata)| metadata.url == request.metadata.url)
+        {
+            commands.entity(entity).insert(request.metadata.clone());
+            continue;
+        }
+        if let Some((entity, _)) = bookmarks
+            .iter()
+            .find(|(_, metadata)| metadata.url == request.metadata.url)
+        {
+            commands
+                .entity(entity)
+                .insert((Pin, request.metadata.clone()));
+            continue;
+        }
+        commands.spawn((
+            Pin,
+            entities.new_uuid(),
+            request.metadata.clone(),
+            entities.next_order(),
+        ));
+    }
+}
+
+fn unpin(
+    mut reader: MessageReader<UnpinRequest>,
+    entities: BookmarkEntities,
+    pinned: Query<(), With<Pin>>,
+    bookmarks: Query<(), With<Bookmark>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(entity) = entities.find(&request.uuid)
+            && pinned.get(entity).is_ok()
+        {
+            if bookmarks.get(entity).is_ok() {
+                commands.entity(entity).remove::<Pin>();
+            } else {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+}

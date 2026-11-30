@@ -1,0 +1,379 @@
+use std::collections::HashSet;
+
+use bevy::ecs::system::{SystemParam, SystemState};
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use vmux_ecs::{Active, CreatedAt, Order, SplitAxis, TabCommandSet, UnixMillis};
+use vmux_history::LastActivatedAt;
+
+use super::TabArchiveLayout;
+use super::page_capture::PageCaptureIntent;
+use super::topology;
+use crate::host::command::LayoutRequestSet;
+use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
+use crate::presentation::{Projection, Retiring, Transition};
+use crate::space::SpaceId;
+use crate::stack::{ActiveTabParam, CloseStackSet, Stack, StackCommandSet};
+use crate::tab::{CloseTabRequest, Tab, TabClosed, TabHierarchy};
+use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
+
+pub(super) struct TabClosePlugin;
+
+impl Plugin for TabClosePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            handle_requests
+                .after(TabCommandSet)
+                .after(StackCommandSet)
+                .after(CloseStackSet)
+                .in_set(LayoutRequestSet::Handle),
+        )
+        .add_systems(
+            Update,
+            (capture, finish_tabs)
+                .chain()
+                .in_set(super::CaptureLateSet)
+                .after(handle_requests)
+                .in_set(LayoutRequestSet::Handle),
+        );
+    }
+}
+
+#[derive(Component)]
+struct PendingTabClose {
+    retire: bool,
+}
+
+#[derive(Component)]
+struct TabCaptureIntent {
+    tab: Entity,
+}
+
+#[derive(SystemParam)]
+struct TabCloseLayout<'w, 's> {
+    active_tab: ActiveTabParam<'w, 's>,
+    hierarchy: TabHierarchy<'w, 's>,
+    tabs: Query<'w, 's, &'static Tab>,
+    retiring: Query<'w, 's, (), With<Retiring>>,
+    transitions: Query<'w, 's, &'static Transition>,
+    presentation: Projection<'w, 's>,
+    surfaces: Query<'w, 's, (), With<crate::Browser>>,
+    archive: TabArchiveLayout<'w, 's>,
+    primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
+    layout_requests: MessageWriter<'w, TabLayoutSpawnRequest>,
+    commands: Commands<'w, 's>,
+}
+
+impl TabCloseLayout<'_, '_> {
+    fn next(&self, tab: Entity, siblings: &[Entity], closing: &HashSet<Entity>) -> Option<Entity> {
+        let mut eligible = Vec::new();
+        for sibling in siblings {
+            if *sibling == tab || !closing.contains(sibling) && !self.retiring.contains(*sibling) {
+                eligible.push(*sibling);
+            }
+        }
+        Tab::next_after_close(tab, &eligible)
+    }
+
+    fn preferred(&self, tab: Entity, siblings: &[Entity], closing: &HashSet<Entity>) -> Entity {
+        self.active_tab
+            .get()
+            .filter(|active| siblings.contains(active) && closing.contains(active))
+            .unwrap_or(tab)
+    }
+
+    fn has_surface(&self, entity: Entity) -> bool {
+        if self.surfaces.contains(entity) {
+            return true;
+        }
+        self.archive
+            .children_q
+            .get(entity)
+            .is_ok_and(|children| children.iter().any(|child| self.has_surface(child)))
+    }
+}
+
+fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCloseLayout) {
+    let mut seen = HashSet::new();
+    let requests: Vec<Entity> = reader
+        .read()
+        .filter_map(|request| seen.insert(request.tab).then_some(request.tab))
+        .filter(|tab| layout.tabs.contains(*tab) && !layout.retiring.contains(*tab))
+        .collect();
+    let closing: HashSet<Entity> = requests.iter().copied().collect();
+    let mut replacement_spaces = HashSet::new();
+    for requested_tab in requests {
+        let request = CloseTabRequest { tab: requested_tab };
+        let Ok(_) = layout.tabs.get(request.tab) else {
+            continue;
+        };
+        if let Some((incoming, mut transition)) = layout.presentation.retaining(request.tab) {
+            transition.retire(request.tab);
+            layout.commands.spawn((
+                vmux_ecs::Operation::bundle("archive.capture-tab").unwrap(),
+                vmux_ecs::OperationRetained,
+                TabCaptureIntent { tab: request.tab },
+            ));
+            layout.commands.trigger(TabClosed);
+            layout
+                .commands
+                .entity(request.tab)
+                .insert(PendingTabClose { retire: true });
+            layout.commands.entity(incoming).insert(transition);
+            continue;
+        }
+        let siblings = layout.hierarchy.siblings(request.tab);
+        let surviving_siblings: Vec<Entity> = siblings
+            .iter()
+            .copied()
+            .filter(|sibling| !closing.contains(sibling) && !layout.retiring.contains(*sibling))
+            .collect();
+        let active = layout.active_tab.get() == Some(request.tab);
+        let mut deferred = false;
+        if surviving_siblings.is_empty() {
+            let Ok(tab_space) = layout
+                .archive
+                .child_of
+                .get(request.tab)
+                .map(|parent| parent.parent())
+            else {
+                continue;
+            };
+            let preferred_source = layout.preferred(request.tab, &siblings, &closing);
+            if request.tab == preferred_source && !replacement_spaces.contains(&tab_space) {
+                let Some(window) = layout
+                    .archive
+                    .window_hierarchy
+                    .get(request.tab)
+                    .or_else(|| layout.primary_window.single().ok())
+                else {
+                    continue;
+                };
+                layout.layout_requests.write(TabLayoutSpawnRequest {
+                    space: tab_space,
+                    primary_window: window,
+                    name: Some("Tab 1".to_string()),
+                    startup_dir: None,
+                    content: TabLayoutSpawnContent::startup_url_or_prompt(),
+                    clear_pending_stack: true,
+                    focus: true,
+                });
+                replacement_spaces.insert(tab_space);
+                deferred = layout.has_surface(request.tab);
+            }
+        } else if active && let Some(next) = layout.next(request.tab, &siblings, &closing) {
+            deferred = layout.has_surface(request.tab);
+            if deferred {
+                let pending = layout.transitions.get(request.tab).ok();
+                let visible = layout
+                    .presentation
+                    .retained(request.tab)
+                    .unwrap_or(request.tab);
+                layout.commands.entity(next).insert((
+                    LastActivatedAt::now(),
+                    Transition::retiring(visible, request.tab, pending),
+                ));
+            } else {
+                layout.commands.entity(next).insert(LastActivatedAt::now());
+            }
+        }
+
+        layout.commands.spawn((
+            vmux_ecs::Operation::bundle("archive.capture-tab").unwrap(),
+            vmux_ecs::OperationRetained,
+            TabCaptureIntent { tab: request.tab },
+        ));
+        layout.commands.trigger(TabClosed);
+        layout
+            .commands
+            .entity(request.tab)
+            .insert(PendingTabClose { retire: deferred });
+    }
+}
+
+fn capture(world: &mut World, tabs: &mut QueryState<(Entity, &TabCaptureIntent)>) {
+    let pending = tabs
+        .iter(world)
+        .map(|(operation, intent)| (operation, intent.tab))
+        .collect::<Vec<_>>();
+    for (operation, tab) in pending {
+        capture_tab(world, tab);
+        world.despawn(operation);
+        world.flush();
+    }
+}
+
+fn finish_tabs(pending: Query<(Entity, &PendingTabClose)>, mut commands: Commands) {
+    for (tab, pending) in &pending {
+        if pending.retire {
+            commands
+                .entity(tab)
+                .insert(Retiring)
+                .remove::<PendingTabClose>();
+        } else {
+            commands.entity(tab).despawn();
+        }
+    }
+}
+
+fn capture_tab(world: &mut World, tab: Entity) {
+    let Some(root) = spawn_tab_root(world, tab) else {
+        return;
+    };
+    let mut state = SystemState::<TabArchiveLayout>::new(world);
+    let selected_stack = state
+        .get(world)
+        .ok()
+        .and_then(|layout| layout.focus.resolve(Some(tab)).2);
+    let mut pending = vec![(tab, root)];
+    let mut selected_page = None;
+    let mut active = None;
+    while let Some((live_parent, archive_parent)) = pending.pop() {
+        if live_parent != tab && world.get::<PaneSplit>(live_parent).is_none() {
+            capture_tab_pages(
+                world,
+                &mut state,
+                root,
+                live_parent,
+                archive_parent,
+                selected_stack,
+                &mut selected_page,
+                &mut active,
+            );
+            continue;
+        }
+        let children = world
+            .get::<Children>(live_parent)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|child| world.get::<Pane>(*child).is_some())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for (index, live) in children.into_iter().enumerate().rev() {
+            let id = world
+                .get::<PaneId>(live)
+                .map(|id| id.0.clone())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            let weight = world
+                .get::<PaneSize>(live)
+                .map_or(1.0, |size| size.flex_grow);
+            let axis = world
+                .get::<PaneSplit>(live)
+                .map(|split| match split.direction {
+                    PaneSplitDirection::Row => SplitAxis::Row,
+                    PaneSplitDirection::Column => SplitAxis::Column,
+                });
+            let archive = world
+                .spawn((
+                    topology::Id(id),
+                    topology::Weight(weight),
+                    Order(index as u32),
+                    ChildOf(archive_parent),
+                ))
+                .id();
+            if let Some(axis) = axis {
+                world.entity_mut(archive).insert(topology::Split::new(axis));
+            } else {
+                world.entity_mut(archive).insert(topology::Leaf);
+            }
+            pending.push((live, archive));
+        }
+    }
+    if let Some(page) = selected_page.or_else(|| active.map(|(page, _)| page)) {
+        world.entity_mut(page).insert(Active);
+    } else {
+        world.despawn(root);
+    }
+    world.flush();
+}
+
+fn spawn_tab_root(world: &mut World, tab: Entity) -> Option<Entity> {
+    let metadata = world.get::<Tab>(tab)?;
+    let name = metadata.name.clone();
+    let directory = metadata.startup_dir.clone();
+    let space = world.get::<ChildOf>(tab)?.parent();
+    let space_id = world.get::<SpaceId>(space)?.0.clone();
+    let index = world
+        .get::<Children>(space)?
+        .iter()
+        .filter(|child| world.get::<Tab>(*child).is_some())
+        .position(|child| child == tab);
+    Some(
+        world
+            .spawn((
+                topology::Root,
+                topology::TabGroup,
+                topology::Materialized,
+                topology::Id(uuid::Uuid::new_v4().to_string()),
+                Name::new(name),
+                topology::TabDirectory(directory),
+                CreatedAt(UnixMillis::now().0),
+                topology::Origin {
+                    space_id,
+                    tab_index: index,
+                },
+            ))
+            .id(),
+    )
+}
+
+fn capture_tab_pages(
+    world: &mut World,
+    state: &mut SystemState<TabArchiveLayout>,
+    root: Entity,
+    live: Entity,
+    archive: Entity,
+    selected_stack: Option<Entity>,
+    selected_page: &mut Option<Entity>,
+    active: &mut Option<(Entity, i64)>,
+) {
+    let stacks = world
+        .get::<Children>(live)
+        .map(|children| {
+            children
+                .iter()
+                .filter(|stack| {
+                    world.get::<Stack>(*stack).is_some() && world.get::<Retiring>(*stack).is_none()
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    for (index, stack) in stacks.into_iter().enumerate() {
+        let request = state.get(world).unwrap().request_page(stack, true);
+        let Some(request) = request else {
+            continue;
+        };
+        let closed_at = world.get::<CreatedAt>(root).unwrap().0;
+        let Some((intent, metadata, _)) = PageCaptureIntent::new(&request, closed_at, true) else {
+            continue;
+        };
+        let activated = world.get::<LastActivatedAt>(stack).map_or(0, |time| time.0);
+        let page = world
+            .spawn((
+                metadata,
+                topology::Materialized,
+                Order(index as u32),
+                ChildOf(archive),
+            ))
+            .id();
+        if selected_stack == Some(stack) {
+            *selected_page = Some(page);
+        }
+        if active.is_none_or(|(_, time)| activated >= time) {
+            *active = Some((page, activated));
+        }
+        if let Some(workspace) = intent.workspace {
+            world.entity_mut(page).insert(workspace);
+        }
+        if let Some(source) = request.source {
+            world.trigger(vmux_ecs::page::ArchiveCaptureRequest {
+                archive: page,
+                source,
+            });
+            world.flush();
+        }
+    }
+}

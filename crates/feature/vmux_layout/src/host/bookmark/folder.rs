@@ -1,0 +1,153 @@
+use bevy::ecs::system::Commands;
+use bevy::prelude::*;
+use vmux_ecs::{Collapsed, Folder};
+
+use super::request::{
+    CreateFolderRequest, MoveFolderRequest, RemoveFolderRequest, RenameFolderRequest,
+    ToggleFolderRequest,
+};
+use super::{BookmarkEntities, FolderPhase};
+
+pub(super) struct FolderPlugin;
+
+impl Plugin for FolderPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (add, reparent, remove, rename, toggle)
+                .chain()
+                .in_set(FolderPhase),
+        );
+    }
+}
+
+fn add(
+    mut reader: MessageReader<CreateFolderRequest>,
+    entities: BookmarkEntities,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let name = request.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let parent_entity = if let Some(parent) = &request.parent {
+            let Some(parent_entity) = entities.find(parent) else {
+                continue;
+            };
+            if folders.get(parent_entity).is_err() {
+                continue;
+            }
+            Some(parent_entity)
+        } else {
+            None
+        };
+        let mut entity = commands.spawn((
+            Folder,
+            entities.new_uuid(),
+            Name::new(name.to_string()),
+            entities.next_order(),
+        ));
+        if let Some(parent_entity) = parent_entity {
+            entity.insert(ChildOf(parent_entity));
+        }
+    }
+}
+
+fn reparent(
+    mut reader: MessageReader<MoveFolderRequest>,
+    entities: BookmarkEntities,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let Some(folder_entity) = entities.find(&request.uuid) else {
+            continue;
+        };
+        if folders.get(folder_entity).is_err() {
+            continue;
+        }
+        if let Some(parent_uuid) = &request.parent {
+            let Some(parent_entity) = entities.find(parent_uuid) else {
+                continue;
+            };
+            if folders.get(parent_entity).is_ok()
+                && entities.can_parent(folder_entity, parent_entity)
+            {
+                commands
+                    .entity(folder_entity)
+                    .insert(ChildOf(parent_entity));
+            }
+        } else {
+            commands.entity(folder_entity).remove::<ChildOf>();
+        }
+    }
+}
+
+fn remove(
+    mut reader: MessageReader<RemoveFolderRequest>,
+    entities: BookmarkEntities,
+    folders: Query<(), With<Folder>>,
+    children: Query<&Children>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(folder_entity) = entities.find(&request.uuid)
+            && folders.get(folder_entity).is_ok()
+        {
+            let parent = entities.parent(folder_entity);
+            if let Ok(folder_children) = children.get(folder_entity) {
+                for child in folder_children.iter() {
+                    if let Some(parent) = parent {
+                        commands.entity(child).insert(ChildOf(parent));
+                    } else {
+                        commands.entity(child).remove::<ChildOf>();
+                    }
+                }
+            }
+            commands.entity(folder_entity).remove::<ChildOf>().despawn();
+        }
+    }
+}
+
+fn rename(
+    mut reader: MessageReader<RenameFolderRequest>,
+    entities: BookmarkEntities,
+    folders: Query<(), With<Folder>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        let name = request.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(folder_entity) = entities.find(&request.uuid)
+            && folders.get(folder_entity).is_ok()
+        {
+            commands
+                .entity(folder_entity)
+                .insert(Name::new(name.to_string()));
+        }
+    }
+}
+
+fn toggle(
+    mut reader: MessageReader<ToggleFolderRequest>,
+    entities: BookmarkEntities,
+    folders: Query<(), With<Folder>>,
+    collapsed: Query<(), With<Collapsed>>,
+    mut commands: Commands,
+) {
+    for request in reader.read() {
+        if let Some(folder_entity) = entities.find(&request.uuid)
+            && folders.get(folder_entity).is_ok()
+        {
+            if collapsed.get(folder_entity).is_ok() {
+                commands.entity(folder_entity).remove::<Collapsed>();
+            } else {
+                commands.entity(folder_entity).insert(Collapsed);
+            }
+        }
+    }
+}

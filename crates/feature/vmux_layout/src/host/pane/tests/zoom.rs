@@ -1,0 +1,522 @@
+use super::*;
+use crate::host::command::LayoutRequestPlugin;
+use crate::settings::ConfirmCloseSettings;
+use crate::tab::Tab;
+use bevy::window::PrimaryWindow;
+use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_command::CommandPlugin;
+
+#[test]
+fn zoomed_component_constructs_and_reads_back() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+
+    let leaf = app.world_mut().spawn(Pane).id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab::default(),
+            Zoomed {
+                leaf,
+                hidden: vec![],
+            },
+        ))
+        .id();
+
+    let z = app.world().get::<Zoomed>(tab).expect("Zoomed present");
+    assert_eq!(z.leaf, leaf);
+    assert!(z.hidden.is_empty());
+}
+
+#[test]
+fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf_a = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    let leaf_b = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut()
+        .entity_mut(leaf_b)
+        .insert(LastActivatedAt::now());
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+
+    app.update();
+
+    let z = app
+        .world()
+        .get::<Zoomed>(tab)
+        .expect("Zoomed inserted on tab");
+    assert_eq!(z.leaf, leaf_b);
+    assert_eq!(z.hidden, vec![leaf_a]);
+}
+
+#[test]
+fn zoom_command_on_zoomed_tab_removes_zoomed() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf_a = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    let leaf_b = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut()
+        .entity_mut(leaf_b)
+        .insert(LastActivatedAt::now());
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_some());
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_none());
+}
+
+#[test]
+fn zoom_command_on_single_pane_tab_is_noop() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let only = app
+        .world_mut()
+        .spawn((Pane, Node::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(only)));
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+
+    assert!(app.world().get::<Zoomed>(tab).is_none());
+}
+
+#[test]
+fn removing_zoomed_pane_clears_zoom_state() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ));
+
+    let leaf_a = app.world_mut().spawn((Pane, Node::default())).id();
+    let leaf_b = app.world_mut().spawn((Pane, Node::default())).id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab::default(),
+            Zoomed {
+                leaf: leaf_b,
+                hidden: vec![leaf_a],
+            },
+        ))
+        .id();
+
+    app.update();
+
+    app.world_mut().despawn(leaf_b);
+    app.update();
+
+    assert!(
+        app.world().get::<Zoomed>(tab).is_none(),
+        "Zoomed should be cleared when its leaf is despawned"
+    );
+}
+
+#[test]
+fn split_command_auto_unzooms_first() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf_a = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    let leaf_b = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut()
+        .entity_mut(leaf_b)
+        .insert(LastActivatedAt::now());
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_some());
+
+    app.world_mut()
+        .resource_mut::<Messages<OpenRequest>>()
+        .write(OpenRequest {
+            direction: PaneDirection::Bottom,
+            target: PaneTarget::NewSplit,
+            mode: PaneOpenMode::NewStack,
+            url: None,
+        });
+    app.update();
+
+    assert!(
+        app.world().get::<Zoomed>(tab).is_none(),
+        "open-in-pane should auto-unzoom"
+    );
+}
+
+#[test]
+fn select_command_auto_unzooms() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf_a = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    let leaf_b = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt::now(),
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut()
+        .entity_mut(leaf_b)
+        .insert(LastActivatedAt::now());
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_some());
+
+    app.world_mut()
+        .resource_mut::<Messages<FocusRequest>>()
+        .write(FocusRequest::direction(PaneDirection::Left));
+    app.update();
+
+    assert!(
+        app.world().get::<Zoomed>(tab).is_none(),
+        "navigation should auto-unzoom"
+    );
+}
+
+#[test]
+fn removing_zoomed_restores_display_flex() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ));
+
+    let leaf = app.world_mut().spawn((Pane, Node::default())).id();
+    let sib = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node {
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab::default(),
+            Zoomed {
+                leaf,
+                hidden: vec![sib],
+            },
+        ))
+        .id();
+
+    app.update();
+
+    app.world_mut().entity_mut(tab).remove::<Zoomed>();
+    app.update();
+
+    assert_eq!(app.world().get::<Node>(sib).unwrap().display, Display::Flex);
+    let _ = leaf;
+}
+
+#[test]
+fn sync_zoom_visibility_sets_display_none_on_hidden_entities() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ));
+
+    let leaf = app.world_mut().spawn((Pane, Node::default())).id();
+    let sib_a = app.world_mut().spawn((Pane, Node::default())).id();
+    let sib_b = app.world_mut().spawn((Pane, Node::default())).id();
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab::default(),
+            Zoomed {
+                leaf,
+                hidden: vec![sib_a, sib_b],
+            },
+        ))
+        .id();
+
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Node>(sib_a).unwrap().display,
+        Display::None
+    );
+    assert_eq!(
+        app.world().get::<Node>(sib_b).unwrap().display,
+        Display::None
+    );
+    assert_eq!(
+        app.world().get::<Node>(leaf).unwrap().display,
+        Display::Flex
+    );
+
+    let _ = tab;
+}
+
+#[test]
+fn zoom_hides_siblings_at_each_split_ancestor() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ));
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt(1)))
+        .id();
+    let split_root = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let left = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt(2),
+            ChildOf(split_root),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(2), ChildOf(left)));
+    let right_split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Column,
+            },
+            ChildOf(split_root),
+        ))
+        .id();
+    let right_top = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt(4),
+            ChildOf(right_split),
+        ))
+        .id();
+    let right_bot = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt(3),
+            ChildOf(right_split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(4), ChildOf(right_top)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(3), ChildOf(right_bot)));
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+
+    app.update();
+
+    let zoomed = app.world().get::<Zoomed>(tab).expect("tab is zoomed");
+    assert_eq!(zoomed.leaf, right_top);
+    assert_eq!(zoomed.hidden.len(), 2);
+    assert!(zoomed.hidden.contains(&right_bot));
+    assert!(zoomed.hidden.contains(&left));
+}
