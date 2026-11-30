@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
+use std::io::{self, IsTerminal, Write};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -90,6 +91,7 @@ pub(crate) struct Lock(pub Arc<TargetLock>);
 pub(crate) struct Handoff {
     pub binary: PathBuf,
     pub arguments: Vec<OsString>,
+    pub header_shown: bool,
 }
 
 impl StorageJob for Handoff {
@@ -104,10 +106,17 @@ impl Job for Handoff {
     }
 
     fn run(self) -> Self::Output {
-        let error = Command::new(self.binary)
-            .args(self.arguments)
-            .env("VMUX_DX_HANDOFF", "1")
-            .exec();
+        if io::stderr().is_terminal() {
+            let mut stderr = io::stderr().lock();
+            let _ = stderr.write_all(b"\r\x1b[2K\x1b[?25h");
+            let _ = stderr.flush();
+        }
+        let mut command = Command::new(self.binary);
+        command.args(self.arguments).env("VMUX_DX_HANDOFF", "1");
+        if self.header_shown {
+            command.env("VMUX_DX_HUD_HEADER", "1");
+        }
+        let error = command.exec();
         Err(Failure::message(error.to_string()))
     }
 }

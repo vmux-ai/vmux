@@ -486,4 +486,13 @@ impl TerminalMode {
     pub(crate) fn gib(bytes: u64) -> f64 {
         bytes as f64 / GIB as f64
     }
+
+    pub(crate) fn compact_path(path: &Path, max_width: usize) -> String {
+        let display = path.display().to_string();
+        let shortened = std::env::var("HOME")
+            .ok()
+            .and_then(|home| display.strip_prefix(&home).map(|rest| format!("~{rest}")))
+            .unwrap_or(display);
+        Theme::fit_title(&shortened, max_width)
+    }
 }

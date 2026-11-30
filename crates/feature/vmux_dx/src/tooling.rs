@@ -24,9 +24,8 @@ pub(crate) struct ToolingPlugin;
 
 impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<crate::tui::Notice>()
-            .add_plugins((
-                io::IoPlugin::<Inspect>::default(),
+        app.add_plugins((
+            io::IoPlugin::<Inspect>::default(),
                 io::IoPlugin::<SourceKey>::default(),
                 io::IoPlugin::<CreateDirectory>::default(),
                 io::IoPlugin::<Acquire>::default(),

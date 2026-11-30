@@ -92,3 +92,53 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
             .contains("Interactive TUI requires a terminal")
     );
 }
+
+#[test]
+fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
+    let mut app = App::new();
+    app.insert_resource(JobWake(
+        std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
+    ))
+    .add_plugins(TuiPlugin)
+    .insert_resource(TerminalMode {
+        interactive: true,
+        color: false,
+        width: 80,
+        theme: ThemePreset::CatppuccinMocha,
+    });
+    let target = PathBuf::from("/tmp/vmux-test-cargo");
+    let job = app
+        .world_mut()
+        .spawn(crate::driver::tooling::Acquire {
+            root: PathBuf::from("/tmp/vmux-root"),
+            target: target.clone(),
+        })
+        .id();
+    app.update();
+    assert!(app.world().resource::<Hud>().active_lock.is_none());
+    app.world_mut()
+        .get_mut::<LockWaitTiming>(job)
+        .unwrap()
+        .started = Instant::now() - std::time::Duration::from_secs(1);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<Hud>()
+            .active_lock
+            .as_ref()
+            .map(|(entity, path, _)| (*entity, path.clone())),
+        Some((job, target))
+    );
+    app.world_mut().entity_mut(job).despawn();
+    app.update();
+    assert!(app.world().resource::<Hud>().active_lock.is_none());
+}
+
+#[test]
+fn compact_path_fits_long_target_paths() {
+    let long =
+        std::path::Path::new("/Users/example/.vmux/projects/github.com/vmux-ai/vmux/.vmux/cargo");
+    let compact = TerminalMode::compact_path(long, 28);
+    assert!(vmux_tui::Theme::display_width(&compact) <= 28);
+    assert!(compact.ends_with("cargo"));
+}

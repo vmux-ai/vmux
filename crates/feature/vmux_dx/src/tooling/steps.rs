@@ -249,12 +249,7 @@ fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut co
     }
 }
 
-fn compile(
-    mut requests: AdvanceRequests,
-    scope: Scope,
-    mut notices: MessageWriter<crate::tui::Notice>,
-    mut commands: Commands,
-) {
+fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
     for (entity, checkout, settings, _arguments, phase) in &mut requests {
         if scope.pending.iter().any(|owner| owner.0 == entity)
             || scope.guards.iter().any(|owner| owner.0 == entity)
@@ -277,9 +272,6 @@ fn compile(
                         .map(OsString::from)
                         .collect();
                 argv.push(checkout.target.clone().into_os_string());
-                notices.write(crate::tui::Notice::info(
-                    "Updating the development CLI for the selected checkout",
-                ));
                 commands
                     .entity(entity)
                     .insert(Compiling(std::time::Instant::now()));
@@ -314,6 +306,7 @@ fn compile(
 fn handoff(
     mut requests: AdvanceRequests,
     scope: Scope,
+    headers: Query<(), With<crate::tui::HeaderShown>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -343,6 +336,7 @@ fn handoff(
                     Handoff {
                         binary: checkout.target.join("debug/vmux"),
                         arguments: arguments.0.clone(),
+                        header_shown: !headers.is_empty(),
                     },
                     Operation::bundle("dx.bootstrap.io").unwrap(),
                     ChildOf(entity),
