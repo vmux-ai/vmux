@@ -1,0 +1,331 @@
+use super::Preparing;
+use crate::host::lsp::store::Receipt;
+use std::collections::BTreeMap;
+use vmux_ecs::{Operation, OperationRetained, OperationTarget};
+
+use bevy::prelude::*;
+use vmux_ecs::OperationState;
+use vmux_ecs::event::InstallPhase;
+use vmux_job::{JobRequest, JobResult};
+use vmux_tool::io::{Execute, TemporaryDirectory};
+
+use super::{
+    Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, SelectedAsset,
+    Source, Toolchain, Venv,
+};
+use crate::driver::lsp_install::{Download, Extract, MakeExecutable};
+use crate::host::lsp::package_path::PackagePath;
+
+pub(super) struct AcquirePlugin;
+
+impl Plugin for AcquirePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (executed, toolchain, downloaded, extracted, executable)
+                .chain()
+                .in_set(InstallStage::Acquire),
+        );
+    }
+}
+
+type ToolchainRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static TemporaryDirectory,
+        &'static OperationState,
+        Has<Venv>,
+    ),
+    (
+        With<Toolchain>,
+        Without<Preparing>,
+        Without<Executing>,
+        Without<Files>,
+        Without<Outcome>,
+    ),
+>;
+
+fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, staging, state, venv) in &requests {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let package = staging.path().join("package");
+        let version = source.purl.version.as_deref().unwrap_or("latest");
+        let name = match &source.purl.namespace {
+            Some(namespace) => format!("{namespace}/{}", source.purl.name),
+            None => source.purl.name.clone(),
+        };
+        let mut environment = Vec::new();
+        let (program, arguments) = match source.purl.kind.as_str() {
+            "npm" => (
+                "npm".into(),
+                vec![
+                    "install".into(),
+                    "--prefix".into(),
+                    package.to_string_lossy().into_owned(),
+                    format!("{name}@{version}"),
+                ],
+            ),
+            "cargo" => {
+                let mut arguments = vec![
+                    "install".into(),
+                    "--root".into(),
+                    package.to_string_lossy().into_owned(),
+                ];
+                if let Some(version) = &source.purl.version {
+                    arguments.extend(["--version".into(), version.clone()]);
+                }
+                arguments.push(source.purl.name.clone());
+                ("cargo".into(), arguments)
+            }
+            "golang" => {
+                environment.push((
+                    "GOBIN".into(),
+                    package.join("bin").to_string_lossy().into_owned(),
+                ));
+                (
+                    "go".into(),
+                    vec!["install".into(), format!("{name}@{version}")],
+                )
+            }
+            "pypi" if !venv => (
+                "python3".into(),
+                vec![
+                    "-m".into(),
+                    "venv".into(),
+                    package.join("venv").to_string_lossy().into_owned(),
+                ],
+            ),
+            "pypi" => {
+                let spec = match &source.purl.version {
+                    Some(version) => format!("{}=={version}", source.purl.name),
+                    None => source.purl.name.clone(),
+                };
+                (
+                    package.join("venv/bin/pip").to_string_lossy().into_owned(),
+                    vec!["install".into(), spec],
+                )
+            }
+            _ => unreachable!(),
+        };
+        commands.entity(entity).insert((
+            source.progress(InstallPhase::Downloading, None, &program),
+            Executing,
+            JobRequest(Execute {
+                program,
+                arguments,
+                environment,
+                timeout: std::time::Duration::from_secs(1200),
+            }),
+        ));
+    }
+}
+
+type ExecutedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static JobResult<Execute>,
+        &'static OperationState,
+        Has<Venv>,
+    ),
+    With<Executing>,
+>;
+
+fn executed(requests: ExecutedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, result, state, venv) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Executing, JobResult<Execute>)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        let error = match &result.0 {
+            Ok(Ok(Some(output))) if output.0.status.success() => None,
+            Ok(Ok(Some(output))) => Some(format!(
+                "toolchain failed ({}): {}",
+                output.0.status,
+                String::from_utf8_lossy(&output.0.stderr)
+            )),
+            Ok(Ok(None)) => Some(format!("requires {}", source.purl.toolchain().unwrap())),
+            Ok(Err(error)) | Err(error) => Some(error.clone()),
+        };
+        if let Some(error) = error {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error)), OperationState::Failed));
+        } else if source.purl.kind == "pypi" && !venv {
+            commands.entity(entity).insert(Venv);
+        } else {
+            commands.entity(entity).remove::<Toolchain>().insert(Files);
+        }
+    }
+}
+
+type DownloadedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static SelectedAsset,
+        &'static TemporaryDirectory,
+        &'static JobResult<Download>,
+        &'static OperationState,
+    ),
+    With<Downloading>,
+>;
+
+fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, selected, staging, result, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Downloading, JobResult<Download>)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        match &result.0 {
+            Ok(Ok(())) => {
+                commands.entity(entity).insert((
+                    source.progress(InstallPhase::Extracting, None, "extracting"),
+                    Extracting,
+                    JobRequest(Extract {
+                        staging: staging.clone(),
+                        file: selected.asset.file.clone(),
+                        binary: selected.binary.clone(),
+                    }),
+                ));
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            }
+        }
+    }
+}
+
+fn extracted(
+    requests: Query<(Entity, &JobResult<Extract>, &OperationState), With<Extracting>>,
+    mut commands: Commands,
+) {
+    for (entity, result, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(Extracting, JobResult<Extract>)>();
+        if *state != OperationState::Running {
+            continue;
+        }
+        match &result.0 {
+            Ok(Ok(())) => {
+                commands.entity(entity).insert(Files);
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            }
+        }
+    }
+}
+
+type ExecutableRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static TemporaryDirectory,
+        Option<&'static SelectedAsset>,
+        &'static OperationState,
+    ),
+    (With<Files>, Without<Receipt>, Without<Outcome>),
+>;
+
+fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
+    for (entity, source, staging, asset, state) in &requests {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let mut links = BTreeMap::new();
+        let mut failure = None;
+        if let Some(asset) = asset {
+            if source.bin.is_empty() {
+                links.insert(source.name.clone(), asset.binary.clone());
+            } else {
+                for (name, template) in &source.bin {
+                    let file = template
+                        .replace("{{source.asset.bin}}", asset.binary.as_str())
+                        .replace("{{source.asset.file}}", asset.binary.as_str());
+                    match PackagePath::parse(&file) {
+                        Ok(file) => {
+                            links.insert(name.clone(), file);
+                        }
+                        Err(error) => {
+                            failure = Some(error);
+                            break;
+                        }
+                    }
+                }
+            }
+        } else {
+            let prefix = match source.purl.kind.as_str() {
+                "npm" => "node_modules/.bin/",
+                "pypi" => "venv/bin/",
+                "cargo" | "golang" => "bin/",
+                _ => unreachable!(),
+            };
+            let names = if source.bin.is_empty() {
+                vec![source.name.clone()]
+            } else {
+                source.bin.keys().cloned().collect()
+            };
+            for name in names {
+                match PackagePath::parse(&format!("{prefix}{}", name.as_str())) {
+                    Ok(file) => {
+                        links.insert(name, file);
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(error) = failure {
+            commands
+                .entity(entity)
+                .insert((Outcome(Err(error)), OperationState::Failed));
+            continue;
+        }
+        for file in links.values() {
+            commands.spawn((
+                ExecutableFor(entity),
+                Operation::bundle("lsp.package.executable")
+                    .unwrap()
+                    .running(),
+                OperationRetained,
+                OperationTarget::new(entity),
+                JobRequest(MakeExecutable {
+                    staging: staging.clone(),
+                    file: file.clone(),
+                }),
+            ));
+        }
+        commands.entity(entity).insert((
+            source.progress(InstallPhase::Linking, None, "linking"),
+            Receipt {
+                name: source.name.clone(),
+                version: source.purl.version.clone(),
+                source_id: source.id.clone(),
+                bin: links,
+            },
+        ));
+    }
+}

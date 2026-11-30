@@ -1,0 +1,93 @@
+use super::*;
+
+impl EditCoreItem<'_, '_> {
+    pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
+        let Some(value) = self.registers.read(register).cloned() else {
+            return false;
+        };
+        let was_visual = self.mode.value.is_visual();
+        if self.mode.value == EditMode::VisualBlock {
+            let rows = self.block_rows();
+            self.apply_block_operator(Operator::Delete, &rows, None);
+        } else if was_visual {
+            let range = self.visual_range();
+            let kind = if self.mode.value == EditMode::VisualLine {
+                RegisterKind::Linewise
+            } else {
+                RegisterKind::Charwise
+            };
+            if range.start < range.end {
+                let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
+                self.registers
+                    .write_delete(None, RegisterValue { text, kind });
+                self.checkpoint(Group::Other);
+                self.buf_remove(range.clone());
+            }
+            self.mode.value = EditMode::Normal;
+            self.set_caret(range.start.min(self.buffer.len_chars()));
+        }
+        let count = count.max(1);
+        match value.kind {
+            RegisterKind::Charwise => {
+                let head = self.primary().head;
+                let line_end = self.resolve_motion(head, Motion::LineEnd);
+                let at = if before || was_visual {
+                    head
+                } else {
+                    self.buffer.next_grapheme(head).min(line_end)
+                };
+                let text = value.text.repeat(count);
+                self.checkpoint(Group::Other);
+                self.buf_insert(at, &text);
+                let end = at + text.chars().count();
+                self.set_caret(end.saturating_sub(1).max(at));
+            }
+            RegisterKind::Blockwise => {
+                let head = self.primary().head;
+                let (line, col) = self.buffer.char_to_coords(head);
+                let col = if before { col } else { col + 1 };
+                self.checkpoint(Group::Other);
+                for (offset, row) in value.text.split('\n').enumerate() {
+                    let target = line + offset;
+                    if target >= self.buffer.len_lines() {
+                        let end = self.buffer.len_chars();
+                        self.buf_insert(end, "\n");
+                    }
+                    let base = self.buffer.line_to_char(target);
+                    let len = self.buffer.line_len_chars(target);
+                    let pad = col.saturating_sub(len);
+                    if pad > 0 {
+                        self.buf_insert(base + len, &" ".repeat(pad));
+                    }
+                    let at = base + col.min(len + pad);
+                    self.buf_insert(at, &row.repeat(count));
+                }
+                self.set_caret(self.buffer.coords_to_char(line, col));
+            }
+            RegisterKind::Linewise => {
+                let head = self.primary().head;
+                let (line, _) = self.buffer.char_to_coords(head);
+                let mut text = value.text.repeat(count);
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                let mut at = if before {
+                    self.buffer.line_to_char(line)
+                } else if line + 1 < self.buffer.len_lines() {
+                    self.buffer.line_to_char(line + 1)
+                } else {
+                    self.buffer.len_chars()
+                };
+                self.checkpoint(Group::Other);
+                if at == self.buffer.len_chars() && at > 0 && self.buffer.rope.char(at - 1) != '\n'
+                {
+                    self.buf_insert(at, "\n");
+                    at += 1;
+                }
+                self.buf_insert(at, &text);
+                self.set_caret(self.first_non_blank(at));
+            }
+        }
+        true
+    }
+}

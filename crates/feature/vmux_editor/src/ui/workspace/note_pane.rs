@@ -1,0 +1,210 @@
+use dioxus::html::input_data::MouseButton;
+use dioxus::prelude::*;
+use vmux_api::editor::KeymapKind;
+use vmux_ecs::event::{CompletionItem, KnowledgeLinkOpen};
+use vmux_ui::hooks::{PressedKey, send};
+use vmux_ui::i18n::translate;
+
+use super::SCROLL_ID;
+use super::model::WorkspaceState;
+use crate::ui::input::{EditorFocus, EditorInput};
+use crate::ui::note::{NoteBlankLine, NoteBlockView, NoteCursor, NoteProperties};
+
+#[component]
+pub(super) fn WorkspaceNotePane(
+    document_revision: u64,
+    comp_open: bool,
+    comp_filtered: Vec<CompletionItem>,
+    comp_sel_clamped: usize,
+) -> Element {
+    let ws = use_context::<WorkspaceState>();
+    let mut note_dragging = ws.cn.note_dragging;
+    let active = ws.cn.note_cursor.active();
+    let source_position = (ws.cn.source_cursor)();
+    let block_count = ws.cn.note_blocks.read().len();
+    let blank_line_slot = ws
+        .cn
+        .note_cursor
+        .editing()
+        .then(|| {
+            NoteCursor::blank_line_slot(ws.cn.note_blocks.read().as_slice(), source_position.line)
+        })
+        .flatten();
+    rsx! {
+        div {
+            id: SCROLL_ID,
+            class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-6 py-4",
+            onmounted: move |_| ws.outline_navigation.measure(),
+            onresize: move |_| ws.outline_navigation.measure(),
+            onscroll: move |_| ws.outline_navigation.measure(),
+            onclick: move |event| {
+                if vmux_ui::dom::DomSelection::in_document() {
+                    return;
+                }
+                ws.cn.note_cursor.place_nearest(
+                    ws.cn.note_blocks.read().clone(),
+                    event.client_coordinates(),
+                    event.modifiers().shift(),
+                );
+            },
+            onpointermove: move |event: Event<PointerData>| {
+                if !note_dragging() {
+                    return;
+                }
+                if !event.held_buttons().contains(MouseButton::Primary) {
+                    note_dragging.set(false);
+                }
+            },
+            onpointerup: move |_| note_dragging.set(false),
+            onpointercancel: move |_| note_dragging.set(false),
+            div {
+                class: "mx-auto max-w-3xl font-sans text-[15px] leading-7 text-foreground/90",
+                NoteProperties {
+                    properties: (ws.cn.note_properties)(),
+                    open: (ws.cn.note_properties_open)(),
+                    drafts: (ws.cn.note_property_drafts)(),
+                }
+                if blank_line_slot == Some(0) {
+                    NoteBlankLine {
+                        key: "blank-{source_position.line}",
+                        line: source_position.line,
+                        col: source_position.col,
+                        keymap: (ws.cn.keymap)(),
+                    }
+                }
+                for index in 0..block_count {
+                    {
+                        let cursor_in_block = ws
+                            .cn
+                            .note_blocks
+                            .read()
+                            .get(index)
+                            .is_some_and(|block| {
+                                block.start_line <= source_position.line
+                                    && source_position.line < block.end_line
+                            });
+                        let editing = ws.cn.note_cursor.editing()
+                            && Some(index as u32) == active
+                            && cursor_in_block;
+                        rsx! {
+                            NoteBlockView {
+                                key: "block-{index}",
+                                note_blocks: ws.cn.note_blocks,
+                                diff_markers: ws.lg.git_line_markers,
+                                index,
+                                editing,
+                                source_cursor: ws.cn.source_cursor,
+                                source_selections: ws.cn.source_sel,
+                                keymap: (ws.cn.keymap)(),
+                                note_cursor: ws.cn.note_cursor,
+                                note_dragging: ws.cn.note_dragging,
+                                comp_open: editing && comp_open,
+                                comp_filtered: if editing {
+                                    comp_filtered.clone()
+                                } else {
+                                    Vec::new()
+                                },
+                                comp_sel_clamped,
+                            }
+                            if blank_line_slot == Some(index + 1) {
+                                NoteBlankLine {
+                                    key: "blank-{source_position.line}",
+                                    line: source_position.line,
+                                    col: source_position.col,
+                                    keymap: (ws.cn.keymap)(),
+                                }
+                            }
+                        }
+                    }
+                }
+                textarea {
+                    id: EditorFocus::FILE_INPUT_ID,
+                    readonly: (ws.doc.read_only)(),
+                    value: "{ws.typed}",
+                    onmounted: move |event: Event<MountedData>| {
+                        ws.vp.dom.field_mounted(event.data());
+                    },
+                    class: "pointer-events-none absolute left-0 top-0 h-px w-px resize-none overflow-hidden border-0 bg-transparent p-0 opacity-0 outline-none",
+                    autocomplete: "off",
+                    autocapitalize: "off",
+                    spellcheck: "false",
+                    oncompositionstart: move |_| ws.ime.start(),
+                    oncompositionend: move |event: Event<CompositionData>| {
+                        ws.ime.commit();
+                        EditorInput::commit(ws.typed, event.data().data(), document_revision);
+                    },
+                    oninput: move |event: Event<FormData>| {
+                        if ws.ime.active() {
+                            return;
+                        }
+                        EditorInput::commit(ws.typed, event.value(), document_revision);
+                    },
+                    onkeydown: move |event: Event<KeyboardData>| {
+                        event.stop_propagation();
+                        if ws.ime.swallows(&event) {
+                            return;
+                        }
+                        if ws.keys.offer(&event) {
+                            return;
+                        }
+                        if event.key() == Key::Escape {
+                            event.prevent_default();
+                            if (ws.cn.keymap)() != KeymapKind::Vim {
+                                ws.cn.note_cursor.set_editing(false);
+                            }
+                            if let Some(stroke) = PressedKey::new(&event.data()).stroke() {
+                                let _ = send(&stroke);
+                            }
+                            if (ws.cn.keymap)() == KeymapKind::Vim {
+                                EditorFocus::file();
+                            } else {
+                                EditorFocus::container();
+                            }
+                            return;
+                        }
+                        let _ = EditorInput::forward_key(&event, (ws.cn.ed_mode)(), document_revision);
+                    },
+                }
+                if !(ws.cn.note_references)().is_empty() {
+                    div { class: "mt-10 border-t border-foreground/10 pt-5",
+                        div { class: "mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground", {translate("editor-references")} }
+                        div { class: "flex flex-col gap-1",
+                            for reference in (ws.cn.note_references)() {
+                                {
+                                    let open_path = reference.path.clone();
+                                    let open_title = reference.title.clone();
+                                    let open_line = reference.line;
+                                    rsx! {
+                                        button {
+                                            key: "{reference.path}:{reference.line}:{reference.unlinked}",
+                                            r#type: "button",
+                                            class: "rounded-lg px-3 py-2 text-left text-xs text-foreground/75 ring-1 ring-inset ring-foreground/10 transition-colors hover:bg-foreground/[0.05] hover:text-foreground",
+                                            title: "{reference.path}",
+                                            onclick: move |_| {
+                                                let _ = send(&KnowledgeLinkOpen {
+                                                    path: open_path.clone(),
+                                                    title: open_title.clone(),
+                                                    line: Some(open_line),
+                                                    create: false,
+                                                });
+                                            },
+                                            div { class: "flex items-center gap-2",
+                                                span { class: "min-w-0 flex-1 truncate font-medium", "{reference.title}" }
+                                                if reference.unlinked {
+                                                    span { class: "shrink-0 rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-amber-500", "Unlinked" }
+                                                }
+                                            }
+                                            if !reference.preview.is_empty() {
+                                                div { class: "mt-0.5 line-clamp-2 text-[11px] text-muted-foreground", "{reference.preview}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

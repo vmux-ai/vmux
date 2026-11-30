@@ -1,0 +1,205 @@
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use bevy::prelude::{App, Commands, Plugin};
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::event::{
+    ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
+    ExplorerSearchGroupToggle, ExplorerSearchOpen, ExplorerSearchRequest,
+};
+
+use super::{
+    ExplorerSearchCancelRequest, ExplorerSearchQuery, ExplorerSearchResults,
+    ExplorerSearchRunRequest, GlobalSearchDirty,
+};
+use crate::host::editor::FileNavigateRequest;
+use crate::host::navigation::PendingGoto;
+
+pub(super) struct InputPlugin;
+
+impl Plugin for InputPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(open)
+            .add_observer(toggle_group)
+            .add_observer(collapse_all)
+            .add_observer(clear)
+            .add_observer(draft)
+            .add_observer(begin)
+            .add_observer(navigate);
+    }
+}
+
+fn draft(
+    trigger: On<UiInput<ExplorerSearchDraftRequest>>,
+    mut queries: Query<&mut ExplorerSearchQuery>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = &trigger.event().payload;
+    if let Ok(mut query) = queries.get_mut(entity) {
+        if query.matches_form(
+            &request.query,
+            request.regex,
+            request.case_sensitive,
+            request.whole_word,
+        ) {
+            return;
+        }
+        query.set_form(
+            request.query.clone(),
+            request.regex,
+            request.case_sensitive,
+            request.whole_word,
+        );
+    } else {
+        commands.entity(entity).insert(ExplorerSearchQuery {
+            query: request.query.clone(),
+            regex: request.regex,
+            case_sensitive: request.case_sensitive,
+            whole_word: request.whole_word,
+            generation: 1,
+        });
+    }
+    commands.trigger(ExplorerSearchCancelRequest { entity });
+    commands
+        .entity(entity)
+        .remove::<ExplorerSearchResults>()
+        .insert(GlobalSearchDirty);
+}
+
+fn begin(
+    trigger: On<UiInput<ExplorerSearchRequest>>,
+    mut queries: Query<&mut ExplorerSearchQuery>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = &trigger.event().payload;
+    let generation = if let Ok(mut query) = queries.get_mut(entity) {
+        query.set_form(
+            request.query.clone(),
+            request.regex,
+            request.case_sensitive,
+            request.whole_word,
+        )
+    } else {
+        commands.entity(entity).insert(ExplorerSearchQuery {
+            query: request.query.clone(),
+            regex: request.regex,
+            case_sensitive: request.case_sensitive,
+            whole_word: request.whole_word,
+            generation: 1,
+        });
+        1
+    };
+    commands.trigger(ExplorerSearchCancelRequest { entity });
+    commands
+        .entity(entity)
+        .remove::<ExplorerSearchResults>()
+        .insert(GlobalSearchDirty);
+    commands.trigger(ExplorerSearchRunRequest {
+        entity,
+        generation,
+        query: request.query.clone(),
+        regex: request.regex,
+        case_sensitive: request.case_sensitive,
+        whole_word: request.whole_word,
+    });
+}
+
+fn open(
+    trigger: On<UiInput<ExplorerSearchOpen>>,
+    mut results: Query<&mut ExplorerSearchResults>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let request = &trigger.event().payload;
+    if let Ok(mut search) = results.get_mut(entity) {
+        search.opened =
+            vmux_ecs::event::ExplorerSearchMatch::key_at(&request.path, request.line, request.col);
+        commands.entity(entity).insert(GlobalSearchDirty);
+    }
+    commands.trigger(FileNavigateRequest::new(
+        entity,
+        PathBuf::from(&request.path),
+        request.line.saturating_sub(1),
+    ));
+    commands.entity(entity).insert(PendingGoto::selection(
+        request.line.saturating_sub(1),
+        request.col,
+        request.end_col,
+    ));
+}
+
+fn toggle_group(
+    trigger: On<UiInput<ExplorerSearchGroupToggle>>,
+    mut results: Query<&mut ExplorerSearchResults>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(mut search) = results.get_mut(entity) else {
+        return;
+    };
+    let path = &trigger.event().payload.path;
+    if let Some(index) = search.collapsed.iter().position(|entry| entry == path) {
+        search.collapsed.remove(index);
+    } else {
+        search.collapsed.push(path.clone());
+    }
+    commands.entity(entity).insert(GlobalSearchDirty);
+}
+
+fn collapse_all(
+    trigger: On<UiInput<ExplorerSearchCollapseAll>>,
+    mut results: Query<&mut ExplorerSearchResults>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    let Ok(mut search) = results.get_mut(entity) else {
+        return;
+    };
+    let mut collapsed = Vec::with_capacity(search.files.len());
+    for file in &search.files {
+        collapsed.push(file.path.clone());
+    }
+    search.collapsed = collapsed;
+    commands.entity(entity).insert(GlobalSearchDirty);
+}
+
+fn clear(
+    trigger: On<UiInput<ExplorerSearchClear>>,
+    mut queries: Query<&mut ExplorerSearchQuery>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().webview;
+    if let Ok(mut query) = queries.get_mut(entity) {
+        query.clear();
+    } else {
+        commands.entity(entity).insert(ExplorerSearchQuery {
+            generation: 1,
+            ..Default::default()
+        });
+    }
+    commands.trigger(ExplorerSearchCancelRequest { entity });
+    commands
+        .entity(entity)
+        .remove::<ExplorerSearchResults>()
+        .insert(GlobalSearchDirty);
+}
+
+fn navigate(
+    trigger: On<FileNavigateRequest>,
+    mut results: Query<&mut ExplorerSearchResults>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let Ok(mut search) = results.get_mut(entity) else {
+        return;
+    };
+    let path = trigger.event().path.to_string_lossy();
+    let prefix = format!("{path}:");
+    if search.opened.starts_with(&prefix) {
+        return;
+    }
+    search.opened.clear();
+    commands.entity(entity).insert(GlobalSearchDirty);
+}

@@ -1,4 +1,4 @@
-use crate::ui::chrome::PaletteResultsPopup;
+use crate::ui::controls::PaletteResultsPopup;
 use crate::ui::input::{CommandBarField, PaletteInput, Readline, TypedDigit};
 use crate::ui::modal_input::PaletteModalBox;
 use crate::ui::start_input::PaletteStartBox;
@@ -24,9 +24,9 @@ use crate::CommandPaletteSurface;
 pub use panel::CommandBarPanel;
 pub use row::ResultRow;
 
-mod chrome;
 mod composer;
 mod composer_controls;
+mod controls;
 mod input;
 mod modal_input;
 mod panel;

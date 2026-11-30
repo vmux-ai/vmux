@@ -1,0 +1,520 @@
+use super::dispatch::RequestsPlugin;
+use super::offers::CodeActionsPlugin;
+use super::reporting::DiagnosticsPlugin;
+use super::*;
+use crate::lsp::PathDiagnostics;
+use bevy_cef::prelude::Browsers;
+use vmux_ecs::Operation;
+use vmux_ecs::event::FileLine;
+use vmux_ecs::event::StyledSpan;
+use vmux_lsp::{ServerBinding, Transport};
+use vmux_setting::AppSettings;
+
+use crate::edit::EditMode;
+use crate::edit::highlight_cache::HighlightCache;
+use crate::host::editor::{Editor, FileView};
+use crate::host::keymap::EditorKeymap;
+use crate::lsp::registry;
+use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender};
+use std::path::PathBuf;
+
+pub(crate) struct DocumentFixture {
+    pub(crate) document: Entity,
+    pub(crate) server: Entity,
+}
+
+impl DocumentFixture {
+    pub(crate) fn replace_transport(&self, world: &mut World) -> uuid::Uuid {
+        let transport = Transport::new(ProbeTransport {
+            replies: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            capabilities: lsp_types::ServerCapabilities::default(),
+            recording: None,
+        });
+        let identity = transport.identity();
+        world.entity_mut(self.server).insert(transport);
+        identity
+    }
+
+    pub(crate) fn synced_to(&self, world: &mut World, owner: Entity, source: &Self) {
+        let protocol_version = world.get::<OpenDoc>(self.document).unwrap().version;
+        world.entity_mut(self.document).remove::<OpenDoc>().insert((
+            ChildOf(source.server),
+            OpenDoc {
+                version: protocol_version,
+            },
+        ));
+        let version = Editor::read(world, owner).unwrap().core.content_version();
+        world.entity_mut(owner).insert((
+            ServerBinding::new(source.server),
+            LspSynced(version, protocol_version),
+        ));
+    }
+
+    pub(crate) fn open(world: &mut World, owner: Entity, path: &Path, version: i32) -> Self {
+        let directory = path
+            .parent()
+            .unwrap()
+            .join(format!("scope-{}", owner.index()));
+        let root = world
+            .spawn((WorkspaceRoot, vmux_ecs::Cwd(directory.clone())))
+            .id();
+        let key = ServerKey::new(directory, "fixture-server");
+        let transport = Transport::new(ProbeTransport {
+            replies: Default::default(),
+            capabilities: Default::default(),
+            recording: None,
+        });
+        let server = world
+            .spawn((Server, key.clone(), transport, ChildOf(root)))
+            .id();
+        let document = world
+            .spawn((
+                DocumentPath(path.into()),
+                OpenDoc { version },
+                ChildOf(server),
+            ))
+            .id();
+        world
+            .entity_mut(owner)
+            .insert((DocumentBinding::new(document), ServerBinding::new(server)));
+        Self { document, server }
+    }
+
+    pub(crate) fn origin(&self, world: &mut World, owner: Entity, path: &Path) -> LspOrigin {
+        let mut state = bevy::ecs::system::SystemState::<LspManager>::new(world);
+        let manager = state.get_mut(world).unwrap();
+        let stamp = manager.request_stamp(owner, path).unwrap();
+        let snapshot = manager.buffer_snapshot(stamp.core.server);
+        let operation = world
+            .spawn((Operation::bundle("lsp.test.edit").unwrap(), snapshot))
+            .id();
+        LspOrigin {
+            owner,
+            stamp,
+            operation: Some(operation),
+        }
+    }
+}
+
+struct RequestFixture {
+    app: App,
+    server: Entity,
+    document: Entity,
+    view: Entity,
+    key: ServerKey,
+    replies: std::sync::Arc<std::sync::Mutex<Option<crossbeam_channel::Sender<serde_json::Value>>>>,
+}
+
+struct ProbeTransport {
+    replies: std::sync::Arc<std::sync::Mutex<Option<crossbeam_channel::Sender<serde_json::Value>>>>,
+    capabilities: lsp_types::ServerCapabilities,
+    recording: Option<std::sync::mpsc::Sender<(String, serde_json::Value)>>,
+}
+
+impl vmux_lsp::TransportIo for ProbeTransport {
+    fn request(&self, method: &str, params: serde_json::Value) -> vmux_lsp::WireReply {
+        if let Some(recording) = &self.recording {
+            let _ = recording.send((method.into(), params));
+        }
+        let (sender, receiver) = crossbeam_channel::bounded(1);
+        *self.replies.lock().unwrap() = Some(sender);
+        vmux_lsp::WireReply::new(1, receiver)
+    }
+
+    fn notify(&self, method: &str, params: serde_json::Value) {
+        if let Some(recording) = &self.recording {
+            let _ = recording.send((method.into(), params));
+        }
+    }
+
+    fn cancel(&self, _id: i64) {}
+
+    fn capabilities(&self) -> &lsp_types::ServerCapabilities {
+        &self.capabilities
+    }
+
+    fn exited(&self) -> bool {
+        false
+    }
+}
+
+struct DiagnosticFixture {
+    app: App,
+    sender: LspDiagnosticsSender,
+    servers: [Entity; 2],
+    documents: [Entity; 2],
+    views: [Entity; 2],
+}
+
+struct RestartFixture {
+    app: App,
+    _directory: tempfile::TempDir,
+    roots: [PathBuf; 2],
+    views: [Entity; 2],
+}
+
+impl RestartFixture {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let dependencies = executable.parent().expect("test executable directory");
+        assert_eq!(
+            dependencies.file_name().unwrap(),
+            "deps",
+            "unexpected Cargo test artifact layout"
+        );
+        let server = dependencies
+            .parent()
+            .unwrap()
+            .join(format!("vmux_mock_lsp{}", std::env::consts::EXE_SUFFIX));
+        assert!(
+            server.is_file(),
+            "missing Rust LSP fixture; run cargo test --locked -p vmux_editor host::lsp::manager::tests without --lib"
+        );
+        let mut settings = AppSettings::default();
+        settings.editor.lsp.servers.insert("rs".into(), serde_json::from_value(serde_json::json!({
+            "command": server, "args": ["--record"], "language_id": "rust", "root_markers": [".git"]
+        })).unwrap());
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
+            crate::lsp::server_request::ServerRequestPlugin,
+            vmux_lsp::LspPlugin,
+            ManagerPlugin,
+        ))
+        .insert_resource(settings)
+        .insert_non_send(Browsers::default())
+        .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
+        app.add_plugins(registry::RegistryPlugin);
+        let roots = [directory.path().join("one"), directory.path().join("two")];
+        let mut views = Vec::new();
+        for root in &roots {
+            std::fs::create_dir(root).unwrap();
+            std::fs::create_dir(root.join(".git")).unwrap();
+            let path = root.join("main.rs");
+            std::fs::write(&path, "disk text\n").unwrap();
+            views.push(
+                app.world_mut()
+                    .spawn((
+                        FileView { path: path.clone() },
+                        crate::host::editor::EditorBundle::new(
+                            crate::edit::Document::new(
+                                path.clone(),
+                                "Rust".into(),
+                                "disk text\n",
+                                EditMode::Normal,
+                            ),
+                            HighlightCache::plain(&path),
+                            crate::fold::FoldState::default(),
+                        ),
+                    ))
+                    .id(),
+            );
+        }
+        Self {
+            app,
+            _directory: directory,
+            roots,
+            views: views.try_into().unwrap(),
+        }
+    }
+
+    fn message(&mut self, root: usize, method: &str, count: usize) -> serde_json::Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            self.app.update();
+            match std::fs::read_to_string(self.roots[root].join("lsp-wire.jsonl")) {
+                Ok(records) => {
+                    let mut found = Vec::new();
+                    for record in records.lines() {
+                        let value: serde_json::Value = serde_json::from_str(record).unwrap();
+                        if value["method"] == method {
+                            found.push(value);
+                        }
+                    }
+                    if found.len() >= count {
+                        return found.pop().unwrap();
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => panic!("wire recording: {error}"),
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing {method} message {count} from root {root}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+mod diagnostics;
+mod documents;
+mod requests;
+
+impl DiagnosticFixture {
+    fn fline(no: u32, text: &str) -> FileLine {
+        FileLine {
+            line_no: no,
+            fold: vmux_ecs::event::FoldGutter::None,
+            spans: vec![StyledSpan {
+                text: text.into(),
+                fg: [0, 0, 0],
+                bold: false,
+                italic: false,
+            }],
+            indent_levels: 0,
+        }
+    }
+
+    fn diag(l0: u32, c0: u32, l1: u32, c1: u32, sev: i32, msg: &str) -> lsp_types::Diagnostic {
+        let severity = match sev {
+            1 => lsp_types::DiagnosticSeverity::ERROR,
+            2 => lsp_types::DiagnosticSeverity::WARNING,
+            3 => lsp_types::DiagnosticSeverity::INFORMATION,
+            _ => lsp_types::DiagnosticSeverity::HINT,
+        };
+        lsp_types::Diagnostic {
+            range: lsp_types::Range {
+                start: lsp_types::Position {
+                    line: l0,
+                    character: c0,
+                },
+                end: lsp_types::Position {
+                    line: l1,
+                    character: c1,
+                },
+            },
+            severity: Some(severity),
+            message: msg.into(),
+            source: Some("rustc".into()),
+            ..Default::default()
+        }
+    }
+
+    fn new() -> Self {
+        let mut app = App::new();
+        app.add_plugins((vmux_lsp::LspPlugin, DiagnosticsPlugin))
+            .insert_non_send(Browsers::default());
+        let (sender, inbox) = LspDiagnosticsSender::channel();
+        let (_, lint) = LintDiagnosticsSender::channel();
+        app.world_mut().spawn(inbox);
+        app.world_mut().spawn(lint);
+        let path = PathBuf::from("/workspace/shared.rs");
+        let mut servers = Vec::new();
+        let mut documents = Vec::new();
+        let mut views = Vec::new();
+        for root in ["/workspace/one", "/workspace/two"] {
+            let owner = app
+                .world_mut()
+                .spawn((WorkspaceRoot, vmux_ecs::Cwd(root.into())))
+                .id();
+            let key = ServerKey::new(root, "test-server");
+            let server = app
+                .world_mut()
+                .spawn((Server, key.clone(), ChildOf(owner)))
+                .id();
+            app.world_mut()
+                .entity_mut(server)
+                .insert(Transport::new(ProbeTransport {
+                    replies: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                    capabilities: lsp_types::ServerCapabilities::default(),
+                    recording: None,
+                }));
+            let document = app
+                .world_mut()
+                .spawn((
+                    DocumentPath(path.clone()),
+                    OpenDoc { version: 1 },
+                    ChildOf(server),
+                ))
+                .id();
+            let core = crate::edit::Document::new(
+                path.clone(),
+                "Rust".into(),
+                "fn x() {}\n",
+                EditMode::Normal,
+            );
+            let view = app
+                .world_mut()
+                .spawn((
+                    FileView { path: path.clone() },
+                    crate::host::editor::EditorBundle::new(
+                        core,
+                        HighlightCache::plain(&path),
+                        crate::fold::FoldState::default(),
+                    ),
+                    DocumentBinding::new(document),
+                    ServerBinding::new(server),
+                ))
+                .id();
+            servers.push(server);
+            documents.push(document);
+            views.push(view);
+        }
+        Self {
+            app,
+            sender,
+            servers: servers.try_into().unwrap(),
+            documents: documents.try_into().unwrap(),
+            views: views.try_into().unwrap(),
+        }
+    }
+
+    fn queue(&self, source: usize, version: Option<i32>, message: &str) {
+        self.sender
+            .scoped(self.servers[source])
+            .with_transport(
+                self.app
+                    .world()
+                    .get::<Transport>(self.servers[source])
+                    .unwrap()
+                    .identity(),
+            )
+            .send(PathDiagnostics {
+                path: "/workspace/shared.rs".into(),
+                diagnostics: vec![lsp_types::Diagnostic {
+                    message: message.into(),
+                    ..Default::default()
+                }],
+                version,
+                server: None,
+                transport: None,
+            });
+    }
+
+    fn publish(&mut self, source: usize, version: Option<i32>, message: &str) {
+        self.queue(source, version, message);
+        self.app.update();
+    }
+
+    fn message(&self, view: usize) -> Option<&str> {
+        let binding = self.app.world().get::<DocumentBinding>(self.views[view])?;
+        self.app
+            .world()
+            .get::<vmux_lsp::Diagnostics>(binding.document())
+            .and_then(|diagnostics| diagnostics.items().first())
+            .map(|diagnostic| diagnostic.message.as_str())
+    }
+}
+
+impl RequestFixture {
+    fn new() -> Self {
+        let mut app = App::new();
+        app.add_plugins((vmux_lsp::LspPlugin, RequestsPlugin, CodeActionsPlugin))
+            .insert_non_send(Browsers::default());
+        let root = app
+            .world_mut()
+            .spawn((WorkspaceRoot, vmux_ecs::Cwd("/workspace".into())))
+            .id();
+        let key = ServerKey::new("/workspace", "test-server");
+        let replies = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let server = app
+            .world_mut()
+            .spawn((
+                Server,
+                key.clone(),
+                ChildOf(root),
+                Transport::new(ProbeTransport {
+                    replies: replies.clone(),
+                    recording: None,
+                    capabilities: lsp_types::ServerCapabilities {
+                        definition_provider: Some(lsp_types::OneOf::Left(true)),
+                        ..Default::default()
+                    },
+                }),
+            ))
+            .id();
+        let document = app
+            .world_mut()
+            .spawn((
+                DocumentPath("/workspace/file.rs".into()),
+                OpenDoc { version: 1 },
+                ChildOf(server),
+            ))
+            .id();
+        let view = app
+            .world_mut()
+            .spawn((
+                DocumentBinding::new(document),
+                ServerBinding::new(server),
+                FileView {
+                    path: "/workspace/file.rs".into(),
+                },
+                crate::host::editor::EditorBundle::new(
+                    crate::edit::Document::new(
+                        "/workspace/file.rs".into(),
+                        "Rust".into(),
+                        "fn x() {}\n",
+                        EditMode::Normal,
+                    ),
+                    HighlightCache::plain(Path::new("/workspace/file.rs")),
+                    crate::fold::FoldState::default(),
+                ),
+            ))
+            .id();
+        Self {
+            app,
+            server,
+            document,
+            view,
+            key,
+            replies,
+        }
+    }
+
+    fn pending(&mut self) -> (Entity, crossbeam_channel::Sender<serde_json::Value>) {
+        let buffer = Editor::read(self.app.world(), self.view)
+            .unwrap()
+            .core
+            .content_version();
+        let (buffers, request) = {
+            let mut state = bevy::ecs::system::SystemState::<LspManager>::new(self.app.world_mut());
+            let manager = state.get_mut(self.app.world_mut()).unwrap();
+            (
+                manager.buffer_snapshot(self.server),
+                manager
+                    .lookup
+                    .request(
+                        self.view,
+                        Path::new("/workspace/file.rs"),
+                        "textDocument/definition",
+                        serde_json::json!({}),
+                    )
+                    .unwrap(),
+            )
+        };
+        let sender = self.replies.lock().unwrap().take().unwrap();
+        let mut lookup =
+            bevy::ecs::system::SystemState::<vmux_lsp::Lookup>::new(self.app.world_mut());
+        let core = lookup
+            .get_mut(self.app.world_mut())
+            .unwrap()
+            .document(self.view, Path::new("/workspace/file.rs"))
+            .unwrap();
+        let entity = self
+            .app
+            .world_mut()
+            .spawn(
+                LspPendingRequest {
+                    request,
+                    projection: LspRequestOperation {
+                        target: self.view,
+                        kind: ReqKind::Definition,
+                        stamp: RequestStamp { core, buffer },
+                    },
+                    buffers: Some(buffers),
+                }
+                .bundle(),
+            )
+            .id();
+        (entity, sender)
+    }
+
+    fn accept(&mut self) -> Entity {
+        let (entity, sender) = self.pending();
+        sender.send(serde_json::json!({ "result": { "uri": "file:///workspace/target.rs", "range": { "start": { "line": 3, "character": 2 }, "end": { "line": 3, "character": 5 } } } })).unwrap();
+        entity
+    }
+}
