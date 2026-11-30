@@ -2,22 +2,19 @@ use std::sync::Arc;
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use bevy_app::{App, Update};
+use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::JobWake;
 use vmux_job::blocking::Lane;
-use vmux_job::{BlockingCancellation, Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingCancellation, Job, JobPlugin};
 use vmux_transport::framing::{Frame, FrameStream};
 use vmux_transport::quic::MessageType;
 use vmux_transport::quic::endpoint::Trust;
 
-use crate::connection::{
-    Authorization, Authorized, Challenge, Grant, OpenRequest, PollReady, PollRequest, Registered,
-    Rejected, RemoteAccount, SendRequest, SessionToken, Slowed, TransportReady, Verified, Waiting,
-};
-use crate::sync::{ListRequest, UploadRequest};
+use crate::Server;
 use crate::wire::{Request, Response};
-use crate::{Connection, Failure, Server, Set};
+
+mod apply;
+mod dispatch;
 
 pub(crate) struct TransportPlugin;
 
@@ -76,34 +73,22 @@ impl bevy_app::Plugin for TransportPlugin {
             JobPlugin::<Open>::default(),
             JobPlugin::<RoundTrip>::default(),
             JobPlugin::<Delay>::default(),
+            dispatch::DispatchPlugin,
+            apply::ApplyPlugin,
         ))
-        .add_message::<CloseRequest>()
-        .add_systems(
-            Update,
-            (close, open, send, list, upload, delay).in_set(Set::Dispatch),
-        )
-        .add_systems(
-            Update,
-            (
-                receive_open,
-                (receive, translate).chain(),
-                receive_delay,
-                closed,
-            )
-                .in_set(JobSet::Apply),
-        );
+        .add_message::<CloseRequest>();
     }
 }
 
 #[derive(Component)]
-struct Transport {
-    runtime: Arc<NativeRuntime>,
+pub(super) struct Transport {
+    pub(super) runtime: Arc<NativeRuntime>,
     endpoint: quinn::Endpoint,
-    connection: quinn::Connection,
+    pub(super) connection: quinn::Connection,
     watch: tokio::task::JoinHandle<()>,
 }
 
-struct NativeRuntime(Option<tokio::runtime::Runtime>);
+pub(super) struct NativeRuntime(Option<tokio::runtime::Runtime>);
 
 impl std::ops::Deref for NativeRuntime {
     type Target = tokio::runtime::Runtime;
@@ -133,12 +118,12 @@ impl Drop for Transport {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-struct Open {
+pub(super) struct Open {
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    server: Server,
-    wake: Option<Waker>,
-    trust: Trust,
-    local_only: bool,
+    pub(super) server: Server,
+    pub(super) wake: Option<Waker>,
+    pub(super) trust: Trust,
+    pub(super) local_only: bool,
 }
 
 impl Job for Open {
@@ -184,10 +169,10 @@ impl Job for Open {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-struct RoundTrip {
-    runtime: Arc<NativeRuntime>,
-    connection: quinn::Connection,
-    request: Request,
+pub(super) struct RoundTrip {
+    pub(super) runtime: Arc<NativeRuntime>,
+    pub(super) connection: quinn::Connection,
+    pub(super) request: Request,
 }
 
 impl Job for RoundTrip {
@@ -230,7 +215,7 @@ impl Cancellation {
 
 #[derive(Clone, Component)]
 #[component(immutable)]
-struct Delay(u64);
+pub(super) struct Delay(pub(super) u64);
 
 impl Job for Delay {
     type Output = Result<(), String>;
@@ -251,353 +236,5 @@ impl Job for Delay {
     }
 }
 
-fn close(
-    mut requests: MessageReader<CloseRequest>,
-    peers: Query<(), With<NativePeer>>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        if peers.contains(request.entity) {
-            commands.entity(request.entity).remove::<Transport>();
-        }
-    }
-}
-
-fn open(
-    mut requests: MessageReader<OpenRequest>,
-    active: Query<Option<&LocalCertificate>, With<NativePeer>>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        let Ok(certificate) = active.get(request.entity) else {
-            continue;
-        };
-        let trust = match certificate {
-            Some(certificate) => match certificate.trust(&request.server) {
-                Ok(trust) => trust,
-                Err(error) => {
-                    commands
-                        .entity(request.entity)
-                        .insert(Rejected(Failure::storage(error)));
-                    continue;
-                }
-            },
-            None => Trust::Relay,
-        };
-        let operation = Open {
-            trust,
-            local_only: certificate.is_some(),
-            server: request.server.clone(),
-            wake: wake.as_ref().map(|wake| wake.0.clone()),
-        };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
-        if let Some(wake) = &wake {
-            wake.0.wake_by_ref();
-        }
-    }
-}
-
-fn send(
-    mut requests: MessageReader<SendRequest>,
-    peers: Query<&Transport, With<NativePeer>>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        let Ok(peer) = peers.get(request.entity) else {
-            continue;
-        };
-        let operation = RoundTrip {
-            runtime: peer.runtime.clone(),
-            connection: peer.connection.clone(),
-            request: request.request.clone(),
-        };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
-        if let Some(wake) = &wake {
-            wake.0.wake_by_ref();
-        }
-    }
-}
-
-fn list(
-    mut requests: MessageReader<ListRequest>,
-    peers: Query<&Transport, With<Connection>>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        let Ok(peer) = peers.get(request.connection) else {
-            if let Ok(mut entity) = commands.get_entity(request.entity) {
-                entity.insert(Reply(Some(Err("Account connection disappeared".into()))));
-            }
-            continue;
-        };
-        let operation = RoundTrip {
-            runtime: peer.runtime.clone(),
-            connection: peer.connection.clone(),
-            request: Request::Profiles {
-                after: request.after,
-            },
-        };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
-        if let Some(wake) = &wake {
-            wake.0.wake_by_ref();
-        }
-    }
-}
-
-fn upload(
-    mut requests: MessageReader<UploadRequest>,
-    #[cfg(feature = "profile-sync")] peers: Query<&Transport, With<Connection>>,
-    #[cfg(feature = "profile-sync")] wake: Option<Res<JobWake>>,
-    #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        #[cfg(not(feature = "profile-sync"))]
-        if let Ok(mut entity) = commands.get_entity(request.entity) {
-            entity.insert(Reply(Some(Err(
-                "Profile synchronization is unavailable".into()
-            ))));
-        }
-        #[cfg(feature = "profile-sync")]
-        {
-            if !context.permits(request.entity, request.connection, &request.change) {
-                if let Ok(mut entity) = commands.get_entity(request.entity) {
-                    entity.insert(Reply(Some(Err(
-                        "Profile synchronization context changed".into()
-                    ))));
-                }
-                continue;
-            }
-            let Ok(peer) = peers.get(request.connection) else {
-                if let Ok(mut entity) = commands.get_entity(request.entity) {
-                    entity.insert(Reply(Some(Err("Account connection disappeared".into()))));
-                }
-                continue;
-            };
-            let operation = RoundTrip {
-                runtime: peer.runtime.clone(),
-                connection: peer.connection.clone(),
-                request: Request::ChangeProfile(request.change.clone()),
-            };
-            commands
-                .entity(request.entity)
-                .insert((operation.clone(), JobRequest(operation)));
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
-            }
-        }
-    }
-}
-
-fn delay(
-    mut requests: MessageReader<PollRequest>,
-    active: Query<(), With<NativePeer>>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        if active.contains(request.entity) {
-            let operation = Delay(request.seconds);
-            commands
-                .entity(request.entity)
-                .insert((operation.clone(), JobRequest(operation)));
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
-            }
-        }
-    }
-}
-
-fn receive_open(mut results: Results<Open>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
-            continue;
-        }
-        let value = std::mem::replace(&mut result.0, Err("connection result consumed".into()));
-        match value {
-            Ok(Ok(peer)) => {
-                commands.entity(entity).insert((peer, TransportReady));
-            }
-            Ok(Err(error)) | Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Open>>()
-            .remove::<JobRequest<Open>>()
-            .remove::<Open>();
-    }
-}
-
 #[derive(Component)]
 pub(crate) struct Reply(pub(crate) Option<Result<Response, String>>);
-
-fn receive(mut results: Results<RoundTrip>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
-            continue;
-        }
-        let value = std::mem::replace(&mut result.0, Err("request result consumed".into()));
-        let response = match value {
-            Ok(response) => response,
-            Err(error) => Err(error),
-        };
-        commands
-            .entity(entity)
-            .insert(Reply(Some(response)))
-            .remove::<JobResult<RoundTrip>>()
-            .remove::<JobRequest<RoundTrip>>()
-            .remove::<RoundTrip>();
-    }
-}
-
-fn translate(mut replies: Query<(Entity, &mut Reply), With<Connection>>, mut commands: Commands) {
-    for (entity, mut reply) in &mut replies {
-        let Some(value) = reply.0.take() else {
-            continue;
-        };
-        let response = match value {
-            Ok(response) => response,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(Failure::storage(error)))
-                    .remove::<Reply>();
-                continue;
-            }
-        };
-        let mut target = commands.entity(entity);
-        match response {
-            Response::DeviceAuthorization {
-                device_code,
-                user_code,
-                verification_uri,
-                expires_in_seconds,
-                interval_seconds,
-            } => {
-                if expires_in_seconds == 0 || expires_in_seconds > 900 {
-                    target.insert(Rejected(Failure::invalid_store()));
-                } else {
-                    target.insert((
-                        Authorized,
-                        Authorization {
-                            user_code,
-                            verification_uri,
-                        },
-                        Grant {
-                            code: device_code,
-                            expires: Instant::now() + Duration::from_secs(expires_in_seconds),
-                            interval: interval_seconds,
-                        },
-                    ));
-                }
-            }
-            Response::AuthorizationPending => {
-                target.insert(Waiting);
-            }
-            Response::SlowDown => {
-                target.insert(Slowed);
-            }
-            Response::ExpiredToken => {
-                target.insert(Rejected(Failure::authorization_expired()));
-            }
-            Response::AccessDenied => {
-                target.insert(Rejected(Failure::access_denied()));
-            }
-            Response::SignedIn { session_token } => {
-                target.insert(SessionToken(session_token));
-            }
-            Response::DeviceRegistered => {
-                target.insert(Registered);
-            }
-            Response::Challenge { nonce } => {
-                target.insert(Challenge(nonce));
-            }
-            Response::Authenticated => {
-                target.insert(Verified);
-            }
-            Response::NotAuthenticated => {
-                target.insert(Rejected(Failure::not_authenticated()));
-            }
-            Response::Account { id } => {
-                target.insert(RemoteAccount(id));
-            }
-            Response::RegistrationRefused => {
-                target.insert(Rejected(Failure::account_mismatch()));
-            }
-            Response::Entities { .. }
-            | Response::Committed(_)
-            | Response::Conflict { .. }
-            | Response::ProfileRefused => {
-                target.insert(Rejected(Failure::invalid_store()));
-            }
-            Response::Asserted { .. }
-            | Response::ControlAccess { .. }
-            | Response::ControlRefused
-            | Response::ControlUnavailable => {
-                target.insert(Rejected(Failure::invalid_store()));
-            }
-            Response::Busy | Response::Failed | Response::Malformed => {
-                target.insert(Rejected(Failure::storage("account request refused".into())));
-            }
-        }
-        target.remove::<Reply>();
-    }
-}
-
-fn receive_delay(mut results: Results<Delay>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
-            continue;
-        }
-        let value = std::mem::replace(&mut result.0, Err("poll result consumed".into()));
-        match value {
-            Ok(Ok(())) => {
-                commands.entity(entity).insert(PollReady);
-            }
-            Ok(Err(error)) | Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Delay>>()
-            .remove::<JobRequest<Delay>>()
-            .remove::<Delay>();
-    }
-}
-
-fn closed(peers: Query<(Entity, &Transport), With<NativePeer>>, mut commands: Commands) {
-    for (entity, peer) in &peers {
-        if peer.connection.close_reason().is_some() {
-            commands.entity(entity).insert(Rejected(Failure::storage(
-                "account connection closed".into(),
-            )));
-        }
-    }
-}
-
-type Results<'w, 's, J> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut JobResult<J>,
-        &'static JobOwner<J>,
-        Option<&'static ChildOf>,
-    ),
->;

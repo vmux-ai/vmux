@@ -1,0 +1,283 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Operation, Revision};
+
+use super::{
+    ApplyPhase, Assign, AssignmentCapacity, Binding, CacheLimits, LastOperation, Phase, Plan,
+    RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, Stored, WritableStores,
+    Writing,
+};
+use crate::flag::{Assignment, Configuration};
+
+pub(super) struct AllocationsPlugin;
+
+impl bevy_app::Plugin for AllocationsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (receive_assignment, receive_retirement)
+                .chain()
+                .in_set(StagePhase::ReceiveAssignments),
+        )
+        .add_systems(
+            Update,
+            (prepare_retirement, prepare_assignment)
+                .chain()
+                .in_set(StagePhase::PrepareAssignments),
+        )
+        .add_systems(
+            Update,
+            (apply_assignment, apply_retirement)
+                .chain()
+                .in_set(ApplyPhase::Assignments),
+        );
+    }
+}
+
+fn receive_assignment(
+    mut requests: MessageReader<SaveAssignment>,
+    stores: Query<(), (With<Store>, Without<StoreFailure>)>,
+    pending: Query<(&ChildOf, &Assign)>,
+    assignments: Query<(&ChildOf, &Assignment)>,
+    mut commands: Commands,
+) {
+    let mut batch = Vec::<(Entity, Assignment)>::new();
+    for request in requests.read() {
+        if !stores.contains(request.store) || request.assignment.validate().is_err() {
+            continue;
+        }
+        let assignment = &request.assignment;
+        let matches = |other: &Assignment| {
+            other.matches(
+                &assignment.environment,
+                &assignment.generation,
+                &assignment.flag,
+                &assignment.subject,
+            )
+        };
+        if pending
+            .iter()
+            .any(|(owner, pending)| owner.parent() == request.store && matches(&pending.0))
+            || assignments
+                .iter()
+                .any(|(owner, saved)| owner.parent() == request.store && matches(saved))
+            || batch
+                .iter()
+                .any(|(store, saved)| *store == request.store && matches(saved))
+        {
+            continue;
+        }
+        batch.push((request.store, assignment.clone()));
+        commands.spawn((
+            Operation::bundle("flags.cache.assignment").expect("experiment assignment operation"),
+            ChildOf(request.store),
+            Assign(assignment.clone()),
+        ));
+    }
+}
+
+fn prepare_assignment(
+    operations: Query<(Entity, &ChildOf, &Assign), Without<Plan>>,
+    stores: WritableStores,
+    stored: Stored,
+    limits: Res<CacheLimits>,
+    mut commands: Commands,
+) {
+    for (entity, owner, assign) in &operations {
+        let store = owner.parent();
+        if !stores.contains(store) {
+            continue;
+        }
+        let mut envelope = match stored.envelope(store) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                commands.entity(store).insert(StoreFailure(error));
+                continue;
+            }
+        };
+        if envelope.assignments.iter().any(|other| {
+            other.matches(
+                &assign.0.environment,
+                &assign.0.generation,
+                &assign.0.flag,
+                &assign.0.subject,
+            )
+        }) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let mut bytes = serde_json::to_vec(&assign.0).map_or(usize::MAX, |bytes| bytes.len());
+        for assignment in &envelope.assignments {
+            bytes = bytes.saturating_add(
+                serde_json::to_vec(assignment).map_or(usize::MAX, |bytes| bytes.len()),
+            );
+            if bytes > limits.assignment_bytes {
+                break;
+            }
+        }
+        if envelope.assignments.len() >= limits.assignment_count.min(4096)
+            || bytes > limits.assignment_bytes
+        {
+            commands.entity(store).insert(AssignmentCapacity);
+            commands.entity(entity).despawn();
+            continue;
+        }
+        envelope.assignments.push(assign.0.clone());
+        let plan = match Plan::capture(envelope) {
+            Ok(plan) => plan,
+            Err(error) => {
+                commands.entity(store).insert(StoreFailure(error));
+                continue;
+            }
+        };
+        commands.entity(entity).insert((plan, Phase::Write));
+        commands.entity(store).insert(Writing(entity));
+        break;
+    }
+}
+
+fn apply_assignment(
+    operations: Query<(Entity, &ChildOf, &Plan, &Phase, &Assign)>,
+    stores: Query<&Writing, With<Store>>,
+    mut commands: Commands,
+) {
+    for (entity, owner, plan, phase, assign) in &operations {
+        if *phase != Phase::Accepted || !plan.correlated() {
+            continue;
+        }
+        let store = owner.parent();
+        if !stores.get(store).is_ok_and(|writing| writing.0 == entity) {
+            continue;
+        }
+        commands.spawn((
+            Name::new(assign.0.flag.clone()),
+            ChildOf(store),
+            assign.0.clone(),
+        ));
+        commands
+            .entity(store)
+            .insert((Revision(plan.sequence), LastOperation(Some(plan.operation))))
+            .remove::<Writing>();
+        commands.entity(entity).despawn();
+    }
+}
+
+fn receive_retirement(
+    mut requests: MessageReader<RetireAssignments>,
+    providers: Query<(&Name, &Binding)>,
+    configurations: Query<(&Name, &ChildOf, &Configuration)>,
+    stores: Query<(), (With<Store>, Without<StoreFailure>)>,
+    pending: Query<&RetireAssignments>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        if !stores.contains(request.store)
+            || request.environment.is_empty()
+            || request.flag.is_empty()
+            || request.generation.is_empty()
+        {
+            continue;
+        }
+        let mut active = false;
+        for (key, parent, configuration) in &configurations {
+            if key.as_str() != request.flag
+                || configuration.experiment_generation.as_deref()
+                    != Some(request.generation.as_str())
+            {
+                continue;
+            }
+            if providers
+                .get(parent.parent())
+                .is_ok_and(|(environment, binding)| {
+                    environment.as_str() == request.environment && binding.store == request.store
+                })
+            {
+                active = true;
+                break;
+            }
+        }
+        if active
+            || pending.iter().any(|pending| {
+                pending.store == request.store
+                    && pending.environment == request.environment
+                    && pending.flag == request.flag
+                    && pending.generation == request.generation
+            })
+        {
+            continue;
+        }
+        commands.spawn((
+            Operation::bundle("flags.cache.retire_assignments")
+                .expect("assignment retirement operation"),
+            ChildOf(request.store),
+            request.clone(),
+        ));
+    }
+}
+
+fn prepare_retirement(
+    operations: Query<(Entity, &RetireAssignments), Without<Plan>>,
+    stores: WritableStores,
+    stored: Stored,
+    mut commands: Commands,
+) {
+    for (entity, request) in &operations {
+        if !stores.contains(request.store) {
+            continue;
+        }
+        let mut envelope = match stored.envelope(request.store) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                commands.entity(request.store).insert(StoreFailure(error));
+                continue;
+            }
+        };
+        envelope.assignments.retain(|assignment| {
+            assignment.environment != request.environment
+                || assignment.flag != request.flag
+                || assignment.generation != request.generation
+        });
+        let plan = match Plan::capture(envelope) {
+            Ok(plan) => plan,
+            Err(error) => {
+                commands.entity(request.store).insert(StoreFailure(error));
+                continue;
+            }
+        };
+        commands.entity(entity).insert((plan, Phase::Write));
+        commands.entity(request.store).insert(Writing(entity));
+        break;
+    }
+}
+
+fn apply_retirement(
+    operations: Query<(Entity, &RetireAssignments, &Plan, &Phase)>,
+    stores: Query<&Writing>,
+    assignments: Query<(Entity, &ChildOf, &Assignment)>,
+    mut commands: Commands,
+) {
+    for (entity, request, plan, phase) in &operations {
+        if *phase != Phase::Accepted
+            || !plan.correlated()
+            || !stores
+                .get(request.store)
+                .is_ok_and(|writing| writing.0 == entity)
+        {
+            continue;
+        }
+        for (assignment_entity, parent, assignment) in &assignments {
+            if parent.parent() == request.store
+                && assignment.environment == request.environment
+                && assignment.flag == request.flag
+                && assignment.generation == request.generation
+            {
+                commands.entity(assignment_entity).despawn()
+            }
+        }
+        commands
+            .entity(request.store)
+            .insert((Revision(plan.sequence), LastOperation(Some(plan.operation))))
+            .remove::<(Writing, AssignmentCapacity)>();
+        commands.entity(entity).despawn();
+    }
+}

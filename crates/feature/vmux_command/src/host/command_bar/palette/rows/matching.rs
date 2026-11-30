@@ -1,0 +1,99 @@
+use super::{PaletteRow, PaletteRowsSnapshot};
+use vmux_api::command_bar::{CommandBarCommandEntry, CommandBarPage, CommandBarTab, HistoryEntry};
+use vmux_path::NavigationText;
+
+impl PaletteRowsSnapshot {
+    pub(super) fn search_rows(
+        query: &str,
+        tabs: &[CommandBarTab],
+        commands: &[CommandBarCommandEntry],
+        pages: &[CommandBarPage],
+        history: &[HistoryEntry],
+    ) -> Vec<PaletteRow> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Self::empty_search_rows(tabs, commands, pages);
+        }
+        let starts_with_cmd = q.starts_with('>');
+        let search = if starts_with_cmd { q[1..].trim() } else { q };
+        let search_lower = search.to_lowercase();
+        let mut items = Vec::new();
+        if starts_with_cmd {
+            Self::push_matching_commands(&mut items, commands, search, &search_lower);
+        } else if !NavigationText::new(search).looks_like_path() {
+            items.extend(Self::page_results(pages, &search_lower));
+        }
+        if !starts_with_cmd || !search.is_empty() {
+            Self::push_matching_tabs(&mut items, tabs, pages, search, &search_lower);
+        }
+        if !starts_with_cmd {
+            for entry in history.iter().take(5) {
+                if !entry.url.starts_with("file://") {
+                    items.push(Self::history_row(entry));
+                }
+            }
+            Self::push_matching_commands(&mut items, commands, search, &search_lower);
+        }
+        if !search.is_empty() {
+            items.push(Self::navigate_row(
+                search.to_string(),
+                NavigationText::new(search).looks_like_url(),
+            ));
+        }
+        items
+    }
+
+    fn empty_search_rows(
+        tabs: &[CommandBarTab],
+        commands: &[CommandBarCommandEntry],
+        pages: &[CommandBarPage],
+    ) -> Vec<PaletteRow> {
+        let mut items = vec![Self::navigate_row(String::new(), false)];
+        for tab in tabs {
+            if !tab.is_active {
+                items.push(Self::stack_row(tab, Self::stack_icon_for(pages, &tab.url)));
+            }
+        }
+        items.extend(Self::page_results(pages, ""));
+        for command in commands {
+            items.push(Self::command_row(command));
+        }
+        items
+    }
+
+    fn push_matching_commands(
+        items: &mut Vec<PaletteRow>,
+        commands: &[CommandBarCommandEntry],
+        search: &str,
+        search_lower: &str,
+    ) {
+        for command in commands {
+            if search.is_empty()
+                || command.name.to_lowercase().contains(search_lower)
+                || command.id.contains(search_lower)
+            {
+                items.push(Self::command_row(command));
+            }
+        }
+    }
+
+    fn push_matching_tabs(
+        items: &mut Vec<PaletteRow>,
+        tabs: &[CommandBarTab],
+        pages: &[CommandBarPage],
+        search: &str,
+        search_lower: &str,
+    ) {
+        for tab in tabs {
+            if tab.is_active {
+                continue;
+            }
+            if search.is_empty()
+                || tab.title.to_lowercase().contains(search_lower)
+                || tab.url.to_lowercase().contains(search_lower)
+            {
+                items.push(Self::stack_row(tab, Self::stack_icon_for(pages, &tab.url)));
+            }
+        }
+    }
+}

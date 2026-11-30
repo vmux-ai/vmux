@@ -1,29 +1,20 @@
-use crate::ui::composer::CommandComposerMenus;
-use crate::ui::composer_controls::ComposerChips;
+use crate::ui::chrome::PaletteResultsPopup;
 use crate::ui::input::{CommandBarField, PaletteInput, Readline, TypedDigit};
+use crate::ui::modal_input::PaletteModalBox;
+use crate::ui::start_input::PaletteStartBox;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
-    CommandBarControl, CommandBarUiState, CommandPaletteActivateRequest,
-    CommandPaletteDraftRequest, CommandPaletteHighlightRequest, CommandPaletteHistoryMoveRequest,
-    CommandPaletteMediaActivateRequest, CommandPaletteMediaDismissRequest,
-    CommandPaletteMediaHighlightRequest, CommandPaletteMediaMoveRequest,
+    CommandBarUiState, CommandPaletteDraftRequest, CommandPaletteHighlightRequest,
+    CommandPaletteHistoryMoveRequest, CommandPaletteMediaActivateRequest,
+    CommandPaletteMediaDismissRequest, CommandPaletteMediaMoveRequest,
     CommandPaletteMenuActivateRequest, CommandPaletteMenuDismissRequest,
-    CommandPaletteMenuMoveRequest, CommandPaletteRemoveAttachmentRequest,
-    CommandPaletteSubmitRequest, CommandPaletteUiState, InvokeRequest, PaletteGlyph, PaletteMode,
+    CommandPaletteMenuMoveRequest, CommandPaletteSubmitRequest, CommandPaletteUiState,
 };
 use vmux_api::input::KeyContextRequest;
-use vmux_api::prompt_media::{ChatPasteMedia, ChatPickFiles};
-use vmux_ui::agent_accent::AgentAccent;
-use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptComposer, PromptFocus};
-use vmux_ui::components::composer_bar::ComposerBar;
-use vmux_ui::components::icon::Icon;
-use vmux_ui::components::prompt_box::{PromptBox, PromptPopup, PromptPopupPlacement};
-use vmux_ui::components::prompt_media_options::PromptMediaOptions;
+use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::Unclaimed;
 use vmux_ui::hooks::{send, use_key_claim, use_ui_state};
-use vmux_ui::i18n::translate;
-use vmux_ui::icon::BuiltinIconView;
 use vmux_ui::ime::use_ime_guard;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 use vmux_ui::scroll::ScrollIntoView;
@@ -33,12 +24,15 @@ use crate::CommandPaletteSurface;
 pub use panel::CommandBarPanel;
 pub use row::ResultRow;
 
+mod chrome;
 mod composer;
 mod composer_controls;
 mod input;
+mod modal_input;
 mod panel;
 mod readline;
 mod row;
+mod start_input;
 
 pub fn use_command_bar_ui() -> Signal<CommandBarUiState> {
     let ui = use_ui_state::<CommandBarUiState>();
@@ -154,7 +148,6 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         CommandPaletteUiState::default()
     };
     let projection = std::rc::Rc::new(palette_data.projection.clone());
-    let attachments = std::rc::Rc::new(palette_data.attachments.clone());
     let canonical_q = projection.query.clone();
     let url_presentation = vmux_path::UrlPresentation::new(&canonical_q);
     let q = if is_start {
@@ -193,55 +186,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         ScrollIntoView::nearest(&format!("prompt-media-item-{}", snapshot.media_selected));
     });
 
-    let composer = projection.composer.clone();
-    let accent = projection
-        .accent_agent
-        .as_deref()
-        .map(AgentAccent::for_agent);
-    let start_accent = accent.unwrap_or_else(|| AgentAccent::for_agent(""));
-    let start_prompt_attachments = palette_data.composer_attachments.clone();
     let workspace_selection = tree().workspace_selection;
-    let start_submission_enabled = (!q.trim().is_empty() || !attachments.is_empty())
-        && !workspace_selection.pending
-        && workspace_selection.error.is_empty();
-    let chips = ComposerChips::build(&composer, state_val.open_id);
-    let opened_menu = if projection.menus.agent {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Agent)
-    } else if projection.menus.model {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Model)
-    } else if projection.menus.permission {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Permission)
-    } else if projection.menus.project {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Project)
-    } else if projection.menus.branch {
-        Some(vmux_ui::components::composer_bar::ComposerMenuKind::Branch)
-    } else {
-        None
-    };
-
-    let start_composer_footer = rsx! {
-        ComposerBar {
-            opened: opened_menu,
-            agent: Some(chips.agent),
-            model: chips.model,
-            permission: chips.permission,
-            project: Some(chips.project),
-            branch: chips.branch,
-            is_git_repo: composer.is_git_repo,
-            workspace_known: !composer.cwd.is_empty(),
-            uncommitted: 0,
-            ahead: 0,
-        }
-    };
-    let start_menus = rsx! {
-        CommandComposerMenus {
-            composer: composer.clone(),
-            palette: palette_data.clone(),
-            open_id: state_val.open_id,
-            menus: projection.menus,
-            cursor: projection.menu_cursor as usize,
-        }
-    };
 
     let start_keydown = {
         let projection = projection.clone();
@@ -461,264 +406,47 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             open_id: state().open_id,
         });
     };
-    let removable_attachments = attachments.clone();
 
     rsx! {
         div { class: "relative",
             if is_start {
-                {start_menus}
-                if !workspace_selection.error.is_empty() {
-                    div { role: "alert", class: "px-3 pb-2 text-xs text-destructive",
-                        "{workspace_selection.error}"
-                    }
-                }
-                PromptComposer {
-                    shared_transition: true,
-                    value: q.clone(),
-                    overlay: projection.row_text.clone().unwrap_or_default(),
-                    completion: ghost_text.clone(),
-                    attachments: start_prompt_attachments,
-                    placeholder: translate("command-composer-placeholder"),
-                    accent_color: format!("rgb({})", start_accent.rain_rgb),
-                    accent_gradient: start_accent.grad.to_string(),
-                    footer: Some(start_composer_footer),
-                    action_title: translate("command-send"),
-                    action_enabled: start_submission_enabled,
-                    on_input: move |query| {
-                        let _ = send(&CommandPaletteDraftRequest {
-                            open_id: state().open_id,
-                            query,
-                            start: is_start,
-                        });
-                    },
+                PaletteStartBox {
+                    open_id: state_val.open_id,
+                    is_start,
+                    q: q.clone(),
+                    ghost_text: ghost_text.clone(),
+                    projection: (*projection).clone(),
+                    palette_data: palette_data.clone(),
+                    workspace_selection_pending: workspace_selection.pending,
+                    workspace_selection_error: workspace_selection.error.clone(),
                     on_keydown: start_keydown,
-                    on_paste: move |_| {
-                        let _ = send(&ChatPasteMedia);
-                    },
-                    on_attach: move |_| {
-                        let _ = send(&ChatPickFiles);
-                    },
-                    on_remove_attachment: move |index: usize| {
-                        let Some(attachment) = removable_attachments.get(index) else {
-                            return;
-                        };
-                        let _ = send(&CommandPaletteRemoveAttachmentRequest {
-                            open_id: state().open_id,
-                            path: attachment.path.clone(),
-                        });
-                    },
-                    on_action: on_send,
+                    on_send,
                 }
             } else {
-                PromptBox {
-                    glass: false,
-                    class: "px-1.5 py-2",
-                    div { class: "flex w-full min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-lg bg-foreground/5 px-2",
-                        if !file_only {
-                            PaletteModeChip {
-                                mode: projection.mode.clone(),
-                                label: projection.mode_label.clone(),
-                            }
-                        }
-                        if let Some(glyph) = projection.glyph {
-                            PaletteGlyphIcon { glyph }
-                        }
-                        div { class: "relative min-w-0 flex-1 overflow-hidden",
-                            if let Some(row_text) = projection.row_text.clone() {
-                                div { class: "pointer-events-none absolute inset-0 flex items-center",
-                                    span { class: "truncate text-base text-foreground", "{row_text}" }
-                                }
-                            } else if !ghost_text.is_empty() {
-                                div { class: "pointer-events-none absolute inset-0 flex items-center",
-                                    span { class: "invisible text-base", "{q}" }
-                                    span { class: "text-base text-muted-foreground/40", "{ghost_text}" }
-                                }
-                            }
-                            input {
-                                id: "command-bar-input",
-                                r#type: "text",
-                                "data-ghost": "{ghost_text}",
-                                class: if projection.row_text.is_some() {
-                                    "w-full min-w-0 cursor-text bg-transparent py-2.5 text-base text-transparent caret-foreground outline-none placeholder:text-muted-foreground"
-                                } else {
-                                    "w-full min-w-0 cursor-text bg-transparent py-2.5 text-base text-foreground caret-foreground outline-none placeholder:text-muted-foreground"
-                                },
-                                placeholder: if projection.row_text.is_some() { String::new() } else { projection.placeholder.clone() },
-                                value: "{q}",
-                                autofocus: true,
-                                oncopy: {
-                                    let canonical = canonical_q.clone();
-                                    let displayed = q.clone();
-                                    move |event| {
-                                        let (start, end) =
-                                            DomSelection::in_field(CommandBarField::INPUT_ID);
-                                        if start == 0 && end == displayed.len() && canonical != displayed {
-                                            event.prevent_default();
-                                            vmux_ui::clipboard::Clipboard::write(&canonical);
-                                        }
-                                    }
-                                },
-                                oninput: move |event| {
-                                    let _ = send(&CommandPaletteDraftRequest {
-                                        open_id: state().open_id,
-                                        query: vmux_path::UrlPresentation::new(&canonical_q).edit(&event.value()),
-                                        start: is_start,
-                                    });
-                                },
-                                oncompositionstart: move |_| ime.start(),
-                                oncompositionend: move |_| ime.commit(),
-                                onkeydown: modal_keydown,
-                            }
-                        }
-                        for control in state_val.controls.iter().cloned() {
-                            CommandBarControlButton { control }
-                        }
-                    }
+                PaletteModalBox {
+                    open_id: state_val.open_id,
+                    is_start,
+                    q: q.clone(),
+                    canonical_q: canonical_q.clone(),
+                    ghost_text: ghost_text.clone(),
+                    file_only,
+                    projection: (*projection).clone(),
+                    controls: state_val.controls.clone(),
+                    on_composition_start: move |_| ime.start(),
+                    on_composition_end: move |_| ime.commit(),
+                    on_keydown: modal_keydown,
                 }
             }
-            if !projection.menus.is_open() && media_menu_open {
-                PromptPopup {
-                    placement: PromptPopupPlacement::Downward,
-                    id: "command-bar-results",
-                    PromptMediaOptions {
-                        items: media_options,
-                        selected: media_sel,
-                        loading: media_loading,
-                        loading_label: translate("agent-loading-media"),
-                        empty_label: translate("agent-no-matching-media"),
-                        on_hover: move |index| {
-                            let _ = send(&CommandPaletteMediaHighlightRequest {
-                                open_id: state().open_id,
-                                index: index as u32,
-                            });
-                        },
-                        on_select: move |index| {
-                            let _ = send(&CommandPaletteMediaActivateRequest {
-                                open_id: state().open_id,
-                                index: Some(index as u32),
-                            });
-                        },
-                    }
-                }
+            PaletteResultsPopup {
+                open_id: state_val.open_id,
+                is_start,
+                q,
+                projection: (*projection).clone(),
+                media_menu_open,
+                media_sel,
+                media_loading,
+                media_options,
             }
-            if !projection.menus.is_open() && !media_menu_open && !projection.rows.is_empty() {
-                PromptPopup {
-                    placement: if is_start { PromptPopupPlacement::Downward } else { PromptPopupPlacement::Inline },
-                    id: "command-bar-results",
-                    class: if is_start { "" } else { "max-h-80 overflow-x-hidden overflow-y-auto border-t border-border" },
-                for (i, item) in projection.rows.iter().enumerate() {
-                    ResultRow {
-                        key: "{i}",
-                        index: i,
-                        item: item.clone(),
-                        selected: i == projection.selected as usize
-                            && (projection.navigating || !q.trim().is_empty()),
-                        on_activate: move |_| {
-                            let _ = send(&CommandPaletteActivateRequest {
-                                open_id: state().open_id,
-                                index: i as u32,
-                            });
-                        },
-                        on_hover: move |_| {
-                            if is_start {
-                                let _ = send(&CommandPaletteHighlightRequest {
-                                    open_id: state().open_id,
-                                    index: i as u32,
-                                });
-                            }
-                        },
-                    }
-                }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn PaletteModeChip(mode: PaletteMode, label: String) -> Element {
-    if matches!(&mode, PaletteMode::Picking(_)) {
-        if label.is_empty() {
-            return rsx! {};
-        }
-        return rsx! {
-            span { class: "shrink-0 rounded-md bg-glass-hover px-2 py-1 text-ui-xs font-medium text-muted-foreground", "{label}" }
-        };
-    }
-    let id = match mode {
-        PaletteMode::Ex => "palette-mode-ex",
-        PaletteMode::Command => "palette-mode-command",
-        PaletteMode::Path => "palette-mode-path",
-        PaletteMode::Slash => "palette-mode-slash",
-        PaletteMode::Picking(_) => "",
-        PaletteMode::Search | PaletteMode::Url => "",
-    };
-    let label = if id.is_empty() {
-        String::new()
-    } else {
-        translate(id)
-    };
-    rsx! {
-        if !label.is_empty() {
-            span {
-                class: "shrink-0 rounded-md bg-accent/15 px-2 py-1 text-ui-xs font-medium text-accent-foreground",
-                "{label}"
-            }
-        }
-    }
-}
-
-#[component]
-fn PaletteGlyphIcon(glyph: PaletteGlyph) -> Element {
-    let class = "h-4 w-4 shrink-0 text-muted-foreground";
-    match glyph {
-        PaletteGlyph::Command => rsx! {
-            span { class: "select-none font-mono text-base text-muted-foreground", ">_" }
-        },
-        PaletteGlyph::Path => rsx! {
-            Icon { class,
-                path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
-                path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
-            }
-        },
-        PaletteGlyph::Url => rsx! {
-            Icon { class,
-                path { d: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z" }
-                path { d: "M2 12h20" }
-                path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" }
-            }
-        },
-        PaletteGlyph::Search => rsx! {
-            Icon { class,
-                circle { cx: "11", cy: "11", r: "8" }
-                path { d: "m21 21-4.3-4.3" }
-            }
-        },
-    }
-}
-
-#[component]
-fn CommandBarControlButton(control: CommandBarControl) -> Element {
-    let id = control.id.clone();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_label: control.label,
-            title: control.title,
-            class: "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground",
-            onmousedown: move |event| {
-                event.prevent_default();
-                event.stop_propagation();
-            },
-            onclick: move |event| {
-                event.prevent_default();
-                event.stop_propagation();
-                let _ = send(&InvokeRequest {
-                    id: id.clone(),
-                    open: None,
-                });
-            },
-            BuiltinIconView { icon: control.icon, class: "h-4 w-4".to_string() }
         }
     }
 }

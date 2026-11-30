@@ -1,0 +1,314 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use uuid::Uuid;
+use vmux_ecs::record::Deleted;
+use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
+use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+
+use super::{
+    BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
+    RemoteRevision, Results, Seed, SyncPhase, SyncedRevision,
+};
+use crate::mutations::{MutationCompleted, Target};
+use crate::sync::Origin;
+use crate::sync_store::{Loaded, Store};
+use crate::{Account, Location, Owner, Profile, Root};
+
+pub(super) struct InventoryPlugin;
+
+impl bevy_app::Plugin for InventoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(JobPlugin::<Load>::default())
+            .add_observer(wake::<Load>)
+            .add_systems(
+                Update,
+                (
+                    refresh,
+                    load,
+                    receive_load,
+                    restore_outbound,
+                    restore_checkpoints,
+                    finish_load,
+                )
+                    .chain()
+                    .in_set(SyncPhase::Inventory),
+            );
+    }
+}
+
+#[derive(Component)]
+pub(super) struct OutboxLoading;
+
+#[derive(Component, Clone, Copy)]
+struct Inventory {
+    id: Uuid,
+    after: u32,
+    through: Option<u32>,
+}
+
+#[derive(Component)]
+struct Seen(Uuid);
+
+#[derive(Component, Clone)]
+struct Load {
+    data: PathBuf,
+    origin: Origin,
+    inventory: Inventory,
+}
+
+impl Job for Load {
+    type Output = Result<Loaded, String>;
+    fn run(self) -> Self::Output {
+        Store::load(
+            &self.data,
+            &self.origin,
+            self.inventory.after,
+            self.inventory.through,
+        )
+    }
+}
+
+fn wake<J: Job>(_input: On<Add, JobRequest<J>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
+        wake.0.wake_by_ref();
+    }
+}
+
+type LoadRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Location,
+        Option<&'static Origin>,
+        Has<Refresh>,
+        Option<&'static Inventory>,
+    ),
+    (With<Root>, Without<OutboxLoading>, Without<Delayed>),
+>;
+
+type ReceiveLoadProfiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Id,
+        &'static Owner,
+        Option<&'static Origin>,
+        Option<&'static RemoteRevision>,
+        Option<&'static SyncedRevision>,
+    ),
+    With<Profile>,
+>;
+
+type FinishLoadOutbound<'w, 's> =
+    Query<'w, 's, (Entity, &'static ChildOf, Has<Busy>, Option<&'static Seen>), With<Outbound>>;
+
+fn refresh(mut completions: MessageReader<MutationCompleted>, mut commands: Commands) {
+    for completion in completions.read() {
+        if completion.result.is_ok() {
+            commands.entity(completion.root).insert(Refresh);
+        }
+    }
+}
+
+fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
+    for (root, path, previous, refresh, inventory) in &roots {
+        let Some((origin, _)) = context.origin(root) else {
+            continue;
+        };
+        if previous == Some(&origin) && !refresh && inventory.is_none() {
+            continue;
+        }
+        let continuing = previous == Some(&origin) && inventory.is_some();
+        let inventory = if continuing {
+            *inventory.unwrap()
+        } else {
+            Inventory {
+                id: Uuid::new_v4(),
+                after: 0,
+                through: None,
+            }
+        };
+        let request = Load {
+            data: path.0.clone(),
+            origin: origin.clone(),
+            inventory,
+        };
+        commands.spawn((
+            Operation::bundle("account.profile-outbox-read").unwrap(),
+            ChildOf(root),
+            request.clone(),
+            JobRequest(request),
+        ));
+        let mut root = commands.entity(root);
+        root.insert((origin, OutboxLoading, inventory));
+        if !continuing {
+            root.remove::<Refresh>().remove::<Seed>();
+        }
+    }
+}
+
+fn receive_load(
+    mut results: Results<Load>,
+    requests: Query<&Load>,
+    context: Context,
+    inventories: Query<&Inventory, With<Root>>,
+    mut commands: Commands,
+) {
+    for (operation, mut result, owner, parent) in &mut results {
+        if !owner.accepts(parent) {
+            continue;
+        }
+        let Some(parent) = parent else {
+            continue;
+        };
+        let root = parent.parent();
+        let Ok(request) = requests.get(operation) else {
+            continue;
+        };
+        let origin = &request.origin;
+        let current = inventories.get(root).is_ok_and(|current| {
+            current.id == request.inventory.id && current.after == request.inventory.after
+        });
+        if !current {
+            commands.entity(operation).despawn();
+            continue;
+        }
+        if context.origin(root).as_ref().map(|value| &value.0) != Some(origin) {
+            commands
+                .entity(root)
+                .remove::<OutboxLoading>()
+                .remove::<Inventory>();
+            commands.entity(operation).despawn();
+            continue;
+        }
+        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
+        if let Ok(Ok(loaded)) = value {
+            let loaded: Loaded = loaded;
+            commands
+                .entity(operation)
+                .insert(loaded)
+                .remove::<JobResult<Load>>()
+                .remove::<JobRequest<Load>>();
+        } else {
+            commands.entity(root).remove::<OutboxLoading>().insert((
+                Refresh,
+                Pause {
+                    duration: Duration::from_secs(1),
+                },
+            ));
+            commands.entity(operation).despawn();
+        }
+    }
+}
+
+fn restore_outbound(
+    pages: Query<(&Load, &Loaded, &ChildOf)>,
+    outbound: Query<(Entity, &Id, &ChildOf), With<Outbound>>,
+    mut commands: Commands,
+) {
+    for (request, page, parent) in &pages {
+        let root = parent.parent();
+        for (order, entry) in &page.pending {
+            if let Some((entity, _, _)) = outbound.iter().find(|(_, id, parent)| {
+                parent.parent() == root && id.0 == entry.operation_id.to_string()
+            }) {
+                commands.entity(entity).insert(Seen(request.inventory.id));
+                continue;
+            }
+            let mut entity = commands.spawn((
+                Operation::bundle("account.profile-transfer").unwrap(),
+                Outbound,
+                Target(entry.profile_id),
+                entry.origin.clone(),
+                Revision(entry.local_revision),
+                BaseRevision(entry.base_revision),
+                ChildOf(root),
+                vmux_ecs::Order(*order),
+                Seen(request.inventory.id),
+            ));
+            entity.insert(Id(entry.operation_id.to_string()));
+            if let Some(name) = &entry.name {
+                entity.insert(Name::new(name.clone()));
+            } else {
+                entity.insert((Deleted, Name::new("Deleted profile")));
+            }
+            if entry.conflicted {
+                entity.insert(Conflict(entry.conflict.clone()));
+            }
+        }
+    }
+}
+
+fn restore_checkpoints(
+    pages: Query<(&Load, &Loaded, &ChildOf)>,
+    profiles: ReceiveLoadProfiles<'_, '_>,
+    accounts: Query<&ChildOf, With<Account>>,
+    mut commands: Commands,
+) {
+    for (request, page, parent) in &pages {
+        let root = parent.parent();
+        let origin = &request.origin;
+        for checkpoint in &page.checkpoints {
+            for (entity, id, owner, previous, remote, synced) in &profiles {
+                if id.0 != checkpoint.profile_id.to_string()
+                    || !accounts
+                        .get(owner.0)
+                        .is_ok_and(|account| account.parent() == root)
+                {
+                    continue;
+                }
+                if previous == Some(origin)
+                    && (remote.is_some_and(|remote| remote.0 > checkpoint.remote_revision)
+                        || synced.is_some_and(|synced| synced.0 > checkpoint.local_revision))
+                {
+                    continue;
+                }
+                let mut entity = commands.entity(entity);
+                entity.insert((
+                    origin.clone(),
+                    RemoteRevision(checkpoint.remote_revision),
+                    SyncedRevision(checkpoint.local_revision),
+                ));
+                if checkpoint.deleted {
+                    entity.insert(RemoteDeleted);
+                } else {
+                    entity.remove::<RemoteDeleted>();
+                }
+            }
+        }
+    }
+}
+
+fn finish_load(
+    pages: Query<(Entity, &Load, &Loaded, &ChildOf)>,
+    outbound: FinishLoadOutbound<'_, '_>,
+    mut commands: Commands,
+) {
+    for (operation, request, page, parent) in &pages {
+        let root = parent.parent();
+        commands.entity(root).remove::<OutboxLoading>();
+        if let Some(after) = page.next {
+            commands.entity(root).insert(Inventory {
+                id: request.inventory.id,
+                after,
+                through: Some(page.through),
+            });
+        } else {
+            for (entity, parent, busy, seen) in &outbound {
+                if parent.parent() == root
+                    && !busy
+                    && seen.is_none_or(|seen| seen.0 != request.inventory.id)
+                {
+                    commands.entity(entity).despawn();
+                }
+            }
+            commands.entity(root).remove::<Inventory>().insert(Seed);
+        }
+        commands.entity(operation).despawn();
+    }
+}
