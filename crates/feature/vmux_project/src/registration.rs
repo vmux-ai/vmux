@@ -15,6 +15,7 @@ use model::{
 };
 use write::RegistrationWritePlugin;
 
+#[cfg(feature = "filesystem")]
 pub(super) use model::Writing;
 pub use model::{
     AliasCompleted, AliasRequest, ArchiveProjectRequest, Archived, Error, Hidden, LoadCompleted,
