@@ -6,49 +6,43 @@ use vmux_ecs::UiStateWrite;
 use vmux_ecs::page::PageReady;
 
 use crate::state::{
-    VaultChooseCloudFolderRequest, VaultConnectCloudRequest, VaultConnectGithubRequest,
-    VaultConnectRequest, VaultConnectionProvider, VaultCreateCloudFolderRequest,
-    VaultCreateRecoveryKeyRequest, VaultCreateRequest, VaultDestination,
-    VaultDestinationSelectRequest, VaultNotice, VaultOperation, VaultOperationKind, VaultOwnerKind,
-    VaultOwnerSelectRequest, VaultPrivacyRequest, VaultProviderSelectRequest,
-    VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest, VaultRefreshRequest,
-    VaultRepository, VaultRepositoryChoice, VaultRepositoryNameRequest,
-    VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState, VaultUnlockRecoveryKeyRequest,
-    VaultWorkflowConnectRequest, VaultWorkflowCreateRequest, VaultWorkflowState,
+    VaultConnectionProvider, VaultDestinationSelectRequest, VaultNotice, VaultOperation,
+    VaultOperationKind, VaultOwnerKind, VaultOwnerSelectRequest, VaultPrivacyRequest,
+    VaultProviderSelectRequest, VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest,
+    VaultRefreshRequest, VaultRepository, VaultRepositoryChoice, VaultRepositoryNameRequest,
+    VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState, VaultWorkflowConnectRequest,
+    VaultWorkflowCreateRequest, VaultWorkflowState,
 };
 
 use super::{
     OperationSet, VaultPlugin, VaultRegistry, VaultSubscriber, VaultWorkflow, WorkflowPlugin,
 };
 
+mod actions;
+mod selection;
+
 impl Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
-            VaultProviderSelectRequest,
-            VaultDestinationSelectRequest,
-            VaultOwnerSelectRequest,
-            VaultRepositoryNameRequest,
-            VaultRepositorySelectRequest,
-            VaultPrivacyRequest,
-            VaultWorkflowCreateRequest,
-            VaultWorkflowConnectRequest,
-            VaultRecoveryConfirmationRequest,
-            VaultRecoveryInputRequest,
-            VaultRefreshRequest,
-        )>::default())
-            .add_observer(page_ready)
-            .add_observer(refresh)
-            .add_observer(select_provider)
-            .add_observer(select_destination)
-            .add_observer(select_owner)
-            .add_observer(set_repository_name)
-            .add_observer(select_repository)
-            .add_observer(set_privacy)
-            .add_observer(create)
-            .add_observer(connect)
-            .add_observer(confirm_recovery)
-            .add_observer(set_recovery_input)
-            .add_systems(Update, emit_state.after(OperationSet));
+        app.add_plugins((
+            UiEventPlugin::<(
+                VaultProviderSelectRequest,
+                VaultDestinationSelectRequest,
+                VaultOwnerSelectRequest,
+                VaultRepositoryNameRequest,
+                VaultRepositorySelectRequest,
+                VaultPrivacyRequest,
+                VaultWorkflowCreateRequest,
+                VaultWorkflowConnectRequest,
+                VaultRecoveryConfirmationRequest,
+                VaultRecoveryInputRequest,
+                VaultRefreshRequest,
+            )>::default(),
+            selection::SelectionPlugin,
+            actions::ActionsPlugin,
+        ))
+        .add_observer(page_ready)
+        .add_observer(refresh)
+        .add_systems(Update, emit_state.after(OperationSet));
     }
 }
 
@@ -313,244 +307,6 @@ fn refresh(
     state.load_repositories |= trigger.event().payload.load_repositories;
     state.generation = state.generation.wrapping_add(1);
     state.revision = state.revision.wrapping_add(1);
-}
-
-fn select_provider(
-    trigger: On<UiInput<VaultProviderSelectRequest>>,
-    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let provider = trigger.event().payload.provider;
-    let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
-        return;
-    };
-    workflow.state.provider = Some(provider);
-    workflow.state.destination = VaultDestination::Create;
-    workflow.state.selected_repository.clear();
-    if provider.is_github() {
-        if subscriber.state.vault.github_owner.is_empty() {
-            commands.trigger(UiInput {
-                webview,
-                payload: VaultConnectGithubRequest,
-            });
-        }
-        return;
-    }
-    workflow.state.repository_name = "vmux-vault".to_string();
-    commands.trigger(UiInput {
-        webview,
-        payload: VaultConnectCloudRequest {
-            provider: provider.name().to_string(),
-        },
-    });
-}
-
-fn select_destination(
-    trigger: On<UiInput<VaultDestinationSelectRequest>>,
-    mut workflows: Query<&mut VaultWorkflow>,
-) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
-        return;
-    };
-    workflow.state.destination = trigger.event().payload.destination;
-}
-
-fn select_owner(
-    trigger: On<UiInput<VaultOwnerSelectRequest>>,
-    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
-) {
-    let Ok((subscriber, mut workflow)) = subscribers.get_mut(trigger.event().webview) else {
-        return;
-    };
-    let owner = &trigger.event().payload.owner;
-    if !subscriber.state.vault.github_owners.contains(owner) {
-        return;
-    }
-    workflow.state.selected_owner.clone_from(owner);
-    workflow.state.repository_name =
-        VaultWorkflow::suggested_repository_name(owner, &subscriber.state.vault.repositories);
-    workflow.state.selected_repository.clear();
-}
-
-fn set_repository_name(
-    trigger: On<UiInput<VaultRepositoryNameRequest>>,
-    mut workflows: Query<&mut VaultWorkflow>,
-) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
-        return;
-    };
-    workflow
-        .state
-        .repository_name
-        .clone_from(&trigger.event().payload.name);
-}
-
-fn select_repository(
-    trigger: On<UiInput<VaultRepositorySelectRequest>>,
-    mut workflows: Query<&mut VaultWorkflow>,
-) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
-        return;
-    };
-    workflow
-        .state
-        .selected_repository
-        .clone_from(&trigger.event().payload.repository);
-}
-
-fn set_privacy(
-    trigger: On<UiInput<VaultPrivacyRequest>>,
-    mut workflows: Query<&mut VaultWorkflow>,
-) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
-        return;
-    };
-    workflow.state.private = trigger.event().payload.private;
-}
-
-fn create(
-    trigger: On<UiInput<VaultWorkflowCreateRequest>>,
-    workflows: Query<(&VaultSubscriber, &VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok((subscriber, workflow)) = workflows.get(webview) else {
-        return;
-    };
-    if subscriber
-        .state
-        .operation
-        .as_ref()
-        .is_some_and(VaultOperation::is_pending)
-    {
-        return;
-    }
-    let name = workflow.state.repository_name.trim();
-    if name.is_empty() {
-        return;
-    }
-    match workflow.state.provider {
-        Some(VaultConnectionProvider::Github) if !workflow.state.selected_owner.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
-                payload: VaultCreateRequest {
-                    repository: format!("{}/{}", workflow.state.selected_owner, name),
-                    private: workflow.state.private,
-                },
-            });
-        }
-        Some(_) if !subscriber.state.cloud_root.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
-                payload: VaultCreateCloudFolderRequest {
-                    root: subscriber.state.cloud_root.clone(),
-                    folder_name: name.to_string(),
-                },
-            });
-        }
-        _ => {}
-    }
-}
-
-fn connect(
-    trigger: On<UiInput<VaultWorkflowConnectRequest>>,
-    workflows: Query<(&VaultSubscriber, &VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok((subscriber, workflow)) = workflows.get(webview) else {
-        return;
-    };
-    if subscriber
-        .state
-        .operation
-        .as_ref()
-        .is_some_and(VaultOperation::is_pending)
-    {
-        return;
-    }
-    match workflow.state.provider {
-        Some(VaultConnectionProvider::Github) if !workflow.state.selected_repository.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
-                payload: VaultConnectRequest {
-                    repository: workflow.state.selected_repository.clone(),
-                },
-            });
-        }
-        Some(_) if !subscriber.state.cloud_root.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
-                payload: VaultChooseCloudFolderRequest {
-                    root: subscriber.state.cloud_root.clone(),
-                },
-            });
-        }
-        _ => {}
-    }
-}
-
-fn confirm_recovery(
-    trigger: On<UiInput<VaultRecoveryConfirmationRequest>>,
-    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
-        return;
-    };
-    workflow
-        .state
-        .recovery_confirmation
-        .clone_from(&trigger.event().payload.value);
-    workflow.state.recovery_confirmation_complete =
-        VaultWorkflow::recovery_key_complete(&workflow.state.recovery_confirmation);
-    workflow.state.recovery_confirmation_matches = VaultWorkflow::recovery_keys_match(
-        &subscriber.state.generated_recovery_key,
-        &workflow.state.recovery_confirmation,
-    );
-    let pending = subscriber
-        .state
-        .operation
-        .as_ref()
-        .is_some_and(VaultOperation::is_pending);
-    if !pending && workflow.state.recovery_confirmation_matches {
-        commands.trigger(UiInput {
-            webview,
-            payload: VaultCreateRecoveryKeyRequest,
-        });
-    }
-}
-
-fn set_recovery_input(
-    trigger: On<UiInput<VaultRecoveryInputRequest>>,
-    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
-        return;
-    };
-    workflow
-        .state
-        .recovery_input
-        .clone_from(&trigger.event().payload.value);
-    workflow.state.recovery_input_complete =
-        VaultWorkflow::recovery_key_complete(&workflow.state.recovery_input);
-    let pending = subscriber
-        .state
-        .operation
-        .as_ref()
-        .is_some_and(VaultOperation::is_pending);
-    if !pending && workflow.state.recovery_input_complete {
-        commands.trigger(UiInput {
-            webview,
-            payload: VaultUnlockRecoveryKeyRequest {
-                recovery_key: workflow.state.recovery_input.clone(),
-            },
-        });
-    }
 }
 
 fn emit_state(

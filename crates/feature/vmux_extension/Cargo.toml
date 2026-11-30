@@ -54,7 +54,7 @@ zip = { version = "2", default-features = false, features = ["deflate"], optiona
 
 [[bin]]
 name = "vmux-extension-conformance"
-path = "src/bin/vmux-extension-conformance.rs"
+path = "src/bin/vmux-extension-conformance/main.rs"
 required-features = ["conformance"]
 
 [dev-dependencies]

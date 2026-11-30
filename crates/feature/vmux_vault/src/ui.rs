@@ -2,13 +2,14 @@
 
 use crate::state::{
     VaultConnectionProvider, VaultDestination, VaultDestinationSelectRequest,
-    VaultGenerateRecoveryKeyRequest, VaultOperationKind, VaultOwnerSelectRequest,
-    VaultPrivacyRequest, VaultProviderSelectRequest, VaultRecoveryConfirmationRequest,
-    VaultRecoveryInputRequest, VaultRefreshRequest, VaultRepositoryNameRequest,
-    VaultRepositorySelectRequest, VaultSnapshot, VaultSyncRequest, VaultSyncStatus, VaultUiState,
-    VaultWorkflowConnectRequest, VaultWorkflowCreateRequest, VaultWorkflowState,
+    VaultOwnerSelectRequest, VaultPrivacyRequest, VaultProviderSelectRequest, VaultRefreshRequest,
+    VaultRepositoryNameRequest, VaultRepositorySelectRequest, VaultSnapshot, VaultSyncRequest,
+    VaultSyncStatus, VaultUiState, VaultWorkflowConnectRequest, VaultWorkflowCreateRequest,
+    VaultWorkflowState,
 };
 use dioxus::prelude::*;
+use provider_icon::ProviderIcon;
+use recovery_card::RecoveryCard;
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerList, ManagerPage, ManagerSelect,
@@ -17,6 +18,9 @@ use vmux_ui::components::manager::{
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+
+mod provider_icon;
+mod recovery_card;
 
 #[vmux_page::page(
     component = Page,
@@ -427,171 +431,6 @@ fn VaultPanel(
                     generated_recovery_key: generated_recovery_key.clone(),
                     recovery_key_copied,
                     recovery_upload_pending,
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ProviderIcon(provider: VaultConnectionProvider, #[props(default)] large: bool) -> Element {
-    let class = if large {
-        "h-8 w-8 shrink-0"
-    } else {
-        "h-5 w-5 shrink-0"
-    };
-    match provider {
-        VaultConnectionProvider::Github => rsx! {
-            svg { class, view_box: "0 0 24 24", fill: "currentColor",
-                path { d: "M12 .7a11.3 11.3 0 0 0-3.57 22.02c.57.1.78-.25.78-.55v-2.16c-3.18.69-3.85-1.35-3.85-1.35-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.75 2.68 1.24 3.33.95.1-.74.4-1.24.73-1.53-2.54-.29-5.21-1.27-5.21-5.65 0-1.25.45-2.27 1.18-3.07-.12-.29-.51-1.45.11-3.03 0 0 .96-.31 3.11 1.17A10.8 10.8 0 0 1 12 5.93c.96 0 1.92.13 2.82.38 2.15-1.48 3.11-1.17 3.11-1.17.62 1.58.23 2.74.11 3.03.73.8 1.18 1.82 1.18 3.07 0 4.39-2.68 5.35-5.23 5.64.41.36.78 1.06.78 2.14v3.15c0 .3.21.66.79.55A11.3 11.3 0 0 0 12 .7Z" }
-            }
-        },
-        VaultConnectionProvider::GoogleDrive => rsx! {
-            svg { class, view_box: "0 0 24 24", fill: "none",
-                path { d: "M8.1 3h7.8l4 7h-7.8Z", fill: "#fbbc04" }
-                path { d: "m8.1 3 4 7-4.1 7H4Z", fill: "#34a853" }
-                path { d: "M8 17h8l3.9-7h-7.8Z", fill: "#4285f4" }
-            }
-        },
-        VaultConnectionProvider::Dropbox => rsx! {
-            svg { class: "{class} text-[#0061ff]", view_box: "0 0 24 24", fill: "currentColor",
-                path { d: "m6.5 3.5 5.5 3.4-5.5 3.5L1 6.9Zm11 0L23 6.9l-5.5 3.5L12 6.9Zm-11 8L12 15l-5.5 3.4L1 15Zm11 0L23 15l-5.5 3.4L12 15ZM6.6 19.6l5.4-3.4 5.4 3.4L12 23Z" }
-            }
-        },
-        VaultConnectionProvider::OneDrive => rsx! {
-            svg { class: "{class} text-[#0078d4]", view_box: "0 0 24 24", fill: "currentColor",
-                path { d: "M9.3 7.3A6 6 0 0 1 19.8 11a4.5 4.5 0 0 1-.3 9H6a5 5 0 0 1-.6-10A5.8 5.8 0 0 1 9.3 7.3Z" }
-            }
-        },
-    }
-}
-
-#[component]
-fn RecoveryCard(
-    vault: VaultSnapshot,
-    workflow: VaultWorkflowState,
-    generated_recovery_key: String,
-    mut recovery_key_copied: Signal<bool>,
-    recovery_upload_pending: bool,
-) -> Element {
-    let generated = generated_recovery_key.clone();
-    let copy_value = generated_recovery_key.clone();
-    rsx! {
-        div { class: "mt-4 rounded-lg bg-foreground/[0.025] p-4",
-            div { class: "flex items-start gap-3",
-                svg { class: "mt-0.5 h-5 w-5 shrink-0 text-foreground/70", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                    path { d: "M21 2 13.6 9.4" }
-                    circle { cx: "8", cy: "15", r: "5" }
-                    path { d: "m18 5 1 1" }
-                    path { d: "m15 8 1 1" }
-                }
-                div { class: "min-w-0 flex-1",
-                    div { class: "text-sm font-medium text-foreground", {translate("vault-recovery-key")} }
-                    div { class: "mt-0.5 text-xs leading-relaxed text-muted-foreground/70", {translate("vault-recovery-key-description")} }
-                }
-                if vault.unlocked && !vault.recovery_enabled && generated.is_empty() {
-                    ManagerButton {
-                        variant: ManagerButtonVariant::Secondary,
-                        disabled: workflow.pending.is_some() || !generated.is_empty(),
-                        onclick: move |_| {
-                            let _ = send(&VaultGenerateRecoveryKeyRequest);
-                        },
-                        {translate("vault-recovery-key-create")}
-                    }
-                }
-            }
-            if !generated.is_empty() {
-                div { class: "mt-4 space-y-3 transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0",
-                    button {
-                        r#type: "button",
-                        title: translate("vault-recovery-key-copy-hint"),
-                        class: if recovery_key_copied() {
-                            "flex w-full cursor-pointer items-center gap-3 rounded-xl bg-success/[0.08] px-3 py-3 text-left ring-1 ring-inset ring-success/25 transition-colors hover:bg-success/[0.12]"
-                        } else {
-                            "flex w-full cursor-pointer items-center gap-3 rounded-xl bg-foreground/[0.04] px-3 py-3 text-left ring-1 ring-inset ring-foreground/10 transition-colors hover:bg-foreground/[0.07]"
-                        },
-                        onclick: move |_| {
-                            recovery_key_copied.set(false);
-                            let value = copy_value.clone();
-                            let mut copied = recovery_key_copied;
-                            spawn(async move {
-                                if vmux_ui::platform::Platform::copy(value).await {
-                                    copied.set(true);
-                                }
-                            });
-                        },
-                        code { class: "min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-foreground",
-                            if recovery_key_copied() {
-                                "vmux-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••"
-                            } else {
-                                "{generated}"
-                            }
-                        }
-                        span { class: if recovery_key_copied() {
-                                "shrink-0 text-[11px] font-medium text-success"
-                            } else {
-                                "shrink-0 text-[11px] text-muted-foreground/60"
-                            },
-                            if recovery_key_copied() {
-                                {translate("vault-recovery-key-copied")}
-                            } else {
-                                {translate("vault-recovery-key-copy-hint")}
-                            }
-                        }
-                    }
-                    if recovery_key_copied() {
-                        div { class: "space-y-2 transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0",
-                            div { class: "text-xs leading-relaxed text-muted-foreground/70", {translate("vault-recovery-key-verify")} }
-                            input {
-                                autofocus: true,
-                                class: if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-ansi-1/45 transition focus:ring-ansi-1/65"
-                                } else {
-                                    "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-foreground/10 transition focus:ring-primary/50"
-                                },
-                                r#type: "password",
-                                value: "{workflow.recovery_confirmation}",
-                                placeholder: translate("vault-recovery-key-verify-placeholder"),
-                                disabled: workflow.pending.is_some(),
-                                oninput: move |event| {
-                                    let _ = send(&VaultRecoveryConfirmationRequest {
-                                        value: event.value(),
-                                    });
-                                },
-                            }
-                            if workflow.pending == Some(VaultOperationKind::CreateRecoveryKey) {
-                                div { class: "text-[11px] text-primary", {translate("common-loading")} }
-                            } else if workflow.recovery_confirmation_complete && !workflow.recovery_confirmation_matches {
-                                div { class: "text-[11px] text-ansi-1", {translate("vault-recovery-key-mismatch")} }
-                            }
-                        }
-                    }
-                    if recovery_upload_pending {
-                        div { class: "text-[11px] leading-relaxed text-amber-700 dark:text-amber-300", {translate("vault-recovery-key-upload-pending")} }
-                    }
-                }
-            } else if !vault.unlocked && vault.recovery_enabled {
-                div { class: "mt-4 space-y-2",
-                    input {
-                        class: "w-full rounded-xl bg-background/60 px-3 py-2.5 font-mono text-xs text-foreground outline-none ring-1 ring-inset ring-foreground/10 transition focus:ring-primary/50",
-                        r#type: "password",
-                        value: "{workflow.recovery_input}",
-                        placeholder: translate("vault-recovery-key-placeholder"),
-                        disabled: workflow.pending.is_some(),
-                        oninput: move |event| {
-                            let _ = send(&VaultRecoveryInputRequest {
-                                value: event.value(),
-                            });
-                        },
-                    }
-                    if workflow.pending == Some(VaultOperationKind::UnlockRecoveryKey) {
-                        div { class: "text-[11px] text-primary", {translate("common-loading")} }
-                    }
-                }
-            } else if vault.recovery_enabled {
-                div { class: "mt-3 text-xs font-medium text-success", {translate("vault-recovery-key-ready")} }
-                if recovery_upload_pending {
-                    div { class: "mt-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300", {translate("vault-recovery-key-upload-pending")} }
                 }
             }
         }

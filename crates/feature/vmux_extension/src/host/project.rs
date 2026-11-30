@@ -14,8 +14,12 @@ use vmux_layout::tab::Tab;
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
     ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionTabId,
-    ExtensionTabSnapshot, ExtensionWindowId, ExtensionWindowSnapshot,
+    ExtensionTabSnapshot, ExtensionWindowId,
 };
+use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
+
+mod candidate;
+mod diff;
 
 pub(crate) struct ExtensionProjectPlugin;
 
@@ -94,53 +98,6 @@ struct ProjectionData<'w, 's> {
         ),
         With<ExtensionPopup>,
     >,
-}
-
-#[derive(Clone, Copy)]
-struct WindowCandidate {
-    entity: Entity,
-    id: i32,
-    primary: bool,
-    focused: bool,
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-}
-
-impl WindowCandidate {
-    fn snapshot(&self, id: i32) -> ExtensionWindowSnapshot {
-        ExtensionWindowSnapshot {
-            id,
-            focused: self.focused,
-            left: self.left,
-            top: self.top,
-            width: self.width,
-            height: self.height,
-            incognito: false,
-            window_type: "normal".into(),
-            state: "normal".into(),
-            always_on_top: false,
-        }
-    }
-}
-
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct PageCandidate {
-    entity: Entity,
-    id: i32,
-    host_window: Option<Entity>,
-    activated_at: i64,
-    url: String,
-    title: String,
-    status: String,
-}
-
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct ProjectedTab {
-    entity: Entity,
-    activated_at: i64,
-    tab: ExtensionTabSnapshot,
 }
 
 fn spawn_model(mut commands: Commands) {
@@ -386,167 +343,6 @@ impl ProjectionData<'_, '_> {
             current = parent;
         }
         None
-    }
-}
-
-impl PageCandidate {
-    fn into_projected(self, window_id: i32, index: u32) -> ProjectedTab {
-        ProjectedTab {
-            entity: self.entity,
-            activated_at: self.activated_at,
-            tab: ExtensionTabSnapshot {
-                id: self.id,
-                window_id,
-                index,
-                active: false,
-                highlighted: false,
-                pinned: false,
-                url: self.url,
-                title: self.title,
-                status: self.status,
-            },
-        }
-    }
-
-    fn visible_url(url: &str) -> bool {
-        url.starts_with("http://")
-            || url.starts_with("https://")
-            || url.starts_with("chrome-extension://")
-    }
-
-    fn title(metadata: &PageMetadata, identity: Option<&vmux_ecs::PageIdentity>) -> String {
-        match identity.and_then(|identity| identity.title.as_deref()) {
-            Some(title) if !title.is_empty() => title.to_string(),
-            _ => metadata.title.clone(),
-        }
-    }
-}
-
-impl ProjectedTab {
-    fn select_active(
-        previous: &ExtensionModel,
-        focused_stack: Option<Entity>,
-        projected: &mut [Self],
-    ) {
-        let mut selected = HashMap::<i32, i32>::new();
-        if let Some(focused) = focused_stack
-            && let Some(item) = projected.iter().find(|item| item.entity == focused)
-        {
-            selected.insert(item.tab.window_id, item.tab.id);
-        }
-        for previous_tab in previous.tabs.iter().filter(|tab| tab.active) {
-            if selected.contains_key(&previous_tab.window_id) {
-                continue;
-            }
-            if projected.iter().any(|item| item.tab.id == previous_tab.id) {
-                selected.insert(previous_tab.window_id, previous_tab.id);
-            }
-        }
-        let window_ids = projected
-            .iter()
-            .map(|item| item.tab.window_id)
-            .collect::<std::collections::HashSet<_>>();
-        for window_id in window_ids {
-            if selected.contains_key(&window_id) {
-                continue;
-            }
-            if let Some(item) = projected
-                .iter()
-                .filter(|item| item.tab.window_id == window_id)
-                .max_by_key(|item| item.activated_at)
-            {
-                selected.insert(window_id, item.tab.id);
-            }
-        }
-        for item in projected {
-            item.tab.active = selected.get(&item.tab.window_id) == Some(&item.tab.id);
-            item.tab.highlighted = item.tab.active;
-        }
-    }
-}
-
-impl ExtensionModel {
-    fn events(&self, current: &Self) -> Vec<ExtensionModelEvent> {
-        let old_windows = self
-            .windows
-            .iter()
-            .map(|window| (window.id, window))
-            .collect::<HashMap<_, _>>();
-        let new_windows = current
-            .windows
-            .iter()
-            .map(|window| (window.id, window))
-            .collect::<HashMap<_, _>>();
-        let old_tabs = self
-            .tabs
-            .iter()
-            .map(|tab| (tab.id, tab))
-            .collect::<HashMap<_, _>>();
-        let new_tabs = current
-            .tabs
-            .iter()
-            .map(|tab| (tab.id, tab))
-            .collect::<HashMap<_, _>>();
-        let mut events = Vec::new();
-        for old in &self.windows {
-            if !new_windows.contains_key(&old.id) {
-                events.push(ExtensionModelEvent::WindowRemoved { window_id: old.id });
-            }
-        }
-        for new in &current.windows {
-            match old_windows.get(&new.id) {
-                None => events.push(ExtensionModelEvent::WindowCreated(new.clone())),
-                Some(old)
-                    if old.left != new.left
-                        || old.top != new.top
-                        || old.width != new.width
-                        || old.height != new.height =>
-                {
-                    events.push(ExtensionModelEvent::WindowBoundsChanged(new.clone()));
-                }
-                Some(_) => {}
-            }
-        }
-        let old_focused = self
-            .windows
-            .iter()
-            .find(|window| window.focused)
-            .map_or(-1, |window| window.id);
-        let new_focused = current
-            .windows
-            .iter()
-            .find(|window| window.focused)
-            .map_or(-1, |window| window.id);
-        if old_focused != new_focused {
-            events.push(ExtensionModelEvent::WindowFocusChanged {
-                window_id: new_focused,
-            });
-        }
-        for old in &self.tabs {
-            if !new_tabs.contains_key(&old.id) {
-                events.push(ExtensionModelEvent::TabRemoved {
-                    tab_id: old.id,
-                    window_id: old.window_id,
-                });
-            }
-        }
-        for new in &current.tabs {
-            match old_tabs.get(&new.id) {
-                None => events.push(ExtensionModelEvent::TabCreated(new.clone())),
-                Some(old) if *old != new => events.push(ExtensionModelEvent::TabUpdated {
-                    old: (*old).clone(),
-                    new: new.clone(),
-                }),
-                Some(_) => {}
-            }
-            if new.active && !old_tabs.get(&new.id).is_some_and(|old| old.active) {
-                events.push(ExtensionModelEvent::TabActivated {
-                    tab_id: new.id,
-                    window_id: new.window_id,
-                });
-            }
-        }
-        events
     }
 }
 

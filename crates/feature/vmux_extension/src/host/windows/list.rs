@@ -1,0 +1,96 @@
+use std::collections::HashSet;
+
+use serde_json::Value;
+
+use crate::protocol::{ApiRequest, ExtensionApiError};
+
+use super::super::bridge::BridgeAuthorization;
+use super::super::model::ExtensionModel;
+use super::{ExtensionWindowSequence, VirtualWindowSnapshot, VirtualWindows};
+
+impl VirtualWindows<'_, '_> {
+    pub(super) fn get_last_focused(
+        &mut self,
+        request: &ApiRequest,
+        model: &ExtensionModel,
+        authorization: &BridgeAuthorization,
+    ) -> Result<Value, ExtensionApiError> {
+        let id = self
+            .last_focused
+            .0
+            .filter(|id| self.contains_id(*id, model))
+            .or_else(|| Self::focused_host_id(model))
+            .or_else(|| model.windows.first().map(|window| window.id))
+            .unwrap_or(ExtensionWindowSequence::FALLBACK_HOST_ID);
+        self.value_by_id(id, request.argument(0), model, request, authorization)
+    }
+
+    pub(super) fn get_all(
+        &mut self,
+        request: &ApiRequest,
+        model: &ExtensionModel,
+        authorization: &BridgeAuthorization,
+    ) -> Result<Value, ExtensionApiError> {
+        let options = request.argument(0);
+        let populate = options
+            .and_then(|options| options.get("populate"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut ordered = Vec::new();
+        for (entity, wid, ..) in &self.windows {
+            ordered.push((wid.0, entity));
+        }
+        ordered.sort_unstable_by_key(|(id, _)| *id);
+        let mut claimed = HashSet::new();
+        let mut focused_hosts = HashSet::new();
+        let mut virtual_values = Vec::new();
+        for (_, entity) in ordered {
+            let Ok((_, wid, snapshot, host, urls, popup_url, mut tabs)) =
+                self.windows.get_mut(entity)
+            else {
+                continue;
+            };
+            tabs.refresh(wid.0, &urls.0, popup_url.is_some(), model, &mut claimed);
+            if snapshot.focused
+                && let Some(host) = host
+            {
+                focused_hosts.insert(host.0);
+            }
+            let materialized = snapshot.to_snapshot(wid.0);
+            if VirtualWindowSnapshot::matches_type(&materialized, options) {
+                virtual_values.push(VirtualWindowSnapshot::disclosed_value(
+                    &materialized,
+                    tabs.snapshots(model),
+                    populate,
+                    request,
+                    authorization,
+                ));
+            }
+        }
+        let mut values = Vec::new();
+        for window in &model.windows {
+            if !VirtualWindowSnapshot::matches_type(window, options) {
+                continue;
+            }
+            let mut window = window.clone();
+            if focused_hosts.contains(&window.id) {
+                window.focused = true;
+            }
+            let mut tabs = Vec::new();
+            for tab in &model.tabs {
+                if tab.window_id == window.id && !claimed.contains(&tab.id) {
+                    tabs.push(tab.clone());
+                }
+            }
+            values.push(VirtualWindowSnapshot::disclosed_value(
+                &window,
+                tabs,
+                populate,
+                request,
+                authorization,
+            ));
+        }
+        values.extend(virtual_values);
+        Ok(Value::Array(values))
+    }
+}

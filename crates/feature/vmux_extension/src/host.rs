@@ -5,15 +5,13 @@ use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 pub(crate) use load::PreparedExtensions;
-use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use tool::AgentBrowserInstallExtension;
+pub use tool::ExtensionToolPlugin;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
 use vmux_ecs::store::{AutoSave, AutoSavePolicy, StorePath};
 use vmux_ecs::time::BackoffPolicy;
-use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
 mod access;
 mod bridge;
@@ -29,16 +27,8 @@ mod service_worker_cache;
 mod shim;
 mod tabs;
 mod template;
+mod tool;
 mod windows;
-
-pub struct ExtensionToolPlugin;
-
-impl Plugin for ExtensionToolPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, encode_install.in_set(ToolDispatchSet));
-    }
-}
 
 pub struct ExtensionPlugin;
 
@@ -185,18 +175,6 @@ struct DrainBridgeSet;
 #[derive(SystemSet, Clone, Copy, Debug, Hash, PartialEq, Eq)]
 struct SyncWindowsSet;
 
-#[vmux_api::agent]
-struct AgentBrowserInstallExtension {
-    source: String,
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserInstallExtension {
-    source: String,
-}
-
 fn request_install(
     mut requests: MessageReader<AgentRequestMessage<AgentBrowserInstallExtension>>,
     mut install: MessageWriter<crate::ExtensionInstallRequest>,
@@ -208,21 +186,5 @@ fn request_install(
             requester: None,
         });
         responses.write(request.reply.ok());
-    }
-}
-
-fn encode_install(
-    mut commands: Commands,
-    requests: Query<(Entity, &BrowserInstallExtension), AddedTool<BrowserInstallExtension>>,
-) {
-    for (entity, args) in &requests {
-        let command = if args.source.trim().is_empty() {
-            Err("browser_install_extension.source is empty".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserInstallExtension {
-                source: args.source.clone(),
-            })
-        };
-        commands.entity(entity).insert(ToolCommand(command));
     }
 }

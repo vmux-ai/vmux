@@ -1,0 +1,117 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::UiInput;
+
+use crate::state::{
+    VaultConnectCloudRequest, VaultConnectGithubRequest, VaultDestination,
+    VaultDestinationSelectRequest, VaultOwnerSelectRequest, VaultPrivacyRequest,
+    VaultProviderSelectRequest, VaultRepositoryNameRequest, VaultRepositorySelectRequest,
+};
+
+use super::{VaultSubscriber, VaultWorkflow};
+
+pub(super) struct SelectionPlugin;
+
+impl Plugin for SelectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(select_provider)
+            .add_observer(select_destination)
+            .add_observer(select_owner)
+            .add_observer(set_repository_name)
+            .add_observer(select_repository)
+            .add_observer(set_privacy);
+    }
+}
+
+fn select_provider(
+    trigger: On<UiInput<VaultProviderSelectRequest>>,
+    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().webview;
+    let provider = trigger.event().payload.provider;
+    let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
+        return;
+    };
+    workflow.state.provider = Some(provider);
+    workflow.state.destination = VaultDestination::Create;
+    workflow.state.selected_repository.clear();
+    if provider.is_github() {
+        if subscriber.state.vault.github_owner.is_empty() {
+            commands.trigger(UiInput {
+                webview,
+                payload: VaultConnectGithubRequest,
+            });
+        }
+        return;
+    }
+    workflow.state.repository_name = "vmux-vault".to_string();
+    commands.trigger(UiInput {
+        webview,
+        payload: VaultConnectCloudRequest {
+            provider: provider.name().to_string(),
+        },
+    });
+}
+
+fn select_destination(
+    trigger: On<UiInput<VaultDestinationSelectRequest>>,
+    mut workflows: Query<&mut VaultWorkflow>,
+) {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+        return;
+    };
+    workflow.state.destination = trigger.event().payload.destination;
+}
+
+fn select_owner(
+    trigger: On<UiInput<VaultOwnerSelectRequest>>,
+    mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
+) {
+    let Ok((subscriber, mut workflow)) = subscribers.get_mut(trigger.event().webview) else {
+        return;
+    };
+    let owner = &trigger.event().payload.owner;
+    if !subscriber.state.vault.github_owners.contains(owner) {
+        return;
+    }
+    workflow.state.selected_owner.clone_from(owner);
+    workflow.state.repository_name =
+        VaultWorkflow::suggested_repository_name(owner, &subscriber.state.vault.repositories);
+    workflow.state.selected_repository.clear();
+}
+
+fn set_repository_name(
+    trigger: On<UiInput<VaultRepositoryNameRequest>>,
+    mut workflows: Query<&mut VaultWorkflow>,
+) {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+        return;
+    };
+    workflow
+        .state
+        .repository_name
+        .clone_from(&trigger.event().payload.name);
+}
+
+fn select_repository(
+    trigger: On<UiInput<VaultRepositorySelectRequest>>,
+    mut workflows: Query<&mut VaultWorkflow>,
+) {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+        return;
+    };
+    workflow
+        .state
+        .selected_repository
+        .clone_from(&trigger.event().payload.repository);
+}
+
+fn set_privacy(
+    trigger: On<UiInput<VaultPrivacyRequest>>,
+    mut workflows: Query<&mut VaultWorkflow>,
+) {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+        return;
+    };
+    workflow.state.private = trigger.event().payload.private;
+}

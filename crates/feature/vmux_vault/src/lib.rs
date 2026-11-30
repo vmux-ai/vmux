@@ -2,9 +2,9 @@
 #![cfg_attr(not(feature = "host"), allow(dead_code))]
 
 #[cfg(all(host, feature = "host"))]
-pub use agent::VaultToolPlugin;
-#[cfg(all(host, feature = "host"))]
 pub use host::VaultPlugin;
+#[cfg(all(host, feature = "host"))]
+pub use tool::VaultToolPlugin;
 
 #[cfg(feature = "host")]
 pub(crate) struct Feature;
@@ -23,5 +23,7 @@ mod host;
 pub mod state;
 #[cfg(host)]
 pub mod storage;
+#[cfg(all(host, feature = "host"))]
+mod tool;
 #[cfg(all(ui, feature = "host"))]
 mod ui;
