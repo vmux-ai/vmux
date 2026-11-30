@@ -1,0 +1,331 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::{HostWindow, UiInput};
+use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_ecs::page::PageReady;
+use vmux_layout::LayoutCef;
+use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
+use vmux_page::LifecycleUpdate;
+
+use super::MacosUpdateSet;
+use super::mailbox::{PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver};
+use super::renderer::PageRenderer;
+use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
+
+const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
+
+pub(super) struct PageLifecyclePlugin;
+
+impl Plugin for PageLifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<crate::native_bridge::NativeHistoryPlugin>() {
+            app.add_plugins(crate::native_bridge::NativeHistoryPlugin);
+        }
+        app.init_resource::<OpenPageDropdown>()
+            .add_message::<LayoutOverlayOpened>()
+            .add_message::<PageLifecycleEnvelope>()
+            .add_message::<PageLifecycleBatchEnvelope>()
+            .add_systems(
+                Update,
+                (receive, invalidate_documents, apply_semantic, apply_batches)
+                    .chain()
+                    .in_set(PageLifecycleSet)
+                    .after(MacosUpdateSet::Interaction),
+            )
+            .add_systems(
+                Update,
+                dismiss_page_dropdowns.in_set(MacosUpdateSet::Dropdowns),
+            );
+    }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PageLifecycleSet;
+
+#[derive(Resource, Default)]
+pub(super) struct OpenPageDropdown(pub(super) Option<Entity>);
+
+impl OpenPageDropdown {
+    fn opened(&mut self, surface: Entity) -> Option<Entity> {
+        self.0
+            .replace(surface)
+            .filter(|previous| *previous != surface)
+    }
+
+    fn interacted(&mut self, surface: Entity) -> Option<Entity> {
+        let previous = self.0?;
+        if previous == surface {
+            return None;
+        }
+        self.0 = None;
+        Some(previous)
+    }
+}
+
+fn receive(
+    receiver: Single<&PageLifecycleReceiver>,
+    mut batch_events: MessageWriter<PageLifecycleBatchEnvelope>,
+    mut semantic_events: MessageWriter<PageLifecycleEnvelope>,
+) {
+    let mut batches = Vec::new();
+    let mut semantic = Vec::new();
+    receiver.0.drain_into(&mut batches, &mut semantic);
+    for (key, batch) in batches {
+        batch_events.write(PageLifecycleBatchEnvelope { key, batch });
+    }
+    for envelope in semantic {
+        semantic_events.write(envelope);
+    }
+}
+
+fn invalidate_documents(
+    mut batches: MessageReader<PageLifecycleBatchEnvelope>,
+    mut semantic: MessageReader<PageLifecycleEnvelope>,
+    pages: Query<(
+        &HostedSurfaceGeneration,
+        &BinIpcEpoch,
+        &BinIpcNavigationRevision,
+    )>,
+    mut history: crate::native_bridge::HistoryClaims,
+) {
+    let semantic: Vec<_> = semantic.read().collect();
+    for envelope in batches.read() {
+        let key = &envelope.key;
+        let batch = &envelope.batch;
+        let Some(at) = batch.document_observed_at else {
+            continue;
+        };
+        let Ok((generation, epoch, navigation)) = pages.get(key.webview) else {
+            continue;
+        };
+        if generation.0 != key.generation || epoch.0 != key.ipc_epoch {
+            continue;
+        }
+        let mut latest_navigation = navigation.0;
+        for envelope in &semantic {
+            if envelope.webview != key.webview
+                || envelope.generation != key.generation
+                || envelope.ipc_epoch != key.ipc_epoch
+            {
+                continue;
+            }
+            if let LifecycleUpdate::Navigated(revision) = envelope.update
+                && revision == envelope.navigation_revision
+                && revision >= latest_navigation
+            {
+                latest_navigation = revision;
+            }
+        }
+        if latest_navigation == key.navigation_revision {
+            history.invalidate(key.webview, at);
+        }
+    }
+}
+
+fn apply_semantic(
+    mut semantic: MessageReader<PageLifecycleEnvelope>,
+    renderer: Option<NonSend<PageRenderer>>,
+    mut pages: Query<(
+        &HostedSurfaceGeneration,
+        &BinIpcEpoch,
+        &mut BinIpcNavigationRevision,
+        &mut crate::HostedPageLifecycle,
+    )>,
+    blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
+    source_hosts: Query<&HostWindow, Without<LayoutCef>>,
+    mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
+    mut open_dropdown: ResMut<OpenPageDropdown>,
+    mut history: crate::native_bridge::HistoryClaims,
+    mut commands: Commands,
+) {
+    for envelope in semantic.read() {
+        let Ok((generation, epoch, mut navigation, mut page)) = pages.get_mut(envelope.webview)
+        else {
+            continue;
+        };
+        if generation.0 != envelope.generation || epoch.0 != envelope.ipc_epoch {
+            continue;
+        }
+        match envelope.update {
+            LifecycleUpdate::Navigated(revision) => {
+                if revision != envelope.navigation_revision || revision < navigation.0 {
+                    continue;
+                }
+                navigation.0 = revision;
+                history.invalidate(envelope.webview, envelope.at);
+                page.navigation_revision = page.navigation_revision.max(revision);
+                page.hydration_frame_count = None;
+                continue;
+            }
+            LifecycleUpdate::DropdownOpened
+            | LifecycleUpdate::PageInteracted
+            | LifecycleUpdate::HistoryRequested(_) => {}
+            _ => continue,
+        }
+        if navigation.0 != envelope.navigation_revision || blocked.contains(envelope.webview) {
+            continue;
+        }
+        let previous = match envelope.update {
+            LifecycleUpdate::HistoryRequested(direction) => {
+                let operation = match direction {
+                    vmux_page::HistoryDirection::Back => crate::NavigationOperation::Back,
+                    vmux_page::HistoryDirection::Forward => crate::NavigationOperation::Forward,
+                };
+                if !history.claim(envelope.webview, operation, envelope.at) {
+                    continue;
+                }
+                commands.write_message(crate::NavigationRequest::surface(
+                    envelope.webview,
+                    operation,
+                ));
+                continue;
+            }
+            LifecycleUpdate::DropdownOpened => open_dropdown.opened(envelope.webview),
+            LifecycleUpdate::PageInteracted => open_dropdown.interacted(envelope.webview),
+            _ => continue,
+        };
+        if let Some(previous) = previous
+            && let Some(surface) = renderer
+                .as_ref()
+                .and_then(|renderer| renderer.active.get(&previous))
+        {
+            surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
+        }
+        let Ok(source_host) = source_hosts.get(envelope.webview) else {
+            continue;
+        };
+        let Some((layout, _, mut revision)) = layouts
+            .iter_mut()
+            .find(|(_, host, _)| host.0 == source_host.0)
+        else {
+            continue;
+        };
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
+                layout,
+                &revision.next_effect(),
+            ),
+        );
+    }
+}
+
+fn apply_batches(
+    mut batches: MessageReader<PageLifecycleBatchEnvelope>,
+    mut pages: Query<(
+        &HostedSurfaceGeneration,
+        &BinIpcEpoch,
+        &BinIpcNavigationRevision,
+        &mut crate::HostedPageLifecycle,
+    )>,
+    handoffs: Query<(), With<vmux_layout::hosted_page::SurfaceHandoff>>,
+    mut commands: Commands,
+) {
+    for envelope in batches.read() {
+        let key = &envelope.key;
+        let batch = &envelope.batch;
+        let Ok((generation, epoch, navigation, mut page)) = pages.get_mut(key.webview) else {
+            continue;
+        };
+        if generation.0 != key.generation || navigation.0 != key.navigation_revision {
+            continue;
+        }
+        let current_epoch = epoch.0 == key.ipc_epoch;
+        if !current_epoch {
+            continue;
+        }
+        page.navigation_revision = page.navigation_revision.max(navigation.0);
+        if batch.mounts > 0 {
+            page.mount_revision = page.mount_revision.wrapping_add(batch.mounts);
+            page.navigation_revision = page.navigation_revision.max(1);
+        }
+        if batch.remounts > 0 {
+            page.remount_revision = page.remount_revision.wrapping_add(batch.remounts);
+            page.hydration_frame_count = None;
+        }
+        if batch.ready == Some(navigation.0) {
+            commands
+                .entity(key.webview)
+                .remove::<vmux_layout::Loading>();
+            commands.trigger(UiInput {
+                webview: key.webview,
+                payload: PageReady {},
+            });
+        }
+        if let Some(pending) = batch.frame_pending {
+            page.frame_pending = pending;
+        }
+        if let Some(revision) = batch.frame_delivered {
+            page.frame_revision_delivered = page.frame_revision_delivered.max(revision);
+        }
+        if batch.frames_applied > 0 {
+            page.frames_applied = page
+                .frames_applied
+                .wrapping_add(batch.frames_applied)
+                .max(1);
+        }
+        if let Some(revision) = batch.frame_applied {
+            page.frame_revision_applied = page.frame_revision_applied.max(revision);
+        }
+        if batch.remounts > 0 {
+            page.frame_revision_painted = 0;
+        }
+        if let Some(revision) = batch.frame_painted {
+            page.frame_revision_painted = page.frame_revision_painted.max(revision);
+        }
+        if batch.frame_failed == Some(navigation.0) && handoffs.contains(key.webview) {
+            commands
+                .entity(key.webview)
+                .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
+        }
+        page.ui_events = page.ui_events.wrapping_add(batch.ui_events);
+        page.host_events = page.host_events.wrapping_add(batch.host_events);
+        if batch.host_events > 0 && page.hydration_frame_count.is_none() {
+            page.hydration_frame_count = Some(page.frames_applied);
+        }
+        if batch.listeners_cleared {
+            page.listeners = batch.listeners_added;
+        } else {
+            page.listeners = page.listeners.saturating_add(batch.listeners_added);
+        }
+        let measurements = if batch.measurements_cleared {
+            0
+        } else {
+            page.measurements
+        };
+        page.measurements = if batch.measurement_delta >= 0 {
+            measurements.saturating_add(batch.measurement_delta as usize)
+        } else {
+            measurements.saturating_sub(batch.measurement_delta.unsigned_abs() as usize)
+        };
+    }
+}
+
+fn dismiss_page_dropdowns(
+    mut opened: MessageReader<LayoutOverlayOpened>,
+    layouts: Query<&HostWindow, With<LayoutCef>>,
+    surfaces: Query<&HostedSurface>,
+    renderer: Option<NonSend<PageRenderer>>,
+    mut open_dropdown: ResMut<OpenPageDropdown>,
+) {
+    let Some(renderer) = renderer else {
+        return;
+    };
+    for event in opened.read() {
+        let Ok(host) = layouts.get(event.layout) else {
+            continue;
+        };
+        let Some(owner) = open_dropdown.0 else {
+            continue;
+        };
+        let Ok(surface_state) = surfaces.get(owner) else {
+            open_dropdown.0 = None;
+            continue;
+        };
+        if surface_state.window != host.0 {
+            continue;
+        }
+        if let Some(surface) = renderer.active.get(&owner) {
+            surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
+        }
+        open_dropdown.0 = None;
+    }
+}

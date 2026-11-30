@@ -1,0 +1,462 @@
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_cef::prelude::HostWindow;
+use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_layout::LayoutCef;
+use vmux_layout::presentation::Layer as PresentationLayer;
+use vmux_page::{PagePlacement, SiblingOrder};
+use vmux_setting::AppSettings;
+
+use super::renderer::PageRenderer;
+use super::surface_state::{
+    AppliedSurfacePresentation, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory, SurfacePresentation,
+    SurfaceSettleWake, SurfaceWakeRequested,
+};
+use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::host::LayoutPointerCapture;
+use crate::present::{AllCorners, FocusRing, PaneFrame, WindowFrameQueries};
+
+pub(super) struct SurfacePresentationPlugin;
+
+impl Plugin for SurfacePresentationPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+            .init_resource::<SurfaceSettleWake>()
+            .add_message::<SurfaceWakeRequested>()
+            .add_systems(
+                PostUpdate,
+                wake.after(vmux_layout::presentation::NativePresentationSet::Place)
+                    .after(vmux_layout::presentation::NativePresentationSet::Finalize),
+            )
+            .add_observer(confirm)
+            .add_observer(retire_history::<HostedSurface>)
+            .add_observer(retire_history::<HostedSurfaceGeneration>)
+            .add_systems(
+                PostUpdate,
+                (
+                    initialize,
+                    collect,
+                    place,
+                    bevy::ecs::schedule::ApplyDeferred,
+                )
+                    .chain()
+                    .in_set(vmux_layout::presentation::NativePresentationSet::Place)
+                    .after(vmux_ecs::UiStateFlushSet)
+                    .after(crate::BrowserSystemSet::SyncWindowedFrames),
+            )
+            .add_systems(
+                PostUpdate,
+                (initialize, place, bevy::ecs::schedule::ApplyDeferred)
+                    .chain()
+                    .in_set(vmux_layout::presentation::NativePresentationSet::Finalize)
+                    .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+            );
+    }
+}
+
+#[derive(EntityEvent)]
+pub(super) struct PresentationCompleted {
+    #[event_target]
+    pub(super) surface: Entity,
+    pub(super) generation: u64,
+    pub(super) presentation: SurfacePresentation,
+    pub(super) pending: bool,
+    pub(super) reusable: bool,
+    pub(super) cached: bool,
+}
+
+type HostedPresentations<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut SurfaceHistory,
+        Ref<'static, HostedSurface>,
+        &'static HostedSurfaceGeneration,
+        Option<&'static vmux_layout::hosted_page::SurfaceHandoff>,
+        Option<&'static vmux_layout::page_slot::SurfaceOpacity>,
+        Has<vmux_layout::hosted_page::SurfacePaintReady>,
+        Has<PageReady>,
+        Has<vmux_ecs::PagePresented>,
+        Has<vmux_layout::hosted_page::SurfaceBlocked>,
+        Has<vmux_ecs::PageTransition>,
+        Has<vmux_layout::PendingWebviewReveal>,
+    ),
+    With<HostsPage>,
+>;
+
+#[derive(SystemParam)]
+pub(super) struct Placement<'w, 's> {
+    ready_spares: Query<'w, 's, (), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
+    frames: Query<'w, 's, &'static PaneFrame>,
+    rings: Query<'w, 's, &'static FocusRing>,
+    corners: Query<'w, 's, &'static AllCorners>,
+    windows: Query<'w, 's, &'static Window>,
+    capturing: Query<'w, 's, &'static HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
+    settings: Res<'w, AppSettings>,
+    frame_queries: WindowFrameQueries<'w, 's>,
+}
+
+impl Placement<'_, '_> {
+    fn presentation(
+        &self,
+        entity: Entity,
+        page: &HostedSurface,
+        handoff: Option<&vmux_layout::hosted_page::SurfaceHandoff>,
+        opacity: Option<&vmux_layout::page_slot::SurfaceOpacity>,
+        paint_ready: bool,
+    ) -> SurfacePresentation {
+        if self.ready_spares.contains(entity) {
+            return SurfacePresentation::Hidden;
+        }
+        let window = self.windows.get(page.window).ok();
+        let Some(frame) = self.frame(page.placement, entity, window) else {
+            return SurfacePresentation::Hidden;
+        };
+        let all_corners = self.corners.get(entity).is_ok_and(|corners| corners.0);
+        let ring = self.rings.get(entity).copied().unwrap_or_default();
+        let capturing = self.capturing.iter().any(|host| host.0 == page.window);
+        let pending = handoff.is_some_and(|handoff| !handoff.retain_visible());
+        let opacity = if handoff.is_some_and(|handoff| handoff.requires_paint(paint_ready)) {
+            0.0
+        } else {
+            match opacity {
+                Some(opacity) => opacity.value(),
+                None if pending => 0.0,
+                None => 1.0,
+            }
+        };
+        SurfacePresentation::Visible {
+            frame,
+            radius: self.settings.layout.radius as f64,
+            opacity,
+            all_corners,
+            ring,
+            order: Self::pointer_order(
+                page.placement,
+                capturing,
+                pending,
+                self.frame_queries.presentation(entity),
+            ),
+        }
+    }
+
+    pub(super) fn paints_in_front(placement: PagePlacement) -> bool {
+        matches!(placement, PagePlacement::Layout | PagePlacement::Modal)
+    }
+
+    pub(super) fn pointer_order(
+        placement: PagePlacement,
+        capturing: bool,
+        pending: bool,
+        presentation: PresentationLayer,
+    ) -> Option<SiblingOrder> {
+        if capturing && placement == PagePlacement::Pane {
+            return Some(SiblingOrder::Back);
+        }
+        match presentation {
+            PresentationLayer::Retained => return Some(SiblingOrder::Front),
+            PresentationLayer::Incoming => return Some(SiblingOrder::Back),
+            PresentationLayer::Current | PresentationLayer::Hidden => {}
+        }
+        if pending {
+            return Some(SiblingOrder::Front);
+        }
+        match placement {
+            PagePlacement::Layout if !capturing => Some(SiblingOrder::Back),
+            PagePlacement::Layout | PagePlacement::Modal => Some(SiblingOrder::Front),
+            PagePlacement::Pane => Some(SiblingOrder::Front),
+        }
+    }
+
+    fn frame(
+        &self,
+        placement: PagePlacement,
+        entity: Entity,
+        window: Option<&Window>,
+    ) -> Option<PaneFrame> {
+        match placement {
+            PagePlacement::Layout => {
+                let window = window?;
+                Some(PaneFrame {
+                    left: 0.0,
+                    top: 0.0,
+                    width: window.width(),
+                    height: window.height(),
+                })
+            }
+            PagePlacement::Pane | PagePlacement::Modal => self.frames.get(entity).ok().copied(),
+        }
+    }
+}
+
+fn wake(
+    mut requests: MessageReader<SurfaceWakeRequested>,
+    service: Res<SurfaceSettleWake>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    for request in requests.read() {
+        service.schedule(request.deadline, proxy.as_deref());
+    }
+}
+
+fn initialize(
+    surfaces: Query<
+        Entity,
+        (
+            With<HostedSurface>,
+            With<HostedSurfaceGeneration>,
+            Without<SurfaceHistory>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for entity in &surfaces {
+        commands.entity(entity).insert(SurfaceHistory::default());
+    }
+}
+
+fn retire_history<T: Component>(removed: On<Remove, T>, mut commands: Commands) {
+    commands
+        .entity(removed.event_target())
+        .try_remove::<SurfaceHistory>();
+}
+
+fn collect(
+    renderer: Option<NonSendMut<PageRenderer>>,
+    all_hosted: Query<(), With<HostsPage>>,
+    histories: Query<Entity, With<SurfaceHistory>>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let Some(mut renderer) = renderer else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    let stale = renderer
+        .active
+        .keys()
+        .filter(|entity| !all_hosted.contains(**entity))
+        .copied()
+        .collect::<Vec<_>>();
+    let held = renderer.active.len();
+    for entity in stale {
+        renderer.retire(entity, now, proxy.as_deref());
+    }
+    renderer.collect_retired(now, proxy.as_deref());
+    for entity in &histories {
+        if !renderer.active.contains_key(&entity) {
+            commands.entity(entity).try_remove::<SurfaceHistory>();
+        }
+    }
+    if renderer.active.len() != held
+        && let Some(proxy) = proxy.as_ref()
+    {
+        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+    }
+}
+
+fn place(
+    renderer: Option<NonSend<PageRenderer>>,
+    mut hosted: HostedPresentations,
+    lookup: Placement,
+    mut wakes: MessageWriter<SurfaceWakeRequested>,
+    mut commands: Commands,
+) {
+    let Some(renderer) = renderer else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    for (
+        entity,
+        mut history,
+        page,
+        generation,
+        handoff,
+        opacity,
+        paint_ready,
+        ready,
+        presented,
+        blocked,
+        transitioning,
+        revealing,
+    ) in &mut hosted
+    {
+        let Some(surface) = renderer.active.get(&entity) else {
+            continue;
+        };
+        let pending = handoff.is_some_and(|handoff| !handoff.retain_visible());
+        let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
+        let reusable = ready
+            && presented
+            && handoff.is_none()
+            && !blocked
+            && !transitioning
+            && !revealing
+            && !renderer.replacements.contains_key(&entity);
+        let cached = reusable
+            && lookup.frame_queries.presentation(entity) == PresentationLayer::Incoming
+            && history.cached.is_some_and(|cached| {
+                cached.matches(
+                    generation.0,
+                    surface.navigation_revision(),
+                    next,
+                    surface.bounds(),
+                )
+            });
+        let previous = history.applied;
+        let same = !page.is_changed() && history.matches(generation.0, next);
+        let native_settled = match next {
+            SurfacePresentation::Hidden => true,
+            SurfacePresentation::Visible { opacity, .. } => {
+                !pending || surface.presentation_settled(opacity)
+            }
+        };
+        let retain_visible = matches!(previous, Some(AppliedSurfacePresentation { generation: current, presentation: SurfacePresentation::Visible { .. }, .. }) if current == generation.0);
+        let settled = if same && previous.is_some_and(|current| current.settled) && native_settled {
+            true
+        } else if same {
+            next.settle(surface, retain_visible, pending)
+        } else {
+            next.apply(surface, retain_visible, pending)
+        };
+        history.record(generation.0, next, settled);
+        if settled {
+            history.attempt = None;
+            commands.trigger(PresentationCompleted {
+                surface: entity,
+                generation: generation.0,
+                presentation: next,
+                pending,
+                reusable,
+                cached,
+            });
+            continue;
+        }
+        commands.entity(entity).try_remove::<(
+            vmux_layout::hosted_page::SurfacePresentationReady,
+            vmux_layout::hosted_page::SurfaceTransitionReady,
+        )>();
+        if history.retry(generation.0, next, now) {
+            wakes.write(SurfaceWakeRequested {
+                deadline: std::time::Instant::now() + SURFACE_SETTLE_RETRY_INTERVAL,
+            });
+            continue;
+        }
+        surface.set_visible(false);
+        commands
+            .entity(entity)
+            .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
+        history.record(generation.0, SurfacePresentation::Hidden, true);
+        history.attempt = None;
+    }
+}
+
+fn confirm(
+    completed: On<PresentationCompleted>,
+    mut surfaces: Query<
+        (
+            &HostedSurfaceGeneration,
+            &mut SurfaceHistory,
+            Option<&vmux_layout::hosted_page::SurfaceHandoff>,
+            Has<vmux_layout::hosted_page::SurfacePaintReady>,
+            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
+            Has<vmux_layout::hosted_page::SurfaceTransitionReady>,
+        ),
+        With<HostedSurface>,
+    >,
+    renderer: Option<NonSendMut<PageRenderer>>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let entity = completed.surface;
+    let Ok((generation, mut history, handoff, paint_ready, presentation_ready, transition_ready)) =
+        surfaces.get_mut(entity)
+    else {
+        return;
+    };
+    let Some(applied) = history.applied else {
+        return;
+    };
+    if generation.0 != completed.generation
+        || applied.generation != generation.0
+        || applied.presentation != completed.presentation
+        || !applied.settled
+    {
+        return;
+    }
+    sync_presentation_readiness(
+        applied.presentation,
+        entity,
+        completed.pending,
+        presentation_ready,
+        transition_ready,
+        &mut commands,
+    );
+    let Some(mut renderer) = renderer else {
+        return;
+    };
+    let Some(surface) = renderer.active.get(&entity) else {
+        return;
+    };
+    if completed.cached && surface.presentation_settled(1.0) {
+        commands.write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
+    }
+    if completed.reusable
+        && !history.remembered(
+            generation.0,
+            surface.navigation_revision(),
+            applied.presentation,
+        )
+    {
+        history.remember(
+            generation.0,
+            surface.navigation_revision(),
+            applied.presentation,
+            surface.bounds(),
+            surface.presentation_settled(1.0),
+        );
+    }
+    if renderer.replacements.contains_key(&entity)
+        && (handoff.is_none() || paint_ready)
+        && matches!(applied.presentation, SurfacePresentation::Visible { .. })
+    {
+        renderer.commit_replacement(entity, std::time::Instant::now(), proxy.as_deref());
+    }
+}
+
+fn sync_presentation_readiness(
+    presentation: SurfacePresentation,
+    entity: Entity,
+    pending: bool,
+    presentation_ready: bool,
+    transition_ready: bool,
+    commands: &mut Commands,
+) {
+    let presented = matches!(presentation, SurfacePresentation::Visible { .. });
+    if presented && !presentation_ready {
+        commands
+            .entity(entity)
+            .try_insert(vmux_layout::hosted_page::SurfacePresentationReady);
+    } else if !presented && presentation_ready {
+        commands
+            .entity(entity)
+            .try_remove::<vmux_layout::hosted_page::SurfacePresentationReady>();
+    }
+    let transitioned = pending
+        && matches!(
+            presentation,
+            SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
+        );
+    if transitioned && !transition_ready {
+        commands
+            .entity(entity)
+            .try_insert(vmux_layout::hosted_page::SurfaceTransitionReady);
+    } else if !transitioned && transition_ready {
+        commands
+            .entity(entity)
+            .try_remove::<vmux_layout::hosted_page::SurfaceTransitionReady>();
+    }
+}
