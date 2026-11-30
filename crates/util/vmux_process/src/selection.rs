@@ -3,9 +3,15 @@ use bevy::prelude::*;
 use vmux_api::protocol::CopyModeKey;
 use vmux_ecs::event::{TermLine, TermSelectionRange};
 
+use find::CopyModeFind;
+use motion::{ParagraphMotion, WordEndMotion, WordMotion};
+
 use crate::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
+
+mod find;
+mod motion;
 
 #[derive(Component, Default, Clone, Copy)]
 pub(crate) struct ProcessSelection(pub(crate) Option<TermSelectionRange>);
@@ -145,38 +151,6 @@ pub(crate) struct CopyModeState {
 pub(crate) enum CopyModeVisualMode {
     Character,
     Line,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct CopyModeFind {
-    target: char,
-    direction: CopyModeFindDirection,
-    till: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CopyModeFindDirection {
-    Forward,
-    Backward,
-}
-
-impl CopyModeFind {
-    fn reversed(self) -> Self {
-        Self {
-            direction: match self.direction {
-                CopyModeFindDirection::Forward => CopyModeFindDirection::Backward,
-                CopyModeFindDirection::Backward => CopyModeFindDirection::Forward,
-            },
-            ..self
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CopyModeCharClass {
-    Space,
-    Word,
-    Punct,
 }
 
 impl ProcessCopyMode {
@@ -337,7 +311,7 @@ impl ProcessCopyMode {
         viewport: &mut ProcessViewport,
     ) -> ((u16, u16), Option<CopyModeFind>) {
         if let Some(result) =
-            Self::resolve_find_key(key, cur_col, cur_row, last_find, emulator, cols)
+            CopyModeFind::resolve_key(key, cur_col, cur_row, last_find, emulator, cols)
         {
             return result;
         }
@@ -375,28 +349,28 @@ impl ProcessCopyMode {
             CopyModeKey::LastNonBlank => (emulator.last_non_blank_col(cur_row), cur_row),
             CopyModeKey::FirstNonBlank => (emulator.first_non_blank_col(cur_row), cur_row),
             CopyModeKey::WordForward => {
-                Self::word_forward(emulator, cols, rows, cur_col, cur_row, false)
+                WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
             }
             CopyModeKey::BigWordForward => {
-                Self::word_forward(emulator, cols, rows, cur_col, cur_row, true)
+                WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
             }
             CopyModeKey::WordBackward => {
-                Self::word_backward(emulator, cols, rows, cur_col, cur_row, false)
+                WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
             }
             CopyModeKey::BigWordBackward => {
-                Self::word_backward(emulator, cols, rows, cur_col, cur_row, true)
+                WordMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
             }
             CopyModeKey::WordEndForward => {
-                Self::word_end_forward(emulator, cols, rows, cur_col, cur_row, false)
+                WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
             }
             CopyModeKey::BigWordEndForward => {
-                Self::word_end_forward(emulator, cols, rows, cur_col, cur_row, true)
+                WordEndMotion::new(emulator, cols, rows).forward(cur_col, cur_row, true)
             }
             CopyModeKey::WordEndBackward => {
-                Self::word_end_backward(emulator, cols, rows, cur_col, cur_row, false)
+                WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, false)
             }
             CopyModeKey::BigWordEndBackward => {
-                Self::word_end_backward(emulator, cols, rows, cur_col, cur_row, true)
+                WordEndMotion::new(emulator, cols, rows).backward(cur_col, cur_row, true)
             }
             CopyModeKey::Top | CopyModeKey::ScreenTop => (emulator.first_non_blank_col(0), 0),
             CopyModeKey::Bottom | CopyModeKey::ScreenBottom => {
@@ -407,80 +381,15 @@ impl ProcessCopyMode {
                 let row = rows / 2;
                 (emulator.first_non_blank_col(row), row)
             }
-            CopyModeKey::PrevParagraph => Self::prev_paragraph(emulator, cols, cur_col, cur_row),
+            CopyModeKey::PrevParagraph => {
+                ParagraphMotion::new(emulator, cols, rows).prev(cur_col, cur_row)
+            }
             CopyModeKey::NextParagraph => {
-                Self::next_paragraph(emulator, cols, rows, cur_col, cur_row)
+                ParagraphMotion::new(emulator, cols, rows).next(cur_col, cur_row)
             }
             _ => (cur_col, cur_row),
         };
         (pos, None)
-    }
-
-    fn resolve_find_key(
-        key: CopyModeKey,
-        cur_col: u16,
-        cur_row: u16,
-        last_find: Option<CopyModeFind>,
-        emulator: &TerminalEmulator,
-        cols: u16,
-    ) -> Option<((u16, u16), Option<CopyModeFind>)> {
-        match key {
-            CopyModeKey::FindForward(target) => {
-                let find = CopyModeFind {
-                    target,
-                    direction: CopyModeFindDirection::Forward,
-                    till: false,
-                };
-                let pos = Self::find_on_line(emulator, cols, cur_col, cur_row, find)
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, Some(find)))
-            }
-            CopyModeKey::FindBackward(target) => {
-                let find = CopyModeFind {
-                    target,
-                    direction: CopyModeFindDirection::Backward,
-                    till: false,
-                };
-                let pos = Self::find_on_line(emulator, cols, cur_col, cur_row, find)
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, Some(find)))
-            }
-            CopyModeKey::TillForward(target) => {
-                let find = CopyModeFind {
-                    target,
-                    direction: CopyModeFindDirection::Forward,
-                    till: true,
-                };
-                let pos = Self::find_on_line(emulator, cols, cur_col, cur_row, find)
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, Some(find)))
-            }
-            CopyModeKey::TillBackward(target) => {
-                let find = CopyModeFind {
-                    target,
-                    direction: CopyModeFindDirection::Backward,
-                    till: true,
-                };
-                let pos = Self::find_on_line(emulator, cols, cur_col, cur_row, find)
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, Some(find)))
-            }
-            CopyModeKey::RepeatFind => {
-                let pos = last_find
-                    .and_then(|find| Self::find_on_line(emulator, cols, cur_col, cur_row, find))
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, None))
-            }
-            CopyModeKey::RepeatFindReverse => {
-                let pos = last_find
-                    .and_then(|find| {
-                        Self::find_on_line(emulator, cols, cur_col, cur_row, find.reversed())
-                    })
-                    .unwrap_or((cur_col, cur_row));
-                Some((pos, None))
-            }
-            _ => None,
-        }
     }
 
     fn sync_selection(&self, cols: u16, selection: &mut ProcessSelection) {
@@ -593,261 +502,5 @@ impl ProcessCopyMode {
             std::cmp::Ordering::Equal => 0,
         };
         Some((format!("\x1b[<{button};{x};{y}M").into_bytes(), scroll_rows))
-    }
-
-    fn char_class(
-        emulator: &TerminalEmulator,
-        col: u16,
-        row: u16,
-        big_word: bool,
-    ) -> CopyModeCharClass {
-        let Some(ch) = emulator.cell_char(col, row) else {
-            return CopyModeCharClass::Space;
-        };
-        if ch.is_whitespace() {
-            CopyModeCharClass::Space
-        } else if big_word || ProcessSelection::is_word_char(ch) {
-            CopyModeCharClass::Word
-        } else {
-            CopyModeCharClass::Punct
-        }
-    }
-
-    fn pos_to_index(cols: u16, col: u16, row: u16) -> usize {
-        row as usize * cols as usize + col as usize
-    }
-
-    fn index_to_pos(cols: u16, rows: u16, idx: usize) -> (u16, u16) {
-        let cols = cols.max(1) as usize;
-        let max_idx = (rows.max(1) as usize * cols).saturating_sub(1);
-        let idx = idx.min(max_idx);
-        ((idx % cols) as u16, (idx / cols) as u16)
-    }
-
-    fn word_forward(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-        big_word: bool,
-    ) -> (u16, u16) {
-        let max_idx = (rows.max(1) as usize * cols.max(1) as usize).saturating_sub(1);
-        let mut idx = Self::pos_to_index(cols, col, row).min(max_idx);
-        if idx >= max_idx {
-            return Self::index_to_pos(cols, rows, idx);
-        }
-        let (c, r) = Self::index_to_pos(cols, rows, idx);
-        let cls = Self::char_class(emulator, c, r, big_word);
-        if cls != CopyModeCharClass::Space {
-            while idx < max_idx {
-                let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-                if Self::char_class(emulator, nc, nr, big_word) != cls {
-                    break;
-                }
-                idx += 1;
-            }
-        }
-        while idx < max_idx {
-            let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-            if Self::char_class(emulator, nc, nr, big_word) != CopyModeCharClass::Space {
-                idx += 1;
-                break;
-            }
-            idx += 1;
-        }
-        Self::index_to_pos(cols, rows, idx)
-    }
-
-    fn word_backward(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-        big_word: bool,
-    ) -> (u16, u16) {
-        let mut idx = Self::pos_to_index(cols, col, row);
-        if idx == 0 {
-            return Self::index_to_pos(cols, rows, 0);
-        }
-        idx -= 1;
-        while idx > 0 {
-            let (c, r) = Self::index_to_pos(cols, rows, idx);
-            if Self::char_class(emulator, c, r, big_word) != CopyModeCharClass::Space {
-                break;
-            }
-            idx -= 1;
-        }
-        let (c, r) = Self::index_to_pos(cols, rows, idx);
-        let cls = Self::char_class(emulator, c, r, big_word);
-        while idx > 0 {
-            let (pc, pr) = Self::index_to_pos(cols, rows, idx - 1);
-            if Self::char_class(emulator, pc, pr, big_word) != cls {
-                break;
-            }
-            idx -= 1;
-        }
-        Self::index_to_pos(cols, rows, idx)
-    }
-
-    fn word_end_forward(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-        big_word: bool,
-    ) -> (u16, u16) {
-        let max_idx = (rows.max(1) as usize * cols.max(1) as usize).saturating_sub(1);
-        let mut idx = Self::pos_to_index(cols, col, row).min(max_idx);
-        if idx >= max_idx {
-            return Self::index_to_pos(cols, rows, idx);
-        }
-        let (c, r) = Self::index_to_pos(cols, rows, idx);
-        let cls = Self::char_class(emulator, c, r, big_word);
-        if cls != CopyModeCharClass::Space {
-            let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-            if Self::char_class(emulator, nc, nr, big_word) == cls {
-                while idx < max_idx {
-                    let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-                    if Self::char_class(emulator, nc, nr, big_word) != cls {
-                        break;
-                    }
-                    idx += 1;
-                }
-                return Self::index_to_pos(cols, rows, idx);
-            }
-        }
-        while idx < max_idx {
-            let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-            if Self::char_class(emulator, nc, nr, big_word) != CopyModeCharClass::Space {
-                idx += 1;
-                break;
-            }
-            idx += 1;
-        }
-        let (c, r) = Self::index_to_pos(cols, rows, idx);
-        let cls = Self::char_class(emulator, c, r, big_word);
-        while idx < max_idx {
-            let (nc, nr) = Self::index_to_pos(cols, rows, idx + 1);
-            if Self::char_class(emulator, nc, nr, big_word) != cls {
-                break;
-            }
-            idx += 1;
-        }
-        Self::index_to_pos(cols, rows, idx)
-    }
-
-    fn word_end_backward(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-        big_word: bool,
-    ) -> (u16, u16) {
-        let mut idx = Self::pos_to_index(cols, col, row);
-        if idx == 0 {
-            return Self::index_to_pos(cols, rows, 0);
-        }
-        let (c, r) = Self::index_to_pos(cols, rows, idx);
-        let cur_cls = Self::char_class(emulator, c, r, big_word);
-        if cur_cls != CopyModeCharClass::Space {
-            while idx > 0 {
-                let (pc, pr) = Self::index_to_pos(cols, rows, idx - 1);
-                if Self::char_class(emulator, pc, pr, big_word) != cur_cls {
-                    break;
-                }
-                idx -= 1;
-            }
-        }
-        if idx == 0 {
-            return Self::index_to_pos(cols, rows, 0);
-        }
-        idx -= 1;
-        while idx > 0 {
-            let (c, r) = Self::index_to_pos(cols, rows, idx);
-            if Self::char_class(emulator, c, r, big_word) != CopyModeCharClass::Space {
-                break;
-            }
-            idx -= 1;
-        }
-        Self::index_to_pos(cols, rows, idx)
-    }
-
-    fn prev_paragraph(emulator: &TerminalEmulator, cols: u16, col: u16, row: u16) -> (u16, u16) {
-        if row == 0 {
-            return (col.min(cols.saturating_sub(1)), 0);
-        }
-        let mut target = row.saturating_sub(1);
-        while target > 0 && emulator.row_is_blank(target) {
-            target -= 1;
-        }
-        while target > 0 && !emulator.row_is_blank(target.saturating_sub(1)) {
-            target -= 1;
-        }
-        (emulator.first_non_blank_col(target), target)
-    }
-
-    fn next_paragraph(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        rows: u16,
-        col: u16,
-        row: u16,
-    ) -> (u16, u16) {
-        let max_row = rows.saturating_sub(1);
-        if row >= max_row {
-            return (col.min(cols.saturating_sub(1)), max_row);
-        }
-        let mut target = row + 1;
-        while target < max_row && emulator.row_is_blank(target) {
-            target += 1;
-        }
-        while target < max_row && !emulator.row_is_blank(target) {
-            target += 1;
-        }
-        while target < max_row && emulator.row_is_blank(target) {
-            target += 1;
-        }
-        (emulator.first_non_blank_col(target), target)
-    }
-
-    fn find_on_line(
-        emulator: &TerminalEmulator,
-        cols: u16,
-        col: u16,
-        row: u16,
-        find: CopyModeFind,
-    ) -> Option<(u16, u16)> {
-        let max_col = cols.saturating_sub(1);
-        match find.direction {
-            CopyModeFindDirection::Forward => {
-                for target_col in col.saturating_add(1)..=max_col {
-                    if emulator.cell_char(target_col, row) == Some(find.target) {
-                        let col = if find.till {
-                            target_col.saturating_sub(1)
-                        } else {
-                            target_col
-                        };
-                        return Some((col, row));
-                    }
-                }
-            }
-            CopyModeFindDirection::Backward => {
-                for target_col in (0..col).rev() {
-                    if emulator.cell_char(target_col, row) == Some(find.target) {
-                        let col = if find.till {
-                            (target_col + 1).min(max_col)
-                        } else {
-                            target_col
-                        };
-                        return Some((col, row));
-                    }
-                }
-            }
-        }
-        None
     }
 }

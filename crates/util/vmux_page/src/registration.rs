@@ -1,86 +1,20 @@
-use bevy_app::{App, First, Plugin, PreStartup};
+use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityRef;
 
+pub use dependency::PageClaimDirty;
+use dependency::{PageDependencyPlugin, ReactivePageDependency};
+pub use entry::{PagePlacement, PageRegistration};
+
 use crate::{Instance, Page, PageScope};
 
-type ReadInstance = for<'w> fn(EntityRef<'w>) -> Instance;
-type ClaimsPage = for<'w> fn(EntityRef<'w>) -> bool;
-type InstanceChanged = for<'w> fn(EntityRef<'w>) -> bool;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PagePlacement {
-    Layout,
-    Pane,
-    Modal,
-}
-
-#[derive(Component, Clone, Copy)]
-pub struct PageRegistration {
-    page: &'static Page,
-    placement: PagePlacement,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    instance: Option<ReadInstance>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    instance_changed: Option<InstanceChanged>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    instance_present: Option<ClaimsPage>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    claim: Option<ClaimsPage>,
-}
-
-impl PageRegistration {
-    pub fn page(self) -> &'static Page {
-        self.page
-    }
-
-    pub fn placement(self) -> PagePlacement {
-        self.placement
-    }
-
-    pub fn same_as(self, other: Self) -> bool {
-        std::ptr::eq(self.page, other.page) && self.placement == other.placement
-    }
-
-    pub fn archetype_sensitive(self) -> bool {
-        self.instance.is_some() || self.claim.is_some()
-    }
-
-    pub fn answers_for(self, entity: EntityRef<'_>, url: &str) -> bool {
-        match self.claim {
-            Some(claim) => claim(entity),
-            None => self.page.answers_for(url),
-        }
-    }
-
-    pub fn instance(self, entity: EntityRef<'_>) -> Instance {
-        match self.instance {
-            Some(read) => read(entity),
-            None => Instance::default(),
-        }
-    }
-
-    pub fn instance_changed(self, entity: EntityRef<'_>) -> bool {
-        self.instance_changed.is_some_and(|changed| changed(entity))
-    }
-
-    pub fn instance_present(self, entity: EntityRef<'_>) -> bool {
-        self.instance_present.is_some_and(|present| present(entity))
-    }
-}
+mod dependency;
+mod entry;
 
 pub struct PagePlugin {
     registration: PageRegistration,
     dependencies: Vec<fn(&mut App)>,
 }
-
-#[derive(Component)]
-pub struct PageClaimDirty;
-
-struct PageDependencyPlugin<C>(std::marker::PhantomData<fn() -> C>);
-
-#[derive(Resource)]
-struct ReactivePageDependency<C>(std::marker::PhantomData<fn() -> C>);
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
@@ -181,35 +115,6 @@ impl PagePlugin {
         entity
             .get_ref::<C>()
             .is_some_and(|value| value.is_changed())
-    }
-}
-
-impl<C: Component> Plugin for PageDependencyPlugin<C> {
-    fn build(&self, app: &mut App) {
-        app.add_observer(mark_dependency_added::<C>)
-            .add_observer(mark_dependency_removed::<C>)
-            .add_systems(
-                First,
-                mark_dependency_changed::<C>.run_if(resource_exists::<ReactivePageDependency<C>>),
-            );
-    }
-}
-
-fn mark_dependency_added<C: Component>(event: On<Add, C>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
-}
-
-fn mark_dependency_removed<C: Component>(event: On<Remove, C>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
-}
-
-fn mark_dependency_changed<C: Component>(
-    _reactive: Res<ReactivePageDependency<C>>,
-    changed: Query<Entity, Changed<C>>,
-    mut commands: Commands,
-) {
-    for entity in &changed {
-        commands.entity(entity).try_insert(PageClaimDirty);
     }
 }
 

@@ -1,0 +1,64 @@
+use std::collections::{HashMap, VecDeque};
+
+use uuid::Uuid;
+
+use super::Record;
+
+pub struct Graph(pub Vec<Record>);
+
+impl Graph {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        let mut records = HashMap::new();
+        let scope = self.0.first().map(|record| record.scope_id);
+        for record in &self.0 {
+            if !record.is_valid()
+                || Some(record.scope_id) != scope
+                || records.insert(record.id, record).is_some()
+            {
+                return Err("invalid graph scope, identity, or revision".to_string());
+            }
+        }
+        let mut parents = HashMap::<Uuid, usize>::new();
+        let mut children = HashMap::<Uuid, Vec<Uuid>>::new();
+        for record in &self.0 {
+            parents.insert(record.id, 0);
+        }
+        for record in &self.0 {
+            for relationship in &record.relationships {
+                let target = records
+                    .get(&relationship.target)
+                    .ok_or("unresolved relationship target")?;
+                if relationship.owned {
+                    if target.deleted && !record.deleted {
+                        return Err("live entity has a deleted owner".to_string());
+                    }
+                    *parents.get_mut(&record.id).unwrap() += 1;
+                    children.entry(target.id).or_default().push(record.id);
+                }
+            }
+        }
+        let mut ready = VecDeque::new();
+        for (id, count) in &parents {
+            if *count == 0 {
+                ready.push_back(*id);
+            }
+        }
+        let mut visited = 0;
+        while let Some(id) = ready.pop_front() {
+            visited += 1;
+            if let Some(children) = children.get(&id) {
+                for child in children {
+                    let count = parents.get_mut(child).unwrap();
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.push_back(*child);
+                    }
+                }
+            }
+        }
+        if visited != self.0.len() {
+            return Err("ownership cycle".to_string());
+        }
+        Ok(())
+    }
+}

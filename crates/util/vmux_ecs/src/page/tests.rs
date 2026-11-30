@@ -1,0 +1,320 @@
+use super::*;
+use bevy_ecs::{prelude::World, system::RunSystemOnce};
+use std::path::{Path, PathBuf};
+
+mod page_ready_tests {
+    use super::super::*;
+
+    #[test]
+    fn page_ready_self_rkyv_roundtrip() {
+        let original = PageReady {};
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("ser");
+        println!("PageReady self archive byte length: {}", bytes.len());
+        let _decoded =
+            rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&bytes).expect("self decode");
+    }
+}
+
+#[test]
+fn page_manifest_canonicalizes_its_url() {
+    let manifest = PageManifest {
+        route: "vmux://settings/",
+        url: "vmux://settings/",
+        asset_host: "settings",
+        owns_subtree: false,
+        title: "Settings",
+        title_message_id: Some("settings-title"),
+        replaces_command: None,
+        keywords: &["preferences"],
+        icon: Some(vmux_api::BuiltinIcon::Settings),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    };
+    assert_eq!(manifest.url(), "vmux://settings/");
+}
+
+#[test]
+fn page_manifest_answers_for_its_url_subtree() {
+    let manifest = PageManifest {
+        route: "vmux://simulator/",
+        url: "vmux://simulator/",
+        asset_host: "simulator",
+        owns_subtree: true,
+        title: "Simulator",
+        title_message_id: None,
+        replaces_command: None,
+        keywords: &[],
+        icon: Some(vmux_api::BuiltinIcon::Smartphone),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    };
+
+    assert!(manifest.answers_for("vmux://simulator/"));
+    assert!(manifest.answers_for("vmux://simulator/ios/27.0/iPhone%2017%20Pro"));
+    assert!(!manifest.answers_for("vmux://simulators/"));
+    assert!(!manifest.answers_for("https://simulator/"));
+    assert_eq!(
+        manifest.metadata_for("vmux://simulator/ios/27.0").icon,
+        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
+    );
+}
+
+#[test]
+fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
+    let mut app = App::new();
+    app.add_plugins(
+        PageManifest {
+            route: "vmux://tools/",
+            url: "vmux://tools/",
+            asset_host: "tools",
+            owns_subtree: false,
+            title: "Tools",
+            title_message_id: None,
+            replaces_command: None,
+            keywords: &[],
+            icon: None,
+            command_bar: true,
+            startup: false,
+            reports_title: false,
+            placement: PagePlacement::DEFAULT,
+        }
+        .plugin()
+        .hosted(HostedPage::subtree("vmux://tools/", "Tools")),
+    );
+    let mut pages = app.world_mut().query::<(&PageManifest, &HostedPage)>();
+    let (metadata, hosted) = pages.single(app.world()).unwrap();
+
+    for url in [
+        "vmux://tools/extensions",
+        "vmux://tools/lsp",
+        "vmux://tools/mcp",
+    ] {
+        assert!(hosted.answers_for(url));
+        assert!(metadata.answers_for(url));
+    }
+}
+
+#[test]
+fn metadata_catalog_preserves_the_registered_page_icon() {
+    let mut world = World::new();
+    world.spawn(PageManifest {
+        route: "vmux://simulator/",
+        url: "vmux://simulator/",
+        asset_host: "simulator",
+        owns_subtree: true,
+        title: "Simulator",
+        title_message_id: None,
+        replaces_command: None,
+        keywords: &[],
+        icon: Some(vmux_api::BuiltinIcon::Smartphone),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    });
+
+    let metadata = world
+        .run_system_once(|catalog: PageMetadataCatalog| {
+            catalog.metadata_for("vmux://simulator/ios/27.0", "Fallback")
+        })
+        .unwrap();
+
+    assert_eq!(metadata.title, "Simulator");
+    assert_eq!(
+        metadata.icon,
+        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
+    );
+}
+
+#[test]
+fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
+    let mut world = World::new();
+    world.spawn(PageManifest {
+        route: "git://",
+        url: "vmux://git/",
+        asset_host: "git",
+        owns_subtree: true,
+        title: "Git",
+        title_message_id: None,
+        replaces_command: None,
+        keywords: &[],
+        icon: Some(vmux_api::BuiltinIcon::GitBranch),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    });
+
+    let metadata = world
+        .run_system_once(|catalog: PageMetadataCatalog| {
+            catalog.metadata_for("git://Users/me/repository", "Fallback")
+        })
+        .unwrap();
+
+    assert_eq!(metadata.title, "Git");
+    assert_eq!(
+        metadata.icon,
+        vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::GitBranch)
+    );
+}
+
+#[test]
+fn scheme_page_answers_for_every_path_in_that_scheme() {
+    let hosted = HostedPage::subtree("git://", "Git");
+
+    assert!(hosted.answers_for("git://Users/me/repo"));
+    assert!(hosted.answers_for("git:///Users/me/repo"));
+    assert!(hosted.answers_for("GIT://Users/me/repo"));
+    assert!(!hosted.answers_for("https://example.com"));
+}
+
+#[test]
+fn group_reuse_matches_changed_state_inside_one_feature() {
+    let git = PagePlacement {
+        group: "git",
+        reuse: PageReuse::Group,
+        ..PagePlacement::DEFAULT
+    };
+
+    assert!(git.reuses("git://", git, "git:///repo?branch=feature"));
+    assert!(!git.reuses("git://", PagePlacement::DEFAULT, "https://example.com"));
+}
+
+#[test]
+fn a_prewarmed_host_answers_for_a_specific_route() {
+    let git = PrewarmPage::host("git", "git://", "Git", 1);
+    let projects = PrewarmPage::host("projects", "vmux://projects/", "Projects", 1);
+
+    assert!(git.answers_for("git://Users/me/repository"));
+    assert!(projects.answers_for("vmux://projects/github.com/vmux-ai/vmux"));
+    assert!(!projects.answers_for("vmux://sessions/"));
+}
+
+#[test]
+fn an_exact_prewarm_does_not_claim_descendant_routes() {
+    let sessions = PrewarmPage::exact("vmux://sessions/", "Sessions", 1);
+
+    assert!(sessions.answers_for("vmux://sessions/"));
+    assert!(!sessions.answers_for("vmux://sessions/session-1"));
+    assert!(!sessions.reuses("vmux://sessions/session-1"));
+}
+
+#[test]
+fn packaged_page_root_uses_resources_webview_host_dir() {
+    let root = std::env::temp_dir().join(format!("vmux-webview-app-test-{}", std::process::id()));
+    let host_dir = root.join("webview-apps").join("terminal");
+    std::fs::create_dir_all(&host_dir).unwrap();
+
+    let found = PageAssets::packaged_root(Some(&root), "terminal");
+
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(found, Some(host_dir));
+}
+
+#[test]
+fn packaged_page_root_ignores_missing_host_dir() {
+    let root = std::env::temp_dir().join(format!(
+        "vmux-webview-app-missing-test-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let found = PageAssets::packaged_root(Some(&root), "terminal");
+
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(found, None);
+}
+
+#[test]
+fn page_manifest_registers_host() {
+    let mut app = App::new();
+    let manifest = PageManifest {
+        route: "vmux://history/",
+        url: "vmux://history/",
+        asset_host: "history",
+        owns_subtree: false,
+        title: "History",
+        title_message_id: Some("history-title"),
+        replaces_command: Some("browser_open_history"),
+        keywords: &["recent", "visited"],
+        icon: Some(vmux_api::BuiltinIcon::Clock),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    };
+    app.add_plugins(
+        manifest
+            .plugin()
+            .hosted(HostedPage::page(manifest.url, manifest.title)),
+    );
+    let mut query = app.world_mut().query::<&PageManifest>();
+
+    let hosts = bevy_cef_core::prelude::CefEmbeddedHosts(
+        query
+            .iter(app.world())
+            .map(PageManifest::embedded_host)
+            .collect(),
+    );
+
+    assert!(hosts.entry_for_host("history").is_some());
+    let mut registration = app.world_mut().query::<(&PageManifest, &HostedPage)>();
+    let (registered, hosted) = registration.single(app.world()).unwrap();
+    assert_eq!(*registered, manifest);
+    assert_eq!(*hosted, HostedPage::page(manifest.url, manifest.title));
+}
+
+#[test]
+fn registered_hosts_fall_back_to_the_stylesheet_bundle() {
+    let manifest = PageManifest {
+        route: "vmux://history/",
+        url: "vmux://history/",
+        asset_host: "history",
+        owns_subtree: false,
+        title: "History",
+        title_message_id: Some("history-title"),
+        replaces_command: Some("browser_open_history"),
+        keywords: &["recent", "visited"],
+        icon: Some(vmux_api::BuiltinIcon::Clock),
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    };
+
+    assert_eq!(
+        PageAssets::root(&manifest, None),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vmux_ui/dist")
+    );
+}
+
+#[test]
+fn packaged_page_root_falls_back_to_shared_webview_dist() {
+    let root = std::env::temp_dir().join(format!(
+        "vmux-webview-app-shared-test-{}",
+        std::process::id()
+    ));
+    let shared = root.join("webview-apps").join("_shared");
+    std::fs::create_dir_all(&shared).unwrap();
+
+    let found = PageAssets::packaged_root(Some(&root), "history");
+
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(found, Some(shared));
+}
+
+#[test]
+fn macos_resources_dir_resolves_from_bundle_executable() {
+    let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/Vmux");
+
+    let resources = PageAssets::resources_from_exe(exe);
+
+    assert_eq!(
+        resources,
+        Some(PathBuf::from("/Applications/Vmux.app/Contents/Resources"))
+    );
+}

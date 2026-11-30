@@ -1,0 +1,447 @@
+use super::*;
+
+#[test]
+fn missing_process_query_is_answered_by_ecs() {
+    let mut fixture = ProcessFixture::new();
+    let process_id = ProcessId::new();
+    let runtime = fixture.runtime.clone();
+    let result = fixture.run(async move { runtime.output(process_id).await });
+    assert_eq!(result, Err(format!("process not found: {process_id}")));
+}
+
+#[test]
+fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
+    let mut dir = DirectoryFixture::start();
+    let root = dir.root.clone();
+    let target = dir.target.clone();
+    dir.ready(&root);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let runtime = dir.fixture.runtime.clone();
+        let id = dir.id;
+        let cwd = root.to_string_lossy().into_owned();
+        let next = target.to_string_lossy().into_owned();
+        match dir
+            .fixture
+            .run(async move { runtime.change_directory(id, cwd, next).await })
+        {
+            Ok(()) => break,
+            Err(error) => {
+                assert_eq!(error, "terminal is not at an empty shell prompt");
+                assert!(
+                    Instant::now() < deadline,
+                    "shell directory change was never admitted"
+                );
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    dir.ready(&target);
+
+    let runtime = dir.fixture.runtime.clone();
+    let id = dir.id;
+    dir.fixture
+        .run(async move { runtime.input(id, b"draft stays here".to_vec()).await })
+        .unwrap();
+    let runtime = dir.fixture.runtime.clone();
+    let cwd = target.to_string_lossy().into_owned();
+    let next = root.to_string_lossy().into_owned();
+    assert!(
+        dir.fixture
+            .run(async move { runtime.change_directory(id, cwd, next).await })
+            .is_err()
+    );
+    let entity = dir.fixture.entity(id).unwrap();
+    assert_eq!(
+        dir.fixture
+            .app
+            .world()
+            .get::<ProcessDirectory>(entity)
+            .unwrap()
+            .0,
+        target.to_string_lossy()
+    );
+    let text = dir.fixture.wait_for_snapshot_text(id, "draft stays here");
+    assert!(text.contains("draft stays here"));
+}
+
+#[test]
+fn heavy_output_waits_for_frame_interval_but_sparse_and_final_output_do_not() {
+    let start = Instant::now();
+    let mut heavy = ViewportPace::default();
+    heavy.sent(start, 50, 50);
+
+    assert!(!heavy.admits(
+        start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL - Duration::from_millis(1),
+        false,
+        false,
+    ));
+    assert!(heavy.admits(
+        start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL,
+        false,
+        false
+    ));
+    assert!(heavy.admits(start, true, false));
+
+    let mut sparse = ViewportPace::default();
+    sparse.sent(start, 1, 50);
+    assert!(sparse.admits(start, false, false));
+}
+
+#[test]
+fn a_keystroke_against_a_screen_that_just_repainted_does_not_wait() {
+    let start = Instant::now();
+    let mut pace = ViewportPace::default();
+    pace.sent(start, 50, 50);
+    let now = start + Duration::from_millis(10);
+
+    assert!(!pace.admits(now, false, false));
+    assert!(pace.admits(now, false, true));
+}
+
+#[test]
+fn holding_a_key_is_paced_by_the_frame_interval() {
+    let start = Instant::now();
+    let repeat = Duration::from_millis(33);
+    let mut pace = ViewportPace::default();
+
+    let mut sent = 0;
+    for beat in 0..30 {
+        let now = start + repeat * beat;
+        if pace.admits(now, false, true) {
+            sent += 1;
+            pace.sent(now, 50, 50);
+        }
+    }
+
+    assert!(
+        sent <= 10,
+        "a second of 30Hz key repeat sent {sent} viewports; the frame interval caps it near 10"
+    );
+}
+
+#[test]
+fn input_priority_waits_for_fresh_pty_output() {
+    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    writer.mark_input_pending();
+
+    assert!(!writer.take_keystroke(false));
+    assert!(writer.is_input_pending());
+    assert!(writer.take_keystroke(true));
+    assert!(!writer.is_input_pending());
+}
+
+#[test]
+fn write_input_to_writer_does_not_need_process_lock() {
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let writer = PtyInputWriter::new(Box::new(CapturingWriter(Arc::clone(&captured))));
+
+    writer.write_bytes(b"abc");
+
+    assert_eq!(*captured.lock().unwrap(), b"abc".to_vec());
+    assert!(writer.is_input_pending());
+}
+
+#[test]
+fn pty_reader_notifies_when_output_arrives() {
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "sh".into(),
+            args: Vec::new(),
+            cwd: String::new(),
+            env: Vec::new(),
+            cols: 80,
+            rows: 24,
+            keep_after_exit: false,
+        })
+        .expect("process should spawn");
+    while fixture.wake_rx.try_recv().is_ok() {}
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.input(id, b"printf vmux-wake-test\r".to_vec()).await })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if fixture.wake_rx.try_recv().is_ok() {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for PTY wake notification"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn process_starts_in_requested_cwd_without_typing_cd() {
+    let temp = std::env::temp_dir().join(format!("vmux-process-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(&temp).unwrap();
+    let cwd = temp.to_string_lossy().into_owned();
+    let home = temp.join("home-marker").to_string_lossy().into_owned();
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "/bin/sh".into(),
+            args: Vec::new(),
+            cwd: cwd.clone(),
+            env: vec![("HOME".into(), home.clone())],
+            cols: 120,
+            rows: 24,
+            keep_after_exit: false,
+        })
+        .expect("process should spawn");
+
+    fixture.drain_output(Duration::from_millis(300));
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move {
+            runtime
+                .input(id, b"printf 'HOME=%s\\n' \"$HOME\"; pwd\r".to_vec())
+                .await
+        })
+        .unwrap();
+    let text = fixture.wait_for_snapshot_text(id, &cwd);
+    fixture.shutdown();
+    let _ = std::fs::remove_dir_all(&temp);
+
+    assert!(text.contains(&cwd));
+    assert!(text.contains(&format!("HOME={home}")));
+    assert!(!text.contains(&format!("cd {cwd}")));
+}
+
+#[test]
+fn process_rejects_invalid_cwd_at_spawn() {
+    let mut fixture = ProcessFixture::new();
+    let cwd = std::env::temp_dir().join(format!(
+        "vmux-process-missing-cwd-{}-{}",
+        std::process::id(),
+        ProcessId::new()
+    ));
+    let result = fixture.spawn(ProcessLaunch {
+        id: ProcessId::new(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), "exit 0".into()],
+        cwd: cwd.to_string_lossy().into_owned(),
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        keep_after_exit: false,
+    });
+    assert!(result.is_err());
+    let runtime = fixture.runtime.clone();
+    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+
+    let file = std::env::temp_dir().join(format!(
+        "vmux-process-file-cwd-{}-{}",
+        std::process::id(),
+        ProcessId::new()
+    ));
+    std::fs::write(&file, b"not a directory").expect("write cwd file");
+    let result = fixture.spawn(ProcessLaunch {
+        id: ProcessId::new(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), "exit 0".into()],
+        cwd: file.to_string_lossy().into_owned(),
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        keep_after_exit: false,
+    });
+    let _ = std::fs::remove_file(file);
+    assert!(result.is_err());
+    let runtime = fixture.runtime.clone();
+    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+}
+
+#[test]
+fn process_with_cwd_rejects_missing_executable_at_spawn() {
+    let mut fixture = ProcessFixture::new();
+    let cwd = std::env::temp_dir().join(format!(
+        "vmux-process-command-cwd-{}-{}",
+        std::process::id(),
+        ProcessId::new()
+    ));
+    std::fs::create_dir_all(&cwd).expect("create cwd");
+
+    let result = fixture.spawn(ProcessLaunch {
+        id: ProcessId::new(),
+        command: "/definitely/missing/vmux-command".into(),
+        args: Vec::new(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        keep_after_exit: false,
+    });
+    assert!(result.is_err());
+    let runtime = fixture.runtime.clone();
+    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+
+    let command = cwd.join("not-executable");
+    std::fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
+    let result = fixture.spawn(ProcessLaunch {
+        id: ProcessId::new(),
+        command: command.to_string_lossy().into_owned(),
+        args: Vec::new(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        keep_after_exit: false,
+    });
+    let _ = std::fs::remove_dir_all(cwd);
+    assert!(result.is_err());
+    let runtime = fixture.runtime.clone();
+    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+}
+
+#[test]
+fn full_text_includes_scrolled_off_history() {
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "/bin/sh".into(),
+            args: Vec::new(),
+            cwd: String::new(),
+            env: Vec::new(),
+            cols: 80,
+            rows: 24,
+            keep_after_exit: false,
+        })
+        .expect("process should spawn");
+
+    fixture.drain_output(Duration::from_millis(300));
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move {
+            runtime
+                .input(
+                    id,
+                    b"echo FIRSTLINE; for i in $(seq 1 60); do echo pad_$i; done; echo LASTLINE\r"
+                        .to_vec(),
+                )
+                .await
+        })
+        .unwrap();
+    let _ = fixture.wait_for_snapshot_text(id, "LASTLINE");
+    fixture.drain_output(Duration::from_millis(200));
+
+    let runtime = fixture.runtime.clone();
+    let visible = ProcessFixture::snapshot_text(
+        fixture
+            .run(async move { runtime.snapshot(id).await })
+            .unwrap(),
+    );
+    let runtime = fixture.runtime.clone();
+    let full = fixture
+        .run(async move { runtime.transcript(id).await })
+        .unwrap();
+
+    assert!(
+        full.contains("LASTLINE"),
+        "full_text should include last line"
+    );
+    assert!(
+        full.contains("FIRSTLINE"),
+        "full_text should include scrolled-off first line; full=\n{full}"
+    );
+    assert!(
+        !visible.contains("FIRSTLINE"),
+        "visible snapshot should not include scrolled-off line; visible=\n{visible}"
+    );
+}
+
+#[test]
+fn poll_broadcasts_command_lifecycle_from_osc133() {
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    let mut rx = fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "printf '\\033]133;D;0\\007'".into()],
+            cwd: String::new(),
+            env: Vec::new(),
+            cols: 80,
+            rows: 24,
+            keep_after_exit: true,
+        })
+        .expect("spawn")
+        .updates;
+
+    fixture.drain_output(Duration::from_secs(2));
+
+    let mut saw_end = false;
+    while let Ok(msg) = rx.try_recv() {
+        if let ProcessUpdate::CommandLifecycle(ProcessCommandLifecycle::Ended { exit_code }) = msg {
+            assert_eq!(exit_code, Some(0));
+            saw_end = true;
+        }
+    }
+    assert!(
+        saw_end,
+        "expected a CommandLifecycle Ended broadcast from OSC 133;D;0"
+    );
+    let runtime = fixture.runtime.clone();
+    let status = fixture
+        .run(async move { runtime.command_exit(id).await })
+        .unwrap();
+    assert_eq!((status.sequence, status.exit), (1, Some(0)));
+}
+
+#[test]
+fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
+    let mut fixture = ProcessFixture::new();
+    let (id, _, captured) = fixture.spawn_capturing(12, 8);
+
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move {
+            runtime
+                .feed_output(id, b"\x1b[?1049h\x1b[Hone\r\ntwo\r\nthree\x1b[H".to_vec())
+                .await
+        })
+        .unwrap();
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.enter_copy_mode(id).await })
+        .unwrap();
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move {
+            runtime
+                .copy_mode_key(id, CopyModeKey::StartLineSelection)
+                .await
+        })
+        .unwrap();
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.copy_mode_key(id, CopyModeKey::Up).await })
+        .unwrap();
+
+    let entity = fixture.entity(id).unwrap();
+    assert_eq!(
+        fixture
+            .app
+            .world()
+            .get::<ProcessCopyMode>(entity)
+            .unwrap()
+            .cursor(),
+        Some((0, 1))
+    );
+    let runtime = fixture.runtime.clone();
+    fixture
+        .run(async move { runtime.copy_mode_key(id, CopyModeKey::Up).await })
+        .unwrap();
+
+    assert_eq!(*captured.lock().unwrap(), b"\x1b[<64;7;5M".to_vec());
+}
