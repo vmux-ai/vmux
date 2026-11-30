@@ -1,0 +1,280 @@
+use bevy::prelude::*;
+use vmux_command::CommandBarWorkDirectory;
+use vmux_ecs::{OperationState, OperationTarget, OperationTargetRevision};
+use vmux_job::JobResult;
+
+use super::{
+    AbortRequested, CheckoutFailed, CheckoutTargetRevision, CleanupFinished, CommitCheckout,
+    CommitSet, Committed, Effects, Failure, IdentityObserved, Job, JournalPath, JournalWritten,
+    LeaseCheckout, MutationAttempted, MutationMade, Phase, PreparedCheckout, Progress,
+    RepositoryGuard, RetainedReason, RetryDeadline, RetryReady, SourceRepository, custody, lease,
+};
+use crate::driver;
+use crate::tab::TabWorktree;
+
+pub(super) struct CompletionPlugin;
+
+impl Plugin for CompletionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (commit, abort, cleanup_journal).chain().in_set(CommitSet),
+        )
+        .add_systems(Update, finish_operations.after(custody::CustodySet))
+        .add_systems(
+            Update,
+            (retire_released, retire_repositories)
+                .chain()
+                .after(finish_operations),
+        );
+    }
+}
+
+fn commit(
+    mut requests: MessageReader<CommitCheckout>,
+    operations: Query<
+        (
+            &OperationTarget,
+            &OperationTargetRevision,
+            &Progress,
+            &PreparedCheckout,
+            Option<&LeaseCheckout>,
+            Option<&JournalPath>,
+        ),
+        (Without<AbortRequested>, Without<Failure>),
+    >,
+    targets: Query<(
+        &CheckoutTargetRevision,
+        Option<&TabWorktree>,
+        Option<&CommandBarWorkDirectory>,
+    )>,
+    leases: lease::Leases,
+    mut effects: Effects,
+) {
+    for request in requests.read() {
+        let Ok((target, revision, progress, prepared, checkout, journal)) =
+            operations.get(request.operation)
+        else {
+            continue;
+        };
+        if target.entity() != request.target
+            || revision.0 != request.revision
+            || progress.0 != Phase::Prepared
+        {
+            continue;
+        }
+        let Ok((current, worktree, directory)) = targets.get(request.target) else {
+            continue;
+        };
+        if current.0 != request.revision {
+            continue;
+        }
+        let activation = &prepared.activation;
+        let applied = match worktree {
+            Some(worktree) => {
+                worktree.checkout_dir == activation.metadata.checkout_dir
+                    && worktree.branch == activation.metadata.branch
+            }
+            None => directory
+                .is_some_and(|directory| directory.0 == activation.execution_dir.to_string_lossy()),
+        };
+        if !applied || checkout.is_some_and(|checkout| !leases.owns(checkout.0, request.operation))
+        {
+            continue;
+        }
+        if let Some(checkout) = checkout {
+            effects
+                .commands
+                .entity(checkout.0)
+                .insert(lease::Lease(lease::Phase::Committed))
+                .remove::<(OperationTarget, lease::DirectoryGuard)>();
+        }
+        let next = if journal.is_some() {
+            Phase::CleanupJournal
+        } else {
+            Phase::Complete
+        };
+        effects
+            .commands
+            .entity(request.operation)
+            .insert((Committed, Progress(next)));
+    }
+}
+
+fn abort(
+    operations: Query<
+        (
+            Entity,
+            &Progress,
+            Option<&Job>,
+            Has<MutationAttempted>,
+            Has<IdentityObserved>,
+        ),
+        Or<(With<AbortRequested>, With<Failure>)>,
+    >,
+    mut commands: Commands,
+) {
+    for (operation, progress, job, attempted, observed) in &operations {
+        if job.is_some()
+            || progress.0.cleanup()
+            || matches!(progress.0, Phase::Complete | Phase::Evidence)
+        {
+            continue;
+        }
+        let next = if attempted && !observed {
+            Phase::ObserveIdentity
+        } else {
+            Phase::Complete
+        };
+        commands
+            .entity(operation)
+            .insert(Progress(next))
+            .remove::<PreparedCheckout>();
+    }
+}
+
+fn cleanup_journal(
+    operations: Query<(Entity, &JournalPath, &Progress, Option<&Job>)>,
+    completed: Query<&JobResult<driver::checkout::RemoveJournal>>,
+    mut effects: Effects,
+) {
+    for (operation, path, progress, job) in &operations {
+        if progress.0 != Phase::CleanupJournal {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(operation, driver::checkout::RemoveJournal(path.0.clone()));
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(())) => effects.finish(operation, job.0, Phase::Complete),
+            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}
+
+fn finish_operations(
+    operations: Query<(
+        Entity,
+        &Progress,
+        Option<&Failure>,
+        Has<AbortRequested>,
+        Has<Committed>,
+        Has<MutationMade>,
+        Has<MutationAttempted>,
+        Has<CleanupFinished>,
+        Has<IdentityObserved>,
+        Has<JournalWritten>,
+        Option<&LeaseCheckout>,
+        Option<&RetainedReason>,
+    )>,
+    mut failures: MessageWriter<CheckoutFailed>,
+    leases: lease::Leases,
+    mut effects: Effects,
+) {
+    for (
+        operation,
+        progress,
+        error,
+        abort,
+        committed,
+        made,
+        attempted,
+        cleaned,
+        observed,
+        journal,
+        checkout,
+        retained,
+    ) in &operations
+    {
+        if progress.0 != Phase::Complete {
+            continue;
+        }
+        if (made || attempted) && !committed && !cleaned {
+            let next = if !observed {
+                Phase::ObserveIdentity
+            } else {
+                Phase::CleanupLock
+            };
+            effects.commands.entity(operation).insert(Progress(next));
+            continue;
+        }
+        if !attempted && !committed && !cleaned {
+            if let Some(checkout) = checkout
+                && leases.owns(checkout.0, operation)
+            {
+                effects
+                    .commands
+                    .entity(checkout.0)
+                    .insert(lease::Lease(lease::Phase::Released))
+                    .remove::<(OperationTarget, lease::DirectoryGuard)>();
+            }
+            if journal {
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert((CleanupFinished, Progress(Phase::CleanupJournal)));
+                continue;
+            }
+        }
+        let state = if abort {
+            OperationState::Canceled
+        } else if error.is_some() || retained.is_some() {
+            OperationState::Failed
+        } else {
+            OperationState::Succeeded
+        };
+        if let Some(error) = error {
+            failures.write(CheckoutFailed {
+                operation,
+                error: error.0.clone(),
+            });
+        } else if let Some(reason) = retained {
+            failures.write(CheckoutFailed {
+                operation,
+                error: reason.0.clone(),
+            });
+        }
+        effects.commands.entity(operation).insert(state).remove::<(
+            Progress,
+            RepositoryGuard,
+            Job,
+            RetryDeadline,
+            RetryReady,
+        )>();
+    }
+}
+
+fn retire_released(
+    checkouts: Query<(Entity, &lease::Lease), With<lease::Checkout>>,
+    mut commands: Commands,
+) {
+    for (entity, lease) in &checkouts {
+        if lease.0 == lease::Phase::Released {
+            commands.entity(entity).try_despawn();
+        }
+    }
+}
+
+fn retire_repositories(
+    repositories: Query<(Entity, Option<&Children>), With<lease::Repository>>,
+    operations: Query<(&SourceRepository, &OperationState)>,
+    mut commands: Commands,
+) {
+    for (entity, children) in &repositories {
+        if children.is_some_and(|children| !children.is_empty()) {
+            continue;
+        }
+        if operations.iter().any(|(repository, state)| {
+            repository.0 == entity
+                && matches!(state, OperationState::Pending | OperationState::Running)
+        }) {
+            continue;
+        }
+        commands.entity(entity).try_despawn();
+    }
+}

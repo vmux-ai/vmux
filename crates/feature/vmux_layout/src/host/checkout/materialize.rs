@@ -1,0 +1,448 @@
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use vmux_git::worktree::WorktreeCommand;
+use vmux_job::JobResult;
+
+use super::{
+    AbortRequested, BaseRef, BranchCreated, CleanupFinished, CreationRevision, Destination,
+    Effects, Failure, Generated, IdentityObserved, Inspect, Job, JournalPath, JournalWritten,
+    LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade, Phase, Progress,
+    RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, lease,
+};
+use crate::driver;
+
+pub(super) struct MaterializePlugin;
+
+impl Plugin for MaterializePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                observe_identity,
+                evidence,
+                journal_directory,
+                journal,
+                add,
+                created,
+                record_base,
+            )
+                .chain()
+                .in_set(MaterializeSet),
+        );
+    }
+}
+
+fn observe_identity(
+    operations: Query<(
+        Entity,
+        &Destination,
+        &LeaseCheckout,
+        &Progress,
+        Option<&Job>,
+    )>,
+    completed: Query<&JobResult<Inspect>>,
+    mut effects: Effects,
+) {
+    for (operation, destination, checkout, progress, job) in &operations {
+        if progress.0 != Phase::ObserveIdentity {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(operation, Inspect(destination.0.clone()));
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(Some(metadata))) if metadata.is_dir() => {
+                effects
+                    .commands
+                    .entity(checkout.0)
+                    .insert((lease::Identity::from_metadata(metadata),));
+                effects.commands.entity(operation).insert(IdentityObserved);
+                effects.finish(operation, job.0, Phase::Evidence);
+            }
+            Ok(Ok(_)) => {
+                effects.commands.entity(operation).insert(IdentityObserved);
+                effects.fail(
+                    operation,
+                    job.0,
+                    "created checkout identity is unavailable".into(),
+                );
+            }
+            Ok(Err(error)) | Err(error) => {
+                effects.commands.entity(operation).insert(IdentityObserved);
+                effects.fail(operation, job.0, error.clone());
+            }
+        }
+    }
+}
+
+fn evidence(
+    operations: Query<(
+        Entity,
+        &vmux_ecs::Uuid,
+        &RepositoryIdentity,
+        &RepositoryGuard,
+        &Destination,
+        &RequestedBranch,
+        &JournalPath,
+        &LeaseCheckout,
+        &Progress,
+        Option<&Job>,
+    )>,
+    identities: Query<(
+        &lease::Identity,
+        &lease::InitialRevision,
+        Has<lease::DeleteBranch>,
+    )>,
+    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
+    leases: lease::Leases,
+    mut effects: Effects,
+) {
+    for (operation, id, repository, guard, destination, branch, journal, checkout, progress, job) in
+        &operations
+    {
+        if progress.0 != Phase::Evidence {
+            continue;
+        }
+        if !leases.owns(checkout.0, operation) {
+            effects.commands.entity(operation).insert((
+                AbortRequested,
+                CleanupFinished,
+                Progress(Phase::Complete),
+            ));
+            continue;
+        }
+        let Ok((identity, revision, delete)) = identities.get(checkout.0) else {
+            effects.retain(
+                operation,
+                job.map(|job| job.0),
+                "checkout evidence is unavailable".into(),
+            );
+            continue;
+        };
+        let Some(job) = job else {
+            let data = serde_json::json!({
+                "owner": id.0, "repository": repository.0.root, "common_dir": repository.0.common_dir,
+                "path": destination.0, "branch": branch.0, "delete_branch": delete,
+                "observed_identity": identity, "creation_revision": revision.0,
+            });
+            let bytes = match serde_json::to_vec(&data) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    effects.retain(operation, None, error.to_string());
+                    continue;
+                }
+            };
+            let task = effects.request(
+                operation,
+                driver::checkout::WriteJournal {
+                    path: journal.0.clone(),
+                    staging: journal.0.with_extension("staging"),
+                    bytes,
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(())) => effects.finish(operation, job.0, Phase::Inspect),
+            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}
+
+fn journal_directory(
+    operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
+    completed: Query<&JobResult<driver::checkout::CreateDirectory>>,
+    mut effects: Effects,
+) {
+    for (operation, storage, progress, job) in &operations {
+        if progress.0 != Phase::JournalDirectory {
+            continue;
+        }
+        let path = storage.0.join(".leases");
+        let Some(job) = job else {
+            if effects.stopped.contains(operation) {
+                continue;
+            }
+            let task = effects.request(operation, driver::checkout::CreateDirectory(path));
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(())) => {
+                effects.commands.entity(operation).insert(JournalPath(path));
+                effects.finish(operation, job.0, Phase::Journal);
+            }
+            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}
+
+fn journal(
+    operations: Query<(
+        Entity,
+        &vmux_ecs::Uuid,
+        &RepositoryIdentity,
+        &RepositoryGuard,
+        &Destination,
+        &RequestedBranch,
+        &JournalPath,
+        &LeaseCheckout,
+        &Progress,
+        Option<&Job>,
+        Has<Generated>,
+        Has<BranchCreated>,
+    )>,
+    completed: Query<&JobResult<driver::checkout::WriteJournal>>,
+    mut effects: Effects,
+) {
+    for (
+        operation,
+        id,
+        repository,
+        guard,
+        destination,
+        branch,
+        directory,
+        checkout,
+        progress,
+        job,
+        generated,
+        created,
+    ) in &operations
+    {
+        if progress.0 != Phase::Journal {
+            continue;
+        }
+        let path = directory.0.join(format!("{}.json", id.0));
+        let Some(job) = job else {
+            if effects.stopped.contains(operation) {
+                continue;
+            }
+            let data = serde_json::json!({
+                "owner": id.0, "repository": repository.0.root, "common_dir": repository.0.common_dir,
+                "path": destination.0, "branch": branch.0, "delete_branch": generated || created,
+                "observed_identity": serde_json::Value::Null,
+            });
+            let bytes = match serde_json::to_vec(&data) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    effects
+                        .commands
+                        .entity(operation)
+                        .insert((Failure(error.to_string()), Progress(Phase::Complete)));
+                    continue;
+                }
+            };
+            let task = effects.request(
+                operation,
+                driver::checkout::WriteJournal {
+                    path: path.clone(),
+                    staging: directory.0.join(format!("{}.staging", id.0)),
+                    bytes,
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(())) => {
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert((JournalPath(path), JournalWritten));
+                effects
+                    .commands
+                    .entity(checkout.0)
+                    .insert(lease::JournalPath(
+                        directory.0.join(format!("{}.json", id.0)),
+                    ));
+                effects.finish(operation, job.0, Phase::Add);
+            }
+            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}
+
+fn add(
+    operations: Query<(
+        Entity,
+        &RepositoryIdentity,
+        &RepositoryGuard,
+        &Destination,
+        &RequestedBranch,
+        &CreationRevision,
+        &Progress,
+        Option<&Job>,
+        Has<Generated>,
+        Has<BranchCreated>,
+    )>,
+    mut effects: Effects,
+) {
+    for (
+        operation,
+        repository,
+        guard,
+        destination,
+        branch,
+        base,
+        progress,
+        job,
+        generated,
+        created,
+    ) in &operations
+    {
+        if progress.0 != Phase::Add {
+            continue;
+        }
+        if job.is_none() {
+            if effects.stopped.contains(operation) {
+                continue;
+            }
+            let mut arguments = vec![
+                "worktree".into(),
+                "add".into(),
+                destination.0.to_string_lossy().into_owned(),
+            ];
+            if generated || created {
+                arguments.extend(["-b".into(), branch.0.clone(), base.0.clone()]);
+            } else {
+                arguments.push(branch.0.clone());
+            }
+            let task = effects.request(
+                operation,
+                driver::checkout::Create {
+                    command: WorktreeCommand {
+                        directory: repository.0.root.clone(),
+                        arguments,
+                        guard: Some(Arc::clone(&guard.0)),
+                    },
+                    destination: destination.0.clone(),
+                },
+            );
+            effects
+                .commands
+                .entity(operation)
+                .insert((Job(task), MutationAttempted));
+        }
+    }
+}
+
+fn created(
+    operations: Query<(Entity, &Job, &LeaseCheckout, &Progress)>,
+    completed: Query<&JobResult<driver::checkout::Create>>,
+    mut effects: Effects,
+) {
+    for (operation, job, checkout, progress) in &operations {
+        if progress.0 != Phase::Add {
+            continue;
+        }
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        effects.commands.entity(operation).insert(IdentityObserved);
+        let created = match &result.0 {
+            Ok(created) => created,
+            Err(error) => {
+                effects.fail(operation, job.0, error.clone());
+                continue;
+            }
+        };
+        match &created.command {
+            Ok((_, _, true)) => {
+                effects.commands.entity(operation).insert(MutationMade);
+            }
+            Ok((_, error, _)) => {
+                effects.fail(operation, job.0, error.trim().to_string());
+                continue;
+            }
+            Err(error) => {
+                effects.fail(operation, job.0, error.clone());
+                continue;
+            }
+        }
+        match &created.directory {
+            Ok((guard, metadata)) if metadata.is_dir() => {
+                effects.commands.entity(checkout.0).insert((
+                    lease::Identity::from_metadata(metadata),
+                    lease::DirectoryGuard {
+                        _directory: Arc::clone(guard),
+                    },
+                ));
+                effects.finish(operation, job.0, Phase::RecordBase);
+            }
+            Ok(_) => effects.fail(
+                operation,
+                job.0,
+                "created checkout is not a directory".into(),
+            ),
+            Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}
+
+fn record_base(
+    operations: Query<(
+        Entity,
+        &RepositoryIdentity,
+        &RepositoryGuard,
+        &RequestedBranch,
+        &BaseRef,
+        &Progress,
+        Option<&Job>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: Effects,
+) {
+    for (operation, repository, guard, branch, base, progress, job) in &operations {
+        if progress.0 != Phase::RecordBase {
+            continue;
+        }
+        let Some(job) = job else {
+            if effects.stopped.contains(operation) {
+                continue;
+            }
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: repository.0.root.clone(),
+                    arguments: vec![
+                        "config".into(),
+                        "--local".into(),
+                        format!("branch.{}.vmux-base", branch.0),
+                        base.0.clone(),
+                    ],
+                    guard: Some(Arc::clone(&guard.0)),
+                },
+            );
+            effects.commands.entity(operation).insert(Job(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((_, _, true))) => effects.finish(operation, job.0, Phase::Evidence),
+            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
+            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
+            Err(error) => effects.fail(operation, job.0, error.clone()),
+        }
+    }
+}

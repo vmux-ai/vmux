@@ -1,0 +1,350 @@
+use std::path::PathBuf;
+
+use bevy::prelude::*;
+use vmux_ecs::Cwd;
+use vmux_git::worktree::WorktreeCommand;
+use vmux_job::JobResult;
+
+use crate::host::checkout::{Canonicalize, Identify};
+
+use super::ActivationStep;
+use super::state::{
+    GitDirectory, MainProject, ObservedBranch, ProjectActivation, RelativeProject, RepositoryRoot,
+    ResolutionEffects, ResolutionProgress, ResolutionWork, ResolvePhase, TargetCheckout,
+};
+
+pub(super) struct RepositoryPlugin;
+
+impl Plugin for RepositoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                source_info,
+                head,
+                git_directory,
+                project_root,
+                configured_project_root,
+                canonical_project_root,
+            )
+                .chain()
+                .in_set(ActivationStep::Repository),
+        );
+    }
+}
+
+fn source_info(
+    operations: Query<(
+        Entity,
+        &Cwd,
+        &TargetCheckout,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<Identify>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, directory, checkout, progress, job) in &operations {
+        if progress.0 != ResolvePhase::SourceInfo {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(operation, Identify(directory.0.clone()));
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(source)) if source.common_dir == checkout.0.common_dir => {
+                let Ok(relative) = directory.0.strip_prefix(&source.root) else {
+                    effects.fail(
+                        operation,
+                        Some(job.0),
+                        "project directory is outside its checkout".into(),
+                    );
+                    continue;
+                };
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert(RelativeProject(relative.to_path_buf()));
+                effects.finish(operation, job.0, ResolvePhase::Head);
+            }
+            Ok(Ok(_)) => effects.fail(
+                operation,
+                Some(job.0),
+                "worktree belongs to a different repository".into(),
+            ),
+            Ok(Err(error)) | Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn head(
+    operations: Query<(
+        Entity,
+        &TargetCheckout,
+        &ProjectActivation,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, checkout, request, progress, job) in &operations {
+        if progress.0 != ResolvePhase::Head {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: checkout.0.root.clone(),
+                    arguments: vec!["status".into(), "--porcelain=v2".into(), "--branch".into()],
+                    guard: None,
+                },
+            );
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((output, _, true))) => {
+                let mut branch = String::new();
+                for line in output.lines() {
+                    if let Some(value) = line.strip_prefix("# branch.head ")
+                        && value != "(detached)"
+                    {
+                        branch = value.into();
+                        break;
+                    }
+                }
+                if !request.branch.is_empty() && request.branch != branch {
+                    effects.fail(
+                        operation,
+                        Some(job.0),
+                        format!(
+                            "branch {} is no longer checked out at {}",
+                            request.branch,
+                            checkout.0.root.display()
+                        ),
+                    );
+                    continue;
+                }
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert(ObservedBranch(branch));
+                effects.finish(operation, job.0, ResolvePhase::GitDirectory);
+            }
+            Ok(Ok((_, error, _))) => effects.fail(operation, Some(job.0), error.trim().into()),
+            Ok(Err(error)) => effects.fail(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn git_directory(
+    operations: Query<(
+        Entity,
+        &TargetCheckout,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, checkout, progress, job) in &operations {
+        if progress.0 != ResolvePhase::GitDirectory {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: checkout.0.root.clone(),
+                    arguments: vec!["rev-parse".into(), "--absolute-git-dir".into()],
+                    guard: None,
+                },
+            );
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((path, _, true))) => {
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert(GitDirectory(PathBuf::from(
+                        path.strip_suffix('\n').unwrap_or(path),
+                    )));
+                effects.finish(operation, job.0, ResolvePhase::ProjectRoot);
+            }
+            Ok(Ok((_, error, _))) => effects.fail(operation, Some(job.0), error.trim().into()),
+            Ok(Err(error)) => effects.fail(operation, Some(job.0), error.0.clone()),
+            Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+        }
+    }
+}
+
+fn project_root(
+    operations: Query<(
+        Entity,
+        &TargetCheckout,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<WorktreeCommand>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, checkout, progress, job) in &operations {
+        if progress.0 != ResolvePhase::ProjectRoot {
+            continue;
+        }
+        if checkout
+            .0
+            .common_dir
+            .file_name()
+            .is_some_and(|name| name == ".git")
+        {
+            let root = checkout.0.common_dir.parent().unwrap_or(&checkout.0.root);
+            effects.commands.entity(operation).insert((
+                MainProject(root.to_path_buf()),
+                ResolutionProgress(ResolvePhase::CanonicalProjectRoot),
+            ));
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(
+                operation,
+                WorktreeCommand {
+                    directory: checkout.0.root.clone(),
+                    arguments: vec![
+                        "--git-dir".into(),
+                        checkout.0.common_dir.to_string_lossy().into_owned(),
+                        "config".into(),
+                        "--path".into(),
+                        "--get".into(),
+                        "core.worktree".into(),
+                    ],
+                    guard: None,
+                },
+            );
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok((root, _, true))) if !root.trim().is_empty() => {
+                let mut root = PathBuf::from(root.strip_suffix('\n').unwrap_or(root));
+                if !root.is_absolute() {
+                    root = checkout.0.common_dir.join(root);
+                }
+                effects.commands.entity(operation).insert(MainProject(root));
+                effects.finish(operation, job.0, ResolvePhase::ConfiguredProjectRoot);
+            }
+            _ => {
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert(MainProject(checkout.0.root.clone()));
+                effects.finish(operation, job.0, ResolvePhase::CanonicalProjectRoot);
+            }
+        }
+    }
+}
+
+fn configured_project_root(
+    operations: Query<(
+        Entity,
+        &MainProject,
+        &TargetCheckout,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<Canonicalize>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, root, checkout, progress, job) in &operations {
+        if progress.0 != ResolvePhase::ConfiguredProjectRoot {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(operation, Canonicalize(root.0.clone()));
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        let root = match &result.0 {
+            Ok(Ok(root)) => root.clone(),
+            _ => checkout.0.root.clone(),
+        };
+        effects.commands.entity(operation).insert(MainProject(root));
+        effects.finish(operation, job.0, ResolvePhase::CanonicalProjectRoot);
+    }
+}
+
+fn canonical_project_root(
+    operations: Query<(
+        Entity,
+        &MainProject,
+        &RelativeProject,
+        &ResolutionProgress,
+        Option<&ResolutionWork>,
+    )>,
+    completed: Query<&JobResult<Canonicalize>>,
+    mut effects: ResolutionEffects,
+) {
+    for (operation, root, relative, progress, job) in &operations {
+        if progress.0 != ResolvePhase::CanonicalProjectRoot {
+            continue;
+        }
+        let Some(job) = job else {
+            let task = effects.request(operation, Canonicalize(root.0.join(&relative.0)));
+            effects
+                .commands
+                .entity(operation)
+                .insert(ResolutionWork(task));
+            continue;
+        };
+        let Ok(result) = completed.get(job.0) else {
+            continue;
+        };
+        match &result.0 {
+            Ok(Ok(path)) => {
+                effects
+                    .commands
+                    .entity(operation)
+                    .insert((RepositoryRoot(root.0.clone()), MainProject(path.clone())));
+                effects.finish(operation, job.0, ResolvePhase::ExecutionDirectory);
+            }
+            Ok(Err(error)) | Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+        }
+    }
+}

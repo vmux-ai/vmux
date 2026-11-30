@@ -1,0 +1,274 @@
+use std::path::{Path, PathBuf};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_ecs::{Operation, PageMetadata, UiStateWrite};
+use vmux_git::GitUrl;
+use vmux_git::state::{GitUiState, GitWorkspaceChanged};
+use vmux_git::worktree::CheckoutInfo;
+use vmux_job::{Job, JobRequest};
+
+use crate::presentation::Retiring;
+use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
+use crate::worktree::{TabWorktreeReady, WorktreeName};
+
+#[derive(Component, Clone)]
+pub(super) struct ResolvedWorkspace {
+    pub(super) startup_dir: String,
+    pub(super) project_dir: String,
+    pub(super) branch: String,
+    pub(super) worktree: Option<(TabWorktree, TabWorktreeReady)>,
+}
+
+#[derive(Component)]
+pub(super) struct ProjectActivation {
+    pub(super) webview: Entity,
+    pub(super) branch: String,
+    pub(super) checkout: String,
+}
+
+#[derive(Component)]
+pub(super) struct ResolutionWork(pub(super) Entity);
+
+#[derive(Component)]
+pub(super) struct CheckoutWork(pub(super) Entity);
+
+#[derive(Component)]
+pub(super) struct TargetDirectory(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct TargetCheckout(pub(super) CheckoutInfo);
+
+#[derive(Component)]
+pub(super) struct RelativeProject(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct MainProject(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct RepositoryRoot(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct GitDirectory(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct ObservedBranch(pub(super) String);
+
+#[derive(Component)]
+pub(super) struct DefaultBase(pub(super) String);
+
+#[derive(Component)]
+pub(super) struct ConfiguredBase(pub(super) String);
+
+#[derive(Component)]
+pub(super) struct BaseAttempt(pub(super) usize);
+
+#[derive(Component)]
+pub(super) struct ResolvedBase(pub(super) String);
+
+impl ResolvedBase {
+    pub(super) fn native(reference: &str) -> Self {
+        let reference = reference
+            .strip_prefix("refs/remotes/origin/")
+            .or_else(|| reference.strip_prefix("refs/heads/"))
+            .unwrap_or(reference);
+        Self(reference.into())
+    }
+}
+
+#[derive(Component)]
+pub(super) struct ExecutionDirectory(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct ResolutionError(pub(super) String);
+
+#[derive(Component)]
+pub(super) struct ErrorObserved;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ResolutionProgress(pub(super) ResolvePhase);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ResolvePhase {
+    CanonicalProject,
+    ValidateProject,
+    ChooseCheckout,
+    CanonicalCheckout,
+    CheckoutInfo,
+    SourceInfo,
+    Head,
+    GitDirectory,
+    ProjectRoot,
+    ConfiguredProjectRoot,
+    CanonicalProjectRoot,
+    ExecutionDirectory,
+    DefaultBase,
+    BaseCandidate,
+    BaseConfiguration,
+    BaseVerify,
+    Ready,
+    AwaitCheckout,
+    Applied,
+    Committing,
+    Failed,
+    CancelDrain,
+}
+
+#[derive(SystemParam)]
+pub(super) struct ResolutionEffects<'w, 's> {
+    pub(super) commands: Commands<'w, 's>,
+}
+
+impl ResolutionEffects<'_, '_> {
+    pub(super) fn request<J: Job>(&mut self, operation: Entity, request: J) -> Entity {
+        self.commands
+            .spawn((
+                Name::new("Workspace resolution IO"),
+                Operation::bundle("workspace.resolve.io").expect("fixed resolution IO kind"),
+                JobRequest(request),
+                ChildOf(operation),
+            ))
+            .id()
+    }
+
+    pub(super) fn finish(&mut self, operation: Entity, job: Entity, phase: ResolvePhase) {
+        self.commands.entity(job).try_despawn();
+        self.commands
+            .entity(operation)
+            .remove::<ResolutionWork>()
+            .insert(ResolutionProgress(phase));
+    }
+
+    pub(super) fn fail(&mut self, operation: Entity, job: Option<Entity>, error: String) {
+        if let Some(job) = job {
+            self.commands.entity(job).try_despawn();
+        }
+        self.commands
+            .entity(operation)
+            .remove::<ResolutionWork>()
+            .insert((
+                ResolutionError(error),
+                ResolutionProgress(ResolvePhase::Failed),
+            ));
+    }
+}
+
+#[derive(Resource, Default)]
+pub(super) struct ProjectActivations {
+    next_revision: u64,
+}
+
+impl ProjectActivations {
+    pub(super) fn next_revision(&mut self, after: u64) -> u64 {
+        self.next_revision = self.next_revision.max(after).wrapping_add(1).max(1);
+        self.next_revision
+    }
+}
+
+#[allow(unknown_lints, vmux_ecs_ownership)]
+pub(super) struct ProjectActivationOutcome {
+    path: String,
+    branch: String,
+    error: String,
+}
+
+impl ProjectActivationOutcome {
+    pub(super) fn from_result(branch: String, result: Result<(String, String), String>) -> Self {
+        match result {
+            Ok((path, branch)) => Self {
+                path,
+                branch,
+                error: String::new(),
+            },
+            Err(error) => Self {
+                path: String::new(),
+                branch,
+                error,
+            },
+        }
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct ProjectActivationContext<'w, 's> {
+    pub(super) tabs: Query<'w, 's, &'static mut Tab, Without<Retiring>>,
+    pub(super) child_of: Query<'w, 's, &'static ChildOf>,
+    pages: Query<'w, 's, (Entity, &'static PageMetadata)>,
+    pub(super) commands: Commands<'w, 's>,
+}
+
+impl ProjectActivationContext<'_, '_> {
+    pub(super) fn publish(
+        &mut self,
+        outcome: ProjectActivationOutcome,
+        webview: Entity,
+        tab: Option<Entity>,
+    ) {
+        let event = GitWorkspaceChanged {
+            path: outcome.path,
+            branch: outcome.branch,
+            error: outcome.error,
+        };
+        let Some(tab) = tab else {
+            self.commands
+                .trigger(UiStateWrite::<GitUiState>::from_event(webview, &event));
+            return;
+        };
+        for (page, metadata) in &self.pages {
+            if !GitUrl::is_page(&metadata.url) {
+                continue;
+            }
+            let mut current = page;
+            loop {
+                if current == tab {
+                    self.commands
+                        .trigger(UiStateWrite::<GitUiState>::from_event(page, &event));
+                    break;
+                }
+                let Ok(parent) = self.child_of.get(current) else {
+                    break;
+                };
+                current = parent.parent();
+            }
+        }
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        selection: ResolvedWorkspace,
+        tab_entity: Entity,
+    ) -> Result<(String, String), String> {
+        let ResolvedWorkspace {
+            startup_dir,
+            project_dir,
+            branch,
+            worktree,
+        } = selection;
+        let mut tab = self
+            .tabs
+            .get_mut(tab_entity)
+            .map_err(|error| error.to_string())?;
+        tab.startup_dir = Some(startup_dir.clone());
+        if WorktreeName::is_generated(&tab.name)
+            && let Some(name) = Path::new(&project_dir)
+                .file_name()
+                .and_then(|name| name.to_str())
+            && !name.is_empty()
+        {
+            tab.name = name.to_string();
+        }
+        let mut entity = self.commands.entity(tab_entity);
+        entity.insert((TabWorkspace { project_dir }, TabDirDecided));
+        match worktree {
+            Some((metadata, ready)) => {
+                entity
+                    .insert((metadata, ready))
+                    .remove::<TabWorktreeUnavailable>();
+            }
+            None => {
+                entity.remove::<(TabWorktree, TabWorktreeReady, TabWorktreeUnavailable)>();
+            }
+        }
+        Ok((startup_dir, branch))
+    }
+}

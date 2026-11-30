@@ -1,0 +1,83 @@
+use crate::event::{SideSheetPane, SideSheetSectionRequest};
+use dioxus::prelude::*;
+use vmux_ui::components::icon::Icon;
+use vmux_ui::components::motion::Collapsible;
+use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderChevron};
+use vmux_ui::hooks::send;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+
+use crate::ui::stack::{NewStackRow, SideSheetStackRow};
+use crate::ui::state::LayoutUi;
+
+#[component]
+pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
+    let observed = pane
+        .stacks
+        .iter()
+        .find(|stack| stack.is_active)
+        .map(|stack| stack.id);
+    let selected = LayoutUi::current().selected_stack(pane.id, observed);
+    for stack in &mut pane.stacks {
+        stack.is_active = selected == Some(stack.id);
+    }
+    let label = translate_with(
+        "layout-stack-number",
+        &[("number", TranslationValue::Number((index + 1) as i64))],
+    );
+    let pane_id = pane.id;
+    let expanded = !pane.collapsed;
+    let fold_title = if expanded {
+        translate("layout-fold-stack")
+    } else {
+        translate("layout-unfold-stack")
+    };
+    rsx! {
+        div { class: "group {SHEET_SECTION}",
+            div {
+                class: "flex h-9 items-center rounded-md",
+                div { class: "flex min-w-0 flex-1 items-center gap-2 px-2 @max-[12rem]:gap-1 @max-[12rem]:px-1",
+                    Icon { class: if pane.is_active {
+                            "h-4 w-4 shrink-0 text-foreground"
+                        } else {
+                            "h-4 w-4 shrink-0 text-muted-foreground/55"
+                        },
+                        path { d: "M4 6h16M4 12h16M4 18h16" }
+                    }
+                    span {
+                        class: if pane.is_active {
+                            "min-w-0 flex-1 text-ui font-semibold text-foreground"
+                        } else {
+                            "min-w-0 flex-1 text-ui font-medium text-muted-foreground"
+                        },
+                        "{label}"
+                    }
+                }
+                div { class: "mr-2",
+                    SheetHeaderChevron {
+                        expanded,
+                        label: fold_title,
+                        onclick: move |_| {
+                            let _ = send(&SideSheetSectionRequest::new(
+                                pane_id,
+                                "pane",
+                                !expanded,
+                            ));
+                        },
+                    }
+                }
+            }
+            div { class: "pt-0.5",
+                div { class: "flex flex-col gap-0.5",
+                    Collapsible { expanded,
+                        div { class: "flex flex-col gap-1",
+                            for stack in pane.stacks.iter() {
+                                SideSheetStackRow { key: "{stack.id}", stack: stack.clone(), pane_id }
+                            }
+                            NewStackRow { pane_id }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

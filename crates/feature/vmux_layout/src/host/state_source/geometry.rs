@@ -1,0 +1,233 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::HostWindow;
+use vmux_ecs::{UiStateFlushSet, UiStateWrite};
+use vmux_flex::prelude::*;
+
+use crate::event::{HEADER_HEIGHT_PX, LayoutGeometry, SIDE_SHEET_GAP_PX, SideSheetResizeEvent};
+use crate::settings::LayoutSettings;
+use crate::side_sheet::{SideSheet, SideSheetPosition};
+use crate::state::LayoutUiState;
+use crate::toggle::{LayoutHidden, UrlBarHidden};
+use crate::window::VmuxWindow;
+use crate::{Header, Open};
+
+use super::{LayoutGeometryRevision, LayoutProjection, LayoutStateSourceSet};
+
+pub(super) struct GeometryPlugin;
+
+impl Plugin for GeometryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (mark_computed, push)
+                .chain()
+                .before(UiStateFlushSet)
+                .after(LayoutSystems::Layout)
+                .after(LayoutStateSourceSet::MarkDirty),
+        );
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutWindowPadding {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl LayoutWindowPadding {
+    pub fn from_node(node: &Node) -> Self {
+        Self {
+            top: Self::px(node.padding.top),
+            right: Self::px(node.padding.right),
+            bottom: Self::px(node.padding.bottom),
+            left: Self::px(node.padding.left),
+        }
+    }
+
+    pub fn from_settings(settings: &LayoutSettings) -> Self {
+        Self {
+            top: settings.window.pad_top(),
+            right: settings.window.pad_right(),
+            bottom: settings.window.pad_bottom(),
+            left: settings.window.pad_left(),
+        }
+    }
+
+    fn px(value: Val) -> f32 {
+        match value {
+            Val::Px(px) => px,
+            _ => 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutFixedOffsets {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub height: f32,
+}
+
+impl LayoutFixedOffsets {
+    pub fn from_node(rect: &ComputedNode, window_width_px: f32) -> Option<Self> {
+        if rect.is_empty() || window_width_px <= 0.0 {
+            return None;
+        }
+        let logical = rect.to_logical();
+        let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
+        Some(Self {
+            left: logical.min().x,
+            top: logical.min().y,
+            right: window_width - logical.max().x,
+            height: logical.size.y,
+        })
+    }
+}
+
+fn mark_computed(
+    headers: Query<(), (With<Header>, Changed<ComputedNode>)>,
+    mut geometry_revision: Single<&mut LayoutGeometryRevision>,
+) {
+    if !headers.is_empty() {
+        geometry_revision.advance();
+    }
+}
+
+fn push(
+    mut projection: LayoutProjection<LayoutGeometry>,
+    geometry_revision: Single<&LayoutGeometryRevision>,
+    header_q: Query<(Entity, Has<Open>, Option<&ComputedNode>), With<Header>>,
+    side_sheet_q: Query<(Entity, &SideSheetPosition, Has<Open>, &Node), With<SideSheet>>,
+    window_q: Query<(&HostWindow, &Node), With<VmuxWindow>>,
+    windows: Query<(&Window, Has<LayoutHidden>, Has<UrlBarHidden>)>,
+    settings: Option<Res<LayoutSettings>>,
+) {
+    let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
+        return;
+    };
+    let cef_e = target.entity;
+    let Some(host_window) = projection.layout.hierarchy.get(cef_e) else {
+        return;
+    };
+    let default_settings = LayoutSettings::default();
+    let settings = settings.as_deref().unwrap_or(&default_settings);
+    let window_padding = window_q
+        .iter()
+        .find_map(|(host, node)| (host.0 == host_window).then_some(node))
+        .map(LayoutWindowPadding::from_node)
+        .unwrap_or_else(|| LayoutWindowPadding::from_settings(settings));
+    let header_open = header_q.iter().any(|(entity, is_open, _)| {
+        is_open && projection.layout.hierarchy.get(entity) == Some(host_window)
+    });
+    let (window_width_px, zen, url_bar_hidden) = windows
+        .get(host_window)
+        .ok()
+        .map(|(window, zen, url)| (window.resolution.physical_width() as f32, zen, url))
+        .unwrap_or((0.0, false, false));
+    let header_offsets = header_q.iter().find_map(|(entity, _, computed)| {
+        if projection.layout.hierarchy.get(entity) == Some(host_window) {
+            LayoutFixedOffsets::from_node(computed?, window_width_px)
+        } else {
+            None
+        }
+    });
+    let mut side_sheet_open = false;
+    let mut side_sheet_width = SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
+    for (entity, position, is_open, node) in &side_sheet_q {
+        if *position != SideSheetPosition::Left
+            || projection.layout.hierarchy.get(entity) != Some(host_window)
+        {
+            continue;
+        }
+        side_sheet_open = is_open;
+        if let Val::Px(width) = node.width {
+            side_sheet_width = width;
+        }
+        break;
+    }
+    let pane_gap = window_q
+        .iter()
+        .find(|(host, _)| host.0 == host_window)
+        .and_then(|(_, node)| match node.column_gap {
+            Val::Px(gap) => Some(gap),
+            _ => None,
+        })
+        .unwrap_or(SIDE_SHEET_GAP_PX);
+    let payload = LayoutGeometry {
+        zen,
+        url_bar_hidden,
+        header_open,
+        side_sheet_open,
+        header_height: header_offsets
+            .map(|offsets| offsets.height)
+            .unwrap_or(HEADER_HEIGHT_PX),
+        side_sheet_width,
+        side_sheet_content_width: SideSheetResizeEvent::live(settings.side_sheet.width).clamped(),
+        pane_gap,
+        radius: settings.radius,
+        header_left: header_offsets.map(|offsets| offsets.left),
+        header_top: header_offsets.map(|offsets| offsets.top),
+        header_right: header_offsets.map(|offsets| offsets.right),
+        window_pad_top: window_padding.top,
+        window_pad_right: window_padding.right,
+        window_pad_bottom: window_padding.bottom,
+        window_pad_left: window_padding.left,
+    };
+    let body = ron::ser::to_string(&payload).unwrap_or_default();
+    if !projection.should_emit(target, body) {
+        return;
+    }
+    projection
+        .commands
+        .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computed_header_resize_invalidates_layout_geometry() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, mark_computed);
+        app.world_mut().spawn(LayoutGeometryRevision::default());
+        let header = app
+            .world_mut()
+            .spawn((Header, ComputedNode::default()))
+            .id();
+
+        app.update();
+        let added = app
+            .world_mut()
+            .query::<&LayoutGeometryRevision>()
+            .single(app.world())
+            .unwrap()
+            .0;
+        app.update();
+        let stable = app
+            .world_mut()
+            .query::<&LayoutGeometryRevision>()
+            .single(app.world())
+            .unwrap()
+            .0;
+        assert_eq!(stable, added);
+
+        app.world_mut()
+            .get_mut::<ComputedNode>(header)
+            .unwrap()
+            .size = Vec2::new(800.0, 84.0);
+        app.update();
+
+        let resized = app
+            .world_mut()
+            .query::<&LayoutGeometryRevision>()
+            .single(app.world())
+            .unwrap()
+            .0;
+        assert!(resized > stable);
+    }
+}
