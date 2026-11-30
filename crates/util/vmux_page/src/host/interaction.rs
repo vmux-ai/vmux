@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 #[cfg(all(feature = "native", target_os = "macos"))]
 use bevy_ecs::prelude::NonSendMut;
-use bevy_ecs::prelude::{Add, On, Query, Remove, Res, With};
+use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Res, With};
 use vmux_api::UiEventPermissions;
 use vmux_ecs::{
     PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
