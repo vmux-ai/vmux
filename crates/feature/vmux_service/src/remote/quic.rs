@@ -5,7 +5,7 @@ use super::authorization::RemoteAuthorizations;
 use crate::AuthorizationOutcome;
 pub(crate) use session::{SessionEnded, SessionPublisher, SessionStarted};
 use stream::ControlStream;
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::live;
 use tokio::sync::watch;
 use vmux_transport::DeviceId;
