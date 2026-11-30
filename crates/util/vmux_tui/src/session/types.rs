@@ -1,0 +1,212 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_ecs::{PageMetadata, UiState};
+use vmux_layout::state::LayoutUiState;
+use vmux_setting::state::SettingsUiState;
+use vmux_setting::{Settings, SettingsPlugin};
+
+use crate::driver::input::DecodedKey;
+use crate::navigator::{FileNavigator, NavigatorMode};
+use crate::render::RenderedFrame;
+use crate::settings::SettingsModal;
+use crate::theme::{BarPosition, ThemePreset};
+use crate::world::{PaneRect, Rect, SplitAxis};
+
+#[derive(Component)]
+pub(crate) struct TuiDisplay {
+    pub cols: u16,
+    pub rows: u16,
+    pub bar_position: BarPosition,
+    pub sidebar_width: Option<u16>,
+    pub theme: ThemePreset,
+    pub explicit_theme: bool,
+    pub focus_follows_mouse: bool,
+    pub color: bool,
+    pub full_clear: bool,
+    pub last_render: Instant,
+    pub seen_pane: bool,
+    pub exit: Option<Result<(), String>>,
+}
+
+impl TuiDisplay {
+    pub(crate) fn workspace_rect(&self, ui: &LayoutUiState) -> Rect {
+        let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
+        let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
+        RenderedFrame::layout_rects(
+            self.cols,
+            self.rows,
+            sidebar_open,
+            header_open,
+            self.bar_position,
+            self.sidebar_width,
+        )
+        .2
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SidebarResizeDrag {
+    pub active: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PaneDragTarget {
+    pub split: Entity,
+    pub previous: Entity,
+    pub next: Entity,
+    pub axis: SplitAxis,
+    pub start_pos: u16,
+    pub avail_span: u16,
+    pub min_cells: u16,
+    pub total_weight: f32,
+    pub previous_grow: f32,
+    pub next_grow: f32,
+}
+
+impl PaneDragTarget {
+    pub(crate) fn resized_weights(self, col: u16, row: u16) -> (f32, f32) {
+        let pos = match self.axis {
+            SplitAxis::Vertical => col,
+            SplitAxis::Horizontal => row,
+        };
+        let delta = i32::from(pos) - i32::from(self.start_pos);
+        let pair_total = (self.previous_grow + self.next_grow).max(0.1);
+        let span = f32::from(self.avail_span.max(1));
+        let delta_weight = delta as f32 / span * self.total_weight;
+        let min_grow = (f32::from(self.min_cells) / span * self.total_weight)
+            .min(pair_total * 0.5)
+            .max(0.05);
+        let max_grow = (pair_total - min_grow).max(min_grow);
+        let previous_grow = (self.previous_grow + delta_weight).clamp(min_grow, max_grow);
+        let next_grow = (pair_total - previous_grow).max(0.05);
+        (previous_grow, next_grow)
+    }
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub(crate) struct PaneResizeDrag {
+    pub targets: Vec<PaneDragTarget>,
+}
+
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct PaneWeightResize {
+    pub(crate) previous: Entity,
+    pub(crate) next: Entity,
+    pub(crate) previous_grow: f32,
+    pub(crate) next_grow: f32,
+}
+
+#[derive(Component, Default)]
+pub(crate) struct TuiInputQueue {
+    pub(crate) chunks: VecDeque<(Vec<u8>, bool)>,
+}
+
+#[derive(Clone)]
+pub(super) struct PendingKey {
+    pub(super) decoded: DecodedKey,
+    pub(super) slice: Vec<u8>,
+    pub(super) was_pending: bool,
+    pub(super) released: bool,
+}
+
+#[derive(Component, Default)]
+pub(super) struct TuiPendingKey(pub(super) Option<PendingKey>);
+
+#[derive(Component)]
+pub(crate) struct SpacePickerModal {
+    pub selected: usize,
+}
+
+#[derive(SystemParam)]
+pub(crate) struct TuiModals<'w, 's> {
+    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
+    pub(crate) settings_modals: Query<'w, 's, (Entity, &'static mut SettingsModal)>,
+    pub(crate) settings_entities:
+        Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
+    pub(crate) space_pickers: Query<'w, 's, (Entity, &'static mut SpacePickerModal)>,
+    pub(crate) pane_rects: Query<'w, 's, (Entity, &'static PaneRect)>,
+    pub(crate) commands: Commands<'w, 's>,
+}
+
+impl TuiModals<'_, '_> {
+    pub(crate) fn pane_at(&self, col: u16, row: u16) -> Option<(Entity, PaneRect)> {
+        self.pane_rects
+            .iter()
+            .find(|(_, pane)| pane.rect.contains(col, row))
+            .map(|(entity, pane)| (entity, *pane))
+    }
+
+    pub(crate) fn ensure_settings_entity(&mut self) -> Entity {
+        if let Some((entity, _)) = self.settings_entities.iter().next() {
+            return entity;
+        }
+        self.commands
+            .spawn((
+                Name::new("TUI settings"),
+                Settings,
+                PageMetadata {
+                    url: SettingsPlugin::url().to_string(),
+                    ..Default::default()
+                },
+            ))
+            .id()
+    }
+
+    pub(crate) fn settings_state(&self) -> SettingsUiState {
+        self.settings_entities
+            .iter()
+            .find_map(|(_, ui)| ui.current().cloned())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn open_settings(&mut self, display: &mut TuiDisplay) {
+        for (entity, _) in &self.space_pickers {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.navigators {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.settings_modals {
+            self.commands.entity(entity).despawn();
+        }
+        self.ensure_settings_entity();
+        self.commands.spawn(SettingsModal::open());
+        display.full_clear = true;
+    }
+
+    pub(crate) fn open_navigator(
+        &mut self,
+        start_dir: PathBuf,
+        mode: NavigatorMode,
+        display: &mut TuiDisplay,
+    ) {
+        for (entity, _) in &self.space_pickers {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.navigators {
+            self.commands.entity(entity).despawn();
+        }
+        if !matches!(mode, NavigatorMode::PickSettingPath { .. }) {
+            for (entity, _) in &self.settings_modals {
+                self.commands.entity(entity).despawn();
+            }
+        }
+        self.commands.spawn(FileNavigator::open(start_dir, mode));
+        display.full_clear = true;
+    }
+
+    pub(crate) fn open_space_picker(&mut self, selected: usize, display: &mut TuiDisplay) {
+        for (entity, _) in &self.settings_modals {
+            self.commands.entity(entity).despawn();
+        }
+        for (entity, _) in &self.space_pickers {
+            self.commands.entity(entity).despawn();
+        }
+        self.commands.spawn(SpacePickerModal { selected });
+        display.full_clear = true;
+    }
+}

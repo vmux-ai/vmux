@@ -1,0 +1,198 @@
+use std::time::{Duration, Instant};
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use vmux_flex::Node;
+use vmux_layout::PaneSize;
+use vmux_layout::pane::Pane;
+use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
+
+use crate::driver::terminal::TerminalDriver;
+use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
+use crate::theme::{BarPosition, ThemePreset};
+#[cfg(test)]
+use crate::world::{LayoutProjection, Rect, SplitAxis};
+
+use input::TuiSessionInputPlugin;
+use types::TuiPendingKey;
+pub(crate) use types::{
+    PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, SpacePickerModal,
+    TuiDisplay, TuiInputQueue, TuiModals,
+};
+
+mod input;
+#[cfg(test)]
+mod tests;
+mod types;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum SessionSet {
+    Poll,
+    Input,
+    Resize,
+}
+
+pub(crate) struct TuiSessionPlugin {
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) bar_position: BarPosition,
+    pub(crate) sidebar_width: Option<u16>,
+    pub(crate) theme: ThemePreset,
+    pub(crate) explicit_theme: bool,
+    pub(crate) color: bool,
+}
+
+impl Plugin for TuiSessionPlugin {
+    fn build(&self, app: &mut App) {
+        let seed = (
+            self.cols,
+            self.rows,
+            self.bar_position,
+            self.sidebar_width,
+            self.theme,
+            self.explicit_theme,
+            self.color,
+        );
+        app.add_plugins((TuiRenderPlugin, TuiSessionInputPlugin))
+            .add_message::<PaneWeightResize>()
+            .configure_sets(
+                PreUpdate,
+                (SessionSet::Poll, SessionSet::Input, SessionSet::Resize).chain(),
+            )
+            .add_systems(
+                Startup,
+                (
+                    move |windows: Query<Entity, With<PrimaryWindow>>, mut commands: Commands| {
+                        for window in &windows {
+                            commands.entity(window).insert((
+                                TuiDisplay {
+                                    cols: seed.0,
+                                    rows: seed.1,
+                                    bar_position: seed.2,
+                                    sidebar_width: seed.3,
+                                    theme: seed.4,
+                                    explicit_theme: seed.5,
+                                    focus_follows_mouse: false,
+                                    color: seed.6,
+                                    full_clear: true,
+                                    last_render: Instant::now() - Duration::from_secs(1),
+                                    seen_pane: false,
+                                    exit: None,
+                                },
+                                HitMap::default(),
+                                RenderedFrame::default(),
+                                SidebarResizeDrag::default(),
+                                PaneResizeDrag::default(),
+                                TuiInputQueue::default(),
+                                TuiPendingKey::default(),
+                            ));
+                        }
+                    },
+                    init_display,
+                )
+                    .chain()
+                    .after(vmux_layout::LayoutStartupSet::DefaultTab),
+            )
+            .add_systems(
+                PreUpdate,
+                (
+                    (sync_terminal_size, poll_terminal)
+                        .chain()
+                        .in_set(SessionSet::Poll),
+                    apply_pane_resize.in_set(SessionSet::Resize),
+                ),
+            );
+    }
+}
+
+fn init_display(
+    settings: Res<AppSettings>,
+    schemes: Query<&ResolvedColorScheme>,
+    mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
+) {
+    let is_light = schemes
+        .iter()
+        .next()
+        .is_some_and(|scheme| scheme.0 == ResolvedScheme::Light);
+    for mut display in &mut windows {
+        display.focus_follows_mouse = settings.layout.pane.focus_follows_mouse;
+        if !display.explicit_theme {
+            let base = settings
+                .terminal
+                .as_ref()
+                .and_then(|t| ThemePreset::parse(&t.resolve_theme(&t.default_theme).color_scheme))
+                .unwrap_or(display.theme);
+            display.theme = base.for_scheme(is_light);
+        }
+    }
+}
+
+fn sync_terminal_size(
+    driver: Option<Res<TerminalDriver>>,
+    mut windows: Query<(&mut Window, &mut TuiDisplay), With<PrimaryWindow>>,
+) {
+    if driver.is_none() {
+        return;
+    }
+    let (new_cols, new_rows) = TerminalDriver::size();
+    for (mut window, mut display) in &mut windows {
+        if (new_cols, new_rows) != (display.cols, display.rows) {
+            display.cols = new_cols;
+            display.rows = new_rows;
+            display.full_clear = true;
+            window
+                .resolution
+                .set_physical_resolution(u32::from(new_cols) * 8, u32::from(new_rows) * 16);
+        }
+    }
+}
+
+fn poll_terminal(
+    mut driver: Option<ResMut<TerminalDriver>>,
+    mut windows: Query<(&mut TuiDisplay, &mut TuiInputQueue, &TuiPendingKey), With<PrimaryWindow>>,
+) {
+    let Some(driver) = driver.as_mut() else {
+        return;
+    };
+    let Ok((mut display, mut queue, pending)) = windows.single_mut() else {
+        return;
+    };
+    if pending.0.is_some() || !queue.chunks.is_empty() {
+        return;
+    }
+    let timeout_ms = if display.full_clear {
+        0
+    } else if !display.seen_pane {
+        2
+    } else {
+        16
+    };
+    let Some((bytes, flush)) = driver.poll_chunk(timeout_ms) else {
+        display.exit = Some(Ok(()));
+        return;
+    };
+    if !bytes.is_empty() {
+        queue.chunks.push_back((bytes, flush));
+    }
+}
+
+fn apply_pane_resize(
+    mut resizes: MessageReader<PaneWeightResize>,
+    mut nodes: Query<&mut Node, With<Pane>>,
+    mut sizes: Query<&mut PaneSize, With<Pane>>,
+) {
+    for resize in resizes.read() {
+        if let Ok(mut node) = nodes.get_mut(resize.previous) {
+            node.flex_grow = resize.previous_grow;
+        }
+        if let Ok(mut node) = nodes.get_mut(resize.next) {
+            node.flex_grow = resize.next_grow;
+        }
+        if let Ok(mut size) = sizes.get_mut(resize.previous) {
+            size.flex_grow = resize.previous_grow;
+        }
+        if let Ok(mut size) = sizes.get_mut(resize.next) {
+            size.flex_grow = resize.next_grow;
+        }
+    }
+}

@@ -1,4 +1,6 @@
 pub use ci::CiPlugin;
+#[cfg(feature = "development")]
+pub use manifest::ManifestPlugin;
 
 use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
@@ -54,6 +56,10 @@ mod execution;
 #[cfg(feature = "development")]
 mod local;
 #[cfg(feature = "development")]
+mod manifest;
+#[cfg(feature = "development")]
+mod native_steps;
+#[cfg(feature = "development")]
 mod package;
 #[cfg(feature = "development")]
 mod policy;
@@ -90,6 +96,10 @@ mod testing;
 #[cfg(feature = "development")]
 mod tooling;
 #[cfg(feature = "development")]
+mod tui;
+#[cfg(feature = "development")]
+mod tui_render;
+#[cfg(feature = "development")]
 pub mod updates;
 #[cfg(feature = "development")]
 mod workspace;
@@ -101,80 +111,17 @@ pub struct DxPlugin;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg(feature = "development")]
-enum Stage {
+pub(crate) enum Stage {
     Initialize,
     Execute,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg(feature = "development")]
-enum ExecutionSet {
+pub(crate) enum ExecutionSet {
     Dispatch,
     RunNative,
     Finish,
-}
-
-#[cfg(feature = "development")]
-struct NativeStepsPlugin;
-
-#[cfg(feature = "development")]
-impl bevy_app::Plugin for NativeStepsPlugin {
-    fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (
-                ExecutionSet::Dispatch,
-                ExecutionSet::RunNative,
-                ExecutionSet::Finish,
-            )
-                .chain()
-                .in_set(Stage::Execute),
-        )
-        .add_systems(
-            Update,
-            (
-                (
-                    dispatch_storage_check,
-                    dispatch_storage_preflight,
-                    dispatch_storage_finish,
-                    dispatch_storage_status,
-                    dispatch_storage_clean,
-                    dispatch_desktop_package,
-                    dispatch_cli_compile,
-                    dispatch_cli_package,
-                    dispatch_reset_layout,
-                    dispatch_internal_package,
-                )
-                    .chain()
-                    .in_set(ExecutionSet::Dispatch),
-                (
-                    (
-                        run_seed,
-                        run_native_tools,
-                        run_helper,
-                        run_package_tools,
-                        run_dioxus,
-                        run_binaryen,
-                        run_tailwind,
-                        run_resources_ios,
-                        run_release_ios,
-                    ),
-                    (
-                        run_verify_ios,
-                        run_css,
-                        run_flatten_web,
-                        run_simulator,
-                        run_doctor,
-                        run_ci_scope,
-                        run_ci_native,
-                        run_sdk_consumer,
-                        run_internal,
-                    ),
-                )
-                    .in_set(ExecutionSet::RunNative),
-            ),
-        );
-    }
 }
 
 #[cfg(feature = "development")]
@@ -195,7 +142,8 @@ impl bevy_app::Plugin for DxPlugin {
             package::PackagePlugin,
             reset::ResetPlugin,
             tooling::ToolingPlugin,
-            NativeStepsPlugin,
+            tui::TuiPlugin,
+            native_steps::NativeStepsPlugin,
         ))
         .configure_sets(
             Update,
@@ -294,7 +242,7 @@ impl DxPlugin {
 }
 
 #[cfg(feature = "development")]
-struct Feature;
+pub(crate) struct Feature;
 
 #[cfg(feature = "development")]
 impl FeatureManifestSource for Feature {
@@ -472,7 +420,12 @@ type Finishing<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static Children, &'static OperationState),
-    (With<Accepted>, Without<AutoBuild>, Without<CliResult>),
+    (
+        With<Accepted>,
+        Without<AutoBuild>,
+        Without<tui::CleanConfirming>,
+        Without<CliResult>,
+    ),
 >;
 
 #[cfg(feature = "development")]
@@ -614,7 +567,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         if invocation.command.starts_with("dx.ci.") {
             continue;
         }
-        if invocation.is("dx.update") {
+        if invocation.is("dx.update") || invocation.is("dx.tui") {
             continue;
         }
         let provider = dispatch.and_then(|dispatch| providers.get(dispatch.provider).ok());
@@ -623,7 +576,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         if invocation.is("dx.help") {
             println!(
-                "Vmux development commands: build, run, serve, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+                "Vmux development commands: tui, desktop, build, run, serve, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
             continue;
@@ -904,6 +857,16 @@ impl Plans<'_, '_> {
         self.push(owner, tail, (Name::new(name), work));
     }
 
+    fn passthrough_step<W: Component>(
+        &mut self,
+        owner: Entity,
+        tail: &mut Tail,
+        name: &'static str,
+        work: W,
+    ) {
+        self.push(owner, tail, (Name::new(name), tui::PassthroughStep, work));
+    }
+
     fn request<T: Component + Clone>(
         &mut self,
         owner: Entity,
@@ -912,6 +875,17 @@ impl Plans<'_, '_> {
         request: T,
     ) {
         let entity = self.push(owner, tail, Name::new(name));
+        self.commands.trigger(debug::Requested { entity, request });
+    }
+
+    fn passthrough_request<T: Component + Clone>(
+        &mut self,
+        owner: Entity,
+        tail: &mut Tail,
+        name: &'static str,
+        request: T,
+    ) {
+        let entity = self.push(owner, tail, (Name::new(name), tui::PassthroughStep));
         self.commands.trigger(debug::Requested { entity, request });
     }
 }
@@ -1064,16 +1038,16 @@ fn plan_desktop_dev(mut operations: Planning, mut plans: Plans) {
         );
         plans.step(entity, &mut tail, "Prepare CEF helper", HelperStep);
         plans.request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
-            "Run Cargo",
+            "Build CLI & VM binaries",
             cargo::Run::new(&["build", "-p", "vmux_cli", "-p", "vmux_vm"]),
         );
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
-            "Run Cargo",
+            "Build service daemon",
             cargo::Run::new(&[
                 "build",
                 "-p",
@@ -1103,10 +1077,10 @@ fn plan_desktop_dev(mut operations: Planning, mut plans: Plans) {
         if cfg!(target_os = "macos") {
             args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
         }
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
-            "Run Cargo",
+            "Build desktop app",
             cargo::Run { arguments: args },
         );
         if cfg!(target_os = "macos") {
@@ -1153,7 +1127,7 @@ fn plan_desktop_package(mut operations: Planning, mut plans: Plans) {
             "Prepare signing identity",
             debug::IdentityRequest { print: false },
         );
-        plans.step(
+        plans.passthrough_step(
             entity,
             &mut tail,
             "Package app",
@@ -1389,16 +1363,29 @@ fn plan_run(mut operations: Planning, mut plans: Plans) {
                 plans.step(entity, &mut tail, "Prepare simulator", SimulatorStep);
             }
         }
-        plans.request(
-            entity,
-            &mut tail,
-            "Run artifact",
-            debug::Run {
-                profile: profile.into(),
-                platform: platform.into(),
-                allow_build: platform == "desktop" && !no_build,
-            },
-        );
+        if platform == "desktop" {
+            plans.request(
+                entity,
+                &mut tail,
+                "Launch desktop app",
+                debug::Run {
+                    profile: profile.into(),
+                    platform: platform.into(),
+                    allow_build: !no_build,
+                },
+            );
+        } else {
+            plans.passthrough_request(
+                entity,
+                &mut tail,
+                "Run artifact",
+                debug::Run {
+                    profile: profile.into(),
+                    platform: platform.into(),
+                    allow_build: false,
+                },
+            );
+        }
 
         plans.commands.entity(entity).insert(Planned);
     }
@@ -1459,7 +1446,7 @@ fn plan_test(mut operations: Planning, mut plans: Plans) {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
             "Run Cargo",
@@ -1490,10 +1477,10 @@ fn plan_lint(mut operations: Planning, mut plans: Plans) {
             debug::Acquire { inherit: true },
         );
         plans.step(entity, &mut tail, "Seed target cache", SeedStep);
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
-            "Run Cargo",
+            "Check formatting",
             cargo::Run::new(&["fmt", "--all", "--", "--check"]),
         );
         let mut args = vec![
@@ -1510,14 +1497,14 @@ fn plan_lint(mut operations: Planning, mut plans: Plans) {
         args.append(&mut forwarded);
         let compiler_arguments = args[1..].to_vec();
         args.extend(["--".into(), "-D".into(), "warnings".into()]);
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
-            "Run Cargo",
+            "Run Clippy",
             cargo::Run { arguments: args },
         );
 
-        plans.request(
+        plans.passthrough_request(
             entity,
             &mut tail,
             "Run compiler ownership lints",
@@ -1537,7 +1524,7 @@ fn plan_doctor(mut operations: Planning, mut plans: Plans) {
         if !(dispatch.is_none() && invocation.is("dx.doctor")) {
             continue;
         }
-        plans.step(entity, &mut tail, "Inspect tools", DoctorStep);
+        plans.passthrough_step(entity, &mut tail, "Inspect tools", DoctorStep);
         plans.commands.entity(entity).insert(Planned);
     }
 }
@@ -1628,7 +1615,10 @@ fn plan_cache_clean(mut operations: Planning, mut plans: Plans) {
             entity,
             &mut tail,
             "Clean build cache",
-            StorageCleanStep(invocation.flag("apply")),
+            StorageCleanStep {
+                apply: invocation.flag("apply"),
+                allowed_targets: None,
+            },
         );
 
         plans.commands.entity(entity).insert(Planned);
@@ -1981,7 +1971,7 @@ type StorageStepQuery<'w, 's, W> = Query<
 >;
 
 #[cfg(feature = "development")]
-fn dispatch_storage_check(
+pub(crate) fn dispatch_storage_check(
     requests: StorageStepQuery<StorageCheckStep>,
     mut dispatcher: StorageDispatcher,
 ) {
@@ -1995,7 +1985,7 @@ fn dispatch_storage_check(
 }
 
 #[cfg(feature = "development")]
-fn dispatch_storage_preflight(
+pub(crate) fn dispatch_storage_preflight(
     requests: StorageStepQuery<StoragePreflightStep>,
     mut dispatcher: StorageDispatcher,
 ) {
@@ -2009,7 +1999,7 @@ fn dispatch_storage_preflight(
 }
 
 #[cfg(feature = "development")]
-fn dispatch_storage_finish(
+pub(crate) fn dispatch_storage_finish(
     requests: StorageStepQuery<StorageFinishStep>,
     mut dispatcher: StorageDispatcher,
 ) {
@@ -2023,7 +2013,7 @@ fn dispatch_storage_finish(
 }
 
 #[cfg(feature = "development")]
-fn dispatch_storage_status(
+pub(crate) fn dispatch_storage_status(
     requests: StorageStepQuery<StorageStatusStep>,
     mut dispatcher: StorageDispatcher,
 ) {
@@ -2037,7 +2027,7 @@ fn dispatch_storage_status(
 }
 
 #[cfg(feature = "development")]
-fn dispatch_storage_clean(
+pub(crate) fn dispatch_storage_clean(
     requests: StorageStepQuery<StorageCleanStep>,
     mut dispatcher: StorageDispatcher,
 ) {
@@ -2045,10 +2035,11 @@ fn dispatch_storage_clean(
         dispatcher.assign(
             entity,
             started,
-            storage_runtime::Request::clean(
-                step.0
+            storage_runtime::Request::clean_targets(
+                step.apply
                     || settings.0.get("VMUX_BUILD_STORAGE_APPLY")
                         == Some(std::ffi::OsStr::new("1")),
+                step.allowed_targets.clone(),
             ),
         );
     }
@@ -2069,7 +2060,7 @@ type WorkflowStepQuery<'w, 's, W> = Query<
 >;
 
 #[cfg(feature = "development")]
-fn dispatch_desktop_package(
+pub(crate) fn dispatch_desktop_package(
     requests: WorkflowStepQuery<DesktopPackageStep>,
     mut commands: Commands,
 ) {
@@ -2087,7 +2078,10 @@ fn dispatch_desktop_package(
 }
 
 #[cfg(feature = "development")]
-fn dispatch_cli_compile(requests: WorkflowStepQuery<CliCompileStep>, mut commands: Commands) {
+pub(crate) fn dispatch_cli_compile(
+    requests: WorkflowStepQuery<CliCompileStep>,
+    mut commands: Commands,
+) {
     for (entity, _, started, _, _) in &requests {
         commands.trigger(cli_package::Requested {
             entity,
@@ -2100,7 +2094,10 @@ fn dispatch_cli_compile(requests: WorkflowStepQuery<CliCompileStep>, mut command
 }
 
 #[cfg(feature = "development")]
-fn dispatch_cli_package(requests: WorkflowStepQuery<CliPackageStep>, mut commands: Commands) {
+pub(crate) fn dispatch_cli_package(
+    requests: WorkflowStepQuery<CliPackageStep>,
+    mut commands: Commands,
+) {
     for (entity, step, started, _, _) in &requests {
         commands.trigger(cli_package::Requested {
             entity,
@@ -2113,7 +2110,10 @@ fn dispatch_cli_package(requests: WorkflowStepQuery<CliPackageStep>, mut command
 }
 
 #[cfg(feature = "development")]
-fn dispatch_reset_layout(requests: WorkflowStepQuery<ResetLayoutStep>, mut commands: Commands) {
+pub(crate) fn dispatch_reset_layout(
+    requests: WorkflowStepQuery<ResetLayoutStep>,
+    mut commands: Commands,
+) {
     for (entity, _, started, _, _) in &requests {
         commands.trigger(reset::Requested {
             entity,
@@ -2125,7 +2125,10 @@ fn dispatch_reset_layout(requests: WorkflowStepQuery<ResetLayoutStep>, mut comma
 }
 
 #[cfg(feature = "development")]
-fn dispatch_internal_package(requests: WorkflowStepQuery<InternalStep>, mut commands: Commands) {
+pub(crate) fn dispatch_internal_package(
+    requests: WorkflowStepQuery<InternalStep>,
+    mut commands: Commands,
+) {
     for (entity, step, started, checkout, settings) in &requests {
         match step.task.as_str() {
             "package-binaries" => commands.trigger(package::Requested {
@@ -2184,7 +2187,7 @@ fn dispatch_internal_package(requests: WorkflowStepQuery<InternalStep>, mut comm
 }
 
 #[cfg(feature = "development")]
-type NativeReady<'w, 's, W> = Query<
+pub(crate) type NativeReady<'w, 's, W> = Query<
     'w,
     's,
     (
@@ -2201,7 +2204,7 @@ type NativeReady<'w, 's, W> = Query<
 
 #[derive(SystemParam)]
 #[cfg(feature = "development")]
-struct NativeRunner<'w, 's> {
+pub(crate) struct NativeRunner<'w, 's> {
     operations: Inputs<'w, 's>,
     mailbox: Res<'w, Mailbox>,
     commands: Commands<'w, 's>,
@@ -2210,7 +2213,7 @@ struct NativeRunner<'w, 's> {
 #[cfg(feature = "development")]
 impl NativeRunner<'_, '_> {
     #[allow(clippy::too_many_arguments)]
-    fn spawn<F>(
+    pub(crate) fn spawn<F>(
         &mut self,
         entity: Entity,
         parent: Option<&ChildOf>,
@@ -2290,79 +2293,7 @@ impl NativeRunner<'_, '_> {
 }
 
 #[cfg(feature = "development")]
-fn run_seed(steps: NativeReady<SeedStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Seed target cache",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).seed(),
-        ) {
-            break;
-        }
-    }
-}
-
-#[cfg(feature = "development")]
-fn run_native_tools(steps: NativeReady<NativeToolsStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare native tools",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).ensure_native(),
-        ) {
-            break;
-        }
-    }
-}
-
-#[cfg(feature = "development")]
-fn run_helper(steps: NativeReady<HelperStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare CEF helper",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).helper(),
-        ) {
-            break;
-        }
-    }
-}
-
-#[cfg(feature = "development")]
-fn run_package_tools(steps: NativeReady<PackageToolsStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare packaging tools",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).package_tools(),
-        ) {
-            break;
-        }
-    }
-}
-
-#[cfg(feature = "development")]
-fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
+pub(crate) fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let platform = step.0.clone();
         if runner.spawn(
@@ -2392,7 +2323,7 @@ fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
+pub(crate) fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2410,7 +2341,7 @@ fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
+pub(crate) fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2439,7 +2370,7 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRunner) {
+pub(crate) fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2457,7 +2388,7 @@ fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRun
 }
 
 #[cfg(feature = "development")]
-fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner) {
+pub(crate) fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2486,7 +2417,7 @@ fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner)
 }
 
 #[cfg(feature = "development")]
-fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
+pub(crate) fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let signed = step.0;
         if runner.spawn(
@@ -2507,7 +2438,7 @@ fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
+pub(crate) fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2525,7 +2456,7 @@ fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner) {
+pub(crate) fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2543,7 +2474,7 @@ fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner)
 }
 
 #[cfg(feature = "development")]
-fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
+pub(crate) fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2561,7 +2492,7 @@ fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
+pub(crate) fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
     for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
         if runner.spawn(
             entity,
@@ -2579,7 +2510,7 @@ fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
+pub(crate) fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let step = step.clone();
         if runner.spawn(
@@ -2598,7 +2529,7 @@ fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
 }
 
 #[cfg(feature = "development")]
-fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner) {
+pub(crate) fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let step = step.clone();
         if runner.spawn(
@@ -2617,7 +2548,7 @@ fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner)
 }
 
 #[cfg(feature = "development")]
-fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) {
+pub(crate) fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let step = step.clone();
         if runner.spawn(
@@ -2636,7 +2567,7 @@ fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) 
 }
 
 #[cfg(feature = "development")]
-fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
+pub(crate) fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let task = step.task.clone();
         let args = step.arguments.clone();
@@ -2729,6 +2660,29 @@ struct Replies<'w, 's> {
 impl Replies<'_, '_> {
     fn send(&mut self, entity: Entity, result: CliResult) {
         self.commands.entity(entity).insert(result);
+    }
+
+    fn fail_step(&mut self, root: Entity, step: Entity, error: &Failure) {
+        self.commands
+            .entity(root)
+            .insert(tui::FailedDiagnostic(error.to_string()));
+        self.commands
+            .entity(step)
+            .remove::<Running>()
+            .insert((Completed, OperationState::Failed));
+        self.send(root, CliResult(Ok(error.code() as u8)));
+    }
+
+    fn request_auto_build(&mut self, root: Entity) {
+        self.commands.write_message(tui::Notice {
+            root: Some(root),
+            tone: tui::NoticeTone::Info,
+            text: "No up-to-date desktop build for this commit; building before launch".into(),
+        });
+        self.commands
+            .entity(root)
+            .insert(AutoBuild)
+            .remove::<Planned>();
     }
 }
 
@@ -2898,11 +2852,7 @@ fn apply(
                         settings.0.set(tool_path.key, &tool_path.path);
                     }
                     if missing {
-                        replies
-                            .commands
-                            .entity(parent.parent())
-                            .insert(AutoBuild)
-                            .remove::<Planned>();
+                        replies.request_auto_build(parent.parent());
                         mailbox.wake.unpark();
                     }
                 }
@@ -2918,13 +2868,7 @@ fn apply(
                 } else {
                     OperationState::Failed
                 };
-                eprintln!("vmux: {error}");
-                replies
-                    .commands
-                    .entity(entity)
-                    .remove::<Running>()
-                    .insert((Completed, OperationState::Failed));
-                replies.send(parent.parent(), CliResult(Ok(error.code() as u8)));
+                replies.fail_step(parent.parent(), entity, error);
             }
         }
         replies.commands.entity(entity).remove::<Receipt>();
@@ -2956,7 +2900,6 @@ fn finish(
     drains: Drains,
     origins: Query<&Started>,
     completed: Query<Entity, With<Completed>>,
-    artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
     mut commands: Commands,
 ) {
     for (entity, children, state) in &operations {
@@ -2975,11 +2918,6 @@ fn finish(
             }
         }
         if ready {
-            for child in children.iter() {
-                if let Ok(artifact) = artifacts.get(child) {
-                    println!("Ready artifact: {}", artifact.0.display());
-                }
-            }
             commands
                 .entity(entity)
                 .insert((OperationState::Succeeded, CliResult::default()));

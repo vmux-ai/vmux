@@ -1,0 +1,400 @@
+use std::time::Duration;
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiState;
+use vmux_ecs::event::TermResizeEvent;
+#[cfg(test)]
+use vmux_ecs::event::TerminalViewportState;
+#[cfg(test)]
+use vmux_layout::state::LayoutUiState;
+use vmux_setting::state::SettingsUiState;
+use vmux_setting::{AppSettings, Settings};
+use vmux_shortcut::PendingPrefix;
+
+use crate::driver::terminal::TerminalDriver;
+use crate::navigator::FileNavigator;
+#[cfg(test)]
+use crate::session::PaneDragTarget;
+use crate::session::{PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay};
+use crate::settings::SettingsModal;
+#[cfg(test)]
+use crate::theme::{BarPosition, Theme, ThemePreset};
+#[cfg(test)]
+use crate::world::SplitAxis;
+use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
+
+pub(crate) struct TuiRenderPlugin;
+
+impl Plugin for TuiRenderPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Last, (compose, flush).chain());
+    }
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub struct HitMap {
+    pub tab_row: Option<u16>,
+    pub tab_ranges: Vec<(u16, u16, String)>,
+    pub new_tab_range: Option<(u16, u16)>,
+    pub sidebar_space_header_row: Option<u16>,
+    pub sidebar_project_rows: Vec<(u16, String)>,
+    pub sidebar_add_project_row: Option<u16>,
+    pub sidebar_pane_rows: Vec<(u16, Entity)>,
+    pub sidebar_files_row: Option<u16>,
+    pub sidebar_settings_row: Option<u16>,
+    pub sidebar_x_end: u16,
+    pub dividers: Vec<Divider>,
+    pub settings_modal_rect: Option<Rect>,
+    pub settings_split_x: u16,
+    pub settings_section_rows: Vec<(u16, usize)>,
+    pub settings_field_rows: Vec<(u16, usize)>,
+    pub nav_modal_rect: Option<Rect>,
+    pub nav_center_x: u16,
+    pub nav_preview_x: u16,
+    pub nav_parent_rows: Vec<(u16, usize)>,
+    pub nav_center_rows: Vec<(u16, usize)>,
+}
+
+#[derive(Component, Default)]
+pub(crate) struct RenderedFrame {
+    pub content: String,
+    pub full_clear: bool,
+    pub pending_flush: bool,
+}
+
+type SurfaceWindow<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut TuiDisplay,
+        &'static mut HitMap,
+        &'static mut RenderedFrame,
+        &'static SidebarResizeDrag,
+        &'static PaneResizeDrag,
+    ),
+    With<PrimaryWindow>,
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn compose(
+    driver: Option<Res<TerminalDriver>>,
+    mut windows: SurfaceWindow,
+    app_settings: Res<AppSettings>,
+    projection: LayoutProjection,
+    pty_sizes: Query<&TerminalPtySize>,
+    existing_rects: Query<Entity, With<PaneRect>>,
+    prefixes: Query<&PendingPrefix>,
+    space_pickers: Query<&SpacePickerModal>,
+    settings_modals: Query<&SettingsModal>,
+    settings_states: Query<&UiState<SettingsUiState>, With<Settings>>,
+    navigators: Query<&FileNavigator>,
+    mut commands: Commands,
+) {
+    if driver.is_none() {
+        return;
+    }
+    let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag)) =
+        windows.single_mut()
+    else {
+        return;
+    };
+    if !display.full_clear && display.last_render.elapsed() < Duration::from_millis(16) {
+        return;
+    }
+    let ui = projection.layout_ui().unwrap_or_default();
+    let workspace = display.workspace_rect(&ui);
+    let pane_gap = app_settings.layout.pane.gap > 0.0;
+    let (panes, dividers) = if RenderedFrame::is_too_small(display.cols, display.rows) {
+        (Vec::new(), Vec::new())
+    } else {
+        let (views, divs, _) = projection.pane_views(workspace, pane_gap);
+        for view in &views {
+            if let Some(terminal) = view.terminal {
+                let size = view.rect.pty_size(pane_gap);
+                if pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
+                    commands
+                        .entity(terminal)
+                        .insert(TerminalPtySize(size.0, size.1));
+                    commands.trigger(UiInput {
+                        webview: terminal,
+                        payload: TermResizeEvent {
+                            char_width: 1.0,
+                            char_height: 1.0,
+                            viewport_width: f32::from(size.0),
+                            viewport_height: f32::from(size.1),
+                        },
+                    });
+                }
+            }
+        }
+        (views, divs)
+    };
+    for entity in &existing_rects {
+        if !panes.iter().any(|p| p.pane == entity) {
+            commands.entity(entity).remove::<PaneRect>();
+        }
+    }
+    for view in &panes {
+        commands.entity(view.pane).insert(PaneRect {
+            rect: view.rect,
+            terminal: view.terminal,
+            focused: view.focused,
+        });
+    }
+    let palette = (!display.explicit_theme)
+        .then(|| projection.terminal_palette())
+        .flatten();
+    let settings_ui = settings_modals
+        .iter()
+        .next()
+        .and_then(|_| settings_states.iter().find_map(|s| s.current().cloned()));
+    let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
+    let (frame, hits) = RenderedFrame::build(
+        &ui,
+        &panes,
+        &dividers,
+        display.bar_position,
+        display.sidebar_width,
+        sidebar_drag.active.is_some(),
+        &pane_drag.targets,
+        display.theme,
+        palette,
+        pane_gap,
+        projection.is_zoomed(),
+        display.color,
+        display.cols,
+        display.rows,
+        prefixes.iter().any(PendingPrefix::is_active),
+        space_pickers.iter().next().map(|p| p.selected),
+        settings_modal,
+        navigators.iter().next(),
+    );
+    *hit_map = hits;
+    rendered.commit(&mut display, frame);
+}
+
+fn flush(
+    driver: Option<Res<TerminalDriver>>,
+    mut frames: Query<&mut RenderedFrame, With<PrimaryWindow>>,
+) {
+    let Some(driver) = driver else {
+        return;
+    };
+    for mut frame in &mut frames {
+        if frame.pending_flush {
+            driver.write_frame(frame.full_clear, &frame.content);
+            frame.full_clear = false;
+            frame.pending_flush = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vmux_api::terminal::{TermColor, TermLine, TermSpan};
+
+    use super::*;
+
+    #[test]
+    fn small_terminal_fits_physical_bounds_and_shows_resize_message_when_tiny() {
+        let (side, bar, ws) =
+            RenderedFrame::layout_rects(50, 13, true, true, BarPosition::Bottom, None);
+        assert!(side.is_none());
+        let bar = bar.unwrap();
+        assert!(bar.x + bar.w - 1 <= 50);
+        assert!(ws.x + ws.w - 1 <= 50);
+        assert!(ws.y + ws.h - 1 <= 13);
+        assert!(bar.y < 13);
+        let ui = LayoutUiState::default();
+        let (frame, _) = RenderedFrame::build(
+            &ui,
+            &[],
+            &[],
+            BarPosition::Bottom,
+            None,
+            false,
+            &[],
+            ThemePreset::default(),
+            None,
+            false,
+            false,
+            false,
+            18,
+            5,
+            false,
+            None,
+            None,
+            None,
+        );
+        assert!(frame.contains("Resize terminal"));
+    }
+
+    #[test]
+    fn visible_line_renders_scroll_top_history_when_scrolled_up() {
+        let line = |text: &str| TermLine {
+            spans: vec![TermSpan {
+                col: 0,
+                grid_cols: text.len() as u16,
+                text: text.to_owned(),
+                fg: TermColor::Default,
+                bg: TermColor::Default,
+                flags: 0,
+            }],
+            links: Vec::new(),
+        };
+        let viewport = TerminalViewportState {
+            total_rows: 100,
+            first_row: 10,
+            rows: vec![
+                (12, line("history-12")),
+                (98, line("tail-98")),
+                (99, line("tail-99")),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            RenderedFrame::visible_line(&viewport, 0, 2, None)
+                .unwrap()
+                .spans[0]
+                .text,
+            "tail-98"
+        );
+        assert_eq!(
+            RenderedFrame::visible_line(&viewport, 0, 2, Some(12))
+                .unwrap()
+                .spans[0]
+                .text,
+            "history-12"
+        );
+    }
+
+    #[test]
+    fn split_dividers_highlight_focused_pane_corner_junctions_cleanly() {
+        let ws = Rect {
+            x: 1,
+            y: 1,
+            w: 40,
+            h: 20,
+        };
+        let split_v = Entity::from_bits(1);
+        let split_h = Entity::from_bits(2);
+        let left_pane = Entity::from_bits(3);
+        let right_split = Entity::from_bits(4);
+        let top_right = Entity::from_bits(5);
+        let bottom_right = Entity::from_bits(6);
+        let dividers = [
+            Divider {
+                split: split_v,
+                previous: left_pane,
+                next: right_split,
+                axis: SplitAxis::Vertical,
+                x: 20,
+                y: 1,
+                len: 20,
+                avail_span: 39,
+                pair_span: 39,
+                visible: true,
+            },
+            Divider {
+                split: split_h,
+                previous: top_right,
+                next: bottom_right,
+                axis: SplitAxis::Horizontal,
+                x: 21,
+                y: 10,
+                len: 20,
+                avail_span: 19,
+                pair_span: 19,
+                visible: true,
+            },
+        ];
+        let focused = Some(Rect {
+            x: 21,
+            y: 11,
+            w: 20,
+            h: 10,
+        });
+        let mut out = String::new();
+        let theme = Theme::new(ThemePreset::Nord, true);
+        RenderedFrame::draw_dividers(&mut out, ws, &dividers, focused, &[], theme);
+        let p = theme.palette();
+        let expected_corner = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "┌"));
+        assert!(out.contains(&expected_corner));
+
+        let left_focused = Some(Rect {
+            x: 1,
+            y: 1,
+            w: 19,
+            h: 20,
+        });
+        let mut left_out = String::new();
+        RenderedFrame::draw_dividers(&mut left_out, ws, &dividers, left_focused, &[], theme);
+        let expected_straight = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "│"));
+        assert!(left_out.contains(&expected_straight));
+
+        let dragged = [PaneDragTarget {
+            split: split_v,
+            previous: left_pane,
+            next: right_split,
+            axis: SplitAxis::Vertical,
+            start_pos: 20,
+            avail_span: 39,
+            min_cells: 4,
+            total_weight: 2.0,
+            previous_grow: 1.0,
+            next_grow: 1.0,
+        }];
+        let mut dragged_out = String::new();
+        RenderedFrame::draw_dividers(&mut dragged_out, ws, &dividers, focused, &dragged, theme);
+        let expected_dragged = format!("\x1b[5;20H{}", theme.fg_bg(p.gold, p.bg, "│"));
+        assert!(dragged_out.contains(&expected_dragged));
+    }
+
+    #[test]
+    fn sidebar_width_respects_custom_clamped_value_and_highlights_drag_edge() {
+        let (side, _, ws) =
+            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(40));
+        let side = side.unwrap();
+        assert_eq!(side.w, 40);
+        assert_eq!(ws.x, 41);
+        assert_eq!(ws.w, 80);
+
+        let (narrow, _, _) =
+            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(4));
+        assert_eq!(narrow.unwrap().w, RenderedFrame::SIDEBAR_MIN_WIDTH);
+
+        let (wide, _, ws_wide) =
+            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(110));
+        assert_eq!(wide.unwrap().w, 60);
+        assert_eq!(ws_wide.w, 60);
+
+        let ui = LayoutUiState::default();
+        let theme = Theme::new(ThemePreset::Nord, true);
+        let p = theme.palette();
+        let (frame, hits) = RenderedFrame::build(
+            &ui,
+            &[],
+            &[],
+            BarPosition::Top,
+            Some(32),
+            true,
+            &[],
+            ThemePreset::Nord,
+            None,
+            false,
+            false,
+            true,
+            120,
+            30,
+            false,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(hits.sidebar_x_end, 32);
+        let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
+        assert!(frame.contains(&expected_edge));
+    }
+}

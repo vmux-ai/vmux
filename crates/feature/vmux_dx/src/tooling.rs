@@ -25,52 +25,56 @@ pub(crate) struct ToolingPlugin;
 
 impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            IoPlugin::<Inspect>::default(),
-            IoPlugin::<SourceKey>::default(),
-            IoPlugin::<CreateDirectory>::default(),
-            IoPlugin::<Acquire>::default(),
-            IoPlugin::<Capture>::default(),
-            IoPlugin::<Handoff>::default(),
-        ))
-        .configure_sets(
-            Update,
-            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                .chain()
-                .in_set(JobSet::Apply)
-                .after(crate::Stage::Execute),
-        )
-        .add_observer(accept)
-        .add_systems(PreUpdate, cancel)
-        .add_systems(
-            Update,
-            (
-                cancel,
-                guard,
-                (
-                    observe_input,
-                    observe_compiler,
-                    prepare_input,
-                    check,
-                    compile,
-                    handoff,
-                )
-                    .chain(),
+        app.add_message::<crate::tui::Notice>()
+            .add_plugins((
+                IoPlugin::<Inspect>::default(),
+                IoPlugin::<SourceKey>::default(),
+                IoPlugin::<CreateDirectory>::default(),
+                IoPlugin::<Acquire>::default(),
+                IoPlugin::<Capture>::default(),
+                IoPlugin::<Handoff>::default(),
+            ))
+            .configure_sets(
+                Update,
+                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                    .chain()
+                    .in_set(JobSet::Apply)
+                    .after(crate::Stage::Execute),
             )
-                .chain()
-                .in_set(Stage::Decide),
-        )
-        .add_systems(Update, finish.in_set(Stage::Finish));
+            .add_observer(accept)
+            .add_systems(PreUpdate, cancel)
+            .add_systems(
+                Update,
+                (
+                    cancel,
+                    guard,
+                    (
+                        observe_input,
+                        observe_compiler,
+                        prepare_input,
+                        check,
+                        compile,
+                        handoff,
+                    )
+                        .chain(),
+                )
+                    .chain()
+                    .in_set(Stage::Decide),
+            )
+            .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Stage {
+pub(crate) enum Stage {
     Collect,
     Decide,
     Submit,
     Finish,
 }
+
+#[derive(Component)]
+pub(crate) struct Compiling(pub std::time::Instant);
 
 #[derive(Component)]
 pub(crate) struct Waiting;
@@ -588,7 +592,12 @@ fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut co
     }
 }
 
-fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
+fn compile(
+    mut requests: AdvanceRequests,
+    scope: Scope,
+    mut notices: MessageWriter<crate::tui::Notice>,
+    mut commands: Commands,
+) {
     for (entity, checkout, settings, _arguments, phase) in &mut requests {
         if scope.pending.iter().any(|owner| owner.0 == entity)
             || scope.guards.iter().any(|owner| owner.0 == entity)
@@ -598,28 +607,25 @@ fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) 
         match *phase {
             Phase::Compile => {
                 let mut environment = settings.0.clone();
-                environment.remove("CARGO_BUILD_TARGET");
-                environment.remove("RUSTFLAGS");
-                environment.remove("CARGO_ENCODED_RUSTFLAGS");
+                for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
+                    environment.remove(key);
+                }
                 let program = environment
                     .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned();
-                let mut argv = Vec::new();
-                for value in [
-                    "build",
-                    "--locked",
-                    "-p",
-                    "vmux_cli",
-                    "--no-default-features",
-                    "--features",
-                    "dx,ci-syntax",
-                    "--target-dir",
-                ] {
-                    argv.push(OsString::from(value));
-                }
+                let mut argv: Vec<OsString> =
+                    "build --locked -p vmux_cli --no-default-features --features dx,ci-syntax --target-dir"
+                        .split_whitespace()
+                        .map(OsString::from)
+                        .collect();
                 argv.push(checkout.target.clone().into_os_string());
-                eprintln!("Updating the development CLI for the selected checkout");
+                notices.write(crate::tui::Notice::info(
+                    "Updating the development CLI for the selected checkout",
+                ));
+                commands
+                    .entity(entity)
+                    .insert(Compiling(std::time::Instant::now()));
                 commands.spawn((
                     Io,
                     Owner(entity),
@@ -634,6 +640,7 @@ fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) 
                 ));
             }
             Phase::Binary => {
+                commands.entity(entity).remove::<Compiling>();
                 commands.spawn((
                     Io,
                     Owner(entity),
@@ -724,18 +731,11 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, caller, failed, complete) in &requests {
-        if failed.is_none() && complete.is_none() {
-            continue;
-        }
-        if flights
-            .iter()
-            .any(|(owner, flight)| owner.0 == entity && flight.pending())
-        {
-            continue;
-        }
-        if children
-            .iter()
-            .any(|(child, owner)| owner.0 == entity && guards.contains(child))
+        if (failed.is_none() && complete.is_none())
+            || flights.iter().any(|(o, f)| o.0 == entity && f.pending())
+            || children
+                .iter()
+                .any(|(c, o)| o.0 == entity && guards.contains(c))
         {
             continue;
         }
@@ -757,10 +757,10 @@ fn finish(
         };
         match failed {
             Some(failed) => {
-                commands
-                    .entity(caller.0)
-                    .insert(CliResult(Ok(failed.0.code() as u8)));
-                eprintln!("vmux: {}", failed.0);
+                commands.entity(caller.0).insert((
+                    crate::tui::FailedDiagnostic(failed.0.to_string()),
+                    CliResult(Ok(failed.0.code() as u8)),
+                ));
             }
             None => {
                 commands.entity(caller.0).insert(Checked);

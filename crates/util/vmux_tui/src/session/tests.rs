@@ -1,0 +1,285 @@
+use bevy::ecs::system::SystemState;
+
+use super::*;
+use crate::world::{DesktopConfig, TuiRuntimePlugin};
+
+fn boot_session_app(cols: u16, rows: u16, dir: &std::path::Path) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        TuiRuntimePlugin {
+            cols,
+            rows,
+            store_root: dir.to_path_buf(),
+            config: DesktopConfig::for_test(dir),
+            prefer_daemon: false,
+        },
+        TuiSessionPlugin {
+            cols,
+            rows,
+            bar_position: BarPosition::Top,
+            sidebar_width: None,
+            theme: ThemePreset::default(),
+            explicit_theme: true,
+            color: true,
+        },
+    ));
+    app.finish();
+    app.cleanup();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        app.update();
+        let count = {
+            let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+            state.get(app.world()).unwrap().pane_count()
+        };
+        if count > 0 || Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app
+}
+
+fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
+    let (cols, rows, bar_position, sidebar_width) = app
+        .world_mut()
+        .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+        .iter(app.world())
+        .next()
+        .map(|d| (d.cols, d.rows, d.bar_position, d.sidebar_width))
+        .unwrap();
+    let (ui, panes, dividers) = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
+        let projection = state.get(app.world()).unwrap();
+        let ui = projection.layout_ui().unwrap_or_default();
+        let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
+        let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
+        let (_, _, ws) = RenderedFrame::layout_rects(
+            cols,
+            rows,
+            sidebar_open,
+            header_open,
+            bar_position,
+            sidebar_width,
+        );
+        let (panes, dividers, _) = projection.pane_views(ws, pane_gap);
+        (ui, panes, dividers)
+    };
+    let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
+    let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
+    let (side, _, _) = RenderedFrame::layout_rects(
+        cols,
+        rows,
+        sidebar_open,
+        header_open,
+        bar_position,
+        sidebar_width,
+    );
+    let (_, hits) = RenderedFrame::build(
+        &ui,
+        &panes,
+        &dividers,
+        bar_position,
+        sidebar_width,
+        false,
+        &[],
+        ThemePreset::default(),
+        None,
+        pane_gap,
+        false,
+        true,
+        cols,
+        rows,
+        false,
+        None,
+        None,
+        None,
+    );
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+    app.world_mut().entity_mut(window).insert(hits.clone());
+    (side, hits)
+}
+
+fn send_input(app: &mut App, bytes: &[u8]) {
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>();
+    let mut queue = query.single_mut(app.world_mut()).unwrap();
+    queue.chunks.push_back((bytes.to_vec(), true));
+    app.update();
+}
+
+fn split_pane(app: &mut App, key: &[u8]) {
+    send_input(app, b"\x02");
+    for _ in 0..3 {
+        app.update();
+    }
+    send_input(app, key);
+    for _ in 0..8 {
+        app.update();
+    }
+}
+
+#[test]
+fn sidebar_edge_drag_resizes_clamps_and_releases_cleanly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = boot_session_app(120, 30, dir.path());
+    let (side, hits) = sync_hit_map(&mut app, false);
+    let start_x = side.unwrap().w;
+    assert_eq!(hits.sidebar_x_end, start_x);
+
+    let press = format!("\x1b[<0;{start_x};8M");
+    send_input(&mut app, press.as_bytes());
+    let active_width = app
+        .world_mut()
+        .query_filtered::<&SidebarResizeDrag, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap()
+        .active;
+    assert_eq!(active_width, Some(start_x));
+
+    send_input(&mut app, b"\x1b[<32;38;8M");
+    let width = app
+        .world_mut()
+        .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap()
+        .sidebar_width;
+    assert_eq!(width, Some(38));
+
+    send_input(&mut app, b"\x1b[<32;5;8M");
+    let min_width = app
+        .world_mut()
+        .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap()
+        .sidebar_width;
+    assert_eq!(min_width, Some(16));
+
+    send_input(&mut app, b"\x1b[<0;34;8m");
+    let (display_w, drag_active) = app
+        .world_mut()
+        .query_filtered::<(&TuiDisplay, &SidebarResizeDrag), With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(display_w.sidebar_width, Some(34));
+    assert_eq!(drag_active.active, None);
+}
+
+#[test]
+fn pane_divider_drag_resizes_vertical_horizontal_intersection_and_boxed_splits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = boot_session_app(120, 30, dir.path());
+    split_pane(&mut app, b"%");
+    split_pane(&mut app, b"\"");
+
+    let (_, hits) = sync_hit_map(&mut app, false);
+    let v_div = hits
+        .dividers
+        .iter()
+        .copied()
+        .find(|d| d.axis == SplitAxis::Vertical)
+        .expect("vertical divider must exist");
+
+    let target_x = v_div.x + 10;
+    let seq = format!(
+        "\x1b[<0;{};{}M\x1b[<32;{};{}M\x1b[<0;{};{}m",
+        v_div.x,
+        v_div.y + 1,
+        target_x,
+        v_div.y + 1,
+        target_x,
+        v_div.y + 1
+    );
+    send_input(&mut app, seq.as_bytes());
+    let prev_node = app.world().get::<Node>(v_div.previous).unwrap().flex_grow;
+    let next_node = app.world().get::<Node>(v_div.next).unwrap().flex_grow;
+    let prev_size = app
+        .world()
+        .get::<PaneSize>(v_div.previous)
+        .unwrap()
+        .flex_grow;
+    let next_size = app.world().get::<PaneSize>(v_div.next).unwrap().flex_grow;
+    assert!(
+        prev_node > next_node,
+        "left pane must grow on rightward drag"
+    );
+    assert!((prev_node + next_node - 2.0).abs() < 0.01);
+    assert!((prev_node - prev_size).abs() < 0.001);
+    assert!((next_node - next_size).abs() < 0.001);
+    let drag_cleared = app
+        .world_mut()
+        .query_filtered::<&PaneResizeDrag, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap()
+        .targets
+        .is_empty();
+    assert!(drag_cleared);
+
+    let (_, hits) = sync_hit_map(&mut app, false);
+    let v_div = hits
+        .dividers
+        .iter()
+        .copied()
+        .find(|d| d.axis == SplitAxis::Vertical)
+        .unwrap();
+    let h_div = hits
+        .dividers
+        .iter()
+        .copied()
+        .find(|d| d.axis == SplitAxis::Horizontal)
+        .unwrap();
+    let before_v = app.world().get::<Node>(v_div.previous).unwrap().flex_grow;
+    let before_h = app.world().get::<Node>(h_div.previous).unwrap().flex_grow;
+    let junction_seq = format!(
+        "\x1b[<0;{};{}M\x1b[<32;{};{}M\x1b[<0;{};{}m",
+        v_div.x,
+        h_div.y,
+        v_div.x.saturating_sub(6),
+        h_div.y.saturating_sub(3),
+        v_div.x.saturating_sub(6),
+        h_div.y.saturating_sub(3),
+    );
+    send_input(&mut app, junction_seq.as_bytes());
+    let after_v = app.world().get::<Node>(v_div.previous).unwrap().flex_grow;
+    let after_h = app.world().get::<Node>(h_div.previous).unwrap().flex_grow;
+    assert!(
+        after_v < before_v,
+        "dragging T-junction left must shrink left pane"
+    );
+    assert!(
+        after_h < before_h,
+        "dragging T-junction up must shrink top pane"
+    );
+
+    let (_, boxed_hits) = sync_hit_map(&mut app, true);
+    let boxed_v = boxed_hits
+        .dividers
+        .iter()
+        .copied()
+        .find(|d| d.axis == SplitAxis::Vertical)
+        .expect("boxed mode must still expose divider hit handles");
+    assert!(!boxed_v.visible);
+    let before_left = app.world().get::<Node>(boxed_v.previous).unwrap().flex_grow;
+    let seam_col = boxed_v.x.saturating_sub(1);
+    let boxed_seq = format!(
+        "\x1b[<0;{};{}M\x1b[<32;{};{}M\x1b[<0;{};{}m",
+        seam_col,
+        boxed_v.y + 2,
+        seam_col.saturating_sub(8),
+        boxed_v.y + 2,
+        seam_col.saturating_sub(8),
+        boxed_v.y + 2
+    );
+    send_input(&mut app, boxed_seq.as_bytes());
+    let after_left = app.world().get::<Node>(boxed_v.previous).unwrap().flex_grow;
+    assert!(
+        after_left < before_left,
+        "dragging boxed pane border seam left must shrink left pane"
+    );
+}

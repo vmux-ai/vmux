@@ -1,0 +1,59 @@
+use assert_cmd::Command;
+use predicates::prelude::*;
+
+#[test]
+fn tui_lists_and_persists_desktop_themes_and_refuses_non_tty_interactive_launch() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("tui.json");
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_CLI_TUI_CONFIG", &config)
+        .env_remove("VMUX_TUI_THEME")
+        .args(["tui", "--list-themes"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("catppuccin-mocha"))
+        .stdout(predicate::str::contains("tokyo-night"))
+        .stdout(predicate::str::contains("dracula"))
+        .stdout(predicate::str::contains("rose-pine"))
+        .stdout(predicate::str::contains("kanagawa"));
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_CLI_TUI_CONFIG", &config)
+        .env_remove("VMUX_TUI_THEME")
+        .args(["tui", "--theme", "tokyo-night"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("tokyo-night"));
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+    assert_eq!(saved["theme"], "tokyo-night");
+    let listed = Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_CLI_TUI_CONFIG", &config)
+        .env_remove("VMUX_TUI_THEME")
+        .args(["tui", "--list-themes"])
+        .output()
+        .unwrap();
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let listed_stdout = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        listed_stdout
+            .lines()
+            .any(|line| line.contains('★') && line.contains("tokyo-night")),
+        "expected star marker on tokyo-night line, got:\n{listed_stdout}"
+    );
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_CLI_TUI_CONFIG", &config)
+        .args(["tui"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Interactive TUI requires a terminal",
+        ));
+}

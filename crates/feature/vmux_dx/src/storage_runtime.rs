@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,6 +14,7 @@ use vmux_ecs::{
 };
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
+use crate::Settings;
 use crate::driver::debug::{Flight, Task};
 use crate::driver::storage::{
     CanonicalPath, Canonicalize, Capture, DirectoryBatch, DirectoryCursor, Done, FileBytes,
@@ -26,7 +26,10 @@ use crate::policy::{GIB, Policy};
 use crate::repository::Checkout;
 use crate::signals::Signals;
 use crate::storage::Storage;
-use crate::{Completion, Settings};
+use completion::StorageCompletionPlugin;
+
+mod completion;
+mod notices;
 
 pub(crate) struct StorageRuntimePlugin;
 
@@ -35,65 +38,89 @@ impl bevy_app::Plugin for StorageRuntimePlugin {
         if !app.is_plugin_added::<OperationPlugin>() {
             app.add_plugins(OperationPlugin);
         }
-        app.add_plugins((
-            IoPlugin::<Inspect>::default(),
-            IoPlugin::<Canonicalize>::default(),
-            IoPlugin::<ReadDirectoryBatch>::default(),
-            IoPlugin::<ReadFile>::default(),
-            IoPlugin::<Open>::default(),
-            IoPlugin::<Remove>::default(),
-            IoPlugin::<Capture>::default(),
-        ))
-        .configure_sets(
-            Update,
-            (
-                Stage::Collect,
-                Stage::Decide,
-                Stage::Admit,
-                Stage::Submit,
-                Stage::Release,
-            )
-                .chain()
-                .in_set(JobSet::Apply)
-                .after(crate::Stage::Execute),
-        )
-        .add_systems(PreUpdate, cancel)
-        .add_systems(
-            Update,
-            (
-                status,
-                initialize,
-                cancel,
-                validate,
-                capacity,
+        app.add_message::<crate::tui::StorageReported>()
+            .add_message::<crate::tui::Notice>()
+            .add_message::<crate::tui::CleanPreviewed>()
+            .add_plugins((
+                IoPlugin::<Inspect>::default(),
+                IoPlugin::<Canonicalize>::default(),
+                IoPlugin::<ReadDirectoryBatch>::default(),
+                IoPlugin::<ReadFile>::default(),
+                IoPlugin::<Open>::default(),
+                IoPlugin::<Remove>::default(),
+                IoPlugin::<Capture>::default(),
+                StorageCompletionPlugin,
+            ))
+            .configure_sets(
+                Update,
                 (
-                    directory,
-                    scan_roots,
-                    scan_profiles,
-                    scan_caches,
-                    collect_caches,
-                )
-                    .chain(),
-                processes,
-                (collect_usage, usage).chain(),
-                protect,
-                locks,
-                evict,
-                (select, collect_deps, select_caches, retain_apps).chain(),
-                (collect_removals, remove).chain(),
-                report,
-                wake,
+                    (
+                        Stage::Collect,
+                        Stage::Decide,
+                        Stage::Admit,
+                        Stage::Submit,
+                        Stage::Release,
+                    )
+                        .chain()
+                        .in_set(JobSet::Apply)
+                        .after(crate::Stage::Execute),
+                    (DecideSet::Core, DecideSet::Report, DecideSet::Wake)
+                        .chain()
+                        .in_set(Stage::Decide),
+                    (ReleaseSet::Release, ReleaseSet::Finish)
+                        .chain()
+                        .in_set(Stage::Release),
+                ),
             )
-                .chain()
-                .in_set(Stage::Decide),
-        )
-        .add_systems(Update, prune.in_set(Stage::Admit))
-        .add_systems(Update, (release, finish).chain().in_set(Stage::Release));
+            .add_systems(PreUpdate, cancel)
+            .add_systems(
+                Update,
+                (
+                    status,
+                    initialize,
+                    cancel,
+                    validate,
+                    capacity,
+                    (
+                        directory,
+                        scan_roots,
+                        scan_profiles,
+                        scan_caches,
+                        collect_caches,
+                    )
+                        .chain(),
+                    processes,
+                    (collect_usage, usage).chain(),
+                    protect,
+                    locks,
+                    evict,
+                    (select, collect_deps, select_caches, retain_apps).chain(),
+                    (collect_removals, remove).chain(),
+                )
+                    .chain()
+                    .in_set(DecideSet::Core),
+            )
+            .add_systems(Update, wake.in_set(DecideSet::Wake))
+            .add_systems(Update, prune.in_set(Stage::Admit))
+            .add_systems(Update, release.in_set(ReleaseSet::Release));
     }
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Stage {
+pub(super) enum DecideSet {
+    Core,
+    Report,
+    Wake,
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum ReleaseSet {
+    Release,
+    Finish,
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Stage {
     Collect,
     Decide,
     Admit,
@@ -106,6 +133,7 @@ pub(crate) struct Request {
     kind: RequestKind,
     profile: Option<String>,
     apply: bool,
+    allowed_targets: Option<Vec<PathBuf>>,
 }
 
 impl Request {
@@ -114,6 +142,7 @@ impl Request {
             kind,
             profile: None,
             apply: false,
+            allowed_targets: None,
         }
     }
 
@@ -122,14 +151,21 @@ impl Request {
             kind: RequestKind::Finish,
             profile: Some(profile),
             apply: false,
+            allowed_targets: None,
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn clean(apply: bool) -> Self {
+        Self::clean_targets(apply, None)
+    }
+
+    pub(crate) fn clean_targets(apply: bool, allowed_targets: Option<Vec<PathBuf>>) -> Self {
         Self {
             kind: RequestKind::Clean,
             profile: None,
             apply,
+            allowed_targets,
         }
     }
 }
@@ -353,6 +389,7 @@ struct Anchor(PathBuf);
 #[derive(SystemParam)]
 struct IoWriter<'w, 's> {
     commands: Commands<'w, 's>,
+    notices: MessageWriter<'w, crate::tui::Notice>,
 }
 
 impl IoWriter<'_, '_> {
@@ -938,6 +975,7 @@ fn capacity(
     facts: Facts,
     anchors: Query<&Anchor>,
     receipts: Receipts,
+    mut reports: MessageWriter<crate::tui::StorageReported>,
     mut io: IoWriter,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
@@ -980,13 +1018,20 @@ fn capacity(
                 match request.kind {
                     RequestKind::Check | RequestKind::Guard => {
                         if matches!(request.kind, RequestKind::Check) {
-                            println!("Build storage: {:.1} GiB free", value as f64 / GIB as f64);
-                            if value < policy.warning {
-                                eprintln!(
+                            let warning = (value < policy.warning).then(|| {
+                                format!(
                                     "Build storage: warning, less than {} GiB free",
                                     policy.warning as f64 / GIB as f64
-                                );
-                            }
+                                )
+                            });
+                            reports.write(crate::tui::StorageReported {
+                                root: captured.root,
+                                free_bytes: value,
+                                cache_bytes: None,
+                                warning,
+                                phase: crate::tui::StoragePhase::Check,
+                                profile: None,
+                            });
                         }
                         if let Err(error) = policy.check(value) {
                             io.fail(entity, Failure::from_error(error));
@@ -1048,7 +1093,11 @@ fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: I
                             request.kind,
                             RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                         ) {
-                            println!("Build storage: no Cargo cache tag; cache deletion skipped");
+                            io.notice(
+                                captured.root,
+                                crate::tui::NoticeTone::Stdout,
+                                "Build storage: no Cargo cache tag; cache deletion skipped".into(),
+                            );
                         }
                         *phase = Phase::Roots;
                     }
@@ -1078,8 +1127,11 @@ fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: I
                                 request.kind,
                                 RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                             ) {
-                                println!(
+                                io.notice(
+                                    captured.root,
+                                    crate::tui::NoticeTone::Stdout,
                                     "Build storage: no Cargo cache tag; cache deletion skipped"
+                                        .into(),
                                 );
                             }
                         }
@@ -2218,19 +2270,18 @@ fn remove(
                 continue;
             }
         }
-        if !apply {
-            if !dep_file {
-                println!("Build storage: would remove {}", path.0.display());
-            }
+        if apply
+            && let Some(allowed) = &request.allowed_targets
+            && !allowed.iter().any(|candidate| candidate == &path.0)
+        {
             io.commands.entity(target).insert(Queued);
             continue;
         }
-        if artifact {
-            println!("Build storage: removing old local app {}", path.0.display());
-        } else if !dep_file {
-            println!("Build storage: removing {}", path.0.display());
-        }
+        io.removal_notice(captured.root, &path.0, apply, artifact, dep_file);
         io.commands.entity(target).insert(Queued);
+        if !apply {
+            continue;
+        }
         io.request(
             Remove {
                 path: path.0.clone(),
@@ -2240,94 +2291,6 @@ fn remove(
             entity,
             Purpose::targeted(PurposeKind::Delete, target),
         );
-    }
-}
-
-fn report(
-    requests: ReportRequests,
-    facts: Facts,
-    capacities: Query<&Capacity>,
-    usages: Query<&Usage>,
-    dep_files: QueuedDepFiles,
-    paths: Query<&Cwd>,
-    mut commands: Commands,
-) {
-    for (entity, request, captured, phase) in &requests {
-        if *phase != Phase::Reporting {
-            continue;
-        }
-        let Ok((_, _, storage, _)) = facts.get(captured.root) else {
-            continue;
-        };
-        let Ok(capacity) = capacities.get(entity) else {
-            continue;
-        };
-        let apply =
-            matches!(request.kind, RequestKind::Preflight | RequestKind::Finish) || request.apply;
-        let mut deps = BTreeMap::<&std::path::Path, usize>::new();
-        for (root, parent) in &dep_files {
-            if root.0 == entity
-                && let Ok(directory) = paths.get(parent.parent())
-            {
-                *deps.entry(directory.0.as_path()).or_insert(0) += 1;
-            }
-        }
-        for (directory, count) in deps {
-            if apply {
-                println!(
-                    "Build storage: removed {count} cached files from {}",
-                    directory.display()
-                );
-            } else {
-                println!(
-                    "Build storage: would remove {count} cached files in {}",
-                    directory.display()
-                );
-            }
-        }
-        let policy = storage.policy();
-        match request.kind {
-            RequestKind::Preflight => {
-                println!(
-                    "Build storage: {:.1} GiB free",
-                    capacity.0 as f64 / GIB as f64
-                );
-                if capacity.0 < policy.minimum {
-                    commands.entity(entity).insert(Failed(Failure::message(format!("Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply", policy.minimum as f64 / GIB as f64))));
-                    continue;
-                }
-                if capacity.0 < policy.warning {
-                    eprintln!(
-                        "Build storage: warning, less than {} GiB free",
-                        policy.warning as f64 / GIB as f64
-                    );
-                }
-            }
-            RequestKind::Finish => {
-                let profile = request.profile.as_deref().unwrap();
-                println!(
-                    "Build storage: {:.1} GiB free after {profile} build",
-                    capacity.0 as f64 / GIB as f64
-                );
-                if capacity.0 < policy.warning {
-                    eprintln!(
-                        "Build storage: free space remains low; active profiles and distribution artifacts were kept"
-                    );
-                }
-            }
-            RequestKind::Clean | RequestKind::Report => {
-                let Ok(usage) = usages.get(entity) else {
-                    continue;
-                };
-                println!(
-                    "Build storage: {:.1} GiB free, {:.1} GiB of compile caches",
-                    capacity.0 as f64 / GIB as f64,
-                    usage.0 as f64 / GIB as f64
-                );
-            }
-            _ => {}
-        }
-        commands.entity(entity).insert(Complete);
     }
 }
 
@@ -2465,41 +2428,6 @@ fn release(
     }
 }
 
-fn finish(
-    requests: FinishRequests,
-    rows: Query<&Root>,
-    mut completions: MessageWriter<Completion>,
-    wake: Res<JobWake>,
-    mut commands: Commands,
-) {
-    for (entity, request, captured, _parent, failed, complete) in &requests {
-        if failed.is_none() && complete.is_none() || rows.iter().any(|root| root.0 == entity) {
-            continue;
-        }
-        let result = match failed {
-            Some(failed)
-                if matches!(request.kind, RequestKind::Finish) && Signals::pending().is_none() =>
-            {
-                eprintln!(
-                    "Build storage: cleanup skipped after successful build: {}",
-                    failed.0
-                );
-                Ok(())
-            }
-            Some(failed) => Err(failed.0.clone()),
-            None => Ok(()),
-        };
-        completions.write(Completion {
-            entity,
-            context: captured.root,
-            attempt: captured.attempt,
-            result,
-        });
-        commands.entity(entity).insert(Sent);
-        wake.0.wake_by_ref();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs::{self, File, FileTimes};
@@ -2604,34 +2532,28 @@ mod tests {
                     batch,
                 ))
                 .id();
+            let mut entity = app.world_mut().entity_mut(step);
             match request.kind {
                 RequestKind::Validate => unreachable!(),
                 RequestKind::Check | RequestKind::Guard => {
-                    app.world_mut()
-                        .entity_mut(step)
-                        .insert(crate::steps::StorageCheckStep);
+                    entity.insert(crate::steps::StorageCheckStep);
                 }
                 RequestKind::Preflight => {
-                    app.world_mut()
-                        .entity_mut(step)
-                        .insert(crate::steps::StoragePreflightStep);
+                    entity.insert(crate::steps::StoragePreflightStep);
                 }
                 RequestKind::Finish => {
-                    app.world_mut()
-                        .entity_mut(step)
-                        .insert(crate::steps::StorageFinishStep(
-                            request.profile.clone().unwrap(),
-                        ));
+                    entity.insert(crate::steps::StorageFinishStep(
+                        request.profile.clone().unwrap(),
+                    ));
                 }
                 RequestKind::Report => {
-                    app.world_mut()
-                        .entity_mut(step)
-                        .insert(crate::steps::StorageStatusStep);
+                    entity.insert(crate::steps::StorageStatusStep);
                 }
                 RequestKind::Clean => {
-                    app.world_mut()
-                        .entity_mut(step)
-                        .insert(crate::steps::StorageCleanStep(request.apply));
+                    entity.insert(crate::steps::StorageCleanStep {
+                        apply: request.apply,
+                        allowed_targets: request.allowed_targets.clone(),
+                    });
                 }
             }
             if guard {

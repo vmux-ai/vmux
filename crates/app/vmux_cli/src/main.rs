@@ -9,6 +9,16 @@ mod driver;
 mod plugin;
 
 fn main() -> AppExit {
+    #[cfg(all(feature = "dx", feature = "runtime"))]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "tui") {
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_dx::ManifestPlugin,
+            vmux_tui::TuiPlugin,
+            command::CliRuntimePlugin,
+        ));
+        return app.run();
+    }
     #[cfg(feature = "dx")]
     if let Some(code) = vmux_dx::updates::UpdatesPlugin::automatic() {
         return if code == 0 {
@@ -18,10 +28,13 @@ fn main() -> AppExit {
         };
     }
     #[cfg(feature = "dx")]
-    if vmux_dx::DxPlugin::selected(std::env::args_os().skip(1)) {
-        let mut app = App::new();
-        app.add_plugins((vmux_dx::DxPlugin, command::CliRuntimePlugin));
-        return app.run();
+    {
+        let args = std::env::args_os().skip(1);
+        if vmux_dx::DxPlugin::selected(args) {
+            let mut app = App::new();
+            app.add_plugins((vmux_dx::DxPlugin, command::CliRuntimePlugin));
+            return app.run();
+        }
     }
     run()
 }

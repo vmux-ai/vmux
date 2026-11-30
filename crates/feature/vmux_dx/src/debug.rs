@@ -40,6 +40,8 @@ impl bevy_app::Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CleanupQueue>()
             .init_resource::<Inheritance>()
+            .add_message::<crate::tui::Notice>()
+            .add_message::<crate::tui::ArtifactObserved>()
             .add_plugins((
                 (
                     crate::cargo::CargoPlugin,
@@ -3273,70 +3275,60 @@ fn run_select(
     mut requests: RunRequests,
     facts: Facts,
     entries: Query<(&crate::local::Entry, &ChildOf)>,
+    captured: Query<&Captured>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
-        if !matches!(*phase, RunPhase::Select) {
+        if !matches!(*phase, RunPhase::Select)
+            || request.platform != "desktop"
+            || facts.pending(entity)
+        {
             continue;
         }
-
-        let Run { platform, .. } = request;
-        if platform != "desktop" {
+        let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message(error.to_string())));
+        }) else {
             continue;
-        }
-        if facts.pending(entity) {
-            continue;
-        }
-        let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
-            Ok(product) => product,
-            Err(error) => {
-                io.commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
-                continue;
-            }
         };
-
         let prefix = format!("{} (", product.value("VMUX_HOST_NAME"));
-        let expected = facts
-            .command_output::<CommitSlot>(entity)
-            .map(|head| format!("{prefix}{head}).app"));
-        let mut latest = None;
-        for (entry, parent) in &entries {
-            if parent.parent() != entity || !entry.directory || entry.symlink {
-                continue;
-            }
-            let Some(name) = entry.path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if let Some(expected) = &expected {
-                if name != expected {
-                    continue;
-                }
-            } else if !name.starts_with(&prefix) || !name.ends_with(").app") {
-                continue;
-            }
-            if latest
-                .is_none_or(|previous: &crate::local::Entry| entry.modified > previous.modified)
-            {
-                latest = Some(entry);
-            }
-        }
+        let commit = facts.command_output::<CommitSlot>(entity);
+        let expected = commit.as_ref().map(|head| format!("{prefix}{head}).app"));
+        let latest = entries
+            .iter()
+            .filter(|(e, p)| p.parent() == entity && e.directory && !e.symlink)
+            .filter(|(e, _)| {
+                e.path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| {
+                        expected.as_deref().map_or_else(
+                            || n.starts_with(&prefix) && n.ends_with(").app"),
+                            |x| n == x,
+                        )
+                    })
+            })
+            .map(|(e, _)| e)
+            .max_by_key(|e| e.modified);
         let Some(latest) = latest else {
             *phase = RunPhase::Missing;
             wake.0.wake_by_ref();
             continue;
         };
+        if let Ok(captured) = captured.get(entity) {
+            io.commands.write_message(crate::tui::ArtifactObserved::new(
+                captured.root,
+                latest.path.clone(),
+                commit,
+            ));
+        }
         io.commands
             .entity(entity)
             .insert(Target(latest.path.clone()));
         *phase = RunPhase::Verify;
-
-        if *phase != previous_phase {
-            wake.0.wake_by_ref();
-        }
+        wake.0.wake_by_ref();
     }
 }
 

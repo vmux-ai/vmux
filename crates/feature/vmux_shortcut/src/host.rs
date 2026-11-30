@@ -40,7 +40,7 @@ impl Plugin for ShortcutPlugin {
         app.add_plugins(crate::ui::ShortcutPage::plugin());
         app.add_plugins((
             crate::claim::ClaimPlugin,
-            crate::input::InputPlugin,
+            crate::input::ShortcutInputPlugin,
             ShortcutProbePlugin,
             ShortcutInterceptPlugin,
             HostedUiPlugin::<Shortcuts>::new(Self::manifest()),

@@ -1,0 +1,64 @@
+use bevy::prelude::*;
+use vmux_ecs::service::{
+    ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServiceRequest, ServiceUnavailable,
+};
+
+use crate::driver::service::ServiceDriver;
+
+pub struct ServiceBridgePlugin {
+    pub prefer_daemon: bool,
+}
+
+impl Default for ServiceBridgePlugin {
+    fn default() -> Self {
+        Self {
+            prefer_daemon: true,
+        }
+    }
+}
+
+impl Plugin for ServiceBridgePlugin {
+    fn build(&self, app: &mut App) {
+        let driver =
+            ServiceDriver::connect(self.prefer_daemon).expect("service bridge must initialize");
+        app.insert_resource(ServiceBridge(driver))
+            .add_message::<ServiceRequest>()
+            .add_message::<ServiceInbound>()
+            .add_systems(Startup, connect)
+            .add_systems(Update, ingress.in_set(ServiceMessageIngressSet))
+            .add_systems(Last, egress);
+    }
+}
+
+#[derive(Resource)]
+struct ServiceBridge(ServiceDriver);
+
+fn connect(mut commands: Commands) {
+    commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
+}
+
+fn ingress(
+    bridge: Res<ServiceBridge>,
+    connected: Query<Entity, With<ServiceConnected>>,
+    mut inbound: MessageWriter<ServiceInbound>,
+    mut commands: Commands,
+) {
+    let (messages, disconnected) = bridge.0.drain();
+    for message in messages {
+        inbound.write(ServiceInbound(message));
+    }
+    if disconnected {
+        for entity in &connected {
+            commands
+                .entity(entity)
+                .remove::<ServiceConnected>()
+                .insert(ServiceUnavailable("vmux service disconnected".into()));
+        }
+    }
+}
+
+fn egress(bridge: Res<ServiceBridge>, mut requests: MessageReader<ServiceRequest>) {
+    for request in requests.read() {
+        bridge.0.send(request.0.clone());
+    }
+}

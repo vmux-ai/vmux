@@ -16,6 +16,7 @@ runtime = [
     "dep:vmux_path",
     "dep:vmux_tool",
     "dep:vmux_transport",
+    "dep:vmux_tui",
     "vmux_ecs/host",
     "vmux_dx?/runtime-cli",
 ]
@@ -40,6 +41,7 @@ vmux_mcp = { path = "../../util/vmux_mcp", optional = true }
 vmux_path = { path = "../../util/vmux_path", optional = true }
 vmux_tool = { path = "../../feature/vmux_tool", optional = true }
 vmux_transport = { path = "../../util/vmux_transport", optional = true }
+vmux_tui = { path = "../../util/vmux_tui", features = ["runtime"], optional = true }
 vmux_dx = { path = "../../feature/vmux_dx", optional = true }
 
 [dev-dependencies]

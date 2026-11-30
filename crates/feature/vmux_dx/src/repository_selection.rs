@@ -106,8 +106,7 @@ fn request(requests: Incoming, mut commands: Commands) {
             continue;
         }
         if !invocation.command.starts_with("dx.")
-            || invocation.is("dx.help")
-            || invocation.is("dx.update")
+            || ["dx.help", "dx.update", "dx.tui"].contains(&invocation.command.as_str())
         {
             continue;
         }
