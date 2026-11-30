@@ -17,7 +17,7 @@ pub(in crate::host::archive) struct Origin {
     pub(in crate::host::archive) tab_index: Option<usize>,
 }
 
-impl Origin {
+impl super::Materializer<'_, '_> {
     pub(super) fn validate_membership(
         world: &World,
         root: Entity,

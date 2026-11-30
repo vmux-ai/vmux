@@ -13,8 +13,9 @@ use bevy_cef::prelude::*;
 use moonshine_save::prelude::*;
 pub use shell::NewWindowWorkspace;
 use shell::WindowShellPlugin;
+#[cfg(test)]
+pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
-pub(super) use spawn::{TabScaffold, TabSpawner};
 use vmux_command::{CommandInvocation, CommandRuntimePlugin};
 use vmux_ecs::Active;
 use vmux_ecs::store::StoreAppExt;
