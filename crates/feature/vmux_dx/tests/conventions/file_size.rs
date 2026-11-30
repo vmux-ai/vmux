@@ -1,8 +1,7 @@
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Attribute, ImplItem, Item, ItemImpl, Meta, Token};
@@ -27,21 +26,12 @@ fn files_stay_within_bevy_aligned_size_and_plugin_budgets() {
     let root = Workspace::current().0;
     let crates_dir = root.join("crates");
     let mut violations = Vec::new();
-    let mut base_sources: BTreeMap<String, Option<String>> = BTreeMap::new();
 
     walk_audited_sources(&crates_dir, &root, &mut |rel_path, source| {
         let rel = rel_path.to_string_lossy().replace('\\', "/");
         if is_standalone_test_file(rel_path) {
             let current = source.lines().count();
-            if current <= MAX_STANDALONE_TEST_LINES {
-                return;
-            }
-            let base = base_sources
-                .entry(rel.clone())
-                .or_insert_with(|| load_base_source(&root, &rel))
-                .as_deref()
-                .map(|text| text.lines().count());
-            if let Some(error) = evaluate_standalone_test_size(&rel, current, base) {
+            if let Some(error) = evaluate_standalone_test_size(&rel, current) {
                 violations.push(error);
             }
             return;
@@ -51,19 +41,7 @@ fn files_stay_within_bevy_aligned_size_and_plugin_budgets() {
             return;
         };
         let current = collect_production_file_stats(&file);
-        if current.prod_lines <= MAX_PRODUCTION_CODE_LINES
-            && current.inline_test_lines <= MAX_INLINE_TEST_LINES
-            && current.plugins <= MAX_PLUGINS_PER_FILE
-        {
-            return;
-        }
-        let base = base_sources
-            .entry(rel.clone())
-            .or_insert_with(|| load_base_source(&root, &rel))
-            .as_deref()
-            .and_then(|text| syn::parse_file(text).ok())
-            .map(|parsed| collect_production_file_stats(&parsed));
-        violations.extend(evaluate_production_file(&rel, current, base));
+        violations.extend(evaluate_production_file(&rel, current));
     });
 
     assert!(
@@ -122,46 +100,24 @@ fn production_file_stats_split_production_lines_inline_tests_and_plugins() {
 }
 
 #[test]
-fn file_size_ratchet_allows_unchanged_or_shrinking_legacy_and_rejects_growth() {
-    let current = ProductionFileStats {
-        prod_lines: 620,
-        inline_test_lines: 420,
+fn file_size_budgets_reject_oversized_files_and_multiple_plugins() {
+    let over_budget = ProductionFileStats {
+        prod_lines: 501,
+        inline_test_lines: 301,
         plugins: 2,
     };
-    let same = current;
-    assert!(evaluate_production_file("crates/x/src/a.rs", current, Some(same)).is_empty());
-
-    let larger_base = ProductionFileStats {
-        prod_lines: 650,
-        inline_test_lines: 450,
-        plugins: 3,
-    };
-    assert!(evaluate_production_file("crates/x/src/a.rs", current, Some(larger_base)).is_empty());
-
-    let smaller_base = ProductionFileStats {
-        prod_lines: 619,
-        inline_test_lines: 419,
-        plugins: 1,
-    };
-    let errors = evaluate_production_file("crates/x/src/a.rs", current, Some(smaller_base));
+    let errors = evaluate_production_file("crates/x/src/a.rs", over_budget);
     assert_eq!(errors.len(), 3);
-
-    let new_file_errors = evaluate_production_file("crates/x/src/new.rs", current, None);
-    assert_eq!(new_file_errors.len(), 3);
 
     let within_budget = ProductionFileStats {
         prod_lines: 500,
         inline_test_lines: 300,
         plugins: 1,
     };
-    assert!(evaluate_production_file("crates/x/src/ok.rs", within_budget, None).is_empty());
+    assert!(evaluate_production_file("crates/x/src/ok.rs", within_budget).is_empty());
 
-    assert!(evaluate_standalone_test_size("crates/x/tests/t.rs", 1200, Some(1200)).is_none());
-    assert!(evaluate_standalone_test_size("crates/x/tests/t.rs", 1150, Some(1200)).is_none());
-    assert!(evaluate_standalone_test_size("crates/x/tests/t.rs", 1201, Some(1200)).is_some());
-    assert!(evaluate_standalone_test_size("crates/x/tests/t.rs", 1001, Some(990)).is_some());
-    assert!(evaluate_standalone_test_size("crates/x/tests/new.rs", 1001, None).is_some());
-    assert!(evaluate_standalone_test_size("crates/x/tests/ok.rs", 1000, None).is_none());
+    assert!(evaluate_standalone_test_size("crates/x/tests/t.rs", 1001).is_some());
+    assert!(evaluate_standalone_test_size("crates/x/tests/ok.rs", 1000).is_none());
 }
 
 #[test]
@@ -198,18 +154,6 @@ fn module_layout_allows_sibling_tests_file_and_rejects_single_production_child()
 
     assert_eq!(violations.len(), 1);
     assert!(violations[0].contains("beta"));
-}
-
-pub(super) fn load_base_source(root: &Path, rel: &str) -> Option<String> {
-    let output = Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8(output.stdout).ok()
 }
 
 pub(super) fn collect_token_lines(stream: TokenStream, lines: &mut BTreeSet<usize>) {
@@ -286,14 +230,8 @@ fn is_standalone_test_file(rel: &Path) -> bool {
     stem == "tests" || stem.ends_with("_test") || stem.ends_with("_tests")
 }
 
-fn evaluate_standalone_test_size(rel: &str, current: usize, base: Option<usize>) -> Option<String> {
+fn evaluate_standalone_test_size(rel: &str, current: usize) -> Option<String> {
     if current <= MAX_STANDALONE_TEST_LINES {
-        return None;
-    }
-    if let Some(base_lines) = base
-        && base_lines > MAX_STANDALONE_TEST_LINES
-        && current <= base_lines
-    {
         return None;
     }
     Some(format!(
@@ -301,45 +239,25 @@ fn evaluate_standalone_test_size(rel: &str, current: usize, base: Option<usize>)
     ))
 }
 
-fn evaluate_production_file(
-    rel: &str,
-    current: ProductionFileStats,
-    base: Option<ProductionFileStats>,
-) -> Vec<String> {
+fn evaluate_production_file(rel: &str, current: ProductionFileStats) -> Vec<String> {
     let mut errors = Vec::new();
     if current.prod_lines > MAX_PRODUCTION_CODE_LINES {
-        let allowed = base.is_some_and(|prev| {
-            prev.prod_lines > MAX_PRODUCTION_CODE_LINES && current.prod_lines <= prev.prod_lines
-        });
-        if !allowed {
-            errors.push(format!(
-                "{rel}: has {} production code token lines (max {MAX_PRODUCTION_CODE_LINES}; split by phase or capability module)",
-                current.prod_lines
-            ));
-        }
+        errors.push(format!(
+            "{rel}: has {} production code token lines (max {MAX_PRODUCTION_CODE_LINES}; split by phase or capability module)",
+            current.prod_lines
+        ));
     }
     if current.inline_test_lines > MAX_INLINE_TEST_LINES {
-        let allowed = base.is_some_and(|prev| {
-            prev.inline_test_lines > MAX_INLINE_TEST_LINES
-                && current.inline_test_lines <= prev.inline_test_lines
-        });
-        if !allowed {
-            errors.push(format!(
-                "{rel}: has {} inline #[cfg(test)] token lines (max {MAX_INLINE_TEST_LINES}; move tests to tests/<topic>.rs or sibling <module>/tests.rs)",
-                current.inline_test_lines
-            ));
-        }
+        errors.push(format!(
+            "{rel}: has {} inline #[cfg(test)] token lines (max {MAX_INLINE_TEST_LINES}; move tests to tests/<topic>.rs or sibling <module>/tests.rs)",
+            current.inline_test_lines
+        ));
     }
     if current.plugins > MAX_PLUGINS_PER_FILE {
-        let allowed = base.is_some_and(|prev| {
-            prev.plugins > MAX_PLUGINS_PER_FILE && current.plugins <= prev.plugins
-        });
-        if !allowed {
-            errors.push(format!(
-                "{rel}: defines {} `impl Plugin` blocks (max {MAX_PLUGINS_PER_FILE}; place each plugin in its own file)",
-                current.plugins
-            ));
-        }
+        errors.push(format!(
+            "{rel}: defines {} `impl Plugin` blocks (max {MAX_PLUGINS_PER_FILE}; place each plugin in its own file)",
+            current.plugins
+        ));
     }
     errors
 }

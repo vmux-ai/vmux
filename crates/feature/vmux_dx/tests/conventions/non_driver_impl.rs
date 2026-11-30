@@ -2,10 +2,11 @@ use quote::ToTokens;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::process::Command;
 use syn::{Attribute, ImplItem, Item, Type};
 
 use super::Workspace;
-use super::file_size::{collect_token_lines, load_base_source};
+use super::file_size::collect_token_lines;
 
 const NON_DRIVER_IMPL_MAX_LINES: usize = 100;
 const NON_DRIVER_UNIT_IMPL_MAX_LINES: usize = 15;
@@ -237,6 +238,18 @@ fn is_driver_source(rel: &Path) -> bool {
                 .is_some_and(|name| matches!(name, "driver" | "storage"))
         })
     })
+}
+
+fn load_base_source(root: &Path, rel: &str) -> Option<String> {
+    let output = Command::new("git")
+        .args(["show", &format!("origin/main:{rel}")])
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
 }
 
 fn load_base_inherent_impls(root: &Path, rel: &str) -> BTreeMap<String, InherentImplStats> {

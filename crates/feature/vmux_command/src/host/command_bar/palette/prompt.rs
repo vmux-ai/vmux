@@ -15,7 +15,9 @@ impl Plugin for PalettePromptPlugin {
             .add_systems(PreUpdate, attach)
             .add_systems(
                 PostUpdate,
-                (update, request_history).chain().before(super::project),
+                (update, request_history)
+                    .chain()
+                    .before(super::PaletteProjection),
             );
     }
 }
