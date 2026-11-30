@@ -1,0 +1,186 @@
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_ecs::team::{Profile, User};
+use vmux_ecs::{CreatedAt, EntityTarget, PageMetadata};
+use vmux_session::{
+    AgentConversationTitle, AgentId, AgentTurnMeta, ConversationEvent, EventIdentity,
+    MessageContent, PromptQueue, QueuedPromptReads, RunState, Session, SessionId, Transcripts,
+};
+
+use super::{Binding, PushState};
+use crate::event::ChatViewport;
+use crate::host::{
+    ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
+    HandoffEvent, HandoffMessages, ImportedConversation, PendingAgentChoice, SessionView,
+};
+
+pub(super) type ChangedSession = (
+    Entity,
+    Ref<'static, AgentId>,
+    Ref<'static, Name>,
+    Ref<'static, RunState>,
+    Option<Ref<'static, AgentTurnMeta>>,
+    Option<Ref<'static, Profile>>,
+    Ref<'static, PromptQueue>,
+    Option<Ref<'static, ImportedConversation>>,
+    Option<Ref<'static, AgentConversationTitle>>,
+    Has<vmux_session::TranscriptLoading>,
+    Ref<'static, Children>,
+);
+
+pub(super) type ChangedConversationEvents<'w, 's> = Query<
+    'w,
+    's,
+    &'static ChildOf,
+    (
+        With<ConversationEvent>,
+        Or<(
+            Added<ConversationEvent>,
+            Changed<EventIdentity>,
+            Changed<MessageContent>,
+            Changed<CreatedAt>,
+            Changed<vmux_ecs::Order>,
+        )>,
+    ),
+>;
+
+pub(super) type ProjectionView = (
+    &'static mut ChatTranscriptProjection,
+    &'static mut ChatSnapshotProjection,
+    &'static ChatAttachmentProjection,
+);
+
+pub(super) type ChangedHandoffEvents<'w, 's> = Query<
+    'w,
+    's,
+    &'static ChildOf,
+    (
+        With<HandoffEvent>,
+        Or<(
+            Added<HandoffEvent>,
+            Changed<MessageContent>,
+            Changed<vmux_ecs::Order>,
+        )>,
+    ),
+>;
+
+#[derive(SystemParam)]
+pub(super) struct PushWorld<'w, 's> {
+    pub(super) sessions: Query<'w, 's, ChangedSession>,
+    pub(super) stacks: Query<
+        'w,
+        's,
+        (
+            &'static EntityTarget<Session>,
+            &'static Children,
+            Option<Ref<'static, PageMetadata>>,
+        ),
+    >,
+    pub(super) chat_views: Query<'w, 's, ProjectionView, With<SessionView>>,
+    pub(super) bindings:
+        Query<'w, 's, (Entity, &'static ChildOf, &'static EntityTarget<Session>), With<Binding>>,
+    pub(super) session_ids: Query<'w, 's, &'static SessionId, With<Session>>,
+    pub(super) viewports: Query<'w, 's, &'static ChatViewport, With<Session>>,
+    pub(super) choices: Query<'w, 's, Ref<'static, PendingAgentChoice>>,
+    pub(super) synced: Query<'w, 's, (), (With<SessionView>, With<ChatSynced>)>,
+    pub(super) user_profiles: Query<'w, 's, Ref<'static, Profile>, With<User>>,
+    pub(super) transcripts: Transcripts<'w, 's>,
+    pub(super) handoffs: HandoffMessages<'w, 's>,
+    pub(super) changed_events: ChangedConversationEvents<'w, 's>,
+    pub(super) changed_handoffs: ChangedHandoffEvents<'w, 's>,
+    pub(super) loading_started: Query<'w, 's, Entity, Added<vmux_session::TranscriptLoading>>,
+    pub(super) loading_finished: RemovedComponents<'w, 's, vmux_session::TranscriptLoading>,
+    pub(super) approvals: Query<'w, 's, Ref<'static, crate::RunApproval>>,
+    pub(super) errors: Query<'w, 's, Ref<'static, crate::RunError>>,
+    pub(super) queued: QueuedPromptReads<'w, 's>,
+}
+
+impl PushWorld<'_, '_> {
+    pub(super) fn find_view(
+        &self,
+        session: Entity,
+    ) -> Option<(Entity, Option<Ref<'_, PageMetadata>>)> {
+        self.stacks.iter().find_map(|(target, children, meta)| {
+            if target.entity() != session {
+                return None;
+            }
+            children
+                .iter()
+                .find(|&entity| self.chat_views.contains(entity))
+                .map(|webview| (webview, meta))
+        })
+    }
+
+    pub(super) fn has_binding(&self, webview: Entity, session: Entity) -> bool {
+        self.bindings
+            .iter()
+            .any(|(_, parent, target)| parent.parent() == webview && target.entity() == session)
+    }
+
+    pub(super) fn rebind(&self, webview: Entity, session: Entity, commands: &mut Commands) {
+        for (binding, parent, _) in &self.bindings {
+            if parent.parent() == webview {
+                commands.entity(binding).despawn();
+            }
+        }
+        commands.spawn((
+            EntityTarget::<Session>::new(session),
+            ChildOf(webview),
+            Binding,
+        ));
+    }
+
+    pub(super) fn changed_sessions(
+        &self,
+    ) -> (
+        std::collections::HashSet<Entity>,
+        std::collections::HashSet<Entity>,
+    ) {
+        let mut transcripts = std::collections::HashSet::new();
+        for parent in &self.changed_events {
+            transcripts.insert(parent.parent());
+        }
+        for parent in &self.changed_handoffs {
+            transcripts.insert(parent.parent());
+        }
+        let mut loading = std::collections::HashSet::new();
+        for session in &self.loading_started {
+            loading.insert(session);
+        }
+        (transcripts, loading)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn push_queue_ready(
+        &self,
+        webview: Entity,
+        initialized: bool,
+        context_changed: bool,
+        conversation_changed: bool,
+        push: &PushState,
+        context: [bool; 7],
+        meta: Option<&Ref<'_, PageMetadata>>,
+        choice: Option<&Ref<'_, PendingAgentChoice>>,
+    ) -> bool {
+        !context_changed
+            && !conversation_changed
+            && !push.pending
+            && initialized
+            && self.synced.contains(webview)
+            && context == push.context
+            && !meta.is_some_and(|meta| meta.is_changed())
+            && !choice.is_some_and(|choice| choice.is_changed())
+    }
+
+    pub(super) fn run_details_changed(&self, session: Entity) -> bool {
+        self.approvals
+            .get(session)
+            .ok()
+            .is_some_and(|approval| approval.is_changed())
+            || self
+                .errors
+                .get(session)
+                .ok()
+                .is_some_and(|error| error.is_changed())
+    }
+}

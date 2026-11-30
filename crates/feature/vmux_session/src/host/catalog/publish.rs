@@ -1,0 +1,234 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use bevy_app::{App, Plugin, PostUpdate};
+use bevy_cef::prelude::UiInput;
+use bevy_ecs::prelude::*;
+use vmux_ecs::page::PageReady;
+use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
+use vmux_session::{CatalogSnapshot, Route, SessionSummaryProjection};
+
+use super::PublishSet;
+use super::queries::{SessionCatalogUiStateComponent, SessionDetailView, SessionScopeView};
+use crate::event::SessionRepositories;
+use crate::state::{
+    Navigation, NavigationProject, NavigationSession, SessionCatalogUiState,
+    SessionCatalogUiStatePatch, SessionDetailUiState, SessionScopeUiState,
+};
+
+pub(super) struct PublishPlugin;
+
+impl Plugin for PublishPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (publish, scope, detail).chain().in_set(PublishSet),
+        );
+    }
+}
+
+impl SessionScopeView {
+    pub(super) fn project(root: &Path, catalog: &CatalogSnapshot) -> SessionScopeUiState {
+        let sessions: Vec<_> = catalog
+            .sessions
+            .iter()
+            .filter(|session| Path::new(&session.cwd).starts_with(root))
+            .cloned()
+            .collect();
+        let mut visible = Vec::new();
+        for session in &sessions {
+            if session.archived_at == 0 {
+                visible.push(session.clone());
+            }
+        }
+        let groups = super::super::manager::ManagerFilters::inbox(
+            &super::super::manager::ManagerFilters::from_catalog(&catalog.stages, &visible, ""),
+        );
+        let visible_count = groups.iter().map(|group| group.sessions.len()).sum();
+        SessionScopeUiState {
+            sessions,
+            stages: catalog.stages.clone(),
+            groups,
+            visible_count,
+        }
+    }
+}
+
+impl SessionDetailUiState {
+    pub(super) fn project(
+        page: &PageMetadata,
+        catalog: &CatalogSnapshot,
+        repositories: &SessionRepositories,
+    ) -> Self {
+        let id = match Route::parse(&page.url) {
+            Some(Route::Session(id)) => id.0,
+            Some(Route::Manager | Route::Provider { .. }) | None => return Self::default(),
+        };
+        let session = catalog
+            .sessions
+            .iter()
+            .find(|session| session.id == id)
+            .cloned();
+        let repository = session
+            .as_ref()
+            .and_then(|session| repositories.get(&session.id));
+        Self {
+            session,
+            repository,
+            stages: catalog.stages.clone(),
+            navigation: Navigation::project(catalog, repositories),
+            pending_provider: None,
+        }
+    }
+}
+
+impl Navigation {
+    pub(super) fn project(catalog: &CatalogSnapshot, repositories: &SessionRepositories) -> Self {
+        let mut project_urls = HashSet::new();
+        let mut projects = Vec::new();
+        for repository in &repositories.sessions {
+            if repository.project.is_empty()
+                || repository.project_url.is_empty()
+                || !project_urls.insert(repository.project_url.as_str())
+            {
+                continue;
+            }
+            projects.push(NavigationProject {
+                identity: repository.project_identity.clone(),
+                name: repository.project.clone(),
+                url: repository.project_url.clone(),
+            });
+        }
+        projects.sort_by(|left, right| left.name.cmp(&right.name));
+
+        let now = vmux_ecs::UnixMillis::now().0;
+        let mut sessions = Vec::new();
+        for session in &catalog.sessions {
+            if session.archived_at > 0 {
+                continue;
+            }
+            let presentation = SessionSummaryProjection::new(session, &catalog.stages, now);
+            let project_url = repositories
+                .get(&session.id)
+                .map(|repository| repository.project_url)
+                .unwrap_or_default();
+            sessions.push(NavigationSession {
+                id: session.id.clone(),
+                title: presentation.title,
+                project_url,
+            });
+        }
+        Self { projects, sessions }
+    }
+}
+
+fn publish(
+    catalog: Res<CatalogSnapshot>,
+    mut providers: crate::provider::Entries,
+    repositories: Res<SessionRepositories>,
+    targets: Query<
+        Entity,
+        (
+            With<SessionCatalogUiStateComponent>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+        ),
+    >,
+    claimed: Query<
+        (),
+        (
+            With<SessionCatalogUiStateComponent>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+            Or<(Added<SessionCatalogUiStateComponent>, Added<KeyboardOwner>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    if !catalog.is_changed()
+        && !providers.is_changed()
+        && !repositories.is_changed()
+        && claimed.is_empty()
+    {
+        return;
+    }
+    for target in &targets {
+        commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
+            target,
+            &SessionCatalogUiStatePatch {
+                catalog: Some(Box::new(catalog.clone())),
+                repositories: Some(Box::new(repositories.clone())),
+                loading: Some(providers.loading()),
+            },
+        ));
+    }
+}
+
+fn scope(
+    catalog: Res<CatalogSnapshot>,
+    sources: crate::catalog::CatalogSources,
+    targets: Query<(Entity, &SessionScopeView), (With<PageReady>, With<KeyboardOwner>)>,
+    claimed: Query<
+        (),
+        (
+            With<SessionScopeView>,
+            With<PageReady>,
+            Added<KeyboardOwner>,
+        ),
+    >,
+    changed: Query<(), Changed<SessionScopeView>>,
+    mut commands: Commands,
+) {
+    if !catalog.is_changed() && claimed.is_empty() && changed.is_empty() {
+        return;
+    }
+    for (target, scope) in &targets {
+        let state = SessionScopeView::project(&scope.0, &sources.snapshot());
+        commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
+            target, &state,
+        ));
+    }
+}
+
+fn detail(
+    catalog: Res<CatalogSnapshot>,
+    repositories: Res<SessionRepositories>,
+    targets: Query<
+        (Entity, &PageMetadata),
+        (
+            With<SessionDetailView>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+        ),
+    >,
+    claimed: Query<
+        (),
+        (
+            With<SessionDetailView>,
+            With<PageReady>,
+            Added<KeyboardOwner>,
+        ),
+    >,
+    changed: Query<(), (With<SessionDetailView>, Changed<PageMetadata>)>,
+    mut commands: Commands,
+) {
+    if !catalog.is_changed()
+        && !repositories.is_changed()
+        && claimed.is_empty()
+        && changed.is_empty()
+    {
+        return;
+    }
+    for (target, page) in &targets {
+        let state = SessionDetailUiState::project(page, &catalog, &repositories);
+        commands.trigger(UiInput {
+            webview: target,
+            payload: vmux_api::address::PageAddressPublish {
+                address: state.address(page.url.clone()),
+            },
+        });
+        commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(
+            target, &state,
+        ));
+    }
+}

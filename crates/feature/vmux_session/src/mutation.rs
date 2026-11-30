@@ -1,16 +1,22 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use bevy_reflect::Reflect;
 use std::result::Result;
 pub use vmux_ecs::revision::{BaseRevision, Record, Revision};
 use vmux_ecs::store::SchemaPlugin;
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMillis, Uuid};
 
+pub use record::{Creation, Mutation, MutationKind};
+use reply::Replies;
+pub use reply::{Committed, Rejected, Rejection};
+
 use crate::{
-    AgentConversationTitle, AgentId, Created, LocalTask, Session, SessionId, Stage, StageChangedAt,
+    AgentConversationTitle, Created, LocalTask, Session, SessionId, Stage, StageChangedAt,
     StageDefinition, StageId, TitlePending,
 };
+
+mod record;
+mod reply;
 
 pub(crate) struct MutationPlugin;
 
@@ -59,119 +65,6 @@ pub(crate) struct ReceiveSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CommitSet;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Reflect)]
-#[type_path = "vmux_session"]
-pub enum MutationKind {
-    Create,
-    Rename,
-    Describe,
-    Summarize,
-    ChangeWorkspace,
-    BindAgent,
-    ChangeStage,
-    Archive,
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_session"]
-pub struct Mutation {
-    pub kind: MutationKind,
-    pub creation: Option<Creation>,
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub cwd: Option<std::path::PathBuf>,
-    pub agent: Option<AgentId>,
-    pub stage: Option<StageId>,
-    pub archived_at: Option<i64>,
-}
-
-impl Mutation {
-    fn empty(kind: MutationKind) -> Self {
-        Self {
-            kind,
-            creation: None,
-            name: None,
-            description: None,
-            cwd: None,
-            agent: None,
-            stage: None,
-            archived_at: None,
-        }
-    }
-
-    pub fn create(creation: Creation) -> Self {
-        Self {
-            creation: Some(creation),
-            ..Self::empty(MutationKind::Create)
-        }
-    }
-
-    pub fn rename(name: String) -> Self {
-        Self {
-            name: Some(name),
-            ..Self::empty(MutationKind::Rename)
-        }
-    }
-
-    pub fn describe(description: String) -> Self {
-        Self {
-            description: Some(description),
-            ..Self::empty(MutationKind::Describe)
-        }
-    }
-
-    pub fn summarize(title: String, description: String) -> Self {
-        Self {
-            name: Some(title),
-            description: Some(description),
-            ..Self::empty(MutationKind::Summarize)
-        }
-    }
-
-    pub fn change_workspace(cwd: std::path::PathBuf) -> Self {
-        Self {
-            cwd: Some(cwd),
-            ..Self::empty(MutationKind::ChangeWorkspace)
-        }
-    }
-
-    pub fn bind_agent(agent: AgentId, cwd: std::path::PathBuf) -> Self {
-        Self {
-            agent: Some(agent),
-            cwd: Some(cwd),
-            ..Self::empty(MutationKind::BindAgent)
-        }
-    }
-
-    pub fn change_stage(stage: StageId) -> Self {
-        Self {
-            stage: Some(stage),
-            ..Self::empty(MutationKind::ChangeStage)
-        }
-    }
-
-    pub fn archive(archived_at: Option<i64>) -> Self {
-        Self {
-            archived_at,
-            ..Self::empty(MutationKind::Archive)
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Reflect)]
-#[type_path = "vmux_session"]
-pub struct Creation {
-    pub name: String,
-    pub description: String,
-    pub cwd: std::path::PathBuf,
-    pub agent: Option<AgentId>,
-    pub stage: StageId,
-    pub created_at: i64,
-    pub activated_at: i64,
-    pub local: bool,
-}
 
 #[derive(Message, Event, Clone, Debug)]
 pub struct Request {
@@ -308,57 +201,6 @@ impl Journal<'_, '_> {
             return Err((Rejection::MissingStage, None));
         }
         Ok((current, next))
-    }
-}
-
-#[derive(SystemParam)]
-struct Replies<'w> {
-    committed: MessageWriter<'w, Committed>,
-    rejected: MessageWriter<'w, Rejected>,
-}
-
-impl Replies<'_> {
-    fn reject(&mut self, request: &Request, reason: Rejection) {
-        self.reject_with_revisions(request, reason, None);
-    }
-
-    fn reject_with_revisions(
-        &mut self,
-        request: &Request,
-        reason: Rejection,
-        stale: Option<(Revision, Revision)>,
-    ) {
-        self.rejected.write(Rejected {
-            operation: request.operation.clone(),
-            session: request.session.clone(),
-            reason,
-            expected: stale.map(|(expected, _)| expected),
-            actual: stale.map(|(_, actual)| actual),
-        });
-    }
-
-    fn commit(&mut self, request: &Request, revision: Revision) {
-        self.committed.write(Committed {
-            operation: request.operation.clone(),
-            session: request.session.clone(),
-            revision,
-        });
-    }
-}
-
-impl Creation {
-    fn bundle(&self, id: SessionId) -> impl Bundle {
-        (
-            Session,
-            id,
-            Name::new(self.name.clone()),
-            Description(self.description.clone()),
-            Cwd(self.cwd.clone()),
-            CreatedAt(self.created_at),
-            LastActivatedAt(self.activated_at),
-            Stage(self.stage.clone()),
-            StageChangedAt(self.activated_at),
-        )
     }
 }
 
@@ -520,35 +362,6 @@ fn change(
             }
         },
     }
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct Committed {
-    pub operation: String,
-    pub session: SessionId,
-    pub revision: Revision,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct Rejected {
-    pub operation: String,
-    pub session: SessionId,
-    pub reason: Rejection,
-    pub expected: Option<Revision>,
-    pub actual: Option<Revision>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rejection {
-    Canceled,
-    InvalidOperation,
-    OperationConflict,
-    MissingSession,
-    DuplicateSession,
-    SessionExists,
-    MissingStage,
-    Stale,
-    RevisionExhausted,
 }
 
 fn receive(mut requests: MessageReader<Request>, mut commands: Commands) {
