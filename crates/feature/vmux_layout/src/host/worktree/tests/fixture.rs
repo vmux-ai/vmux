@@ -15,25 +15,6 @@ pub(super) struct ObservationInput {
 #[derive(Resource, Default)]
 pub(super) struct CapturedStartupDir(pub(super) Option<String>);
 
-pub(super) fn emit_observation(
-    input: Res<ObservationInput>,
-    mut observations: MessageWriter<TabDirectoryObserved>,
-) {
-    observations.write(TabDirectoryObserved {
-        tab: input.tab,
-        path: input.path.clone(),
-        kind: TabDirectoryObservationKind::Read,
-    });
-}
-
-pub(super) fn capture_startup_dir(
-    input: Res<ObservationInput>,
-    tabs: Query<&Tab>,
-    mut captured: ResMut<CapturedStartupDir>,
-) {
-    captured.0 = tabs.get(input.tab).unwrap().startup_dir.clone();
-}
-
 pub(super) fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .current_dir(dir)

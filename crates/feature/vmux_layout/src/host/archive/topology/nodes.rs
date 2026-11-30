@@ -30,7 +30,9 @@ impl Split {
             PaneSplitDirection::Column => SplitAxis::Column,
         }
     }
+}
 
+impl super::Materializer<'_, '_> {
     pub(super) fn ordered_children(world: &World, parent: Entity) -> Vec<Entity> {
         let mut children = world
             .get::<Children>(parent)

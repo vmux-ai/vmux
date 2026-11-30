@@ -10,10 +10,25 @@ use vmux_git::worktree::CheckoutInfo;
 use super::super::observation::ObservedDirectory;
 use super::super::*;
 use super::fixture::{
-    CapturedStartupDir, CheckoutFixture, ObservationInput, capture_startup_dir, emit_observation,
-    git, init_repo, observe, observe_edit,
+    CapturedStartupDir, CheckoutFixture, ObservationInput, git, init_repo, observe, observe_edit,
 };
 use crate::tab::{Tab, TabWorkspace, TabWorktree};
+
+fn emit_event(input: Res<ObservationInput>, mut observations: MessageWriter<TabDirectoryObserved>) {
+    observations.write(TabDirectoryObserved {
+        tab: input.tab,
+        path: input.path.clone(),
+        kind: TabDirectoryObservationKind::Read,
+    });
+}
+
+fn capture_startup_dir(
+    input: Res<ObservationInput>,
+    tabs: Query<&Tab>,
+    mut captured: ResMut<CapturedStartupDir>,
+) {
+    captured.0 = tabs.get(input.tab).unwrap().startup_dir.clone();
+}
 
 #[test]
 fn observation_rebinds_managed_tab_to_same_repo_checkout() {
@@ -85,7 +100,7 @@ fn observation_rebinds_before_same_frame_consumers() {
         tab,
         path: repo.path().join("seed.txt"),
     })
-    .add_systems(Update, emit_observation.before(TabDirectoryRebindSet))
+    .add_systems(Update, emit_event.before(TabDirectoryRebindSet))
     .add_systems(Update, capture_startup_dir.after(TabDirectoryRebindSet));
 
     app.update();

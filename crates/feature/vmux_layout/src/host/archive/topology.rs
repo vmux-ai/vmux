@@ -47,7 +47,7 @@ pub(super) struct Root;
 
 #[derive(SystemParam)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-struct Materializer<'w, 's> {
+pub(super) struct Materializer<'w, 's> {
     pages: Query<
         'w,
         's,
@@ -171,19 +171,11 @@ impl Materializer<'_, '_> {
                 root
             }
         };
-        let validation = Root::validate_position(&position)
-            .and_then(|()| Origin::validate_membership(world, root, &metadata, tab.as_ref()))
-            .and_then(|()| Self::validate_existing(world, root, &position));
-        if let Err(error) = validation {
-            world
-                .entity_mut(root)
-                .insert(InvalidTopology(error.clone()));
-            world
-                .entity_mut(page)
-                .insert((ChildOf(root), InvalidTopology(error)));
-            return;
-        }
-        let leaf = match Self::materialize_position(world, root, &position) {
+        let leaf = match Root::validate_position(&position)
+            .and_then(|()| Self::validate_membership(world, root, &metadata, tab.as_ref()))
+            .and_then(|()| Self::validate_existing(world, root, &position))
+            .and_then(|()| Self::materialize_position(world, root, &position))
+        {
             Ok(leaf) => leaf,
             Err(error) => {
                 world
@@ -236,7 +228,7 @@ impl Materializer<'_, '_> {
                         return Err("archive split order conflicts".into());
                     }
                 }
-                let children = Split::ordered_children(world, split);
+                let children = Self::ordered_children(world, split);
                 if children.len() != step.flex_weights.len() {
                     return Err("archive split child count conflicts".into());
                 }
@@ -261,7 +253,7 @@ impl Materializer<'_, '_> {
                 } else {
                     position.pane_path[depth - 1].child_index as u32
                 };
-                Split::validate_slot_replacement(world, parent, order, existing)?;
+                Self::validate_slot_replacement(world, parent, order, existing)?;
             }
             parent = existing;
         }
@@ -282,7 +274,7 @@ impl Materializer<'_, '_> {
             {
                 return Err("archive leaf order conflicts".into());
             }
-            if Split::ordered_children(world, leaf).iter().any(|page| {
+            if Self::ordered_children(world, leaf).iter().any(|page| {
                 world
                     .get::<Order>(*page)
                     .is_some_and(|order| order.0 == position.stack_index as u32)
@@ -295,7 +287,7 @@ impl Materializer<'_, '_> {
                 .pane_path
                 .last()
                 .map_or(0, |step| step.child_index as u32);
-            Split::validate_slot_replacement(world, parent, order, existing)?;
+            Self::validate_slot_replacement(world, parent, order, existing)?;
         }
         Ok(())
     }
@@ -332,14 +324,14 @@ impl Materializer<'_, '_> {
             };
             if depth > 0 {
                 let previous = &position.pane_path[depth - 1];
-                Split::replace_slot(world, parent, previous.child_index as u32, split);
+                Self::replace_slot(world, parent, previous.child_index as u32, split);
                 world.entity_mut(split).insert((
                     Order(previous.child_index as u32),
                     Weight(previous.flex_weights[previous.child_index]),
                 ));
             }
             for (index, weight) in step.flex_weights.iter().enumerate() {
-                Split::ensure_slot(world, split, index as u32, *weight)?;
+                Self::ensure_slot(world, split, index as u32, *weight)?;
             }
             parent = split;
         }
@@ -364,7 +356,7 @@ impl Materializer<'_, '_> {
                 .id(),
         };
         if let Some(step) = position.pane_path.last() {
-            Split::replace_slot(world, parent, step.child_index as u32, leaf);
+            Self::replace_slot(world, parent, step.child_index as u32, leaf);
             world.entity_mut(leaf).insert((
                 Order(step.child_index as u32),
                 Weight(step.flex_weights[step.child_index]),
