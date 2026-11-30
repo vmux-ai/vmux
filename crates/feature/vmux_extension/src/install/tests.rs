@@ -1,6 +1,8 @@
 use std::io::Write;
 
 use crate::crx::ChromeExtensionId;
+use base64::Engine;
+use vmux_job::Job;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, Staging};
 use super::*;

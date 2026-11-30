@@ -10,7 +10,7 @@ keywords = ["bevy", "winit", "window", "gui", "desktop"]
 categories = ["gui", "os"]
 [features]
 default = []
-native = ["dep:bevy_input", "dep:bevy_winit", "vmux_runner/winit", "vmux_page/native"]
+native = ["dep:bevy_input", "dep:bevy_winit", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 
@@ -29,6 +29,9 @@ vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_input = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
 dioxus = { workspace = true }

@@ -15,6 +15,19 @@ struct SelectState {
     max_index: Signal<usize>,
     roving_loop: ReadSignal<bool>,
     listbox_id: Signal<String>,
+    trigger_ref: Signal<Option<std::rc::Rc<MountedData>>>,
+}
+
+impl SelectState {
+    fn close_and_focus_trigger(mut self) {
+        self.open.set(false);
+        self.focused_index.set(None);
+        if let Some(trigger) = (self.trigger_ref)() {
+            spawn(async move {
+                let _ = trigger.set_focus(true).await;
+            });
+        }
+    }
 }
 
 struct SelectValueContext<T: Clone + PartialEq + 'static> {
@@ -123,6 +136,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     let focused_index = use_signal(|| None::<usize>);
     let max_index = use_signal(|| 0usize);
     let listbox_id = use_signal(|| format!("vmux-select-list-{owner}"));
+    let trigger_ref = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let (value, set_value) =
         ControlledState::use_state(props.value, props.default_value, props.on_value_change);
     let mut selected_label_sync = selected_label;
@@ -132,7 +146,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         }
     });
     let mut focused_on_dismiss = focused_index;
-    use_context_provider(|| SelectState {
+    let state = use_context_provider(|| SelectState {
         open,
         disabled: props.disabled,
         placeholder: props.placeholder,
@@ -141,6 +155,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         max_index,
         roving_loop: props.roving_loop,
         listbox_id,
+        trigger_ref,
     });
     use_context_provider(|| SelectValueContext { value, set_value });
     Dismissal::use_listener(
@@ -160,8 +175,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
             "data-disabled": (props.disabled)(),
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape && open() {
-                    open.set(false);
-                    focused_on_dismiss.set(None);
+                    state.close_and_focus_trigger();
                     event.prevent_default();
                 }
             },
@@ -188,6 +202,7 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
             "data-state": if is_open { "open" } else { "closed" },
             "data-disabled": is_disabled,
             disabled: is_disabled,
+            onmounted: move |event| state.trigger_ref.set(Some(event.data())),
             onclick: move |_| {
                 if !(state.disabled)() {
                     let next = !(state.open)();
@@ -214,8 +229,7 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
                         event.prevent_default();
                     }
                     Key::Escape => {
-                        state.open.set(false);
-                        state.focused_index.set(None);
+                        state.close_and_focus_trigger();
                         event.prevent_default();
                     }
                     _ => {}
@@ -297,8 +311,7 @@ pub fn SelectList(props: SelectListProps) -> Element {
                         event.prevent_default();
                     }
                     Key::Escape => {
-                        state.open.set(false);
-                        state.focused_index.set(None);
+                        state.close_and_focus_trigger();
                         event.prevent_default();
                     }
                     _ => {}
@@ -394,8 +407,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
                 };
                 if activate && !disabled {
                     value_ctx.set_value.call(Some((props.value)()));
-                    state.open.set(false);
-                    state.focused_index.set(None);
+                    state.close_and_focus_trigger();
                     event.prevent_default();
                 }
             },

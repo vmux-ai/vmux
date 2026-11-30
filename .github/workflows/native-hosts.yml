@@ -1,0 +1,83 @@
+name: Cross-Platform Native Hosts
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/util/vmux_page/**"
+      - "crates/util/vmux_window/**"
+      - "crates/util/vmux_menu/**"
+      - "crates/util/vmux_ui/**"
+      - "crates/util/vmux_sdk/**"
+      - "crates/util/vmux_runner/**"
+      - "crates/util/vmux_flex/**"
+      - "crates/util/vmux_clipboard/**"
+      - ".github/workflows/native-hosts.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/util/vmux_page/**"
+      - "crates/util/vmux_window/**"
+      - "crates/util/vmux_menu/**"
+      - "crates/util/vmux_ui/**"
+      - "crates/util/vmux_sdk/**"
+      - ".github/workflows/native-hosts.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: native-hosts-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  VMUX_SKIP_DX_BUILD: "1"
+
+jobs:
+  linux-webkitgtk:
+    name: Linux Native Host (WebKitGTK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-host-linux
+      - name: Install WebKitGTK and GTK3 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev pkg-config
+      - name: Test native page, menu, window, and SDK crates on Linux
+        run: |
+          cargo test --locked -p vmux_page --features native --lib
+          cargo test --locked -p vmux_menu --features native --lib
+          cargo test --locked -p vmux_window --features native,menu-native --lib
+          cargo test --locked -p vmux_sdk --no-default-features --features window-native,menu-native,ui --lib
+
+  windows-webview2:
+    name: Windows Native Host (WebView2)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-host-windows
+      - name: Test native page, menu, window, and SDK crates on Windows
+        shell: pwsh
+        run: |
+          cargo test --locked -p vmux_page --features native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_menu --features native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_window --features native,menu-native --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p vmux_sdk --no-default-features --features window-native,menu-native,ui --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

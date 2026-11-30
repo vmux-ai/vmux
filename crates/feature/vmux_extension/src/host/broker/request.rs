@@ -1,4 +1,3 @@
-use bevy::prelude::*;
 use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiRequest, ApiResponse, BridgeServerMessage, ExtensionApiError};

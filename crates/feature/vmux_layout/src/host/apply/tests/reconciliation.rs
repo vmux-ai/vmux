@@ -1,14 +1,10 @@
 use super::super::*;
-use crate::protocol::{Focus, LayoutNode, SplitDirection, Stack as StackDto, Tab as TabDto};
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{ChildOf, Children, Commands, Component, Entity, On, Query};
+use crate::protocol::Stack as StackDto;
+use bevy_ecs::prelude::{ChildOf, Entity};
 
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
+use crate::pane::Pane;
 use crate::protocol as proto;
-use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
-use vmux_flex::prelude::{FlexDirection, Node};
-use vmux_history::LastActivatedAt;
 
 use bevy::ecs::message::Messages;
 

@@ -15,7 +15,7 @@ use crate::cef::Browser;
 use crate::stack::Stack;
 
 use super::super::{
-    HostedPagePlugin, HostedUiManifest, HostedUiPlugin, Surface, SurfaceHandoff, SurfacePaintReady,
+    HostedPagePlugin, HostedUiManifest, HostedUiPlugin, SurfaceHandoff, SurfacePaintReady,
     SurfacePresentationReady, sync_hosted_view,
 };
 

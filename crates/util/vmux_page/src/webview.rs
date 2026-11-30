@@ -20,12 +20,16 @@ mod event_selection;
 mod frame;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod measurement;
 mod report;
 mod route;
 mod shim;
+#[cfg(target_os = "windows")]
+mod windows;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Appearance {
@@ -75,6 +79,8 @@ impl WebView {
         appearance: Appearance,
         interactive: bool,
     ) -> Result<Self, wry::Error> {
+        #[cfg(target_os = "linux")]
+        linux::ensure_gtk_initialized()?;
         let blocked = Rc::new(Cell::new(!interactive));
         let ipc_epoch = embed.ipc_epoch.clone();
         let dom = Dom::mount(page.component, instance, &embed, blocked.clone());
@@ -203,16 +209,14 @@ impl WebView {
     }
 
     pub fn reload(&self) -> bool {
-        match self.webview.reload() {
-            Ok(()) => true,
-            Err(error) => {
-                error!(
-                    "vmux_page: reload failed for {}: {error}",
-                    self.page.get().url
-                );
-                false
-            }
+        if let Err(error) = self.webview.reload() {
+            error!(
+                "vmux_page: reload failed for {}: {error}",
+                self.page.get().url
+            );
+            return false;
         }
+        true
     }
 
     pub fn set_url(&self, url: &str) {
@@ -227,13 +231,9 @@ impl WebView {
 
     pub fn bounds(&self) -> Option<wry::Rect> {
         #[cfg(target_os = "macos")]
-        {
-            self.platform_bounds()
-        }
+        return self.platform_bounds();
         #[cfg(not(target_os = "macos"))]
-        {
-            self.webview.bounds().ok()
-        }
+        self.webview.bounds().ok()
     }
 
     pub fn set_page_scale(&self, scale: f64) {
@@ -249,28 +249,26 @@ impl WebView {
     }
 
     pub fn focus(&self) -> bool {
-        match self.webview.focus() {
-            Ok(()) => true,
-            Err(error) => {
-                error!("vmux_page: focus failed: {error}");
-                false
-            }
+        if let Err(error) = self.webview.focus() {
+            error!("vmux_page: focus failed: {error}");
+            return false;
         }
+        true
     }
 
     pub fn render(&self) {
+        #[cfg(target_os = "linux")]
+        linux::pump_events();
         self.sync_interactive_state();
         self.dom.flush_to_page();
     }
 
     pub fn evaluate_script(&self, script: &str) -> bool {
-        match self.webview.evaluate_script(script) {
-            Ok(()) => true,
-            Err(error) => {
-                error!("vmux_page: script evaluation failed: {error}");
-                false
-            }
+        if let Err(error) = self.webview.evaluate_script(script) {
+            error!("vmux_page: script evaluation failed: {error}");
+            return false;
         }
+        true
     }
 
     pub fn set_interactive(&self, interactive: bool) -> u64 {
@@ -319,5 +317,6 @@ impl WebView {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[link(name = "objc2_exception_helper_0_1", kind = "static")]
 unsafe extern "C" {}

@@ -10,7 +10,7 @@ use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAut
 use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
 use crate::snapshot::Document;
 use crate::{Current, Definition, Receive, Tick};
-use vmux_job::{JobOwner, JobRequest};
+use vmux_job::{Job, JobOwner, JobRequest};
 
 struct FixtureFeature;
 

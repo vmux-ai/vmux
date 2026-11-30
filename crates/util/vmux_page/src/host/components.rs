@@ -82,7 +82,7 @@ impl TargetWindows<'_, '_> {
         self.windows.get(entity).ok()
     }
 
-    #[cfg(all(feature = "native", target_os = "macos"))]
+    #[cfg(native_host)]
     pub(super) fn contains(&self, entity: Entity) -> bool {
         self.windows.contains(entity)
     }

@@ -89,6 +89,7 @@ mod tests {
         RuntimeProbe::verify(include_str!("composer_handoff_test.js"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn composer_handoff_uses_native_browser_layout_and_animation() {
         RuntimeProbe::verify(include_str!("composer_handoff_browser_test.js"));

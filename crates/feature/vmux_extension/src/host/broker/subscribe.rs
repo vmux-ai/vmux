@@ -16,8 +16,8 @@ use super::{BridgeOrder, BridgeSubscription, BrokerRecords};
 #[derive(Component)]
 pub(super) struct ConformanceWakeScheduler {
     pub(super) delay: Duration,
-    scheduler: Option<crossbeam_channel::Sender<Instant>>,
-    worker: Option<JoinHandle<()>>,
+    pub(super) scheduler: Option<crossbeam_channel::Sender<Instant>>,
+    pub(super) worker: Option<JoinHandle<()>>,
 }
 
 impl Default for ConformanceWakeScheduler {

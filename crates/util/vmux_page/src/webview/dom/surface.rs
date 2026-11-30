@@ -114,24 +114,21 @@ pub(super) struct SurfaceHost {
 }
 
 impl SurfaceHost {
-    pub(super) fn reactor() -> Rc<tokio::runtime::Runtime> {
-        thread_local! {
-            static REACTOR: Rc<tokio::runtime::Runtime> = Rc::new(
-                tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(1)
-                    .enable_time()
-                    .thread_name("vmux-page")
-                    .build()
-                    .expect("a reactor for a page's timers"),
-            );
-        }
-
-        REACTOR.with(Rc::clone)
+    pub(super) fn reactor() -> &'static tokio::runtime::Runtime {
+        static REACTOR: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+        REACTOR.get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_time()
+                .thread_name("vmux-page")
+                .build()
+                .expect("a reactor for a page's timers")
+        })
     }
 
     pub(super) fn deliver(
         listeners: &Listeners,
-        reactor: &Rc<tokio::runtime::Runtime>,
+        reactor: &tokio::runtime::Runtime,
         host: &Rc<dyn PageHost>,
         waker: &Rc<dyn Wake>,
         lifecycle: &Rc<dyn LifecycleSink>,

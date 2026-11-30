@@ -100,7 +100,7 @@ impl Page {
     }
 }
 
-#[cfg(ui)]
+#[cfg(native_webview)]
 impl Page {
     pub(crate) fn shell(
         &self,
@@ -155,7 +155,7 @@ impl Page {
     }
 }
 
-#[cfg(all(test, ui))]
+#[cfg(all(test, native_webview))]
 mod shell_tests {
     use super::*;
 

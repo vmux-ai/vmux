@@ -42,12 +42,13 @@ Enable capabilities on `vmux_app` via Cargo features, then install only the plug
 
 ## Platform support matrix
 
-| Target | Core ECS / Headless / Runner / HTTP / QUIC | Native Desktop Window (`vmux_window` + `vmux_page`) | Product Host |
+| Target | Core ECS / Headless / Runner / HTTP / QUIC | Native Desktop Window (`vmux_window` + `vmux_page` + `vmux_menu`) | Product Host |
 |---|---|---|---|
-| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus, CEF-free) | Verified (`vmux_desktop`) |
-| Linux (CI) | Verified | Headless & compile-checked (native WebKitGTK planned) | Headless / CLI / Daemon |
+| macOS (Apple Silicon) | Verified | Verified (Wry + Dioxus + `muda`, CEF-free) | Verified (`vmux_desktop`) |
+| Linux (CI) | Verified | Verified in CI (Wry WebKitGTK + `bevy_winit` + `muda` GTK, CEF-free) | Headless / CLI / Daemon |
+| Windows (CI) | Verified (SDK native stack) | Verified in CI (Wry WebView2 + `bevy_winit` + `muda` Win32, CEF-free) | Unverified |
 | iOS | Core verified | `vmux_page` Wry support | Verified (`vmux_mobile`) |
-| Windows / Android / Web | Unverified | Planned | Unverified |
+| Android / Web | Unverified | Planned | Unverified |
 
 ## Publishable SDK crates, licensing, and publish order
 
