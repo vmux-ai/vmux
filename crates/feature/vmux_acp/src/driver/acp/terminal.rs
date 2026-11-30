@@ -116,7 +116,7 @@ impl AcpTerminals {
             .ok_or_else(|| format!("acp: unknown terminal {key}"))
     }
 
-    fn remove(&self, terminal_id: &TerminalId) -> Result<AcpTerminal, String> {
+    pub(super) fn remove(&self, terminal_id: &TerminalId) -> Result<AcpTerminal, String> {
         let key = terminal_id.0.to_string();
         self.0
             .lock()

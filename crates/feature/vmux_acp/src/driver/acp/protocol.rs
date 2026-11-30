@@ -242,7 +242,7 @@ impl PromptCompletion {
 }
 
 #[derive(Default)]
-pub(super) struct AcpStderrTail(Mutex<VecDeque<String>>);
+pub(super) struct AcpStderrTail(pub(super) Mutex<VecDeque<String>>);
 
 impl AcpStderrTail {
     const CAPACITY: usize = 50;
