@@ -1,0 +1,314 @@
+use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::{CliInvocation, CliResult};
+
+use super::{
+    McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
+    WaitingMcpSync, WaitingMcpTrust,
+};
+use crate::ToolStore;
+
+pub(super) struct McpDispatchPlugin;
+
+impl Plugin for McpDispatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (route_read, route_write, route_auth, route_ops, route_proxy)
+                .chain()
+                .in_set(Stage::RouteMcp),
+        );
+    }
+}
+
+fn route_read(
+    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, store) in &invocations {
+        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let profile_dir = vmux_profile::ProfilePaths::current().profile();
+        let mut target = commands.entity(entity);
+        match invocation.command.as_str() {
+            "tool.mcp.list" => {
+                let cwd = invocation
+                    .value_os("cwd")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok());
+                target.insert((
+                    WaitingMcpList,
+                    crate::McpResolveRequest {
+                        config_dir: store.config_dir().to_path_buf(),
+                        profile_dir,
+                        cwd,
+                        agent_id: None,
+                        env: Vec::new(),
+                    },
+                ));
+            }
+            "tool.mcp.trust" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                let cwd = invocation
+                    .value_os("cwd")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok());
+                target.insert((
+                    WaitingMcpTrust {
+                        id: id.to_string(),
+                        trust_path: profile_dir.join("mcp-trust.ron"),
+                    },
+                    crate::McpResolveRequest {
+                        config_dir: store.config_dir().to_path_buf(),
+                        profile_dir,
+                        cwd,
+                        agent_id: None,
+                        env: Vec::new(),
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn route_write(
+    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, store) in &invocations {
+        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let mut target = commands.entity(entity);
+        match invocation.command.as_str() {
+            "tool.mcp.add" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                match McpCliTarget::build_spec(invocation) {
+                    Ok(spec) => {
+                        let path = McpCliTarget::for_invocation(invocation, &store);
+                        target.insert((
+                            WaitingMcpMutation,
+                            McpCliTarget,
+                            crate::McpSaveEntry {
+                                path,
+                                id: id.to_string(),
+                                entry: crate::McpServerOverride::Define(spec),
+                                summary: format!("saved MCP server {id}"),
+                            },
+                        ));
+                    }
+                    Err(error) => {
+                        target.insert(CliResult(Err(error)));
+                    }
+                }
+            }
+            "tool.mcp.remove" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                let path = McpCliTarget::for_invocation(invocation, &store);
+                target.insert((
+                    WaitingMcpMutation,
+                    McpCliTarget,
+                    crate::McpDeleteEntry {
+                        path,
+                        id: id.to_string(),
+                        summary: format!("removed MCP server {id}"),
+                        ignore_missing: false,
+                    },
+                ));
+            }
+            "tool.mcp.enable" | "tool.mcp.disable" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                let enable = invocation.command == "tool.mcp.enable";
+                let path = McpCliTarget::for_invocation(invocation, &store);
+                let entry = if enable {
+                    crate::McpServerOverride::Enable
+                } else {
+                    crate::McpServerOverride::Disable
+                };
+                let verb = if enable { "enabled" } else { "disabled" };
+                target.insert((
+                    WaitingMcpMutation,
+                    McpCliTarget,
+                    crate::McpSaveEntry {
+                        path,
+                        id: id.to_string(),
+                        entry,
+                        summary: format!("{verb} MCP server {id}"),
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn route_auth(
+    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, store) in &invocations {
+        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let paths = vmux_profile::ProfilePaths::current();
+        let profile = vmux_profile::Profile::current();
+        let profile_dir = paths.profile();
+        let mut target = commands.entity(entity);
+        match invocation.command.as_str() {
+            "tool.mcp.auth" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                let cwd = invocation
+                    .value_os("cwd")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok());
+                target.insert((
+                    WaitingMcpAuth {
+                        id: id.to_string(),
+                        profile,
+                        paths,
+                    },
+                    crate::McpResolveRequest {
+                        config_dir: store.config_dir().to_path_buf(),
+                        profile_dir,
+                        cwd,
+                        agent_id: None,
+                        env: Vec::new(),
+                    },
+                ));
+            }
+            "tool.mcp.logout" => {
+                let Some(id) = invocation.value("id") else {
+                    target.insert(CliResult(Err("MCP server ID is required".into())));
+                    continue;
+                };
+                let result = crate::McpOauthFlow::for_profile(profile, paths)
+                    .and_then(|flow| flow.logout(id))
+                    .map(|()| {
+                        println!("logged out MCP server {id}");
+                        0
+                    });
+                target.insert(CliResult(result));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn route_ops(
+    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, store) in &invocations {
+        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let paths = vmux_profile::ProfilePaths::current();
+        let profile = vmux_profile::Profile::current();
+        let profile_dir = paths.profile();
+        let profile_name = profile.id().to_string();
+        let mut target = commands.entity(entity);
+        match invocation.command.as_str() {
+            "tool.mcp.doctor" => {
+                let cwd = invocation
+                    .value_os("cwd")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok());
+                target.insert((
+                    WaitingMcpDoctor {
+                        home: store.home().to_path_buf(),
+                        profile,
+                        paths,
+                    },
+                    crate::McpResolveRequest {
+                        config_dir: store.config_dir().to_path_buf(),
+                        profile_dir,
+                        cwd,
+                        agent_id: None,
+                        env: Vec::new(),
+                    },
+                ));
+            }
+            "tool.mcp.sync" => {
+                let Some(agent_raw) = invocation.value("agent") else {
+                    target.insert(CliResult(Err("--agent is required".into())));
+                    continue;
+                };
+                let agent = match crate::McpSyncAgent::parse(agent_raw) {
+                    Ok(agent) => agent,
+                    Err(error) => {
+                        target.insert(CliResult(Err(error)));
+                        continue;
+                    }
+                };
+                let cwd = invocation.value_os("cwd").map(PathBuf::from);
+                target.insert((
+                    WaitingMcpSync {
+                        agent,
+                        home: store.home().to_path_buf(),
+                        profile_name,
+                        cwd: cwd.clone(),
+                        dry_run: invocation.flag("dry_run"),
+                    },
+                    crate::McpResolveRequest {
+                        config_dir: store.config_dir().to_path_buf(),
+                        profile_dir,
+                        cwd,
+                        agent_id: None,
+                        env: Vec::new(),
+                    },
+                ));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn route_proxy(
+    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation) in &invocations {
+        if invocation.command != "mcp.proxy" {
+            continue;
+        }
+        let Some(server_id) = invocation.value("server") else {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err("--server is required".into())));
+            continue;
+        };
+        let active_profile = invocation
+            .value("profile")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(vmux_profile::Profile::named)
+            .unwrap_or_else(vmux_profile::Profile::current);
+        let base_paths = vmux_profile::ProfilePaths::current();
+        let active_paths =
+            vmux_profile::ProfilePaths::at(active_profile.clone(), base_paths.shared_data());
+        let cwd = invocation.value_os("cwd").map(PathBuf::from);
+        let result = crate::McpProxy::resolve_server(
+            &active_paths.config(),
+            &active_paths.profile(),
+            cwd.as_deref(),
+            server_id,
+        )
+        .and_then(|(server, workspace_root)| {
+            crate::McpProxy::new(server, active_profile, active_paths, workspace_root)
+        })
+        .and_then(crate::McpProxy::run_stdio)
+        .map(|()| 0);
+        commands.entity(entity).insert(CliResult(result));
+    }
+}
