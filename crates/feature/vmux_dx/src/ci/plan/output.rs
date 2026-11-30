@@ -1,0 +1,161 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+
+use super::super::{Completed, Io, Reads};
+use super::{Phase, Plan, PlanStep, Plans};
+use crate::driver::ci::fs::{Print, Written};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct OutputPlugin;
+
+impl bevy_app::Plugin for OutputPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (presentation_start, presentation_compare, emit)
+                .chain()
+                .in_set(PlanStep::Output),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
+    changed_slot_captured: Reads<'w, 's, Captured, ChangedSlot>,
+    before_mode_slot_captured: Reads<'w, 's, Captured, BeforeModeSlot>,
+    after_mode_slot_captured: Reads<'w, 's, Captured, AfterModeSlot>,
+    before_workflow_slot_captured: Reads<'w, 's, Captured, BeforeWorkflowSlot>,
+    after_workflow_slot_captured: Reads<'w, 's, Captured, AfterWorkflowSlot>,
+}
+
+#[derive(Component)]
+struct PrintSlot;
+
+#[derive(Component)]
+struct ChangedSlot;
+#[derive(Component)]
+struct BeforeModeSlot;
+#[derive(Component)]
+struct AfterModeSlot;
+#[derive(Component)]
+struct BeforeWorkflowSlot;
+#[derive(Component)]
+struct AfterWorkflowSlot;
+fn presentation_start(mut plans: Plans, mut io: Io) {
+    for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Presentation {
+            continue;
+        }
+        let file = ".github/workflows/ci.yml";
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &[
+                    "diff",
+                    "--name-only",
+                    "--no-renames",
+                    "-z",
+                    &plan.base,
+                    &plan.tree,
+                    "--",
+                ],
+            ),
+            ChangedSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["ls-tree", &plan.base, "--", file]),
+            BeforeModeSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["ls-tree", &plan.tree, "--", file]),
+            AfterModeSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", &format!("{}:{file}", plan.base)]),
+            BeforeWorkflowSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", &format!("{}:{file}", plan.tree)]),
+            AfterWorkflowSlot,
+        );
+        *phase = Phase::Comparing;
+    }
+}
+fn presentation_compare(mut plans: Plans, results: Results) {
+    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
+        if *phase != Phase::Comparing {
+            continue;
+        }
+        let Some(changed) = results
+            .changed_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(before_mode) = results
+            .before_mode_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(after_mode) = results
+            .after_mode_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(before) = results
+            .before_workflow_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(after) = results
+            .after_workflow_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        plan.presentation_only = changed.is_ok_and(|value| value == ".github/workflows/ci.yml\0")
+            && before_mode.is_ok_and(|value| value.starts_with("100644 blob "))
+            && after_mode.is_ok_and(|value| value.starts_with("100644 blob "));
+        if plan.presentation_only {
+            plan.presentation_only = match (before, after) {
+                (Ok(before), Ok(after)) => Plan::equivalent(before, after),
+                _ => false,
+            };
+        }
+        *phase = Phase::Emit;
+    }
+}
+fn emit(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, _, _, plan, mut phase, mut sequence) in &mut plans {
+        if *phase == Phase::Emit {
+            io.emit(
+                entity,
+                &mut sequence,
+                Print(plan.output().into_bytes()),
+                PrintSlot,
+            );
+            *phase = Phase::Printed;
+        } else if *phase == Phase::Printed && results.print_slot_written.get(entity).is_some() {
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}

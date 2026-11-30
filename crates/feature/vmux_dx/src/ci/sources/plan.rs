@@ -1,0 +1,433 @@
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use serde_json::Value;
+use vmux_ecs::cli::CliInvocation;
+
+use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
+use crate::Settings;
+use crate::driver::ci::fs::{
+    Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written,
+};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct PlanPlugin;
+
+impl bevy_app::Plugin for PlanPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (inputs_start, inputs_capture, inputs_encode, inputs_finish)
+                .chain()
+                .in_set(SourceStep::Inputs),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    facts_slot_captured_sources: Reads<'w, 's, CapturedSources, FactsSlot>,
+    workspace_manifest_slot_bytes: Reads<'w, 's, Bytes, WorkspaceManifestSlot>,
+    configuration_slot_written: Reads<'w, 's, Written, ConfigurationSlot>,
+    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
+    listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
+    metadata_slot_captured: Reads<'w, 's, Captured, MetadataSlot>,
+    compiler_slot_captured: Reads<'w, 's, Captured, CompilerSlot>,
+}
+
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InputPhase {
+    #[default]
+    Probes,
+    Facts,
+    Publish,
+    Printed,
+}
+
+#[derive(Component)]
+struct MetadataSlot;
+
+#[derive(Component)]
+struct CompilerSlot;
+
+#[derive(Component)]
+struct WorkspaceManifestSlot;
+
+#[derive(Component)]
+struct ConfigurationSlot;
+
+fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.cache-inputs") {
+            continue;
+        }
+        let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if !partition
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        {
+            io.fail(entity, "Invalid CI cache partition");
+            continue;
+        }
+        let workspace = settings
+            .0
+            .get("VMUX_CACHE_WORKSPACE")
+            .and_then(OsStr::to_str)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(".")
+            .to_owned();
+        let manifest_scope = match context.scoped(&workspace) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let scope = context.clone();
+        let target = settings
+            .0
+            .get("VMUX_CACHE_TARGET")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("target"));
+        if let Err(error) = scope.location(target.clone()).resolve() {
+            io.fail(entity, error);
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            ReadFile {
+                location: manifest_scope.location("Cargo.toml"),
+                limit: 1024 * 1024,
+            },
+            WorkspaceManifestSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            scope.git(&settings.0, &["ls-files", "-z"]),
+            ListedSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            scope.process(
+                &settings.0,
+                "cargo",
+                &[
+                    "metadata",
+                    "--locked",
+                    "--no-deps",
+                    "--format-version=1",
+                    "--manifest-path",
+                    manifest_scope.root.join("Cargo.toml").to_str().unwrap(),
+                ],
+            ),
+            MetadataSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            scope.process(&settings.0, "rustc", &["-vV"]),
+            CompilerSlot,
+        );
+        io.commands.entity(entity).insert((
+            Inputs {
+                partition,
+                workspace,
+                target,
+                scope,
+            },
+            InputPhase::Probes,
+        ));
+    }
+}
+fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, inputs, mut phase, mut sequence) in &mut requests {
+        if *phase != InputPhase::Probes {
+            continue;
+        }
+        let Some(listed) = results.listed_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let mut paths = match listed {
+            Ok(value) => Context::paths(value),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let Some(metadata) = results
+            .metadata_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let metadata: Value = match metadata
+            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let extra = match Inputs::manifests(&metadata, &inputs.scope) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        paths.extend(extra);
+        paths.sort();
+        paths.dedup();
+        io.request(
+            entity,
+            &mut sequence,
+            SourceFacts {
+                root: inputs.scope.root.clone(),
+                paths,
+                target: Some(inputs.target.clone()),
+            },
+            FactsSlot,
+        );
+        *phase = InputPhase::Facts;
+    }
+}
+
+fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, inputs, settings, mut phase, mut sequence) in &mut requests {
+        if *phase != InputPhase::Facts {
+            continue;
+        }
+        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
+            continue;
+        };
+        let Some(metadata) = results.metadata_slot_captured.get(entity) else {
+            continue;
+        };
+        let Some(manifest) = results.workspace_manifest_slot_bytes.get(entity) else {
+            continue;
+        };
+        let metadata: Value = match metadata
+            .text()
+            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+        {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let Some(compiler) = results
+            .compiler_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let (prefix, restore_prefix) =
+            match compiler.and_then(|compiler| inputs.digest(settings, facts, compiler)) {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+        let configuration =
+            match inputs.configuration(settings, prefix, restore_prefix, &metadata, &manifest.0) {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+        let output = configuration.output().into_bytes();
+        let bytes = match serde_json::to_vec(&configuration) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
+        io.request(
+            entity,
+            &mut sequence,
+            Publish {
+                location: inputs
+                    .scope
+                    .location(format!("{}.inputs", configuration.snapshot)),
+                bytes,
+                executable: false,
+            },
+            ConfigurationSlot,
+        );
+        io.emit(entity, &mut sequence, Print(output), PrintSlot);
+        *phase = InputPhase::Publish;
+    }
+}
+fn inputs_finish(mut requests: InputsFinishRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, mut phase) in &mut requests {
+        if *phase == InputPhase::Publish
+            && results.configuration_slot_written.get(entity).is_some()
+            && results.print_slot_written.get(entity).is_some()
+        {
+            *phase = InputPhase::Printed;
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}
+
+type InputsStartRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Context,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Inputs>, Without<Completed>),
+>;
+type InputsCaptureRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Inputs,
+        &'static mut InputPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type InputsEncodeRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Inputs,
+        &'static Settings,
+        &'static mut InputPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type InputsFinishRequests<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static mut InputPhase),
+    (With<Root>, With<Inputs>, Without<Completed>),
+>;
+
+pub(super) fn artifacts(
+    target: &Path,
+    metadata: &Value,
+    profiles: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, String> {
+    let members = metadata["workspace_members"]
+        .as_array()
+        .ok_or("Missing Cargo workspace members")?;
+    let packages = metadata["packages"]
+        .as_array()
+        .ok_or("Missing Cargo workspace packages")?;
+    let target = target.to_str().ok_or("Cargo cache target must be UTF-8")?;
+    let mut paths = BTreeSet::new();
+    let mut count = 0;
+    for package in packages {
+        if !members.contains(&package["id"]) {
+            continue;
+        }
+        let name = package["name"]
+            .as_str()
+            .ok_or("Missing Cargo package name")?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        {
+            return Err("Invalid workspace cache package".into());
+        }
+        count += 1;
+        for profile in profiles {
+            for output in [
+                format!("{target}/{profile}"),
+                format!("{target}/*/{profile}"),
+            ] {
+                paths.insert(format!("{output}/.fingerprint/{name}-*"));
+                paths.insert(format!("{output}/build/{name}-*"));
+                targets(package, &output, &mut paths)?;
+            }
+        }
+    }
+    if count == 0 {
+        return Err("No workspace packages to cache".into());
+    }
+    paths.insert(format!("!{target}/**/incremental"));
+    paths.insert(format!("!{target}/**/incremental/**"));
+    paths.insert(format!("!{target}/**/.cargo-lock"));
+    for extension in ["app", "dmg", "zip", "tar", "tar.*"] {
+        paths.insert(format!("!{target}/**/*.{extension}"));
+        paths.insert(format!("!{target}/**/*.{extension}/**"));
+    }
+    Ok(paths)
+}
+fn targets(package: &Value, output: &str, paths: &mut BTreeSet<String>) -> Result<(), String> {
+    let targets = package["targets"]
+        .as_array()
+        .ok_or("Missing Cargo package targets")?;
+    for target in targets {
+        if target["kind"]
+            .as_array()
+            .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
+        {
+            continue;
+        }
+        let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        {
+            return Err("Invalid Cargo target name".into());
+        }
+        let stem = name.replace('-', "_");
+        for path in [
+            format!("{output}/deps/{stem}-*.rlib"),
+            format!("{output}/deps/{stem}-*.rmeta"),
+            format!("{output}/deps/{stem}-*.d"),
+            format!("{output}/deps/lib{stem}-*"),
+            format!("{output}/{name}*"),
+            format!("{output}/lib{stem}*"),
+        ] {
+            paths.insert(path);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn ordered(paths: BTreeSet<String>) -> String {
+    let mut positives = Vec::new();
+    let mut exclusions = Vec::new();
+    for path in paths {
+        if path.starts_with('!') {
+            exclusions.push(path);
+        } else {
+            positives.push(path);
+        }
+    }
+    positives.extend(exclusions);
+    positives.join("\n")
+}

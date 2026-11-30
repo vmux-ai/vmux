@@ -1,0 +1,341 @@
+use std::ffi::OsStr;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use sha2::{Digest, Sha256};
+use vmux_ecs::cli::CliInvocation;
+
+use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
+use crate::Settings;
+use crate::driver::ci::fs::{
+    Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written,
+};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct DigestPlugin;
+
+impl bevy_app::Plugin for DigestPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (key_start, key_capture, key_encode, key_finish)
+                .chain()
+                .in_set(ArtifactStep::Digest),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    toolchain_slot_bytes: Reads<'w, 's, Bytes, ToolchainSlot>,
+    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
+    key_facts_slot_captured_sources: Reads<'w, 's, CapturedSources, KeyFactsSlot>,
+    key_write_slot_written: Reads<'w, 's, Written, KeyWriteSlot>,
+    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
+    compiler_slot_captured: Reads<'w, 's, Captured, CompilerSlot>,
+    files_slot_captured: Reads<'w, 's, Captured, FilesSlot>,
+    cargo_slot_captured: Reads<'w, 's, Captured, CargoSlot>,
+    graph_slot_captured: Reads<'w, 's, Captured, GraphSlot>,
+}
+
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeyPhase {
+    #[default]
+    Compiler,
+    Probes,
+    Capture,
+    Publish,
+    Done,
+}
+#[derive(Component)]
+struct CompilerSlot;
+#[derive(Component)]
+struct CargoSlot;
+#[derive(Component)]
+struct GraphSlot;
+#[derive(Component)]
+struct FilesSlot;
+#[derive(Component)]
+struct KeyFactsSlot;
+#[derive(Component)]
+struct KeyWriteSlot;
+
+fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.cli-key") {
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["rev-parse", "HEAD^{tree}"]),
+            TreeSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            ReadFile {
+                location: context.location("rust-toolchain.toml"),
+                limit: 4096,
+            },
+            ToolchainSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.process(&settings.0, "rustc", &["-vV"]),
+            CompilerSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["ls-files", "-z"]),
+            FilesSlot,
+        );
+        io.commands
+            .entity(entity)
+            .insert((Key::default(), KeyPhase::Compiler));
+    }
+}
+fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, context, settings, mut phase, mut sequence) in &mut requests {
+        if *phase == KeyPhase::Compiler {
+            let Some(compiler) = results
+                .compiler_slot_captured
+                .get(entity)
+                .map(Captured::text)
+            else {
+                continue;
+            };
+            let compiler = match compiler {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+            let Some(host) = compiler
+                .lines()
+                .find_map(|line| line.strip_prefix("host: "))
+            else {
+                io.fail(entity, "Missing Rust compiler host");
+                continue;
+            };
+            io.request(
+                entity,
+                &mut sequence,
+                context.process(&settings.0, "cargo", &["-V"]),
+                CargoSlot,
+            );
+            io.request(
+                entity,
+                &mut sequence,
+                context.process(
+                    &settings.0,
+                    "cargo",
+                    &[
+                        "tree",
+                        "--locked",
+                        "-p",
+                        "vmux_cli",
+                        "--no-default-features",
+                        "--features",
+                        "dx,ci-syntax",
+                        "--target",
+                        host,
+                        "--edges",
+                        "normal,build",
+                        "--prefix",
+                        "none",
+                        "--format",
+                        "{p}",
+                    ],
+                ),
+                GraphSlot,
+            );
+            *phase = KeyPhase::Probes;
+            continue;
+        }
+        if *phase != KeyPhase::Probes {
+            continue;
+        }
+        let Some(listed) = results.files_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(graph) = results.graph_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let paths = match (listed, graph) {
+            (Ok(listed), Ok(graph)) => Key::paths(listed, graph, context),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        };
+        let paths = match paths {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        io.request(
+            entity,
+            &mut sequence,
+            SourceFacts {
+                root: context.root.clone(),
+                paths,
+                target: None,
+            },
+            KeyFactsSlot,
+        );
+        *phase = KeyPhase::Capture;
+    }
+}
+
+fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, context, settings, mut key, mut phase, mut sequence) in &mut requests {
+        if *phase != KeyPhase::Capture {
+            continue;
+        }
+        let Some(facts) = results.key_facts_slot_captured_sources.get(entity) else {
+            continue;
+        };
+        let Some(compiler) = results
+            .compiler_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(cargo) = results.cargo_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(graph) = results.graph_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(tree) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(toolchain) = results.toolchain_slot_bytes.get(entity) else {
+            continue;
+        };
+        let current =
+            match tree.and_then(|tree| Identity::from_inputs(settings, tree, &toolchain.0)) {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+        let identity = match (compiler, cargo, graph) {
+            (Ok(compiler), Ok(cargo), Ok(graph)) => {
+                Key::digest(current, settings, facts, compiler, cargo, graph, context)
+            }
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+        };
+        key.identity = match identity {
+            Ok(value) => Some(value),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let identity = key.identity.as_ref().unwrap();
+        let output = format!(
+            "key=vmux-cli-v2-{}-{}-{}\n",
+            identity.os, identity.arch, identity.input
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            Publish {
+                location: context.location(".vmux/cli-inputs.json"),
+                bytes: serde_json::to_vec(identity).unwrap(),
+                executable: false,
+            },
+            KeyWriteSlot,
+        );
+        io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);
+        *phase = KeyPhase::Publish;
+    }
+}
+fn key_finish(mut requests: KeyFinishRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, mut phase) in &mut requests {
+        if *phase == KeyPhase::Publish
+            && results.key_write_slot_written.get(entity).is_some()
+            && results.print_slot_written.get(entity).is_some()
+        {
+            *phase = KeyPhase::Done;
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}
+
+type KeyStartRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Context,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Key>, Without<Completed>),
+>;
+type KeyCaptureRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Context,
+        &'static Settings,
+        &'static mut KeyPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type KeyEncodeRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Context,
+        &'static Settings,
+        &'static mut Key,
+        &'static mut KeyPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type KeyFinishRequests<'w, 's> =
+    Query<'w, 's, (Entity, &'static mut KeyPhase), (With<Root>, With<Key>, Without<Completed>)>;
+
+pub(super) fn hash_settings(settings: &Settings, hash: &mut Sha256) {
+    for name in settings.0.names() {
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(value) = settings.0.get(name).and_then(OsStr::to_str) else {
+            continue;
+        };
+        if name.starts_with("CARGO_")
+            || name.starts_with("RUSTC")
+            || matches!(
+                name,
+                "CC" | "CXX"
+                    | "CFLAGS"
+                    | "CXXFLAGS"
+                    | "AR"
+                    | "VMUX_CI_VALIDATION"
+                    | "VMUX_BUILD_PROFILE"
+                    | "VMUX_HOST_NAME"
+                    | "VMUX_TARGET_DESTINATION"
+                    | "VMUX_UPDATE_PUBLIC_KEY"
+                    | "ImageOS"
+                    | "ImageVersion"
+            )
+        {
+            hash.update(format!("{name}={value}\0"));
+        }
+    }
+}

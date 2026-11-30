@@ -1,0 +1,230 @@
+use super::Bundle;
+use super::CleanupPhase;
+use super::DecideStep;
+use super::GuardRef;
+use super::KeychainScope;
+use super::Keys;
+use super::OriginalKeychain;
+use super::Password;
+use super::SigningDirectory;
+use super::Staging;
+use super::queries::Receipts;
+use super::queries::Requests;
+use super::queries::Writer;
+use super::state::Phase;
+use super::state::Purpose;
+use super::state::PurposeKind;
+use crate::Lease;
+use crate::Settings;
+use crate::driver::cli_package::CreateTemporary;
+use crate::repository::Checkout;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use vmux_ecs::Order;
+
+pub(super) struct ProvisioningPlugin;
+
+impl bevy_app::Plugin for ProvisioningPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (create_staging, provision_keychain, prepare_certificate)
+                .chain()
+                .in_set(DecideStep::Provision),
+        );
+    }
+}
+
+fn create_staging(
+    mut requests: Requests,
+    receipts: Receipts,
+    contexts: Query<(&Checkout, &Settings)>,
+    names: Query<&Name>,
+    mut io: Writer,
+) {
+    let Receipts {
+        temporary: directories,
+        outputs: _outputs,
+        pending,
+        ..
+    } = receipts;
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::Staging) || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+
+        let mut created = false;
+        for (receipt, owner, purpose, directory) in &directories {
+            if owner.0 != entity || !purpose.is(PurposeKind::Staging) {
+                continue;
+            };
+            let Ok(name) = names.get(entity) else {
+                continue;
+            };
+            io.commands.entity(entity).insert((
+                Staging(directory.0.clone()),
+                Bundle(directory.0.path().join(format!("{}.app", name.as_str()))),
+            ));
+            io.commands.entity(receipt).despawn();
+            created = true;
+        }
+        if created {
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Keychains),
+                checkout,
+                settings,
+                "security",
+                vec!["list-keychains".into(), "-d".into(), "user".into()],
+            );
+            *phase = Phase::KeychainList;
+        } else {
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::Staging),
+                CreateTemporary {
+                    parent: checkout.directory("release"),
+                    prefix: ".vmux-package".into(),
+                },
+            );
+        }
+    }
+}
+
+fn provision_keychain(
+    mut requests: Requests,
+    receipts: Receipts,
+    loans: Query<&Lease>,
+    contexts: Query<(&Checkout, &Settings)>,
+    mut io: Writer,
+) {
+    let Receipts {
+        temporary: _directories,
+        outputs,
+        pending,
+        ..
+    } = receipts;
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::KeychainList) || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+
+        for (receipt, owner, purpose, output) in &outputs {
+            if owner.0 != entity || !purpose.is(PurposeKind::Keychains) {
+                continue;
+            };
+            let guard = io
+                .commands
+                .spawn((
+                    KeychainScope {
+                        owner: entity,
+                        context: scope.context,
+                        attempt: scope.attempt,
+                        directory: checkout.root.clone(),
+                        environment: settings.0.clone(),
+                        lease: loans.get(scope.context).ok().map(|lease| lease.0.clone()),
+                    },
+                    CleanupPhase::Start,
+                    Name::new("Signing keychain cleanup"),
+                    vmux_ecs::CreatedAt::now(),
+                ))
+                .id();
+            io.commands.entity(entity).insert(GuardRef(guard));
+            for (order, line) in String::from_utf8_lossy(&output.0.stdout)
+                .lines()
+                .enumerate()
+            {
+                let path = line.trim().trim_matches('"');
+                if !path.is_empty() {
+                    io.commands.spawn((
+                        OriginalKeychain(path.into()),
+                        Order(order as u32),
+                        ChildOf(guard),
+                    ));
+                }
+            }
+            io.commands.entity(receipt).despawn();
+        }
+        if settings.0.present("APPLE_CERTIFICATE")
+            || settings.0.present("APPLE_CERTIFICATE_PASSWORD")
+        {
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::SigningDirectory),
+                CreateTemporary {
+                    parent: std::env::temp_dir(),
+                    prefix: "vmux-build".into(),
+                },
+            );
+            *phase = Phase::KeychainTemporary;
+        } else {
+            *phase = Phase::Packager
+        };
+    }
+}
+
+fn prepare_certificate(
+    mut requests: Requests,
+    receipts: Receipts,
+    keys: Keys,
+    contexts: Query<(&Checkout, &Settings)>,
+    mut io: Writer,
+) {
+    let Receipts {
+        temporary: directories,
+        outputs,
+        pending,
+        ..
+    } = receipts;
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::KeychainTemporary | Phase::KeychainPassword)
+            || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+        if *phase == Phase::KeychainTemporary {
+            for (receipt, owner, purpose, directory) in &directories {
+                if owner.0 != entity || !purpose.is(PurposeKind::SigningDirectory) {
+                    continue;
+                };
+                let Some(guard) = keys.entity(entity) else {
+                    continue;
+                };
+                io.commands
+                    .entity(guard)
+                    .insert(SigningDirectory(directory.0.clone()));
+                io.capture(
+                    entity,
+                    Purpose::new(PurposeKind::Password),
+                    checkout,
+                    settings,
+                    "uuidgen",
+                    Vec::new(),
+                );
+                io.commands.entity(receipt).despawn();
+            }
+            *phase = Phase::KeychainPassword;
+        } else {
+            for (receipt, owner, purpose, output) in &outputs {
+                if owner.0 != entity || !purpose.is(PurposeKind::Password) {
+                    continue;
+                };
+                io.commands.entity(entity).insert(Password(
+                    String::from_utf8_lossy(&output.0.stdout).trim().into(),
+                ));
+                io.commands.entity(receipt).despawn();
+                *phase = Phase::KeychainCreate;
+            }
+        }
+    }
+}

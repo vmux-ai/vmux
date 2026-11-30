@@ -349,7 +349,7 @@ type FinishRequests<'w, 's> = Query<
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::testing::Fixture;
+    use crate::ci::tests::Fixture;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     #[test]

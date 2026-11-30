@@ -1,0 +1,265 @@
+use bevy_app::{App, PreUpdate, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{JobWake, OperationState};
+
+use super::publish::PublishPhase;
+use super::queries::{Canceling, Facts, Initializing, Scope};
+use super::requests::{
+    Acquire, AcquirePhase, Bundle, BundlePhase, Capacity, CapacityPhase, Clear, ClearPhase,
+    Compile, CompilePhase, IdentityPhase, IdentityRequest, Inheritance, Invoke, InvokePhase, Run,
+    RunPhase, Sign, SignPhase, Signature, SignaturePhase, Snapshot, SnapshotPhase, Stop, StopPhase,
+    Tool, ToolPhase,
+};
+use super::{
+    Complete, DecideStage, DecideStep, Failed, Io, IoWriter, Owner, Publish, Request, Requested,
+    Root, Sequence,
+};
+use crate::Settings;
+use crate::driver::debug::{AcquireTarget, AcquiredLock, RunProcess};
+use crate::execution::Failure;
+use crate::repository::Checkout;
+use crate::signals::Signals;
+
+pub(super) struct LifecyclePlugin;
+
+impl bevy_app::Plugin for LifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(accept::<Capacity>)
+            .add_observer(accept::<Acquire>)
+            .add_observer(accept::<Tool>)
+            .add_observer(accept::<crate::cargo::Run>)
+            .add_observer(accept::<crate::compiler_lint::Run>)
+            .add_observer(accept::<IdentityRequest>)
+            .add_observer(accept::<Clear>)
+            .add_observer(accept::<Sign>)
+            .add_observer(accept::<Bundle>)
+            .add_observer(accept::<Publish>)
+            .add_observer(accept::<Run>)
+            .add_observer(accept::<Stop>)
+            .add_observer(accept::<Compile>)
+            .add_observer(accept::<Snapshot>)
+            .add_observer(accept::<Invoke>)
+            .add_observer(accept::<Signature>)
+            .add_systems(PreUpdate, cancel)
+            .add_systems(
+                Update,
+                (initialize, cancel).chain().in_set(DecideStage::Prepare),
+            )
+            .add_systems(Update, (acquire, tool).chain().in_set(DecideStep::Start))
+            .add_systems(Update, wake.in_set(DecideStage::Wake));
+    }
+}
+
+fn accept<T: Component + Clone>(
+    request: On<Requested<T>>,
+    requests: Query<(), With<Request>>,
+    mut commands: Commands,
+) {
+    if requests.contains(request.entity) {
+        return;
+    }
+    commands
+        .entity(request.entity)
+        .insert(request.request.clone());
+}
+
+fn initialize(requests: Initializing, mut commands: Commands) {
+    for (entity, captured) in &requests {
+        commands
+            .entity(entity)
+            .insert((Root(captured.root), Owner(captured.root), Sequence(0)));
+    }
+}
+
+type Acquisitions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Acquire,
+        &'static Checkout,
+        &'static mut AcquirePhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+>;
+
+fn acquire(
+    mut requests: Acquisitions,
+    inheritance: Res<Inheritance>,
+    facts: Facts,
+    locks: Query<(Entity, &AcquiredLock, &ChildOf)>,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, request, checkout, mut phase, mut sequence) in &mut requests {
+        let previous = *phase;
+        match *phase {
+            AcquirePhase::Start => {
+                if request.inherit && inheritance.matches(checkout) {
+                    io.commands.entity(entity).insert(Complete);
+                    continue;
+                }
+                io.request(
+                    &mut sequence,
+                    entity,
+                    &mut None,
+                    AcquireTarget {
+                        root: checkout.root.clone(),
+                        target: checkout.target.clone(),
+                    },
+                    (),
+                    false,
+                );
+                *phase = AcquirePhase::Wait;
+            }
+            AcquirePhase::Wait => {
+                if facts.pending(entity) {
+                    continue;
+                }
+                for (receipt, lock, parent) in &locks {
+                    if parent.parent() != entity {
+                        continue;
+                    }
+                    io.commands
+                        .entity(entity)
+                        .insert(crate::Lease(lock.0.clone()));
+                    io.commands.entity(receipt).remove::<AcquiredLock>();
+                    *phase = AcquirePhase::Done;
+                    break;
+                }
+            }
+            AcquirePhase::Done => {
+                io.commands.entity(entity).insert(Complete);
+            }
+        }
+        if *phase != previous {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+type Tools<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Tool,
+        &'static Checkout,
+        &'static Settings,
+        &'static mut ToolPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+>;
+
+fn tool(mut requests: Tools, facts: Facts, mut io: IoWriter, wake: Res<JobWake>) {
+    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+        let previous = *phase;
+        match *phase {
+            ToolPhase::Start => {
+                let key = match request.program.to_str() {
+                    Some("cargo") => Some("CARGO_BIN"),
+                    Some("dx") => Some("DX_BIN"),
+                    _ => None,
+                };
+                let program = match key.and_then(|key| settings.0.get(key)) {
+                    Some(program) => program.to_owned(),
+                    None => request.program.clone(),
+                };
+                let cwd = if request.program == "dx"
+                    && request
+                        .arguments
+                        .windows(2)
+                        .any(|pair| pair[0] == "--platform" && pair[1] == "web")
+                {
+                    checkout.root.join("website")
+                } else {
+                    checkout.root.clone()
+                };
+                io.request(
+                    &mut sequence,
+                    entity,
+                    &mut None,
+                    RunProcess::new(&settings.0, &cwd, program, request.arguments.clone()),
+                    (),
+                    false,
+                );
+                *phase = ToolPhase::Done;
+            }
+            ToolPhase::Done => {
+                if !facts.pending(entity) {
+                    io.commands.entity(entity).insert(Complete);
+                }
+            }
+        }
+        if *phase != previous {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn cancel(
+    requests: Canceling,
+    roots: Query<&OperationState, Without<Io>>,
+    owners: Query<&Failed, With<Request>>,
+    scope: Scope,
+    mut effects: Query<(&ChildOf, &mut OperationState), With<Io>>,
+    mut commands: Commands,
+) {
+    for (entity, root, owner, failure) in &requests {
+        let parent_failure = owners.get(owner.0).ok();
+        if scope.live(entity)
+            && roots
+                .get(root.0)
+                .is_ok_and(|state| *state == OperationState::Running)
+            && failure.is_none()
+            && parent_failure.is_none()
+        {
+            continue;
+        }
+        for (parent, mut state) in &mut effects {
+            if parent.parent() == entity {
+                *state = OperationState::Canceled;
+            }
+        }
+        if failure.is_none() {
+            let failure = match parent_failure {
+                Some(failure) => failure.clone(),
+                None if Signals::pending().is_some() => {
+                    Failed(Failure::interrupted(Signals::pending().unwrap()))
+                }
+                None => Failed(Failure::message("Debug request owner is no longer active")),
+            };
+            commands.entity(entity).insert(failure);
+        }
+    }
+}
+
+fn wake(changes: WakeChanges, wake: Res<JobWake>) {
+    if !changes.is_empty() {
+        wake.0.wake_by_ref();
+    }
+}
+
+type WakeChanges<'w, 's> = Query<
+    'w,
+    's,
+    Entity,
+    Or<(
+        Changed<CapacityPhase>,
+        Changed<IdentityPhase>,
+        Changed<ClearPhase>,
+        Changed<SignPhase>,
+        Changed<BundlePhase>,
+        Changed<PublishPhase>,
+        Changed<RunPhase>,
+        Changed<StopPhase>,
+        Changed<CompilePhase>,
+        Changed<SnapshotPhase>,
+        Changed<InvokePhase>,
+        Changed<SignaturePhase>,
+        Added<Complete>,
+        Added<Failed>,
+    )>,
+>;

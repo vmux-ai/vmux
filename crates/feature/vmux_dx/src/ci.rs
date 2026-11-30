@@ -31,7 +31,7 @@ mod retention;
 mod sdk;
 mod sources;
 #[cfg(test)]
-mod testing;
+mod tests;
 mod workflow;
 pub struct CiPlugin;
 impl bevy_app::Plugin for CiPlugin {

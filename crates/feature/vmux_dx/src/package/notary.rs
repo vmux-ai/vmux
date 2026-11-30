@@ -1,0 +1,261 @@
+use super::Before;
+use super::Bundle;
+use super::DecideStep;
+use super::queries::Pending;
+use super::queries::Replies;
+use super::queries::Requests;
+use super::queries::Writer;
+use super::state::Complete;
+use super::state::Phase;
+use super::state::Purpose;
+use super::state::PurposeKind;
+use crate::Settings;
+use crate::driver::storage::ToolOutput;
+use crate::execution::Failure;
+use crate::repository::Checkout;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+
+pub(super) struct NotaryPlugin;
+
+impl bevy_app::Plugin for NotaryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                verify_signature,
+                notarize,
+                staple,
+                assess,
+                complete_callbacks,
+            )
+                .chain()
+                .in_set(DecideStep::Notary),
+        );
+    }
+}
+
+fn verify_signature(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::Signature || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        io.capture(
+            entity,
+            Purpose::new(PurposeKind::Copy),
+            checkout,
+            settings,
+            "codesign",
+            vec![
+                "--verify".into(),
+                "--deep".into(),
+                "--strict".into(),
+                bundle.0.clone().into_os_string(),
+            ],
+        );
+        *phase = Phase::NotaryArchive;
+    }
+}
+
+fn notarize(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    outputs: Replies<ToolOutput>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(
+            *phase,
+            Phase::NotaryArchive | Phase::NotarySubmit | Phase::NotaryReceipt
+        ) || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        if *phase == Phase::NotaryArchive {
+            if settings.0.get("SKIP_NOTARIZE") == Some(OsStr::new("1")) {
+                io.commands.entity(entity).insert(Complete);
+                *phase = Phase::Done;
+            } else {
+                io.capture(
+                    entity,
+                    Purpose::new(PurposeKind::Copy),
+                    checkout,
+                    settings,
+                    "ditto",
+                    vec![
+                        "-c".into(),
+                        "-k".into(),
+                        "--keepParent".into(),
+                        bundle.0.clone().into_os_string(),
+                        bundle.0.with_extension("notarize.zip").into_os_string(),
+                    ],
+                );
+                *phase = Phase::NotarySubmit;
+            }
+        } else if *phase == Phase::NotarySubmit {
+            let result = (|| -> crate::Result<Vec<OsString>> {
+                Ok(vec![
+                    "notarytool".into(),
+                    "submit".into(),
+                    bundle.0.with_extension("notarize.zip").into_os_string(),
+                    "--apple-id".into(),
+                    settings.0.required("APPLE_ID")?.to_owned(),
+                    "--password".into(),
+                    settings.0.required("APPLE_APP_PASSWORD")?.to_owned(),
+                    "--team-id".into(),
+                    settings.0.required("APPLE_TEAM_ID")?.to_owned(),
+                    "--wait".into(),
+                    "--output-format".into(),
+                    "json".into(),
+                ])
+            })();
+            match result {
+                Ok(arguments) => {
+                    io.capture(
+                        entity,
+                        Purpose::new(PurposeKind::Notary),
+                        checkout,
+                        settings,
+                        "xcrun",
+                        arguments,
+                    );
+                    *phase = Phase::NotaryReceipt;
+                }
+                Err(error) => {
+                    io.fail(entity, Failure::from_error(error));
+                }
+            }
+        } else {
+            for (receipt, owner, purpose, output) in &outputs {
+                if owner.0 != entity || !purpose.is(PurposeKind::Notary) {
+                    continue;
+                };
+                let receipt_value: Result<serde_json::Value, _> =
+                    serde_json::from_slice(&output.0.stdout);
+                if receipt_value.ok().is_some_and(|value| {
+                    value.get("status").and_then(serde_json::Value::as_str) == Some("Accepted")
+                }) {
+                    *phase = Phase::Staple;
+                } else {
+                    io.fail(
+                        entity,
+                        Failure::message("Notarization did not accept the app"),
+                    );
+                }
+                io.commands.entity(receipt).despawn();
+            }
+        }
+    }
+}
+
+fn staple(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::Staple || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        io.capture(
+            entity,
+            Purpose::new(PurposeKind::Copy),
+            checkout,
+            settings,
+            "xcrun",
+            vec![
+                "stapler".into(),
+                "staple".into(),
+                bundle.0.clone().into_os_string(),
+            ],
+        );
+        *phase = Phase::Assess;
+    }
+}
+
+fn assess(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::Assess | Phase::NotaryCleanup)
+            || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        if *phase == Phase::Assess {
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Copy),
+                checkout,
+                settings,
+                "spctl",
+                vec![
+                    "--assess".into(),
+                    "--type".into(),
+                    "execute".into(),
+                    bundle.0.clone().into_os_string(),
+                ],
+            );
+            *phase = Phase::NotaryCleanup;
+        } else {
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Copy),
+                checkout,
+                settings,
+                "rm",
+                vec![bundle.0.with_extension("notarize.zip").into_os_string()],
+            );
+            *phase = Phase::Done;
+        }
+    }
+}
+
+fn complete_callbacks(
+    requests: Query<(Entity, &Phase), With<Before>>,
+    pending: Pending,
+    mut commands: Commands,
+) {
+    for (entity, phase) in &requests {
+        if *phase == Phase::Done && !pending.iter().any(|owner| owner.0 == entity) {
+            commands.entity(entity).insert(Complete);
+        }
+    }
+}

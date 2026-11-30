@@ -1,0 +1,441 @@
+use super::Complete;
+use super::DecideStep;
+use super::Failed;
+use super::IoWriter;
+use super::Owner;
+use super::Root;
+use super::Sequence;
+use super::queries::BundleRequests;
+use super::queries::Facts;
+use super::queries::Layouts;
+use super::queries::Signatures;
+use super::requests::BundlePhase;
+use super::requests::Signature;
+use super::requests::SignaturePhase;
+use super::state::CopyFrom;
+use super::state::Input;
+use super::state::Linking;
+use super::state::Rpath;
+use super::state::Sources;
+use super::state::StdlibSlot;
+use crate::driver::debug::CaptureOutput;
+use crate::driver::debug::CopyFile;
+use crate::execution::Failure;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use vmux_ecs::JobWake;
+use vmux_ecs::Order;
+
+pub(super) struct AssemblyPlugin;
+
+impl bevy_app::Plugin for AssemblyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                copy_resources,
+                configure_service,
+                bundle_service,
+                bundle_wait,
+                bundle_desktop,
+            )
+                .chain()
+                .in_set(DecideStep::Assembly),
+        );
+    }
+}
+
+fn copy_resources(
+    mut requests: BundleRequests,
+    facts: Facts,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Resources) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let (layout, _, _) = layouts.get(entity).unwrap();
+        let contents = layout.app.join("Contents");
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(
+                product.value("VMUX_HOST_ICON").into(),
+                contents.join("Resources/Vmux.icns"),
+            ),
+            (),
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(
+                product.value("VMUX_HOST_TRAY_ICON").into(),
+                contents.join("Resources/tray.png"),
+            ),
+            (),
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(debug.join("vmux"), contents.join("MacOS/vmux")),
+            (),
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(debug.join("vmux_vm"), contents.join("MacOS/vmux_vm")),
+            (),
+            false,
+        );
+        *phase = BundlePhase::ServicePlist;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn configure_service(
+    mut requests: BundleRequests,
+    facts: Facts,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::ServicePlist) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let (layout, _, _) = layouts.get(entity).unwrap();
+        let plist = &layout.plist;
+        let service_plist = layout.service.join("Contents/Info.plist");
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(plist.clone(), service_plist.clone()),
+            (),
+            false,
+        );
+        for key in ["CFBundleExecutable", "CFBundleName", "CFBundleDisplayName"] {
+            let update = format!(
+                "Set :{key} {}",
+                serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")).unwrap()
+            );
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CaptureOutput::new(
+                    &settings.0,
+                    &checkout.root,
+                    settings
+                        .0
+                        .get("PLIST_BUDDY")
+                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                        .to_owned(),
+                    vec!["-c".into(), update.into(), service_plist.as_os_str().into()],
+                ),
+                (),
+                false,
+            );
+        }
+        for update in [
+            format!(
+                "Set :CFBundleIdentifier {}.dev",
+                product.value("VMUX_HOST_SERVICE_ID")
+            ),
+            "Set :LSUIElement true".into(),
+        ] {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CaptureOutput::new(
+                    &settings.0,
+                    &checkout.root,
+                    settings
+                        .0
+                        .get("PLIST_BUDDY")
+                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                        .to_owned(),
+                    vec!["-c".into(), update.into(), service_plist.as_os_str().into()],
+                ),
+                (),
+                false,
+            );
+        }
+        *phase = BundlePhase::Service;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_service(
+    mut requests: BundleRequests,
+    facts: Facts,
+    roots: Query<&Root>,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Service) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let debug = checkout.directory("debug");
+
+        let (layout, _, _) = layouts.get(entity).unwrap();
+        let signature = io
+            .commands
+            .spawn((
+                Signature {
+                    path: layout.service.clone(),
+                    binary: layout.binary.clone(),
+                    stamp: debug.join(".vmux-dev-service-signed"),
+                    identifier: None,
+                    suffix: String::new(),
+                },
+                CopyFrom(debug.join("vmux_service")),
+                checkout.clone(),
+                settings.clone(),
+                Root(roots.get(entity).unwrap().0),
+                SignaturePhase::Start,
+                Sequence(0),
+                Sources,
+                Owner(entity),
+                ChildOf(entity),
+            ))
+            .id();
+        for (order, path) in [
+            debug.join("vmux_service"),
+            layout.service.join("Contents/Info.plist"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            io.commands
+                .spawn((Input(path), Order(order as u32), ChildOf(signature)));
+        }
+        *phase = BundlePhase::ServiceWait;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_wait(
+    mut requests: BundleRequests,
+    facts: Facts,
+    signatures: Signatures,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::ServiceWait | BundlePhase::Wait) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let mut pending = false;
+        for (parent, complete, failed) in &signatures {
+            if parent.parent() != entity {
+                continue;
+            }
+            if let Some(failed) = failed {
+                io.commands.entity(entity).insert(failed.clone());
+                pending = true;
+                break;
+            }
+            pending |= complete.is_none();
+        }
+        if pending {
+            continue;
+        }
+        if *phase == BundlePhase::Wait {
+            io.commands.entity(entity).insert(Complete);
+            continue;
+        }
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CaptureOutput::new(
+                &settings.0,
+                &checkout.root,
+                settings
+                    .0
+                    .get("RUSTC")
+                    .unwrap_or(OsStr::new("rustc"))
+                    .to_owned(),
+                ["--print", "target-libdir"].map(OsString::from).into(),
+            ),
+            StdlibSlot,
+            false,
+        );
+        *phase = BundlePhase::Desktop;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_desktop(
+    mut requests: BundleRequests,
+    facts: Facts,
+    roots: Query<&Root>,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Desktop) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let debug = checkout.directory("debug");
+
+        let Some(stdlib) = facts.text::<StdlibSlot>(entity) else {
+            continue;
+        };
+        let (layout, _, _) = layouts.get(entity).unwrap();
+        let binary = layout.app.join("Contents/MacOS/vmux_desktop");
+        let signature = io
+            .commands
+            .spawn((
+                Signature {
+                    path: layout.app.clone(),
+                    binary,
+                    stamp: debug.join(".vmux-dev-desktop-signed"),
+                    identifier: None,
+                    suffix: format!("\n{}\n{}", debug.join("deps").display(), stdlib.trim()),
+                },
+                CopyFrom(debug.join("vmux_desktop")),
+                Linking(debug.join("deps")),
+                checkout.clone(),
+                settings.clone(),
+                Root(roots.get(entity).unwrap().0),
+                SignaturePhase::Start,
+                Sequence(0),
+                Sources,
+                Owner(entity),
+                ChildOf(entity),
+            ))
+            .id();
+        for path in [debug.join("deps"), stdlib.trim().into()] {
+            io.commands
+                .spawn((Rpath(path), Order(0), ChildOf(signature)));
+        }
+        for (order, path) in [
+            debug.join("vmux_desktop"),
+            layout.app.join("Contents/MacOS/vmux"),
+            layout.app.join("Contents/MacOS/vmux_vm"),
+            layout.plist.clone(),
+            layout.app.join("Contents/Resources/Vmux.icns"),
+            debug.join(".vmux-dev-service-signed"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            io.commands
+                .spawn((Input(path), Order(order as u32), ChildOf(signature)));
+        }
+        *phase = BundlePhase::Wait;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}

@@ -1,5 +1,4 @@
-use std::ffi::{OsStr, OsString};
-use std::sync::Arc;
+use std::ffi::OsString;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -7,19 +6,19 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliResult;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::JobSet;
 
-use crate::driver::debug::{Flight, Task};
-use crate::driver::storage::{Capture, Done, Inspect, PathMetadata, StorageJob, ToolOutput};
-use crate::driver::tooling::{
-    Acquire, CreateDirectory, Fingerprint, Handoff, Lock, Scoped, SourceKey,
-};
+use crate::driver::debug::Flight;
+use crate::driver::storage::{Capture, Done, Inspect, PathMetadata, ToolOutput};
+use crate::driver::tooling::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::signals::Signals;
 use crate::storage::Storage;
-use crate::target_lock::TargetLock;
 use crate::{Completion, Settings};
+
+mod io;
+mod steps;
 
 pub(crate) struct ToolingPlugin;
 
@@ -27,12 +26,13 @@ impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<crate::tui::Notice>()
             .add_plugins((
-                IoPlugin::<Inspect>::default(),
-                IoPlugin::<SourceKey>::default(),
-                IoPlugin::<CreateDirectory>::default(),
-                IoPlugin::<Acquire>::default(),
-                IoPlugin::<Capture>::default(),
-                IoPlugin::<Handoff>::default(),
+                io::IoPlugin::<Inspect>::default(),
+                io::IoPlugin::<SourceKey>::default(),
+                io::IoPlugin::<CreateDirectory>::default(),
+                io::IoPlugin::<Acquire>::default(),
+                io::IoPlugin::<Capture>::default(),
+                io::IoPlugin::<Handoff>::default(),
+                steps::StepsPlugin,
             ))
             .configure_sets(
                 Update,
@@ -41,28 +41,23 @@ impl bevy_app::Plugin for ToolingPlugin {
                     .in_set(JobSet::Apply)
                     .after(crate::Stage::Execute),
             )
-            .add_observer(accept)
-            .add_systems(PreUpdate, cancel)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    cancel,
-                    guard,
-                    (
-                        observe_input,
-                        observe_compiler,
-                        prepare_input,
-                        check,
-                        compile,
-                        handoff,
-                    )
-                        .chain(),
-                )
+                (DecideStep::Guard, DecideStep::Advance)
                     .chain()
                     .in_set(Stage::Decide),
             )
+            .add_observer(accept)
+            .add_systems(PreUpdate, cancel)
+            .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
             .add_systems(Update, finish.in_set(Stage::Finish));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum DecideStep {
+    Guard,
+    Advance,
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,16 +86,16 @@ pub(crate) struct Requested {
 
 #[derive(Component)]
 #[require(Phase)]
-struct Bootstrap;
+pub(super) struct Bootstrap;
 
 #[derive(Component)]
-struct Caller(Entity);
+pub(super) struct Caller(pub(super) Entity);
 
 #[derive(Component)]
-struct Arguments(Vec<OsString>);
+pub(super) struct Arguments(pub(super) Vec<OsString>);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
-enum Phase {
+pub(super) enum Phase {
     #[default]
     Manifest,
     Source,
@@ -116,85 +111,43 @@ enum Phase {
 }
 
 #[derive(Component)]
-struct Owner(Entity);
+pub(super) struct Owner(pub(super) Entity);
 
 #[derive(Component)]
-struct Io;
+pub(super) struct Io;
 
 #[derive(Component)]
-struct Submitted;
+pub(super) struct Submitted;
 
 #[derive(Component)]
-struct Received;
+pub(super) struct Received;
 
 #[derive(Component)]
-struct Failed(Failure);
+pub(super) struct Failed(pub(super) Failure);
 
 #[derive(Component)]
-struct Complete;
+pub(super) struct Complete;
 
 #[derive(Component)]
-struct Guard;
+pub(super) struct Guard;
 
-struct IoPlugin<J: StorageJob>(std::marker::PhantomData<fn() -> J>);
+pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
 
-impl<J: StorageJob> Default for IoPlugin<J> {
-    fn default() -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
+pub(super) type Guards<'w, 's> = Query<'w, 's, &'static Owner, With<Guard>>;
 
-impl<J: StorageJob> bevy_app::Plugin for IoPlugin<J> {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Task<Scoped<J>>>::default())
-            .add_systems(Update, receive::<J>.in_set(Stage::Collect))
-            .add_systems(Update, submit::<J>.in_set(Stage::Submit));
-    }
-}
+pub(super) type Loans<'w, 's> = Query<'w, 's, &'static Lock, With<Bootstrap>>;
 
-type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
-
-type Guards<'w, 's> = Query<'w, 's, &'static Owner, With<Guard>>;
-
-type Loans<'w, 's> = Query<'w, 's, &'static Lock, With<Bootstrap>>;
-
-type Flights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;
+pub(super) type Flights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;
 
 #[derive(SystemParam)]
-struct Scope<'w, 's> {
-    pending: Pending<'w, 's>,
-    guards: Guards<'w, 's>,
-    loans: Loans<'w, 's>,
-    flights: Flights<'w, 's>,
+pub(super) struct Scope<'w, 's> {
+    pub(super) pending: Pending<'w, 's>,
+    pub(super) guards: Guards<'w, 's>,
+    pub(super) loans: Loans<'w, 's>,
+    pub(super) flights: Flights<'w, 's>,
 }
 
-type ReceiveResults<'w, 's, J> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static JobResult<Task<Scoped<J>>>,
-        &'static JobOwner<Task<Scoped<J>>>,
-        &'static Owner,
-        &'static ChildOf,
-    ),
-    Without<Received>,
->;
-
-type ReceiveRequests<'w, 's> =
-    Query<'w, 's, &'static OperationState, (With<Bootstrap>, Without<Failed>)>;
-
-type SubmitPending<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static J, &'static Owner), (With<Io>, Without<Submitted>)>;
-
-type SubmitRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Option<&'static Lock>, &'static OperationState),
-    (With<Bootstrap>, Without<Failed>),
->;
-
-type AdvanceRequests<'w, 's> = Query<
+pub(super) type AdvanceRequests<'w, 's> = Query<
     'w,
     's,
     (
@@ -207,7 +160,7 @@ type AdvanceRequests<'w, 's> = Query<
     (With<Bootstrap>, Without<Failed>, Without<Complete>),
 >;
 
-type AdvanceResults<'w, 's> = Query<
+pub(super) type AdvanceResults<'w, 's> = Query<
     'w,
     's,
     (
@@ -233,6 +186,7 @@ type FinishRequests<'w, 's> = Query<
     ),
     With<Bootstrap>,
 >;
+
 fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands: Commands) {
     if existing.contains(event.entity) {
         return;
@@ -272,77 +226,6 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
     commands.entity(event.entity).insert(Waiting);
 }
 
-fn receive<J: StorageJob>(
-    results: ReceiveResults<J>,
-    requests: ReceiveRequests,
-    callers: Query<(&Caller, Option<&ChildOf>)>,
-    mut commands: Commands,
-) {
-    for (entity, result, job_owner, owner, parent) in &results {
-        let valid = callers
-            .get(owner.0)
-            .is_ok_and(|(caller, parent)| parent.is_some_and(|parent| parent.parent() == caller.0))
-            && parent.parent() == owner.0
-            && job_owner.accepts(Some(parent))
-            && requests
-                .get(owner.0)
-                .is_ok_and(|state| *state == OperationState::Running);
-        if !valid {
-            commands
-                .entity(entity)
-                .remove::<JobResult<Task<Scoped<J>>>>();
-            continue;
-        }
-        let result = match &result.0 {
-            Ok(report) => report.result.clone(),
-            Err(error) => Err(Failure::message(error.clone())),
-        };
-        match result {
-            Ok(value) => {
-                commands
-                    .entity(entity)
-                    .insert((value, Received, OperationState::Succeeded));
-            }
-            Err(error) => {
-                commands.entity(owner.0).insert(Failed(error));
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Task<Scoped<J>>>>();
-    }
-}
-
-fn submit<J: StorageJob>(
-    pending: SubmitPending<J>,
-    requests: SubmitRequests,
-    callers: Query<(&Caller, Option<&ChildOf>)>,
-    wake: Res<JobWake>,
-    mut commands: Commands,
-) {
-    for (entity, job, owner) in &pending {
-        let Ok((lock, state)) = requests.get(owner.0) else {
-            continue;
-        };
-        if *state != OperationState::Running
-            || !callers.get(owner.0).is_ok_and(|(caller, parent)| {
-                parent.is_some_and(|parent| parent.parent() == caller.0)
-            })
-        {
-            continue;
-        }
-        let loan: Option<Arc<TargetLock>> = lock.map(|lock| lock.0.clone());
-        let (task, flight) = Task::new(Scoped(job.clone()), loan, Vec::new(), wake.0.clone());
-        commands.entity(entity).insert((
-            Submitted,
-            flight,
-            JobRequest(task),
-            OperationState::Running,
-        ));
-        wake.0.wake_by_ref();
-    }
-}
-
 fn guard(
     mut completions: MessageReader<Completion>,
     guards: Query<&Owner, With<Guard>>,
@@ -372,327 +255,6 @@ fn guard(
             }
         }
         commands.entity(completion.entity).despawn();
-    }
-}
-
-fn observe_input(
-    mut requests: AdvanceRequests,
-    scope: Scope,
-    results: AdvanceResults,
-    mut commands: Commands,
-) {
-    for (entity, _checkout, settings, _arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        let mut _settled = false;
-        for (receipt, owner, metadata, fingerprint, done, _lock, _output) in &results {
-            if owner.0 != entity {
-                continue;
-            }
-            match *phase {
-                Phase::Manifest => {
-                    if metadata.is_some_and(|value| {
-                        value.0.as_ref().is_some_and(|metadata| metadata.is_file())
-                    }) {
-                        *phase = Phase::Source;
-                    } else {
-                        commands.entity(entity).insert(Complete);
-                        _settled = true;
-                    }
-                }
-                Phase::Source => {
-                    let Some(fingerprint) = fingerprint else {
-                        continue;
-                    };
-                    if fingerprint.0 == env!("VMUX_DX_SOURCE_KEY") {
-                        commands.entity(entity).insert(Complete);
-                        _settled = true;
-                    } else if settings.0.present("VMUX_DX_HANDOFF") {
-                        commands.entity(entity).insert(Failed(Failure::message("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
-                        _settled = true;
-                    } else {
-                        *phase = Phase::Cache;
-                    }
-                }
-                Phase::Cache => {
-                    let Some(metadata) = metadata else {
-                        continue;
-                    };
-                    if metadata
-                        .0
-                        .as_ref()
-                        .is_some_and(|metadata| metadata.is_symlink())
-                    {
-                        commands.entity(entity).insert(Failed(Failure::message(
-                            "Development tool cache must not be a symlink",
-                        )));
-                        _settled = true;
-                    } else {
-                        *phase = Phase::Create;
-                    }
-                }
-                Phase::Create if done.is_some() => *phase = Phase::Guard,
-                _ => continue,
-            }
-
-            commands.entity(receipt).despawn();
-        }
-    }
-}
-
-fn observe_compiler(
-    mut requests: AdvanceRequests,
-    scope: Scope,
-    results: AdvanceResults,
-    mut commands: Commands,
-) {
-    for (entity, _checkout, _settings, _arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        let mut _settled = false;
-        for (receipt, owner, metadata, _fingerprint, _done, lock, output) in &results {
-            if owner.0 != entity {
-                continue;
-            }
-            match *phase {
-                Phase::Acquire => {
-                    let Some(lock) = lock else {
-                        continue;
-                    };
-                    commands.entity(entity).insert(lock.clone());
-                    *phase = Phase::Recheck;
-                }
-                Phase::Compile => {
-                    let Some(output) = output else {
-                        continue;
-                    };
-                    if output.0.status.success() {
-                        *phase = Phase::Binary;
-                    } else {
-                        let mut error = Failure::status(output.0.status);
-                        if !output.0.stderr.is_empty() {
-                            error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
-                        }
-                        commands.entity(entity).insert(Failed(error));
-                        _settled = true;
-                    }
-                }
-                Phase::Binary => {
-                    if metadata.is_some_and(|value| {
-                        value.0.as_ref().is_some_and(|metadata| metadata.is_file())
-                    }) {
-                        *phase = Phase::Release;
-                    } else {
-                        commands.entity(entity).insert(Failed(Failure::message(
-                            "Development CLI build produced no executable",
-                        )));
-                        _settled = true;
-                    }
-                }
-                _ => continue,
-            }
-
-            commands.entity(receipt).despawn();
-        }
-    }
-}
-
-fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
-    for (entity, checkout, _settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        match *phase {
-            Phase::Source => {
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    SourceKey(checkout.root.clone()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            Phase::Cache => {
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    Inspect(checkout.target.parent().unwrap().to_path_buf()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            Phase::Create => {
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    CreateDirectory(checkout.target.parent().unwrap().to_path_buf()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            Phase::Acquire => {
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    Acquire {
-                        root: checkout.root.clone(),
-                        target: checkout.target.clone(),
-                    },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            _ => continue,
-        }
-    }
-}
-
-fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut commands: Commands) {
-    for (entity, _checkout, _settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        match *phase {
-            Phase::Guard | Phase::Recheck => {
-                let loan = scope.loans.get(entity).ok().map(|lock| lock.0.clone());
-                commands.spawn((
-                    Guard,
-                    Owner(entity),
-                    ChildOf(entity),
-                    crate::Attempt(1),
-                    crate::Running,
-                    crate::Started {
-                        context: entity,
-                        attempt: 1,
-                    },
-                    OperationState::Running,
-                    crate::storage_runtime::Request::new(
-                        crate::storage_runtime::RequestKind::Guard,
-                    ),
-                    crate::storage_runtime::Captured {
-                        root: entity,
-                        attempt: 1,
-                    },
-                    crate::storage_runtime::Loan(loan),
-                ));
-                wake.0.wake_by_ref();
-            }
-            _ => continue,
-        }
-    }
-}
-
-fn compile(
-    mut requests: AdvanceRequests,
-    scope: Scope,
-    mut notices: MessageWriter<crate::tui::Notice>,
-    mut commands: Commands,
-) {
-    for (entity, checkout, settings, _arguments, phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        match *phase {
-            Phase::Compile => {
-                let mut environment = settings.0.clone();
-                for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
-                    environment.remove(key);
-                }
-                let program = environment
-                    .get("CARGO_BIN")
-                    .unwrap_or(OsStr::new("cargo"))
-                    .to_owned();
-                let mut argv: Vec<OsString> =
-                    "build --locked -p vmux_cli --no-default-features --features dx,ci-syntax --target-dir"
-                        .split_whitespace()
-                        .map(OsString::from)
-                        .collect();
-                argv.push(checkout.target.clone().into_os_string());
-                notices.write(crate::tui::Notice::info(
-                    "Updating the development CLI for the selected checkout",
-                ));
-                commands
-                    .entity(entity)
-                    .insert(Compiling(std::time::Instant::now()));
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    Capture {
-                        environment,
-                        directory: checkout.root.clone(),
-                        program,
-                        arguments: argv,
-                    },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            Phase::Binary => {
-                commands.entity(entity).remove::<Compiling>();
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    Inspect(checkout.target.join("debug/vmux")),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            _ => continue,
-        }
-    }
-}
-
-fn handoff(
-    mut requests: AdvanceRequests,
-    scope: Scope,
-    wake: Res<JobWake>,
-    mut commands: Commands,
-) {
-    for (entity, checkout, _settings, arguments, mut phase) in &mut requests {
-        if scope.pending.iter().any(|owner| owner.0 == entity)
-            || scope.guards.iter().any(|owner| owner.0 == entity)
-        {
-            continue;
-        }
-        match *phase {
-            Phase::Release => {
-                if scope
-                    .flights
-                    .iter()
-                    .any(|(owner, flight)| owner.0 == entity && flight.pending())
-                {
-                    continue;
-                }
-                commands.entity(entity).remove::<Lock>();
-                *phase = Phase::Handoff;
-                wake.0.wake_by_ref();
-            }
-            Phase::Handoff => {
-                commands.spawn((
-                    Io,
-                    Owner(entity),
-                    Handoff {
-                        binary: checkout.target.join("debug/vmux"),
-                        arguments: arguments.0.clone(),
-                    },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
-                    ChildOf(entity),
-                ));
-            }
-            _ => continue,
-        }
     }
 }
 
@@ -731,11 +293,18 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, caller, failed, complete) in &requests {
-        if (failed.is_none() && complete.is_none())
-            || flights.iter().any(|(o, f)| o.0 == entity && f.pending())
-            || children
-                .iter()
-                .any(|(c, o)| o.0 == entity && guards.contains(c))
+        if failed.is_none() && complete.is_none() {
+            continue;
+        }
+        if flights
+            .iter()
+            .any(|(owner, flight)| owner.0 == entity && flight.pending())
+        {
+            continue;
+        }
+        if children
+            .iter()
+            .any(|(child, owner)| owner.0 == entity && guards.contains(child))
         {
             continue;
         }

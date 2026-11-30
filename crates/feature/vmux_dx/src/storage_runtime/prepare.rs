@@ -1,0 +1,298 @@
+use super::Anchor;
+use super::Capacity;
+use super::Checked;
+use super::Complete;
+use super::DecideStep;
+use super::Failed;
+use super::IoWriter;
+use super::Missing;
+use super::Phase;
+use super::Purpose;
+use super::PurposeKind;
+use super::RequestKind;
+use super::Root;
+use super::queries::CancelRequests;
+use super::queries::Facts;
+use super::queries::InitializeIncoming;
+use super::queries::Receipts;
+use super::queries::Requests;
+use super::queries::StatusOutputs;
+use crate::driver::storage::CanonicalPath;
+use crate::driver::storage::Canonicalize;
+use crate::driver::storage::Capture;
+use crate::driver::storage::Inspect;
+use crate::driver::storage::Io;
+use crate::driver::storage::PathMetadata;
+use crate::driver::storage::ToolOutput;
+use crate::execution::Failure;
+use crate::policy::GIB;
+use crate::signals::Signals;
+use bevy_app::App;
+use bevy_app::PreUpdate;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use vmux_ecs::Cwd;
+use vmux_ecs::Operation as WorkOperation;
+use vmux_ecs::OperationPolicy;
+use vmux_ecs::OperationState;
+use vmux_ecs::OperationTarget;
+
+pub(super) struct PreparePlugin;
+
+impl bevy_app::Plugin for PreparePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreUpdate, cancel).add_systems(
+            Update,
+            (status, initialize, cancel, validate, capacity)
+                .chain()
+                .in_set(DecideStep::Prepare),
+        );
+    }
+}
+
+fn initialize(incoming: InitializeIncoming, facts: Facts, mut commands: Commands) {
+    for (entity, captured) in &incoming {
+        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .insert((Phase::Target, Cwd(checkout.target.clone())));
+        commands.spawn((
+            WorkOperation::bundle("dx.storage.io").unwrap(),
+            OperationTarget::new(entity),
+            OperationPolicy::SerializePerTarget,
+            Inspect(checkout.target.clone()),
+            Purpose::new(PurposeKind::Target),
+            Root(entity),
+            ChildOf(entity),
+        ));
+    }
+}
+
+fn status(outputs: StatusOutputs, mut commands: Commands) {
+    for (entity, root, _, output) in &outputs {
+        let success = output.0.status.success();
+        if success {
+            commands.entity(entity).insert(Checked);
+            continue;
+        }
+        let mut error = Failure::status(output.0.status);
+        if !output.0.stderr.is_empty() {
+            error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+        }
+        commands.entity(root.0).insert(Failed(error));
+        commands.entity(entity).despawn();
+    }
+}
+
+fn validate(
+    mut requests: Requests,
+    facts: Facts,
+    receipts: Receipts,
+    missing: Query<(), With<Missing>>,
+    mut io: IoWriter,
+) {
+    for (entity, request, captured, mut phase) in &mut requests {
+        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+            continue;
+        };
+        for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+            if root.0 != entity || *phase != Phase::Target || !purpose.is(PurposeKind::Target) {
+                continue;
+            }
+
+            let path =
+                match metadata {
+                    Some(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                        checkout.target.clone()
+                    }
+                    Some(_) => {
+                        io.fail(entity, Failure::message(
+                        "Build storage requires a dedicated, nonsymlink Cargo target directory",
+                    ));
+                        io.commands.entity(receipt).despawn();
+                        continue;
+                    }
+                    None => {
+                        let Some(parent) = checkout.target.parent() else {
+                            io.fail(entity, Failure::message("Missing target parent"));
+                            io.commands.entity(receipt).despawn();
+                            continue;
+                        };
+                        io.commands.entity(entity).insert(Missing);
+                        parent.to_owned()
+                    }
+                };
+            io.commands.entity(entity).insert(Anchor(path.clone()));
+            io.request(
+                Canonicalize(path),
+                entity,
+                Purpose::new(PurposeKind::Canonical),
+            );
+            *phase = Phase::Canonical;
+            io.commands.entity(receipt).despawn();
+        }
+        for (receipt, root, purpose, CanonicalPath(path)) in &receipts.canonical {
+            if root.0 != entity || *phase != Phase::Canonical || !purpose.is(PurposeKind::Canonical)
+            {
+                continue;
+            }
+
+            let canonical = if missing.contains(entity) {
+                let Some(name) = checkout.target.file_name() else {
+                    io.fail(entity, Failure::message("Missing target filename"));
+                    io.commands.entity(receipt).despawn();
+                    continue;
+                };
+                path.join(name)
+            } else {
+                path.clone()
+            };
+            if canonical != checkout.target || checkout.root.starts_with(&checkout.target) {
+                io.fail(
+                    entity,
+                    Failure::message(
+                        "Build storage requires a dedicated, nonsymlink Cargo target directory",
+                    ),
+                );
+            } else if matches!(request.kind, RequestKind::Validate) {
+                io.commands.entity(entity).insert(Complete);
+            } else {
+                *phase = Phase::Capacity;
+            }
+            io.commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn capacity(
+    mut requests: Requests,
+    facts: Facts,
+    anchors: Query<&Anchor>,
+    receipts: Receipts,
+    mut reports: MessageWriter<crate::tui::StorageReported>,
+    mut io: IoWriter,
+) {
+    for (entity, request, captured, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::Capacity | Phase::FinalCapacity) {
+            continue;
+        }
+        let Ok((checkout, settings, storage, _)) = facts.get(captured.root) else {
+            continue;
+        };
+        let mut value = None;
+        for (receipt, root, purpose, ToolOutput(output)) in &receipts.output {
+            if root.0 != entity || !purpose.is(PurposeKind::Capacity) {
+                continue;
+            }
+            let text = match std::str::from_utf8(&output.stdout) {
+                Ok(text) => text,
+                Err(error) => {
+                    io.fail(entity, Failure::message(error.to_string()));
+                    io.commands.entity(receipt).despawn();
+                    continue;
+                }
+            };
+            if let Some(line) = text.lines().nth(1)
+                && let Some(blocks) = line.split_whitespace().nth(3)
+                && let Ok(blocks) = blocks.parse::<u64>()
+            {
+                value = blocks.checked_mul(1024);
+            }
+            io.commands.entity(receipt).despawn();
+            if value.is_none() {
+                io.fail(entity, Failure::message("Invalid filesystem capacity"));
+            }
+        }
+        if let Some(value) = value {
+            io.commands.entity(entity).insert(Capacity(value));
+            let policy = storage.policy();
+            if *phase == Phase::FinalCapacity {
+                *phase = Phase::Reporting;
+            } else {
+                match request.kind {
+                    RequestKind::Check | RequestKind::Guard => {
+                        if matches!(request.kind, RequestKind::Check) {
+                            let warning = (value < policy.warning).then(|| {
+                                format!(
+                                    "Build storage: warning, less than {} GiB free",
+                                    policy.warning as f64 / GIB as f64
+                                )
+                            });
+                            reports.write(crate::tui::StorageReported {
+                                root: captured.root,
+                                free_bytes: value,
+                                cache_bytes: None,
+                                warning,
+                                phase: crate::tui::StoragePhase::Check,
+                                profile: None,
+                            });
+                        }
+                        if let Err(error) = policy.check(value) {
+                            io.fail(entity, Failure::from_error(error));
+                        } else {
+                            io.commands.entity(entity).insert(Complete);
+                        }
+                    }
+                    RequestKind::Preflight => *phase = Phase::Tag,
+                    _ => *phase = Phase::Tag,
+                }
+            }
+            continue;
+        }
+        if receipts
+            .pending
+            .iter()
+            .any(|(root, purpose)| root.0 == entity && purpose.is(PurposeKind::Capacity))
+        {
+            continue;
+        }
+        let Ok(anchor) = anchors.get(entity) else {
+            continue;
+        };
+        io.request(
+            Capture {
+                environment: settings.0.clone(),
+                directory: checkout.root.clone(),
+                program: "df".into(),
+                arguments: vec!["-Pk".into(), anchor.0.clone().into_os_string()],
+            },
+            entity,
+            Purpose::new(PurposeKind::Capacity),
+        );
+    }
+}
+
+fn cancel(
+    requests: CancelRequests,
+    parents: Query<&ChildOf>,
+    attempts: Query<&crate::Attempt>,
+    states: Query<&OperationState>,
+    operations: Query<(Entity, &Root), With<Io>>,
+    mut commands: Commands,
+) {
+    for (entity, captured) in &requests {
+        let canceled = Signals::pending().is_some()
+            || !parents
+                .get(entity)
+                .is_ok_and(|parent| parent.parent() == captured.root)
+            || !attempts
+                .get(entity)
+                .is_ok_and(|attempt| attempt.0 == captured.attempt)
+            || !states
+                .get(captured.root)
+                .is_ok_and(|state| *state == OperationState::Running);
+        if !canceled {
+            continue;
+        }
+        commands.entity(entity).insert(Failed(Failure::interrupted(
+            Signals::pending().unwrap_or(15),
+        )));
+        for (operation, root) in &operations {
+            if root.0 == entity {
+                commands.entity(operation).insert(OperationState::Canceled);
+            }
+        }
+    }
+}
