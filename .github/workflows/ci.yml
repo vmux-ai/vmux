@@ -28,16 +28,20 @@ env:
   VMUX_CI_PREBUILT_DX: "1"
   VMUX_CI_FAST_RUST: "1"
   VMUX_CI_VALIDATION: "1"
-  VMUX_CI_GCS_ENABLED: "1"
+  VMUX_CI_R2_ENABLED: "1"
   CI_CACHE_BUCKET: ${{ vars.CI_CACHE_BUCKET }}
-  CI_CACHE_WIF_PROVIDER: ${{ vars.CI_CACHE_WIF_PROVIDER }}
-  CI_CACHE_READER_ACCOUNT: ${{ vars.CI_CACHE_READER_ACCOUNT }}
-  CI_CACHE_WRITER_ACCOUNT: ${{ vars.CI_CACHE_WRITER_ACCOUNT }}
+  CI_CACHE_ENDPOINT: ${{ vars.CI_CACHE_ENDPOINT }}
 
 jobs:
   plan:
     name: Plan
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     outputs:
       head: ${{ steps.plan.outputs.head }}
       base: ${{ steps.plan.outputs.base }}
@@ -87,6 +91,12 @@ jobs:
     name: Prepare
     needs: [plan]
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     outputs:
       website: ${{ needs.plan.outputs.presentation_only != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.website == 'true') }}
       macos: ${{ needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'schedule' && (github.event_name == 'workflow_dispatch' || steps.filter.outputs.macos == 'true' || (github.event_name == 'push' && steps.filter.outputs.macos_main == 'true')) && steps.native.outputs.native != 'false') }}
@@ -324,6 +334,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [plan, changes]
     if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - name: Require CI preparation
         env:
@@ -496,6 +512,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [plan, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.compiler_lints == 'true' && !needs.changes.outputs.reuse_lint
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     strategy:
       fail-fast: false
       matrix:
@@ -593,6 +615,12 @@ jobs:
     needs: [plan, changes]
     if: needs.changes.outputs.test_count != '0'
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.tests) }}
@@ -710,6 +738,12 @@ jobs:
     needs: [plan, changes]
     if: needs.changes.outputs.website == 'true' && !needs.changes.outputs.reuse_website
     runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -763,6 +797,12 @@ jobs:
     needs: [plan, changes]
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.plan.outputs.release == 'true')) && (needs.changes.outputs.macos == 'true' || needs.changes.outputs.ios == 'true' || needs.changes.outputs.macos_tooling == 'true')
     runs-on: macos-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -805,6 +845,12 @@ jobs:
     runs-on: macos-latest
     needs: [plan, changes, dx-macos]
     if: github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.ios == 'true'
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -883,12 +929,17 @@ jobs:
     needs: [plan, changes, dx-macos]
     if: needs.changes.outputs.macos == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.plan.outputs.release == 'true'))
     runs-on: macos-latest
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
     permissions:
       contents: write
       id-token: write
     env:
       CEF_VERSION: ${{ needs.plan.outputs.cef }}
       VMUX_CEF_SDK_CACHE: ${{ github.workspace }}/.cache/cef-sdk
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1114,6 +1165,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [plan, changes, lint, lint-rust, lint-ecs, tests, website, dx-macos, build-mac, ios-build]
     if: always()
+    environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'compiler-cache-writer' || 'compiler-cache-reader' }}
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
