@@ -1,0 +1,140 @@
+use bevy_app::{App, AppExit, First, Last, Plugin, PreUpdate};
+use bevy_ecs::prelude::*;
+use bevy_math::Vec2;
+use vmux_flex::{LayoutContext, PrimaryViewport};
+
+use crate::driver::grid::CellGrid;
+use crate::driver::terminal::{TerminalDriver, TerminalOptions};
+use crate::input::TuiTerminalInput;
+use crate::style::ColorProfile;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TuiInputSet {
+    Drain,
+    Route,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TuiExitSet;
+
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct TuiConfig {
+    pub headless_size: Option<(u16, u16)>,
+    pub options: TerminalOptions,
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TuiSession;
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TuiViewport {
+    pub cols: u16,
+    pub rows: u16,
+    pub color_profile: ColorProfile,
+}
+
+#[derive(Resource, Default)]
+pub struct TuiAnimationActive(pub bool);
+
+pub struct TuiTerminalPlugin;
+
+impl Plugin for TuiTerminalPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<TuiConfig>()
+            .init_resource::<TuiAnimationActive>()
+            .add_message::<TuiTerminalInput>()
+            .configure_sets(PreUpdate, (TuiInputSet::Drain, TuiInputSet::Route).chain())
+            .add_systems(First, ensure_session)
+            .add_systems(PreUpdate, drain.in_set(TuiInputSet::Drain))
+            .add_systems(
+                PreUpdate,
+                apply_resize
+                    .after(TuiInputSet::Drain)
+                    .before(TuiInputSet::Route),
+            )
+            .add_systems(Last, handle_interrupt.in_set(TuiExitSet));
+    }
+}
+
+fn ensure_session(
+    sessions: Query<(), With<TuiSession>>,
+    config: Res<TuiConfig>,
+    driver: Option<NonSend<TerminalDriver>>,
+    mut commands: Commands,
+) {
+    if !sessions.is_empty() {
+        return;
+    }
+    let (cols, rows) = driver
+        .as_ref()
+        .map(|driver| driver.size())
+        .or(config.headless_size)
+        .unwrap_or((80, 24));
+    let color_profile = driver
+        .as_ref()
+        .map(|driver| driver.color_profile())
+        .unwrap_or(config.options.color_profile);
+    commands.spawn((
+        Name::new("TuiSession"),
+        TuiSession,
+        PrimaryViewport,
+        TuiViewport {
+            cols,
+            rows,
+            color_profile,
+        },
+        LayoutContext {
+            physical_size: Vec2::new(f32::from(cols), f32::from(rows)),
+            scale_factor: 1.0,
+        },
+        CellGrid::new(cols, rows),
+    ));
+}
+
+fn drain(
+    mut driver: Option<NonSendMut<TerminalDriver>>,
+    mut writer: MessageWriter<TuiTerminalInput>,
+) {
+    let Some(driver) = driver.as_deref_mut() else {
+        return;
+    };
+    for event in driver.drain_inputs() {
+        writer.write(event);
+    }
+}
+
+fn apply_resize(
+    mut inputs: MessageReader<TuiTerminalInput>,
+    mut sessions: Query<(&mut TuiViewport, &mut LayoutContext, &mut CellGrid), With<TuiSession>>,
+) {
+    let mut latest = None;
+    for event in inputs.read() {
+        if let TuiTerminalInput::Resize { cols, rows } = *event
+            && cols > 0
+            && rows > 0
+        {
+            latest = Some((cols, rows));
+        }
+    }
+    let Some((cols, rows)) = latest else {
+        return;
+    };
+    for (mut viewport, mut context, mut grid) in &mut sessions {
+        viewport.cols = cols;
+        viewport.rows = rows;
+        context.physical_size = Vec2::new(f32::from(cols), f32::from(rows));
+        grid.resize(cols, rows);
+    }
+}
+
+fn handle_interrupt(
+    mut inputs: MessageReader<TuiTerminalInput>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    for event in inputs.read() {
+        if matches!(event, TuiTerminalInput::Interrupt) {
+            exits.write(AppExit::Success);
+            break;
+        }
+    }
+}

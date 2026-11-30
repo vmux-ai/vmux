@@ -1,0 +1,151 @@
+use std::rc::Rc;
+
+use dioxus_core::{
+    Attribute, AttributeValue, DynamicNode, Element, Event, ListenerCallback, Template,
+    TemplateAttribute, TemplateNode, VNode,
+};
+
+use crate::input::{TuiKeyEvent, TuiMouseEvent};
+use crate::style::TuiStyle;
+
+pub const NODE_SPEC_ATTR: &str = "tui-spec";
+pub const KEY_EVENT: &str = "key";
+pub const MOUSE_EVENT: &str = "mouse";
+pub const WHEEL_EVENT: &str = "wheel";
+pub const CHANGE_EVENT: &str = "change";
+pub const SUBMIT_EVENT: &str = "submit";
+const KEY_ATTR: &str = "onkey";
+const MOUSE_ATTR: &str = "onmouse";
+const WHEEL_ATTR: &str = "onwheel";
+const CHANGE_ATTR: &str = "onchange";
+const SUBMIT_ATTR: &str = "onsubmit";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum NodeKind {
+    Box,
+    Text(String),
+    ScrollView {
+        scroll_x: u16,
+        scroll_y: u16,
+        scrollbar: bool,
+    },
+    TextInput {
+        value: String,
+        placeholder: String,
+        caret: usize,
+        multiline: bool,
+        focused: bool,
+    },
+    Modal {
+        backdrop: bool,
+    },
+    Rule {
+        vertical: bool,
+    },
+    MatrixRain {
+        tick: u64,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeSpec {
+    pub kind: NodeKind,
+    pub id: Option<String>,
+    pub focusable: bool,
+    pub style: TuiStyle,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextChangeEvent {
+    pub value: String,
+    pub caret: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollWheelEvent {
+    pub delta_y: i16,
+    pub col: u16,
+    pub row: u16,
+}
+
+static ELEMENT_TEMPLATE: Template = Template {
+    roots: &[TemplateNode::Element {
+        tag: "tui-node",
+        namespace: None,
+        attrs: &[
+            TemplateAttribute::Dynamic { id: 0 },
+            TemplateAttribute::Dynamic { id: 1 },
+            TemplateAttribute::Dynamic { id: 2 },
+            TemplateAttribute::Dynamic { id: 3 },
+            TemplateAttribute::Dynamic { id: 4 },
+            TemplateAttribute::Dynamic { id: 5 },
+        ],
+        children: &[TemplateNode::Dynamic { id: 0 }],
+    }],
+    node_paths: &[&[0, 0]],
+    attr_paths: &[&[0], &[0], &[0], &[0], &[0], &[0]],
+};
+
+#[derive(Default)]
+pub struct NodeListeners {
+    pub on_key: Option<ListenerCallback>,
+    pub on_mouse: Option<ListenerCallback>,
+    pub on_wheel: Option<ListenerCallback>,
+    pub on_change: Option<ListenerCallback>,
+    pub on_submit: Option<ListenerCallback>,
+}
+
+impl NodeListeners {
+    pub fn key(callback: impl FnMut(Event<TuiKeyEvent>) + 'static) -> ListenerCallback {
+        ListenerCallback::new(callback).erase()
+    }
+
+    pub fn mouse(callback: impl FnMut(Event<TuiMouseEvent>) + 'static) -> ListenerCallback {
+        ListenerCallback::new(callback).erase()
+    }
+
+    pub fn wheel(callback: impl FnMut(Event<ScrollWheelEvent>) + 'static) -> ListenerCallback {
+        ListenerCallback::new(callback).erase()
+    }
+
+    pub fn change(callback: impl FnMut(Event<TextChangeEvent>) + 'static) -> ListenerCallback {
+        ListenerCallback::new(callback).erase()
+    }
+
+    pub fn submit(callback: impl FnMut(Event<String>) + 'static) -> ListenerCallback {
+        ListenerCallback::new(callback).erase()
+    }
+}
+
+pub fn build_node(spec: NodeSpec, listeners: NodeListeners, children: Option<Element>) -> Element {
+    let attrs: Box<[Box<[Attribute]>]> = Box::new([
+        Box::new([Attribute::new(
+            NODE_SPEC_ATTR,
+            AttributeValue::Any(Rc::new(spec)),
+            None,
+            false,
+        )]),
+        listener_attr(KEY_ATTR, listeners.on_key),
+        listener_attr(MOUSE_ATTR, listeners.on_mouse),
+        listener_attr(WHEEL_ATTR, listeners.on_wheel),
+        listener_attr(CHANGE_ATTR, listeners.on_change),
+        listener_attr(SUBMIT_ATTR, listeners.on_submit),
+    ]);
+    let child = match children {
+        Some(Ok(node)) => DynamicNode::Fragment(vec![node]),
+        _ => DynamicNode::Placeholder(Default::default()),
+    };
+    Ok(VNode::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs))
+}
+
+fn listener_attr(name: &'static str, callback: Option<ListenerCallback>) -> Box<[Attribute]> {
+    match callback {
+        Some(callback) => Box::new([Attribute::new(
+            name,
+            AttributeValue::Listener(callback),
+            None,
+            false,
+        )]),
+        None => Box::new([Attribute::new(name, AttributeValue::None, None, false)]),
+    }
+}

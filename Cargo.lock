@@ -11735,6 +11735,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_tui_dom"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "dioxus",
+ "dioxus-core",
+ "libc",
+ "rkyv",
+ "serde",
+ "tracing",
+ "unicode-segmentation",
+ "unicode-width",
+ "vmux_api",
+ "vmux_clipboard",
+ "vmux_ecs",
+ "vmux_flex",
+ "vmux_ui",
+]
+
+[[package]]
 name = "vmux_ui"
 version = "0.0.35"
 dependencies = [

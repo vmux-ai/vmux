@@ -1,0 +1,235 @@
+use std::collections::HashMap;
+use std::task::Waker;
+
+use bevy_app::{App, AppExit, Plugin, PreUpdate, Update};
+use bevy_ecs::prelude::*;
+use vmux_api::RoutePattern;
+use vmux_ecs::{
+    JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw,
+};
+
+use crate::driver::dom::{TuiDom, TuiPageComponent};
+use crate::driver::elements::ScrollWheelEvent;
+use crate::driver::grid::CellGrid;
+use crate::input::{TuiMouseKind, TuiTerminalInput};
+use crate::terminal_plugin::{TuiInputSet, TuiSession};
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TuiPageRegistration {
+    pub url: &'static str,
+    pub owns_subtree: bool,
+    pub component: TuiPageComponent,
+}
+
+impl TuiPageRegistration {
+    pub const fn page(url: &'static str, component: TuiPageComponent) -> Self {
+        Self {
+            url,
+            owns_subtree: false,
+            component,
+        }
+    }
+
+    pub const fn subtree(url: &'static str, component: TuiPageComponent) -> Self {
+        Self {
+            url,
+            owns_subtree: true,
+            component,
+        }
+    }
+
+    pub fn answers_for(&self, url: &str) -> bool {
+        RoutePattern::new(self.url, self.owns_subtree).matches(url)
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TuiPage {
+    pub component: TuiPageComponent,
+}
+
+impl TuiPage {
+    pub fn new(component: TuiPageComponent) -> Self {
+        Self { component }
+    }
+}
+
+#[derive(Default)]
+pub struct TuiDomStore {
+    pub(crate) pages: HashMap<Entity, TuiDom>,
+}
+
+pub struct TuiSurfacePlugin;
+
+impl Plugin for TuiSurfacePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<UiIpcPlugin>() {
+            app.add_plugins(UiIpcPlugin);
+        }
+        app.init_non_send::<TuiDomStore>()
+            .add_observer(deliver_host_emit)
+            .add_observer(cleanup_removed_page)
+            .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
+            .add_systems(PreUpdate, route_input.in_set(TuiInputSet::Route))
+            .add_systems(Update, flush_outbound.in_set(UiIpcSet::Sync));
+    }
+}
+
+fn mount_pages(
+    pages: Query<(Entity, &TuiPage, Option<&UiIpcNavigationRevision>), Added<TuiPage>>,
+    mut store: NonSendMut<TuiDomStore>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let waker = wake
+        .as_deref()
+        .map(|wake| wake.0.clone())
+        .unwrap_or_else(|| Waker::noop().clone());
+    for (entity, page, revision) in &pages {
+        let mut dom = TuiDom::mount(page.component, revision.map_or(1, |value| value.0));
+        dom.rebuild(&waker);
+        store.pages.insert(entity, dom);
+        commands.trigger(UiPageReady { page: entity });
+    }
+}
+
+fn cleanup_removed_page(trigger: On<Remove, TuiPage>, mut store: NonSendMut<TuiDomStore>) {
+    store.pages.remove(&trigger.event_target());
+}
+
+fn deliver_host_emit(
+    trigger: On<UiEmitEvent>,
+    mut store: NonSendMut<TuiDomStore>,
+    authority: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
+    wake: Option<Res<JobWake>>,
+) {
+    let event = trigger.event();
+    let Some(dom) = store.pages.get_mut(&event.target) else {
+        return;
+    };
+    let Ok((generation, revision, epoch)) = authority.get(event.target) else {
+        return;
+    };
+    if !event.matches_authority(generation.0, revision.0, epoch.0) {
+        return;
+    }
+    dom.host().set_navigation_revision(revision.0);
+    if dom.deliver_host_bytes(event.id, &event.payload) {
+        event.receipt.mark_delivered();
+        dom.tree_mut().mark_dirty();
+        if let Some(wake) = wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn active_page_entity(
+    focused: &Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
+    all: &Query<Entity, With<TuiPage>>,
+) -> Option<Entity> {
+    focused.iter().next().or_else(|| all.iter().next())
+}
+
+fn route_input(
+    mut inputs: MessageReader<TuiTerminalInput>,
+    focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
+    all_pages: Query<Entity, With<TuiPage>>,
+    grids: Query<&CellGrid, With<TuiSession>>,
+    mut store: NonSendMut<TuiDomStore>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    let Some(page) = active_page_entity(&focused_pages, &all_pages) else {
+        return;
+    };
+    let Some(dom) = store.pages.get_mut(&page) else {
+        return;
+    };
+    let grid = grids.iter().next();
+    for event in inputs.read() {
+        match event {
+            TuiTerminalInput::Key(key) => {
+                let handled = dom.dispatch_key(*key);
+                if !handled && key.is_ctrl_c() {
+                    exits.write(AppExit::Success);
+                }
+            }
+            TuiTerminalInput::Paste(text) => {
+                dom.dispatch_paste(text);
+            }
+            TuiTerminalInput::Mouse(mouse) => {
+                if mouse.modifiers.shift {
+                    continue;
+                }
+                let Some(grid) = grid else {
+                    continue;
+                };
+                match mouse.kind {
+                    TuiMouseKind::ScrollUp | TuiMouseKind::ScrollDown => {
+                        let delta_y = if matches!(mouse.kind, TuiMouseKind::ScrollUp) {
+                            -3
+                        } else {
+                            3
+                        };
+                        if let Some(hit) = grid.hit_test_scrollable(mouse.col, mouse.row) {
+                            dom.dispatch_wheel(
+                                hit.element,
+                                ScrollWheelEvent {
+                                    delta_y,
+                                    col: mouse.col,
+                                    row: mouse.row,
+                                },
+                            );
+                        }
+                    }
+                    _ => {
+                        if let Some(hit) = grid.hit_test(mouse.col, mouse.row) {
+                            if matches!(mouse.kind, TuiMouseKind::Down(_)) && hit.focusable {
+                                dom.set_focused(Some(hit.element));
+                            }
+                            dom.dispatch_mouse(hit.element, *mouse);
+                        }
+                    }
+                }
+            }
+            TuiTerminalInput::Resize { .. } => {
+                dom.tree_mut().mark_dirty();
+            }
+            TuiTerminalInput::FocusGained
+            | TuiTerminalInput::FocusLost
+            | TuiTerminalInput::Interrupt => {}
+        }
+    }
+}
+
+fn flush_outbound(
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            &UiIpcGeneration,
+            &UiIpcNavigationRevision,
+            &UiIpcEpoch,
+        ),
+        With<TuiPage>,
+    >,
+    store: NonSend<TuiDomStore>,
+    mut raw_events: MessageWriter<UiReceiveRaw>,
+) {
+    for (entity, metadata, generation, revision, epoch) in &pages {
+        let Some(dom) = store.pages.get(&entity) else {
+            continue;
+        };
+        for (id, payload) in dom.drain_outbound() {
+            raw_events.write(UiReceiveRaw {
+                page: entity,
+                id,
+                payload,
+                page_url: metadata.url.clone(),
+                generation: generation.0,
+                navigation_revision: revision.0,
+                ipc_epoch: epoch.0,
+            });
+        }
+    }
+}
