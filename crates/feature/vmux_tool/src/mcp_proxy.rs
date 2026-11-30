@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::blocking::{Client, Response};
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
 use vmux_profile::{Profile, ProfilePaths};
 
+use crate::driver::proxy::ProxyTransport;
 use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
 use crate::mcp_oauth::McpOauthFlow;
 
@@ -132,33 +132,7 @@ impl McpProxy {
         env: &BTreeMap<String, String>,
         cwd: Option<&str>,
     ) -> Result<(), String> {
-        let mut cmd = Command::new(command);
-        cmd.args(args)
-            .envs(env)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        if let Some(dir) = self.resolve_cwd(cwd) {
-            cmd.current_dir(dir);
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|error| format!("failed to spawn MCP server {command}: {error}"))?;
-        let mut child_stdin = child.stdin.take().ok_or("child stdin unavailable")?;
-        let mut child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
-        let input_thread = std::thread::spawn(move || {
-            let mut stdin = std::io::stdin().lock();
-            let _ = std::io::copy(&mut stdin, &mut child_stdin);
-            let _ = child_stdin.flush();
-        });
-        let copy_result = {
-            let mut stdout = std::io::stdout().lock();
-            std::io::copy(&mut child_stdout, &mut stdout).and_then(|_| stdout.flush())
-        };
-        let _ = child.kill();
-        let _ = child.wait();
-        drop(input_thread);
-        copy_result.map_err(|error| error.to_string())
+        ProxyTransport::relay_stdio(command, args, env, self.resolve_cwd(cwd))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -188,7 +162,11 @@ impl McpProxy {
             let message: Value = match serde_json::from_str(trimmed) {
                 Ok(value) => value,
                 Err(error) => {
-                    Self::write_error(writer, None, format!("invalid JSON-RPC input: {error}"))?;
+                    ProxyTransport::write_error(
+                        writer,
+                        None,
+                        format!("invalid JSON-RPC input: {error}"),
+                    )?;
                     continue;
                 }
             };
@@ -196,12 +174,12 @@ impl McpProxy {
             match self.post_http(url, url, headers, header_env, bearer_env, auth, trimmed) {
                 Ok(frames) => {
                     for frame in frames {
-                        Self::write_frame(writer, &frame)?;
+                        ProxyTransport::write_frame(writer, &frame)?;
                     }
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
-                        Self::write_error(writer, Some(id), error)?;
+                        ProxyTransport::write_error(writer, Some(id), error)?;
                     }
                 }
             }
@@ -266,7 +244,7 @@ impl McpProxy {
             return Ok(Vec::new());
         }
         if content_type.contains("text/event-stream") {
-            Self::parse_sse_frames(&text)
+            ProxyTransport::parse_sse_frames(&text)
         } else {
             let value: Value = serde_json::from_str(&text)
                 .map_err(|error| format!("invalid MCP JSON response: {error}"))?;
@@ -382,13 +360,13 @@ impl McpProxy {
         }
         let base_url = Url::parse(url).map_err(|error| error.to_string())?;
         let mut sse_reader = BufReader::new(response);
-        let endpoint = Self::read_sse_endpoint(&mut sse_reader, &base_url)?;
+        let endpoint = ProxyTransport::read_sse_endpoint(&mut sse_reader, &base_url)?;
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let sink = Arc::clone(&writer);
         let sse_thread = std::thread::spawn(move || {
-            Self::pump_sse_messages(&mut sse_reader, &sink);
+            ProxyTransport::pump_sse_messages(&mut sse_reader, &sink);
         });
         let mut line = String::new();
         loop {
@@ -407,7 +385,11 @@ impl McpProxy {
                 Ok(value) => value,
                 Err(error) => {
                     let mut out = writer.lock().unwrap();
-                    Self::write_error(&mut *out, None, format!("invalid JSON-RPC input: {error}"))?;
+                    ProxyTransport::write_error(
+                        &mut *out,
+                        None,
+                        format!("invalid JSON-RPC input: {error}"),
+                    )?;
                     continue;
                 }
             };
@@ -425,88 +407,20 @@ impl McpProxy {
                     if !frames.is_empty() {
                         let mut out = writer.lock().unwrap();
                         for frame in frames {
-                            Self::write_frame(&mut *out, &frame)?;
+                            ProxyTransport::write_frame(&mut *out, &frame)?;
                         }
                     }
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
                         let mut out = writer.lock().unwrap();
-                        Self::write_error(&mut *out, Some(id), error)?;
+                        ProxyTransport::write_error(&mut *out, Some(id), error)?;
                     }
                 }
             }
         }
         drop(sse_thread);
         Ok(())
-    }
-
-    fn read_sse_endpoint(reader: &mut impl BufRead, base_url: &Url) -> Result<Url, String> {
-        let mut event = String::new();
-        let mut data = String::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if reader
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?
-                == 0
-            {
-                return Err("MCP SSE stream closed before sending endpoint event".to_string());
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if event == "endpoint" && !data.trim().is_empty() {
-                    return base_url
-                        .join(data.trim())
-                        .map_err(|error| format!("invalid SSE endpoint: {error}"));
-                }
-                event.clear();
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("event:") {
-                event = value.trim().to_string();
-            } else if let Some(value) = trimmed.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                data.push_str(value.trim());
-            }
-        }
-    }
-
-    fn pump_sse_messages<W: Write>(reader: &mut impl BufRead, sink: &Arc<Mutex<W>>) {
-        let mut data = String::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let Ok(count) = reader.read_line(&mut line) else {
-                return;
-            };
-            if count == 0 {
-                return;
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if let Ok(value) = serde_json::from_str::<Value>(data.trim()) {
-                    let Ok(mut out) = sink.lock() else {
-                        return;
-                    };
-                    if Self::write_frame(&mut *out, &value).is_err() {
-                        return;
-                    }
-                }
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                data.push_str(value.trim());
-            }
-        }
     }
 
     fn build_headers(
@@ -540,119 +454,20 @@ impl McpProxy {
         Ok(resolved.into_iter().collect())
     }
 
-    fn parse_sse_frames(body: &str) -> Result<Vec<Value>, String> {
-        let mut frames = Vec::new();
-        let mut data = String::new();
-        for raw_line in body.lines() {
-            let line = raw_line.trim_end_matches('\r');
-            if line.is_empty() {
-                if !data.trim().is_empty() {
-                    let value: Value = serde_json::from_str(data.trim())
-                        .map_err(|error| format!("invalid SSE JSON frame: {error}"))?;
-                    frames.push(value);
-                    data.clear();
-                }
-                continue;
-            }
-            if let Some(payload) = line.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                data.push_str(payload.trim());
-            }
-        }
-        if !data.trim().is_empty() {
-            let value: Value = serde_json::from_str(data.trim())
-                .map_err(|error| format!("invalid SSE JSON frame: {error}"))?;
-            frames.push(value);
-        }
-        Ok(frames)
-    }
-
-    fn write_frame(writer: &mut dyn Write, value: &Value) -> Result<(), String> {
-        serde_json::to_writer(&mut *writer, value).map_err(|error| error.to_string())?;
-        writer.write_all(b"\n").map_err(|error| error.to_string())?;
-        writer.flush().map_err(|error| error.to_string())
-    }
-
-    fn write_error(
-        writer: &mut dyn Write,
-        id: Option<Value>,
-        message: String,
-    ) -> Result<(), String> {
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "id": id.unwrap_or(Value::Null),
-            "error": {
-                "code": -32000,
-                "message": message,
-            }
-        });
-        Self::write_frame(writer, &payload)
-    }
-
     pub fn resolve_server(
         config_dir: &Path,
         profile_dir: &Path,
         cwd: Option<&Path>,
         server_id: &str,
     ) -> Result<(McpResolvedServer, Option<PathBuf>), String> {
-        let workspace = cwd.and_then(crate::McpWorkspaceRoot::resolve);
-        let mut input = crate::McpLayerInput::default();
-        if let Ok(text) =
-            crate::driver::fs::LocalFs::read_to_string(&config_dir.join("tools").join("tools.toml"))
-            && let Ok(manifest) = toml::from_str::<crate::ToolsManifest>(&text)
-        {
-            input.legacy = crate::McpConfigFile::from_legacy(&manifest.mcp);
-        }
-        if let Ok(text) = crate::driver::fs::LocalFs::read_to_string(&config_dir.join("mcp.ron")) {
-            input.global = crate::McpConfigFile::parse(&text)?;
-        }
-        if profile_dir != config_dir
-            && let Ok(text) =
-                crate::driver::fs::LocalFs::read_to_string(&profile_dir.join("mcp.ron"))
-        {
-            input.profile = crate::McpConfigFile::parse(&text)?;
-        }
-        if let Ok(text) =
-            crate::driver::fs::LocalFs::read_to_string(&profile_dir.join("mcp-trust.ron"))
-        {
-            input.trust = crate::McpTrustStore::parse(&text)?;
-        }
-        let checkout_root = if let Some(workspace) = &workspace {
-            input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
-            if let Ok(text) = crate::driver::fs::LocalFs::read_to_string(
-                &workspace.checkout_root.join(".vmux/mcp.ron"),
-            ) {
-                input.project = crate::McpConfigFile::parse(&text)?;
-            }
-            if let Ok(text) = crate::driver::fs::LocalFs::read_to_string(
-                &workspace.primary_root.join(".vmux/mcp.local.ron"),
-            ) {
-                input.primary_local = crate::McpConfigFile::parse(&text)?;
-            }
-            if workspace.checkout_root != workspace.primary_root
-                && let Ok(text) = crate::driver::fs::LocalFs::read_to_string(
-                    &workspace.checkout_root.join(".vmux/mcp.local.ron"),
-                )
-            {
-                input.worktree_local = crate::McpConfigFile::parse(&text)?;
-            }
-            Some(workspace.checkout_root.clone())
-        } else {
-            None
-        };
-        let server = input
-            .resolve()
-            .into_iter()
-            .find(|candidate| candidate.id == server_id)
-            .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
-        Ok((server, checkout_root))
+        ProxyTransport::resolve_server(config_dir, profile_dir, cwd, server_id)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::mcp_config::McpConfigScope;
     use std::io::{Cursor, Read};

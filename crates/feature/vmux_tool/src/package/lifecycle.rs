@@ -1,0 +1,200 @@
+use bevy::prelude::*;
+use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
+
+use super::{
+    Accepted, Change, Manifest, Notifications, Outcome, Published, Sources, Stage, Started, Waiting,
+};
+use crate::state::{
+    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey,
+    ToolUninstallRequest, ToolUpdateRequest,
+};
+use crate::storage::{ReadRequest, WriteRequest};
+use crate::{
+    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationRequest,
+    ToolOperationSucceeded, ToolProviderTarget, ToolStore, ToolStoreTarget, ToolsManifest,
+};
+
+pub(super) struct LifecyclePlugin;
+
+impl Plugin for LifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                retire::<ToolInstallRequest>,
+                retire::<ToolUpdateRequest>,
+                retire::<ToolUninstallRequest>,
+                retire::<ToolAdoptRequest>,
+                retire::<ToolForgetRequest>,
+            )
+                .chain()
+                .in_set(Stage::Retire),
+        )
+        .add_systems(
+            Update,
+            (
+                finish::<ToolInstallRequest>,
+                finish::<ToolUpdateRequest>,
+                finish::<ToolUninstallRequest>,
+                finish::<ToolAdoptRequest>,
+                finish::<ToolForgetRequest>,
+            )
+                .chain()
+                .in_set(Stage::Finish),
+        );
+    }
+}
+
+fn retire<R: Clone + Send + Sync + 'static>(
+    mut operations: Query<
+        (
+            Entity,
+            &Change,
+            &ToolStore,
+            Option<&OperationTarget>,
+            &mut OperationState,
+        ),
+        (With<Accepted<R>>, Without<Waiting>),
+    >,
+    requests: Query<
+        (
+            &Waiting,
+            &OperationState,
+            Option<&ToolOperationRequest<R>>,
+            Option<&ToolStoreTarget>,
+            Option<&ToolProviderTarget>,
+            Has<ToolOperationFinished>,
+        ),
+        With<Waiting>,
+    >,
+    sources: Sources,
+) where
+    ToolOperationKey: From<R>,
+{
+    for (work, change, captured, target, mut state) in &mut operations {
+        if !matches!(*state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let valid = match requests.get(change.requester) {
+            Ok((waiting, state, request, store, provider, finished)) => {
+                waiting.work == work
+                    && !finished
+                    && matches!(state, OperationState::Pending | OperationState::Running)
+                    && target.is_some_and(|target| target.entity() == change.store)
+                    && sources.current(change, captured, store, provider)
+                    && request.is_some_and(|request| {
+                        let key = ToolOperationKey::from(request.0.clone());
+                        key.item_id.trim() == change.item && key.provider == change.id.0
+                    })
+            }
+            Err(_) => false,
+        };
+        if !valid {
+            *state = OperationState::Canceled;
+        }
+    }
+}
+
+fn finish<R: Clone + Send + Sync + 'static>(
+    operations: Query<
+        (
+            Entity,
+            &Change,
+            &ToolStore,
+            &OperationState,
+            Option<&Manifest>,
+            Option<&Outcome>,
+            Has<ReadRequest>,
+            Has<WriteRequest>,
+            Has<Started>,
+        ),
+        With<Accepted<R>>,
+    >,
+    requests: Query<
+        (
+            &Waiting,
+            &OperationState,
+            Option<&ToolOperationRequest<R>>,
+            Option<&ToolStoreTarget>,
+            Option<&ToolProviderTarget>,
+        ),
+        With<Waiting>,
+    >,
+    sources: Sources,
+    native: Query<&OperationTarget>,
+    mut registry: Query<(
+        &mut crate::tool_inventory::Registry,
+        &ToolStore,
+        &mut ToolsManifest,
+    )>,
+    mut notifications: Notifications,
+    mut commands: Commands,
+) where
+    ToolOperationKey: From<R>,
+{
+    for (work, change, store, state, manifest, outcome, reading, writing, started) in &operations {
+        if reading || writing || native.iter().any(|target| target.entity() == work) {
+            continue;
+        }
+        if matches!(state, OperationState::Pending | OperationState::Running) && outcome.is_none() {
+            continue;
+        }
+        let requester = requests
+            .get(change.requester)
+            .ok()
+            .filter(|(waiting, _, _, _, _)| waiting.work == work);
+        let valid = *state == OperationState::Running
+            && requester.is_some_and(|(_, state, request, target, provider)| {
+                *state == OperationState::Running
+                    && sources.current(change, store, target, provider)
+                    && request.is_some_and(|request| {
+                        let key = ToolOperationKey::from(request.0.clone());
+                        key.item_id.trim() == change.item && key.provider == change.id.0
+                    })
+            });
+        let success = valid && outcome.is_some_and(|outcome| outcome.0.is_ok());
+        if started {
+            for (mut registry, current, mut committed) in &mut registry {
+                if current != store {
+                    continue;
+                }
+                if success && let Some(manifest) = manifest {
+                    committed.clone_from(&manifest.0);
+                }
+                registry.dirty = true;
+                registry.generation = registry.generation.wrapping_add(1);
+            }
+        }
+        if let Some((_, state, _, _, _)) = requester {
+            let mut requester = commands.entity(change.requester);
+            requester.remove::<Waiting>();
+            if change.release_requester {
+                requester.remove::<OperationRetained>();
+            }
+            if matches!(state, OperationState::Pending | OperationState::Running) {
+                let result = if valid {
+                    outcome.unwrap().0.clone()
+                } else {
+                    Err("package operation owner changed".into())
+                };
+                match result {
+                    Ok(()) => {
+                        notifications
+                            .changed
+                            .write(ToolInventoryChanged(change.id.0.clone()));
+                        requester
+                            .insert((Published, ToolOperationSucceeded(change.message.clone())));
+                    }
+                    Err(error) => {
+                        requester.insert(ToolOperationFailed(error));
+                    }
+                }
+                requester.insert(ToolOperationFinished);
+            }
+        }
+        commands.entity(work).despawn();
+        if let Some(wake) = &notifications.wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}

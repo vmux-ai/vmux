@@ -1,0 +1,526 @@
+use std::time::Duration;
+
+use ring::digest::{SHA256, digest};
+
+use super::*;
+use crate::storage::WriteResult;
+use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use std::io::{Read, Write};
+use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
+use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+
+#[test]
+fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    assert_eq!(
+        Pkce::encode_challenge(digest(&SHA256, verifier.as_bytes()).as_ref()),
+        "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    );
+}
+
+struct CompletionWake(std::sync::mpsc::Sender<()>);
+
+impl CompletionWake {
+    fn install(self, app: &mut App) {
+        app.insert_resource(vmux_ecs::JobWake(std::sync::Arc::new(self).into()));
+    }
+}
+
+impl std::task::Wake for CompletionWake {
+    fn wake(self: std::sync::Arc<Self>) {
+        let _ = self.0.send(());
+    }
+}
+
+#[test]
+fn pending_io_wakes_the_reactive_host_before_the_next_input() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let (notify, notified) = std::sync::mpsc::channel();
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    CompletionWake(notify).install(&mut app);
+    let (release, wait) = std::sync::mpsc::channel();
+    let operation = app
+        .world_mut()
+        .spawn(IoTask::spawn(async move {
+            wait.recv().unwrap();
+            Ok::<_, String>(CredentialWritten)
+        }))
+        .id();
+    notified
+        .recv_timeout(Duration::from_secs(3))
+        .expect("registered IO did not wake the idle host");
+    app.update();
+    assert!(notified.try_recv().is_err());
+    release.send(()).unwrap();
+    notified
+        .recv_timeout(Duration::from_secs(3))
+        .expect("completed IO did not wake the idle host");
+    app.update();
+    assert!(app.world().get::<CredentialWritten>(operation).is_some());
+    assert!(
+        app.world()
+            .get::<IoTask<CredentialWritten>>(operation)
+            .is_none()
+    );
+}
+
+#[test]
+fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() {
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    for disconnect in [false, true] {
+        let owner = app.world_mut().spawn_empty().id();
+        let page = app
+            .world_mut()
+            .spawn(super::super::McpPageState {
+                pending: true,
+                owner: Some(owner),
+                ..Default::default()
+            })
+            .id();
+        let server = app
+            .world_mut()
+            .spawn(McpCatalogServer {
+                id: "linear".into(),
+                url: "https://mcp.linear.app/mcp".into(),
+                scopes: Vec::new(),
+            })
+            .id();
+        let operation = app
+            .world_mut()
+            .spawn((
+                Operation::bundle(if disconnect {
+                    "mcp.disconnect"
+                } else {
+                    "mcp.connect"
+                })
+                .unwrap()
+                .running(),
+                OperationRetained,
+                OperationTarget::new(page),
+                EntityTarget::<McpCatalogServer>::new(server),
+                super::super::McpConnectionOperation,
+                PendingMcpOperation {
+                    generation: 1,
+                    owner,
+                    id: "linear".into(),
+                    disconnect,
+                },
+            ))
+            .id();
+        app.world_mut().entity_mut(page).insert(
+            EntityTarget::<super::super::McpConnectionOperation>::new(operation),
+        );
+        app.world_mut()
+            .entity_mut(server)
+            .insert(super::super::McpServerClaim {
+                operation: Some(operation),
+            });
+        app.world_mut().despawn(owner);
+        app.update();
+        assert_eq!(
+            app.world().get::<OperationState>(operation),
+            Some(&OperationState::Failed)
+        );
+        assert!(app.world().get::<OperationRetained>(operation).is_none());
+        assert!(app.world().get::<PendingMcpOperation>(operation).is_none());
+        assert_eq!(
+            app.world()
+                .get::<super::super::McpServerClaim>(server)
+                .unwrap()
+                .operation,
+            None
+        );
+        let state = app.world().get::<super::super::McpPageState>(page).unwrap();
+        assert!(!state.pending && !state.loading);
+        let result = app.world().get::<McpCompletion>(page).unwrap();
+        assert!(!result.success);
+        assert_eq!(result.disconnect, disconnect);
+    }
+}
+
+#[test]
+fn retained_credentials_do_not_replace_the_profile_during_commit() {
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let credentials = McpCredentials {
+        access: McpCredentialAccess::default(),
+        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+            vmux_profile::Profile::named("native-commit-contract"),
+            vmux_profile::ProfilePaths::current(),
+        ),
+    };
+    let owner = app.world_mut().spawn(credentials.clone()).id();
+    let server = McpCatalogServer {
+        id: "linear".into(),
+        url: "https://mcp.linear.app/mcp".into(),
+        scopes: Vec::new(),
+    };
+    let catalog = app.world_mut().spawn(server.clone()).id();
+    let directory = tempfile::tempdir().unwrap();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(catalog),
+            super::super::McpConnectionOperation,
+            Active,
+            PhaseState(Phase::Prepare),
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            Credentials(credentials),
+            server,
+            ToolStore::new(
+                directory.path().join("config"),
+                directory.path().join("home"),
+            ),
+            OriginalManifest(Some(ToolsManifest::default())),
+            AuthorizationServer {
+                authorization_endpoint: "https://auth.example/authorize".into(),
+                token_endpoint: "https://auth.example/token".into(),
+                registration_endpoint: None,
+            },
+            ClientRegistration {
+                client_id: "fixture-client".into(),
+                client_secret: None,
+            },
+            TokenResponse {
+                access_token: "fixture-token".into(),
+                refresh_token: None,
+                expires_in: None,
+                scope: None,
+            },
+            (CredentialWritten, WriteResult(Ok(()))),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Succeeded)
+    );
+    assert!(app.world().get::<McpCredentials>(owner).is_some());
+    assert!(app.world().get::<Credentials>(operation).is_none());
+    assert!(!directory.path().join("config").exists());
+}
+
+#[test]
+fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let listener = CallbackListener::bind().unwrap();
+    let address = listener
+        .redirect
+        .strip_prefix("http://")
+        .unwrap()
+        .strip_suffix("/callback")
+        .unwrap()
+        .to_string();
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let owner = app.world_mut().spawn_empty().id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            scopes: Vec::new(),
+        })
+        .id();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Active,
+            PhaseState(Phase::Callback),
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            listener,
+            Pkce {
+                verifier: "unused".into(),
+                deadline: Instant::now() + Duration::from_secs(3),
+            },
+            CallbackState("expected".into()),
+            Code(None),
+        ))
+        .id();
+    app.update();
+    let sender = std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .write_all(b"GET /callback?state=expected&error=access_denied HTTP/1.1\r\n\r\n")
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app.world().get::<Active>(operation).is_some() {
+        app.update();
+        assert!(Instant::now() < deadline, "OAuth denial did not drain");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(sender.join().unwrap().starts_with("HTTP/1.1 400"));
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Failed)
+    );
+    assert!(
+        app.world()
+            .get::<IoTask<TokenResponse>>(operation)
+            .is_none()
+    );
+    assert!(app.world().get::<CallbackListener>(operation).is_none());
+}
+
+#[test]
+fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let access = McpCredentialAccess::default();
+    let before = access.stable_revision().unwrap();
+    let transaction = future::block_on(access.transaction()).unwrap();
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let owner = app.world_mut().spawn_empty().id();
+    let page = app
+        .world_mut()
+        .spawn(super::super::McpPageState::default())
+        .id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            scopes: Vec::new(),
+        })
+        .id();
+    let (release, wait) = std::sync::mpsc::channel();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            OperationTarget::new(page),
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Active,
+            PhaseState(Phase::Complete),
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            CredentialLease {
+                _lease: transaction,
+            },
+            IoTask::spawn(async move {
+                wait.recv().unwrap();
+                Ok::<_, String>(CredentialWritten)
+            }),
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(server)
+        .insert(super::super::McpServerClaim {
+            operation: Some(operation),
+        });
+    app.world_mut().despawn(page);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().get::<CredentialLease>(operation).is_some());
+    assert!(app.world().get::<OperationRetained>(operation).is_some());
+    assert!(
+        app.world()
+            .get::<IoTask<CredentialWritten>>(operation)
+            .is_some()
+    );
+    assert_eq!(access.with_revision(before, || "stale").unwrap(), None);
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app.world().get::<Active>(operation).is_some() {
+        app.update();
+        assert!(
+            Instant::now() < deadline,
+            "credential lease or accepted IO did not retire"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(app.world().get::<CredentialLease>(operation).is_none());
+    assert!(app.world().get::<OperationRetained>(operation).is_none());
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Succeeded)
+    );
+    let after = access.stable_revision().unwrap();
+    assert!(after > before);
+    assert_eq!(
+        access.with_revision(after, || "current").unwrap(),
+        Some("current")
+    );
+}
+
+#[test]
+fn missing_native_issuer_refuses_authentication_before_http_registration() {
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let owner = app.world_mut().spawn_empty().id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            scopes: Vec::new(),
+        })
+        .id();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            Active,
+            PhaseState(Phase::Authorization),
+            Http::new().unwrap(),
+            ProtectedResource {
+                authorization_servers: Vec::new(),
+            },
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Failed)
+    );
+    assert!(
+        app.world()
+            .get::<IoTask<AuthorizationServer>>(operation)
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<IoTask<ClientRegistration>>(operation)
+            .is_none()
+    );
+}
+#[test]
+fn failed_manifest_write_restores_the_original_before_releasing_the_transaction() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let directory = tempfile::tempdir().unwrap();
+    let store = ToolStore::new(
+        directory.path().join("config"),
+        directory.path().join("home"),
+    );
+    let mut original = ToolsManifest::default();
+    original.mcp.servers.insert(
+        "preserved".into(),
+        super::super::McpServerManifest {
+            transport: super::super::McpTransport::Http,
+            command: None,
+            args: Vec::new(),
+            env: Default::default(),
+            cwd: None,
+            url: Some("https://preserved.example/mcp".into()),
+            headers: Default::default(),
+            header_env: Default::default(),
+            bearer_token_env_var: None,
+        },
+    );
+    original.write_to(&store.manifest_path()).unwrap();
+    let access = McpCredentialAccess::default();
+    let transaction = future::block_on(access.transaction()).unwrap();
+    let store_lease = future::block_on(store.lease_async());
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let profile = vmux_profile::Profile::named("native-auth-contract");
+    let credentials = McpCredentials {
+        access: access.clone(),
+        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+            profile,
+            vmux_profile::ProfilePaths::current(),
+        ),
+    };
+    let owner = app.world_mut().spawn_empty().id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: "https://mcp.linear.app/mcp".into(),
+            scopes: Vec::new(),
+        })
+        .id();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Active,
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            PhaseState(Phase::ManifestRollback),
+            PrimaryFailure("mock partial config write".into()),
+            store.clone(),
+            Credentials(credentials),
+            OriginalManifest(Some(original.clone())),
+            OriginalCredential(None),
+            StoreLease {
+                _lease: store_lease,
+            },
+            CredentialLease {
+                _lease: transaction,
+            },
+            CredentialRestored,
+        ))
+        .id();
+    let mut corrupted = original.clone();
+    corrupted.mcp.servers.clear();
+    corrupted.write_to(&store.manifest_path()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app.world().get::<Active>(operation).is_some() {
+        app.update();
+        assert!(Instant::now() < deadline, "manifest rollback did not drain");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        ToolsManifest::read(&store.manifest_path())
+            .unwrap()
+            .mcp
+            .servers,
+        original.mcp.servers
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(operation),
+        Some(&OperationState::Failed)
+    );
+    assert!(app.world().get::<CredentialLease>(operation).is_none());
+    assert!(app.world().get::<StoreLease>(operation).is_none());
+    assert!(access.stable_revision().unwrap().is_multiple_of(2));
+}

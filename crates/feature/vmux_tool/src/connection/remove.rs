@@ -1,42 +1,43 @@
 use super::auth::{Credentials, Source};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
-use crate::storage::{ReadRequest, ReadResult, StoreLease, WriteRequest, WriteResult};
+use crate::storage::StoreLease;
 use crate::{ToolStore, ToolsManifest};
 use bevy::prelude::*;
 use vmux_ecs::profile::McpCredentials;
-use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted, TaskError};
+use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
+
+mod acquire;
+mod apply;
 
 pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<(
-            StoreLease,
-            CredentialLease,
-            Credential,
-            CredentialRemoved,
-            CredentialRestored,
-        )>::default())
-            .configure_sets(Update, IoTaskSet::all().before(RemoveSet))
-            .add_systems(Update, begin.before(RemoveSet))
-            .add_systems(
-                Update,
-                (
-                    store_lock,
-                    credential_lock,
-                    read_manifest,
-                    read_credential,
-                    prepare,
-                    write_manifest,
-                    delete,
-                    rollback,
-                    finish,
-                )
-                    .chain()
-                    .in_set(RemoveSet),
-            );
+        app.add_plugins((
+            IoTaskPlugin::<(
+                StoreLease,
+                CredentialLease,
+                Credential,
+                CredentialRemoved,
+                CredentialRestored,
+            )>::default(),
+            acquire::AcquirePlugin,
+            apply::ApplyPlugin,
+        ))
+        .configure_sets(Update, IoTaskSet::all().before(RemoveSet))
+        .configure_sets(
+            Update,
+            (Stage::Acquire, Stage::Commit).chain().in_set(RemoveSet),
+        )
+        .add_systems(Update, begin.before(RemoveSet));
     }
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Stage {
+    Acquire,
+    Commit,
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,401 +155,13 @@ fn begin(
     }
 }
 
-type StoreLockRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static ToolStore,
-        Option<&'static StoreLease>,
-        Option<&'static TaskError<StoreLease>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn store_lock(requests: StoreLockRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, store, done, error) in &requests {
-        if !matches!(phase.0, Phase::StoreLock) {
-            continue;
-        }
-        if let Some(error) = error {
-            commands
-                .entity(entity)
-                .insert((Failure(error.to_string()), PhaseState(Phase::Complete)));
-        } else if done.is_some() {
-            commands
-                .entity(entity)
-                .insert(PhaseState(Phase::CredentialLock));
-        } else {
-            let store = store.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                Ok::<_, String>(StoreLease {
-                    _lease: store.lease_async().await,
-                })
-            }));
-        }
-    }
-}
-
-type CredentialLockRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Credentials,
-        Option<&'static CredentialLease>,
-        Option<&'static TaskError<CredentialLease>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn credential_lock(requests: CredentialLockRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, credentials, done, error) in &requests {
-        if !matches!(phase.0, Phase::CredentialLock) {
-            continue;
-        }
-        if let Some(error) = error {
-            commands
-                .entity(entity)
-                .insert((Failure(error.to_string()), PhaseState(Phase::Complete)));
-        } else if done.is_some() {
-            commands.entity(entity).insert(PhaseState(Phase::Manifest));
-        } else {
-            let access = credentials.0.access.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                access
-                    .transaction()
-                    .await
-                    .map(|lease| CredentialLease { _lease: lease })
-            }));
-        }
-    }
-}
-
-fn read_manifest(
-    requests: Query<
-        (
-            Entity,
-            &PhaseState,
-            Option<&ReadResult>,
-            Option<&ReadRequest>,
-        ),
-        (With<Active>, Idle),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, phase, result, pending) in &requests {
-        if !matches!(phase.0, Phase::Manifest) {
-            continue;
-        }
-        if let Some(result) = result {
-            commands.entity(entity).remove::<ReadResult>();
-            match &result.0 {
-                Ok(manifest) => {
-                    commands.entity(entity).insert((
-                        Manifest(Some(manifest.clone())),
-                        PhaseState(Phase::Credential),
-                    ));
-                }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((Failure(error.clone()), PhaseState(Phase::Complete)));
-                }
-            }
-        } else if pending.is_none() {
-            commands
-                .entity(entity)
-                .insert(ReadRequest { retain_lease: true });
-        }
-    }
-}
-
-type ReadCredentialRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static Credentials,
-        Option<&'static Credential>,
-        Option<&'static TaskError<Credential>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn read_credential(requests: ReadCredentialRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, source, credentials, done, error) in &requests {
-        if !matches!(phase.0, Phase::Credential) {
-            continue;
-        }
-        if let Some(error) = error {
-            commands
-                .entity(entity)
-                .insert((Failure(error.to_string()), PhaseState(Phase::Complete)));
-        } else if done.is_some() {
-            commands.entity(entity).insert(PhaseState(Phase::Prepare));
-        } else {
-            let id = source.id.clone();
-            let storage = credentials.0.storage.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                storage.load(&id).map(Credential)
-            }));
-        }
-    }
-}
-
-type PrepareRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static McpCatalogServer,
-        &'static Manifest,
-    ),
-    (With<Active>, Idle),
->;
-
-fn prepare(
-    requests: PrepareRequests<'_, '_>,
-    current: Query<Entity, With<McpCredentials>>,
-    mut commands: Commands,
-) {
-    for (entity, phase, source, server, manifest) in &requests {
-        if !matches!(phase.0, Phase::Prepare) {
-            continue;
-        }
-        let configured = manifest.0.as_ref().unwrap().mcp.servers.get(&source.id);
-        let error = if current.single().ok() != Some(source.owner) {
-            Some("MCP source Profile changed".into())
-        } else if configured.is_none() {
-            Some(format!("MCP server is not configured: {}", source.id))
-        } else if !server.owns(configured.unwrap()) {
-            Some(format!(
-                "MCP server ID is already managed by tools.toml: {}",
-                source.id
-            ))
-        } else {
-            None
-        };
-        if let Some(error) = error {
-            commands
-                .entity(entity)
-                .insert((Failure(error), PhaseState(Phase::Complete)));
-        } else {
-            commands
-                .entity(entity)
-                .insert(PhaseState(Phase::WriteManifest));
-        }
-    }
-}
-
-fn write_manifest(
-    requests: Query<
-        (
-            Entity,
-            &PhaseState,
-            &Source,
-            &Manifest,
-            Option<&WriteResult>,
-            Option<&WriteRequest>,
-        ),
-        (With<Active>, Idle),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, phase, source, original, result, pending) in &requests {
-        if !matches!(phase.0, Phase::WriteManifest) {
-            continue;
-        }
-        if let Some(result) = result {
-            commands.entity(entity).remove::<WriteResult>();
-            match &result.0 {
-                Ok(()) => {
-                    commands
-                        .entity(entity)
-                        .insert(PhaseState(Phase::RemoveCredential));
-                }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((Failure(error.clone()), PhaseState(Phase::RestoreManifest)));
-                }
-            }
-        } else if pending.is_none() {
-            let mut manifest = original.0.as_ref().unwrap().clone();
-            manifest.mcp.servers.remove(&source.id);
-            commands.entity(entity).insert(WriteRequest {
-                manifest,
-                retain_lease: true,
-            });
-        }
-    }
-}
-
-type RemoveCredentialRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static Credentials,
-        Option<&'static CredentialRemoved>,
-        Option<&'static TaskError<CredentialRemoved>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn delete(requests: RemoveCredentialRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, source, credentials, done, error) in &requests {
-        if !matches!(phase.0, Phase::RemoveCredential) {
-            continue;
-        }
-        if let Some(error) = error {
-            commands.entity(entity).insert((
-                Failure(error.to_string()),
-                PhaseState(Phase::RestoreManifest),
-            ));
-        } else if done.is_some() {
-            commands.entity(entity).insert(PhaseState(Phase::Complete));
-        } else {
-            let id = source.id.clone();
-            let storage = credentials.0.storage.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                storage.remove(&id).map(|_| CredentialRemoved)
-            }));
-        }
-    }
-}
-
-fn rollback(
-    requests: Query<
-        (
-            Entity,
-            &PhaseState,
-            &Source,
-            &Credentials,
-            &Manifest,
-            &Credential,
-            Option<&WriteResult>,
-            Option<&WriteRequest>,
-            Option<&CredentialRestored>,
-            Option<&TaskError<CredentialRestored>>,
-        ),
-        (With<Active>, Idle),
-    >,
-    mut failures: Query<&mut Failure>,
-    mut commands: Commands,
-) {
-    for (
-        entity,
-        phase,
-        source,
-        credentials,
-        original,
-        old,
-        manifest,
-        pending,
-        credential_done,
-        credential_error,
-    ) in &requests
-    {
-        if matches!(phase.0, Phase::RestoreManifest) {
-            if let Some(result) = manifest {
-                commands.entity(entity).remove::<WriteResult>();
-                if let Err(error) = &result.0
-                    && let Ok(mut failure) = failures.get_mut(entity)
-                {
-                    failure
-                        .0
-                        .push_str(&format!("; manifest rollback failed: {error}"));
-                }
-                commands
-                    .entity(entity)
-                    .insert(PhaseState(Phase::RestoreCredential));
-            } else if pending.is_none() {
-                commands.entity(entity).insert(WriteRequest {
-                    manifest: original.0.as_ref().unwrap().clone(),
-                    retain_lease: true,
-                });
-            }
-        } else if matches!(phase.0, Phase::RestoreCredential) {
-            if credential_done.is_some() || credential_error.is_some() {
-                if let Some(error) = credential_error
-                    && let Ok(mut failure) = failures.get_mut(entity)
-                {
-                    failure
-                        .0
-                        .push_str(&format!("; credential rollback failed: {error}"));
-                }
-                commands.entity(entity).insert(PhaseState(Phase::Complete));
-                continue;
-            }
-            let id = source.id.clone();
-            let storage = credentials.0.storage.clone();
-            let old = old.0.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                let result = match old {
-                    Some(old) => storage.store(&id, &old),
-                    None => storage.remove(&id),
-                };
-                result.map(|_| CredentialRestored)
-            }));
-        }
-    }
-}
-
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        Option<&'static Failure>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn finish(requests: FinishRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, source, failure) in &requests {
-        if !matches!(phase.0, Phase::Complete) {
-            continue;
-        }
-        let message = failure.map(|failure| failure.0.clone()).unwrap_or_default();
-        let success = failure.is_none();
-        commands
-            .entity(entity)
-            .insert(McpCompletion {
-                id: source.id.clone(),
-                disconnect: true,
-                success,
-                message: message.clone(),
-            })
-            .remove::<(Active, PhaseState, ToolStore, Credentials, McpCatalogServer)>();
-        commands
-            .entity(entity)
-            .remove::<(Manifest, Credential, StoreLease, CredentialLease)>();
-        commands.trigger(OperationCompleted {
-            entity,
-            result: if success { Ok(()) } else { Err(message) },
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
     use std::time::{Duration, Instant};
     use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
-    use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
+    use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState, TaskError};
 
     #[test]
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
