@@ -1,0 +1,437 @@
+use bevy::prelude::*;
+use sha2::{Digest, Sha256};
+use vmux_ecs::OperationState;
+use vmux_editor::lsp::archive::ArchiveKind;
+use vmux_editor::lsp::package_path::{PackageName, PackagePath};
+use vmux_editor::lsp::store::Receipt;
+
+use super::{
+    AgentReceipt, Binary, CleanupFailure, Lease, Node, NpmConfig, Plan, PreparationPhase, Prepared,
+    RemoveRequest, Request, RetriedCleanup, Scopes, StagingFor, Uv,
+};
+use crate::host::acp::InstallState;
+use crate::host::acp::installer::ResolvedAgent;
+use crate::host::acp::registry::{PackageDist, Runtime};
+
+pub(super) struct PlanPlugin;
+
+impl Plugin for PlanPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (select, (binary, node, uv), scopes, retry_staging, lease)
+                .chain()
+                .in_set(PreparationPhase::Plan),
+        );
+    }
+}
+
+fn select(
+    requests: Query<
+        (Entity, &Request, &OperationState),
+        (
+            Without<Plan>,
+            Without<Binary>,
+            Without<Node>,
+            Without<Uv>,
+            Without<Prepared>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let mut entity = commands.entity(entity);
+        entity.insert(InstallState::preparing());
+        match request.agent.preferred_runtime() {
+            Runtime::None => {
+                entity.insert(Binary);
+            }
+            Runtime::Node => {
+                entity.insert(Node);
+            }
+            Runtime::Uv => {
+                entity.insert(Uv);
+            }
+        }
+    }
+}
+
+fn binary(
+    requests: Query<(Entity, &Request), (With<Binary>, Without<Plan>, Without<Prepared>)>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        let Some(target) = request.agent.binary_for_host() else {
+            commands.entity(entity).insert((
+                OperationState::Failed,
+                Prepared(Err(format!(
+                    "no binary distribution for this platform: {}",
+                    request.agent.id
+                ))),
+            ));
+            continue;
+        };
+        let Some(digest) = &target.sha256 else {
+            commands.entity(entity).insert((
+                OperationState::Failed,
+                Prepared(Err(format!(
+                    "ACP registry has no SHA-256 digest for {}",
+                    request.agent.id
+                ))),
+            ));
+            continue;
+        };
+        let name = PackageName::parse(&request.agent.id);
+        let filename = target.archive_filename().to_string();
+        let validated = name.and_then(|name| {
+            PackageName::parse(&filename)?;
+            let command = target.command_path(&request.store.package_dir(&name), &filename)?;
+            let relative = command
+                .strip_prefix(request.store.package_dir(&name))
+                .map_err(|error| error.to_string())?;
+            let expected = PackagePath::parse(&relative.to_string_lossy())?;
+            Ok((name, command, expected))
+        });
+        let (name, command, expected) = match validated {
+            Ok(value) => value,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, Prepared(Err(error))));
+                continue;
+            }
+        };
+        let mut identity = Sha256::new();
+        for value in [
+            request.agent.id.as_str(),
+            target.archive.as_str(),
+            digest.as_str(),
+        ] {
+            identity.update((value.len() as u64).to_le_bytes());
+            identity.update(value.as_bytes());
+        }
+        commands.entity(entity).insert(Plan {
+            name: name.clone(),
+            url: target.archive.clone(),
+            checksum_url: None,
+            digest: Some(digest.clone()),
+            kind: ArchiveKind::for_file(&filename),
+            filename,
+            command: target.command_basename().to_string(),
+            expected: vec![expected],
+            receipt: Receipt {
+                name,
+                version: request.agent.version.clone(),
+                source_id: format!(
+                    "acp:{}:binary-v3:{:x}",
+                    request.agent.id,
+                    identity.finalize()
+                ),
+                bin: Default::default(),
+            },
+            launch: ResolvedAgent {
+                command: command.to_string_lossy().into_owned(),
+                args: target.args.clone(),
+                env: target
+                    .env
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect(),
+                path_prepend: None,
+                package_added: false,
+            },
+        });
+    }
+}
+
+fn node(
+    requests: Query<(Entity, &Request), (With<Node>, Without<Plan>, Without<Prepared>)>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => "darwin-arm64",
+            ("macos", "x86_64") => "darwin-x64",
+            ("linux", "aarch64") => "linux-arm64",
+            ("linux", "x86_64") => "linux-x64",
+            _ => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Prepared(Err("managed Node not supported on this platform".into())),
+                ));
+                continue;
+            }
+        };
+        let Some(distribution) = &request.agent.distribution.npx else {
+            continue;
+        };
+        let dirname = format!("node-v22.11.0-{target}");
+        let filename = format!("{dirname}.tar.gz");
+        let url = format!("https://nodejs.org/dist/v22.11.0/{filename}");
+        let name = PackageName::parse("node").unwrap();
+        let directory = request.store.package_dir(&name).join(&dirname);
+        let npmrc = request.store.path().join("npmrc");
+        let agent = PackageName::parse(&request.agent.id);
+        let agent = match agent {
+            Ok(agent) => agent,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, Prepared(Err(error))));
+                continue;
+            }
+        };
+        commands.entity(entity).insert((
+            Plan {
+                name: name.clone(),
+                url: url.clone(),
+                checksum_url: Some("https://nodejs.org/dist/v22.11.0/SHASUMS256.txt".into()),
+                digest: None,
+                filename,
+                kind: ArchiveKind::TarGz,
+                command: dirname.clone(),
+                expected: vec![
+                    PackagePath::parse(&format!("{dirname}/bin/node")).unwrap(),
+                    PackagePath::parse(&format!("{dirname}/lib/node_modules/npm/bin/npx-cli.js"))
+                        .unwrap(),
+                ],
+                receipt: Receipt {
+                    name,
+                    version: Some("22.11.0".into()),
+                    source_id: url,
+                    bin: Default::default(),
+                },
+                launch: ResolvedAgent::npx(
+                    distribution,
+                    request.version.as_deref(),
+                    &directory,
+                    &npmrc,
+                ),
+            },
+            AgentReceipt(Receipt {
+                name: agent,
+                version: request
+                    .version
+                    .clone()
+                    .or_else(|| request.agent.version.clone()),
+                source_id: format!("acp:{}", request.agent.id),
+                bin: Default::default(),
+            }),
+            NpmConfig(npmrc),
+        ));
+    }
+}
+
+impl ResolvedAgent {
+    pub(in crate::host::acp) fn npx(
+        distribution: &PackageDist,
+        version: Option<&str>,
+        directory: &std::path::Path,
+        npmrc: &std::path::Path,
+    ) -> Self {
+        let mut args = vec![
+            directory
+                .join("lib/node_modules/npm/bin/npx-cli.js")
+                .to_string_lossy()
+                .into_owned(),
+            format!("--userconfig={}", npmrc.display()),
+            "--registry=https://registry.npmjs.org/".into(),
+            "--ignore-scripts=false".into(),
+            "-y".into(),
+            distribution.spec(version),
+        ];
+        args.extend(distribution.args.iter().cloned());
+        let mut env: Vec<_> = distribution
+            .env
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        env.extend([
+            (
+                "NPM_CONFIG_USERCONFIG".into(),
+                npmrc.to_string_lossy().into_owned(),
+            ),
+            (
+                "NPM_CONFIG_REGISTRY".into(),
+                "https://registry.npmjs.org/".into(),
+            ),
+            ("NPM_CONFIG_IGNORE_SCRIPTS".into(), "false".into()),
+        ]);
+        Self {
+            command: directory.join("bin/node").to_string_lossy().into_owned(),
+            args,
+            env,
+            path_prepend: Some(directory.join("bin").to_string_lossy().into_owned()),
+            package_added: false,
+        }
+    }
+}
+
+fn uv(
+    requests: Query<(Entity, &Request), (With<Uv>, Without<Plan>, Without<Prepared>)>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => "aarch64-apple-darwin",
+            ("macos", "x86_64") => "x86_64-apple-darwin",
+            ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
+            ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
+            _ => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Prepared(Err("managed uv not supported on this platform".into())),
+                ));
+                continue;
+            }
+        };
+        let Some(distribution) = &request.agent.distribution.uvx else {
+            continue;
+        };
+        let dirname = format!("uv-{target}");
+        let filename = format!("{dirname}.tar.gz");
+        let url = format!("https://github.com/astral-sh/uv/releases/download/0.5.11/{filename}");
+        let name = PackageName::parse("uv").unwrap();
+        let directory = request.store.package_dir(&name).join(&dirname);
+        let agent = match PackageName::parse(&request.agent.id) {
+            Ok(agent) => agent,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, Prepared(Err(error))));
+                continue;
+            }
+        };
+        let mut args = vec![distribution.spec(request.version.as_deref())];
+        args.extend(distribution.args.iter().cloned());
+        commands.entity(entity).insert((
+            Plan {
+                name: name.clone(),
+                url: url.clone(),
+                checksum_url: Some(format!("{url}.sha256")),
+                digest: None,
+                filename,
+                kind: ArchiveKind::TarGz,
+                command: dirname.clone(),
+                expected: vec![
+                    PackagePath::parse(&format!("{dirname}/uvx")).unwrap(),
+                    PackagePath::parse(&format!("{dirname}/uv")).unwrap(),
+                ],
+                receipt: Receipt {
+                    name,
+                    version: Some("0.5.11".into()),
+                    source_id: url,
+                    bin: Default::default(),
+                },
+                launch: ResolvedAgent {
+                    command: directory.join("uvx").to_string_lossy().into_owned(),
+                    args,
+                    env: distribution
+                        .env
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect(),
+                    path_prepend: Some(directory.to_string_lossy().into_owned()),
+                    package_added: false,
+                },
+            },
+            AgentReceipt(Receipt {
+                name: agent,
+                version: request
+                    .version
+                    .clone()
+                    .or_else(|| request.agent.version.clone()),
+                source_id: format!("acp:{}", request.agent.id),
+                bin: Default::default(),
+            }),
+        ));
+    }
+}
+
+fn scopes(
+    installs: Query<(Entity, &Request, &Plan), Without<Scopes>>,
+    removals: Query<(Entity, &RemoveRequest), Without<Scopes>>,
+    mut commands: Commands,
+) {
+    for (entity, request, plan) in &installs {
+        let agent = match PackageName::parse(&request.agent.id) {
+            Ok(name) => name,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, Prepared(Err(error))));
+                continue;
+            }
+        };
+        let mut paths = vec![request.store.package_dir(&plan.name)];
+        let agent = request.store.package_dir(&agent);
+        if !paths.contains(&agent) {
+            paths.push(agent);
+        }
+        commands.entity(entity).insert(Scopes(paths));
+    }
+    for (entity, request) in &removals {
+        commands.entity(entity).insert(Scopes(vec![
+            request.store.bin_dir(),
+            request.store.package_dir(&request.name),
+        ]));
+    }
+}
+
+fn retry_staging(
+    staging: Query<(Entity, &StagingFor), With<CleanupFailure>>,
+    owners: Query<&Lease>,
+    pending: Query<(Entity, &Scopes, &OperationState), (Without<Lease>, Without<RetriedCleanup>)>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    let mut retried = std::collections::BTreeSet::new();
+    for (entity, owner) in &staging {
+        let Ok(lease) = owners.get(owner.0) else {
+            continue;
+        };
+        for (requester, scopes, state) in &pending {
+            if !matches!(state, OperationState::Pending | OperationState::Running)
+                || retried.contains(&requester)
+                || !scopes.0.iter().any(|scope| lease.0.contains(scope))
+            {
+                continue;
+            }
+            commands
+                .entity(entity)
+                .remove::<(CleanupFailure, vmux_ecs::OperationError)>()
+                .insert(OperationState::Running);
+            commands.entity(requester).insert(RetriedCleanup);
+            retried.insert(requester);
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
+            break;
+        }
+    }
+}
+
+fn lease(
+    requests: Query<(Entity, &Scopes, &OperationState), (Without<Lease>, Without<Prepared>)>,
+    leases: Query<&Lease>,
+    mut commands: Commands,
+) {
+    let mut occupied = Vec::new();
+    for lease in &leases {
+        occupied.extend(lease.0.iter().cloned());
+    }
+    for (entity, scope, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || scope.0.iter().any(|path| occupied.contains(path))
+        {
+            continue;
+        }
+        occupied.extend(scope.0.iter().cloned());
+        commands
+            .entity(entity)
+            .insert((Lease(scope.0.clone()), OperationState::Running));
+    }
+}

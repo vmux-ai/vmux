@@ -1,0 +1,163 @@
+use std::time::Instant;
+
+use bevy::prelude::*;
+use vmux_ecs::EntityTarget;
+use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_session::AgentId;
+use vmux_session::provider::{
+    Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
+    Read as CatalogRead, Received as CatalogReceived, Source as CatalogSource,
+};
+
+use super::{
+    AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogPhase,
+    CatalogQueued, CatalogStarted, CatalogWitness, RetiringCatalog,
+};
+
+pub(super) struct DeliveryPlugin;
+
+impl bevy::prelude::Plugin for DeliveryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (retire, send, receive.after(ServiceMessageSet))
+                .chain()
+                .in_set(CatalogPhase::Delivery),
+        );
+    }
+}
+
+fn retire(sources: Query<Entity, With<RetiringCatalog>>, mut commands: Commands) {
+    for entity in &sources {
+        commands.entity(entity).despawn();
+    }
+}
+
+fn send(
+    operations: Query<
+        (
+            Entity,
+            &ChildOf,
+            &CatalogRead,
+            &vmux_ecs::OperationState,
+            Option<&CatalogStarted>,
+            Option<&CatalogQueued>,
+            Option<&CatalogBinding>,
+        ),
+        With<AcpCatalogRead>,
+    >,
+    sources: Query<&EntityTarget<CatalogRead>, (With<CatalogSource>, Without<RetiringCatalog>)>,
+    witness: CatalogWitness,
+    connected: Query<(), With<ServiceConnected>>,
+    mut requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    if connected.is_empty() {
+        return;
+    }
+    let mut running = 0;
+    let mut queued = Vec::new();
+    for (entity, _, read, state, started, _, _) in &operations {
+        if !matches!(
+            state,
+            vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
+        ) {
+            continue;
+        }
+        if started.is_some() {
+            running += 1;
+        } else {
+            queued.push((read.wire_id, entity));
+        }
+    }
+    queued.sort_by_key(|(order, _)| *order);
+    for (_, operation) in queued {
+        if running >= CATALOG_CONCURRENCY {
+            break;
+        }
+        let Ok((_, parent, _, _, _, wire, binding)) = operations.get(operation) else {
+            continue;
+        };
+        let Some(wire) = wire else {
+            break;
+        };
+        if binding.is_some_and(|binding| !witness.accepts(binding)) {
+            continue;
+        }
+        if !sources
+            .get(parent.parent())
+            .is_ok_and(|target| target.entity() == operation)
+        {
+            continue;
+        }
+        requests.write(ServiceRequest(wire.0.clone()));
+        commands
+            .entity(operation)
+            .insert((
+                vmux_ecs::OperationState::Running,
+                CatalogStarted(Instant::now()),
+            ))
+            .remove::<CatalogQueued>();
+        commands
+            .entity(parent.parent())
+            .insert(CatalogCapability::Pending);
+        running += 1;
+    }
+}
+
+fn receive(
+    mut received: MessageReader<AcpCatalogReceived>,
+    operations: Query<
+        (
+            Entity,
+            &ChildOf,
+            &CatalogRead,
+            &vmux_ecs::OperationState,
+            Option<&CatalogBinding>,
+        ),
+        (Without<CatalogQueued>, With<CatalogStarted>),
+    >,
+    sources: Query<
+        (
+            &AgentId,
+            &CatalogGeneration,
+            &EntityTarget<CatalogRead>,
+            &CatalogOrigin,
+        ),
+        (With<CatalogSource>, Without<RetiringCatalog>),
+    >,
+    witness: CatalogWitness,
+    mut canonical: MessageWriter<CatalogReceived>,
+) {
+    for received in received.read() {
+        let Some((operation, parent, read, status, binding)) = operations
+            .iter()
+            .find(|(_, _, read, _, _)| read.wire_id == received.request_id)
+        else {
+            continue;
+        };
+        if binding.is_some_and(|binding| !witness.accepts(binding)) {
+            continue;
+        }
+        let Ok((agent, generation, target, origin)) = sources.get(parent.parent()) else {
+            continue;
+        };
+        if *origin != CatalogOrigin::Acp
+            || agent.0 != received.agent_id
+            || generation.0 != read.generation
+            || target.entity() != operation
+            || *status != vmux_ecs::OperationState::Running
+        {
+            continue;
+        }
+        let result = match &received.error {
+            Some(error) => Err(error.clone()),
+            None => Ok(received.sessions()),
+        };
+        canonical.write(CatalogReceived {
+            operation,
+            supported: received.supported,
+            result,
+        });
+    }
+}

@@ -1,0 +1,141 @@
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use vmux_ecs::{PageMetadata, PageOpenTask, UiState};
+use vmux_session::Route;
+use vmux_session::event::{ChatSnapshot, ChatTranscriptState};
+use vmux_session::host::{SessionManagerView, SessionView};
+use vmux_session::state::{ChatUiState, SessionDetailUiState};
+use vmux_start::{StartInlineTransition, StartInlineTransitionView};
+use vmux_ui::i18n::translate;
+
+use super::PreparingAgentChatView;
+
+#[derive(Component)]
+pub(super) struct AwaitingAgentTransitionPaint;
+
+#[derive(Component, Clone)]
+pub(in crate::host) struct InlineTransitionSnapshot {
+    pub(super) metadata: Option<PageMetadata>,
+    pub(super) session_view: bool,
+    pub(super) session_manager_view: bool,
+    pub(super) transition_view: bool,
+    pub(super) hosts_launcher: bool,
+    pub(super) page_ready: bool,
+    pub(super) chat_state: Option<Option<ChatUiState>>,
+    pub(super) detail_state: Option<Option<SessionDetailUiState>>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct TransitionProjection<'w, 's> {
+    views: Query<
+        'w,
+        's,
+        (
+            Option<&'static PageMetadata>,
+            Has<SessionView>,
+            Has<SessionManagerView>,
+            Has<StartInlineTransitionView>,
+            Has<vmux_ecs::launcher::HostsLauncher>,
+            Has<vmux_ecs::page::PageReady>,
+            Option<&'static UiState<ChatUiState>>,
+            Option<&'static UiState<SessionDetailUiState>>,
+            Has<InlineTransitionSnapshot>,
+        ),
+    >,
+}
+
+impl TransitionProjection<'_, '_> {
+    fn capture(&self, view: Entity, commands: &mut Commands) {
+        if let Ok((
+            metadata,
+            session_view,
+            session_manager_view,
+            transition_view,
+            hosts_launcher,
+            page_ready,
+            chat_state,
+            detail_state,
+            snapshot,
+        )) = self.views.get(view)
+            && !snapshot
+        {
+            commands.entity(view).insert(InlineTransitionSnapshot {
+                metadata: metadata.cloned(),
+                session_view,
+                session_manager_view,
+                transition_view,
+                hosts_launcher,
+                page_ready,
+                chat_state: chat_state.map(|state| state.current().cloned()),
+                detail_state: detail_state.map(|state| state.current().cloned()),
+            });
+        }
+    }
+
+    fn reset(&self, view: Entity, commands: &mut Commands) {
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            view,
+            &ChatSnapshot {
+                transcript_loading: true,
+                ..Default::default()
+            },
+        ));
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            view,
+            &ChatTranscriptState::default(),
+        ));
+        commands.trigger(vmux_ecs::UiStateWrite::<SessionDetailUiState>::from_event(
+            view,
+            &SessionDetailUiState::default(),
+        ));
+    }
+
+    pub(super) fn start_transition(
+        &self,
+        route: &Route,
+        task: &PageOpenTask,
+        view: Entity,
+        wake: Option<&bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+        commands: &mut Commands,
+    ) {
+        self.capture(view, commands);
+        let metadata = Self::target_metadata(route, &task.url);
+        commands
+            .entity(view)
+            .insert((metadata, SessionView, PreparingAgentChatView))
+            .remove::<(
+                SessionManagerView,
+                StartInlineTransitionView,
+                vmux_ecs::launcher::HostsLauncher,
+                vmux_ecs::page::PageReady,
+            )>();
+        self.reset(view, commands);
+        commands.entity(task.stack).insert(StartInlineTransition {
+            webview: view,
+            navigation: Some(task.id),
+        });
+        if let Some(wake) = wake {
+            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+        }
+    }
+
+    pub(super) fn target_metadata(route: &Route, url: &str) -> PageMetadata {
+        match route {
+            Route::Manager => PageMetadata {
+                url: Route::manager_url(url).unwrap_or_else(|| Route::Manager.url()),
+                title: translate("sessions-title"),
+                ..default()
+            },
+            Route::Session(id) => PageMetadata {
+                url: Route::Session(id.clone()).url(),
+                title: id.0.clone(),
+                ..default()
+            },
+            Route::Provider { .. } => PageMetadata {
+                url: url.to_string(),
+                title: translate("sessions-title"),
+                ..default()
+            },
+        }
+    }
+}

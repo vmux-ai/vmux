@@ -1,0 +1,181 @@
+use bevy::prelude::IntoScheduleConfigs;
+use bevy::prelude::{
+    App, ChildOf, Commands, Entity, Has, MessageReader, Name, Plugin, Query, Res, Update, With,
+    Without,
+};
+use vmux_ecs::EntityTarget;
+use vmux_session::{AgentId, Session, SessionId};
+use vmux_setting::AppSettings;
+
+use super::{InstallContext, InstallPhase};
+use crate::host::acp::registry::RegistryAgent;
+use crate::host::acp::{
+    AcpInstallJob, AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunchStarted,
+    InstallState, Retiring,
+};
+
+pub(super) struct SetupPlugin;
+
+impl Plugin for SetupPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (invalidate, queue, start)
+                .chain()
+                .in_set(InstallPhase::Setup),
+        );
+    }
+}
+
+fn queue(
+    mut commands: Commands,
+    sessions: Query<
+        (Entity, &AgentId),
+        (
+            With<Session>,
+            Without<AcpLaunchStarted>,
+            Without<AcpInstallRequest>,
+            Without<crate::host::page_opener::RetryRequested>,
+        ),
+    >,
+    targets: Query<&EntityTarget<Session>>,
+    definitions: Query<(&RegistryAgent, &ChildOf)>,
+    context: InstallContext,
+    focused: vmux_layout::stack::FocusedStack,
+    settings: Option<Res<AppSettings>>,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    let Some(focused) = focused.as_ref() else {
+        return;
+    };
+    let Some((profile_entity, paths, catalog_entity, catalog)) = context.current() else {
+        return;
+    };
+    if catalog.loading {
+        return;
+    }
+    let agents = paths.agents();
+    let shell = settings.shell();
+    let focused_session = focused
+        .stack
+        .and_then(|stack| targets.get(stack).ok())
+        .map(EntityTarget::entity);
+    for (entity, agent_id) in &sessions {
+        if focused_session != Some(entity) {
+            continue;
+        }
+        let fallback = settings
+            .agent
+            .acp
+            .iter()
+            .find(|config| config.id == agent_id.0)
+            .cloned();
+        let request = AcpInstallRequest {
+            profile: Some(profile_entity),
+            agents: agents.clone(),
+            catalog: Some(catalog_entity),
+            catalog_revision: catalog.revision,
+            selected_agent: definitions.iter().find_map(|(definition, parent)| {
+                (parent.parent() == catalog_entity && definition.id == agent_id.0)
+                    .then(|| definition.clone())
+            }),
+            agent_id: agent_id.0.clone(),
+            fallback,
+            shell: shell.clone(),
+        };
+        commands.entity(entity).insert(request);
+    }
+}
+
+fn start(
+    requests: Query<
+        (Entity, &SessionId, &AgentId, &AcpInstallRequest),
+        (
+            Without<AcpLaunchStarted>,
+            Without<crate::host::page_opener::RetryRequested>,
+        ),
+    >,
+    jobs: Query<(Entity, &AcpInstallKey, Has<Retiring>)>,
+    mut commands: Commands,
+) {
+    let mut active_jobs: Vec<_> = jobs
+        .iter()
+        .map(|(entity, key, retiring)| (key.clone(), entity, retiring))
+        .collect();
+    for (entity, session_id, agent_id, request) in &requests {
+        if request.agent_id != agent_id.0 {
+            commands.entity(entity).remove::<AcpInstallRequest>();
+            continue;
+        }
+        let key = request.key();
+        let job = match active_jobs.iter().find(|(active, _, _)| active == &key) {
+            Some((_, _, true)) => continue,
+            Some((_, job, false)) => *job,
+            None => {
+                let job = commands
+                    .spawn((
+                        Name::new(format!("ACP install: {}", request.agent_id)),
+                        key.clone(),
+                        request.clone(),
+                        InstallState::preparing(),
+                        AcpInstallJob {
+                            package: None,
+                            task: None,
+                            outcome: None,
+                        },
+                    ))
+                    .id();
+                active_jobs.push((key, job, false));
+                job
+            }
+        };
+        commands
+            .entity(entity)
+            .remove::<AcpInstallRequest>()
+            .insert((
+                AcpLaunchStarted,
+                AcpInstallWaiter {
+                    job,
+                    sid: session_id.0.clone(),
+                    agent_id: agent_id.0.clone(),
+                },
+            ));
+    }
+}
+
+fn invalidate(
+    mut swaps: MessageReader<vmux_ecs::agent::SwapStackSession>,
+    targets: Query<&EntityTarget<Session>>,
+    waiters: Query<(Entity, &SessionId, &AgentId, &AcpInstallWaiter)>,
+    requests: Query<(Entity, &AcpInstallRequest)>,
+    jobs: Query<&AcpInstallKey>,
+    context: InstallContext,
+    mut commands: Commands,
+) {
+    let mut swapping = std::collections::HashSet::new();
+    for request in swaps.read() {
+        if let Ok(target) = targets.get(request.stack) {
+            swapping.insert(target.entity());
+        }
+    }
+    for (entity, request) in &requests {
+        if swapping.contains(&entity) || !context.accepts(&request.key()) {
+            commands.entity(entity).remove::<AcpInstallRequest>();
+        }
+    }
+    for (entity, sid, agent, waiter) in &waiters {
+        if swapping.contains(&entity)
+            || !waiter.matches(sid, agent)
+            || !jobs.get(waiter.job).is_ok_and(|key| context.accepts(key))
+        {
+            commands.entity(entity).remove::<(
+                AcpInstallWaiter,
+                AcpLaunchStarted,
+                vmux_tool::McpResolveRequest,
+                vmux_tool::McpResolveResult,
+            )>();
+        }
+    }
+}

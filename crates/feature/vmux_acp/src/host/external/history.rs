@@ -1,0 +1,229 @@
+use std::collections::HashSet;
+
+use bevy::prelude::*;
+use bevy::winit::EventLoopProxyWrapper;
+use vmux_ecs::page::PageReady;
+use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_job::BlockingRuntime;
+use vmux_session::history::{
+    Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
+    Versions as HistoryVersions,
+};
+use vmux_session::host::{SessionView, SessionViews};
+use vmux_session::{
+    ConversationAppendReceived, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState,
+    Session, SessionDuplicate, SessionId, SnapshotReceived, TranscriptLoading,
+};
+
+use super::state::{
+    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
+    ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
+    FailedConversationReadRequested,
+};
+use super::{ConversationSource, ExternalPhase};
+
+mod finish;
+mod queue;
+
+pub(super) struct HistoryReadPlugin;
+
+impl bevy::prelude::Plugin for HistoryReadPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<vmux_session::history::HistoryPlugin>() {
+            app.add_plugins(vmux_session::history::HistoryPlugin);
+        }
+        app.add_plugins((queue::QueuePlugin, finish::FinishPlugin))
+            .init_resource::<BlockingRuntime>()
+            .add_message::<SnapshotReceived>()
+            .add_message::<ConversationAppendReceived>()
+            .add_message::<vmux_session::OperationReceived>()
+            .configure_sets(
+                Update,
+                (
+                    HistoryPhase::Start,
+                    HistoryPhase::Queue,
+                    HistoryPhase::Finish,
+                )
+                    .chain()
+                    .after(ExternalPhase::RefreshConversations)
+                    .after(HistoryPrepare)
+                    .before(HistoryReady),
+            )
+            .add_systems(
+                Update,
+                (reset_source, cancel_pages, start_reads)
+                    .chain()
+                    .in_set(HistoryPhase::Start),
+            );
+    }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum HistoryPhase {
+    Start,
+    Queue,
+    Finish,
+}
+
+fn reset_source(
+    sessions: Query<
+        (
+            Entity,
+            &ProviderKind,
+            &ProviderSessionId,
+            Option<&ConversationSourceScope>,
+            Option<&RunState>,
+        ),
+        With<Session>,
+    >,
+    mut commands: Commands,
+) {
+    for (session, kind, provider, scope, state) in &sessions {
+        if scope.is_some_and(|scope| &scope.0.kind == kind && &scope.0.id == provider) {
+            continue;
+        }
+        commands
+            .entity(session)
+            .insert(ConversationSourceScope(ProviderSessionKey::new(
+                kind.clone(),
+                provider.clone(),
+            )))
+            .remove::<(
+                ConversationCursor,
+                ConversationFile,
+                ConversationWatchPaths,
+                ConversationRevision,
+                vmux_session::history::Window,
+            )>();
+        if matches!(state, Some(RunState::Errored)) {
+            commands
+                .entity(session)
+                .insert(FailedConversationReadRequested);
+        }
+    }
+}
+
+fn cancel_pages(
+    views: Query<
+        Entity,
+        (
+            With<SessionView>,
+            With<PageReady>,
+            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+        ),
+    >,
+    bindings: SessionViews,
+    reads: Query<(Entity, &ChildOf, &vmux_session::history::Page)>,
+    targets: Query<&EntityTarget<HistoryRead>>,
+    mut windows: Query<&mut vmux_session::history::Window>,
+    mut commands: Commands,
+) {
+    let mut visible = HashSet::new();
+    for view in &views {
+        if let Some(session) = bindings.session(view) {
+            visible.insert(session);
+        }
+    }
+    for (operation, parent, page) in &reads {
+        let session = parent.parent();
+        if visible.contains(&session) {
+            continue;
+        }
+        if let Ok(mut window) = windows.get_mut(session) {
+            window.finish(*page);
+        }
+        if targets
+            .get(session)
+            .is_ok_and(|target| target.entity() == operation)
+        {
+            commands
+                .entity(session)
+                .remove::<(EntityTarget<HistoryRead>, ConversationLoadPending)>();
+        }
+        commands.entity(operation).despawn();
+    }
+}
+
+fn start_reads(
+    mut requests: MessageReader<vmux_session::history::MoreRequest>,
+    views: Query<
+        Entity,
+        (
+            With<SessionView>,
+            With<PageReady>,
+            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+        ),
+    >,
+    bindings: SessionViews,
+    mut sessions: Query<
+        (
+            Entity,
+            &SessionId,
+            &ProviderKind,
+            &ProviderSessionId,
+            &CreatedAt,
+            &ConversationFile,
+            &mut vmux_session::history::Window,
+        ),
+        (
+            With<Session>,
+            Without<TranscriptLoading>,
+            Without<ConversationLoadPending>,
+            Without<SessionDuplicate>,
+        ),
+    >,
+    versions: HistoryVersions,
+    workers: Res<BlockingRuntime>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    let mut visible = HashSet::new();
+    for view in &views {
+        if let Some(session) = bindings.session(view) {
+            visible.insert(session);
+        }
+    }
+    for request in requests.read() {
+        let Some((session, _, kind, provider, created, file, mut window)) =
+            sessions.iter_mut().find(|(session, id, _, _, _, _, _)| {
+                **id == request.session && visible.contains(session)
+            })
+        else {
+            continue;
+        };
+        let Some(source) = ConversationSource::new(kind, provider, created.0) else {
+            continue;
+        };
+        let Some(known) = versions.file(session) else {
+            continue;
+        };
+        let Some(read) = versions.capture(session, false) else {
+            continue;
+        };
+        let Some(page) = window.begin(request.generation) else {
+            continue;
+        };
+        let path = file.0.clone();
+        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let Some(task) = workers
+            .spawn_long(vmux_runner::WinitWake::optional_waker(wake), move || {
+                source.before(&path, page.before, &known)
+            })
+        else {
+            window.finish(page);
+            continue;
+        };
+        let operation = commands
+            .spawn((
+                ChildOf(session),
+                read,
+                page,
+                ConversationLoadTask { revision: 0, task },
+            ))
+            .id();
+        commands.entity(session).insert((
+            EntityTarget::<HistoryRead>::new(operation),
+            ConversationLoadPending,
+        ));
+    }
+}
