@@ -82,8 +82,35 @@ impl ReflectRelationship {
             key,
             version,
             owned: <R::RelationshipTarget as RelationshipTarget>::LINKED_SPAWN,
-            encode: Self::target::<R>,
-            decode: Self::relate::<R>,
+            encode: |world, entity| {
+                let Some(relationship) = world.get::<R>(entity) else {
+                    return Ok(None);
+                };
+                let source_scope = world
+                    .get::<Scope>(entity)
+                    .ok_or("missing relationship source scope")?;
+                let target_scope = world
+                    .get::<Scope>(relationship.get())
+                    .ok_or("missing relationship target scope")?;
+                if source_scope.0 != target_scope.0 {
+                    return Err("cross-scope relationship".to_string());
+                }
+                let target = world
+                    .get::<Id>(relationship.get())
+                    .ok_or("relationship target has no stable identity")?;
+                let id = target
+                    .0
+                    .parse()
+                    .map_err(|_| "invalid relationship target identity")?;
+                Ok(Some(id))
+            },
+            decode: |world, source, target| {
+                if source == target && !R::ALLOW_SELF_REFERENTIAL {
+                    return Err("self relationship is not allowed".to_string());
+                }
+                world.entity_mut(source).insert(R::from(target));
+                Ok(())
+            },
         }
     }
 
@@ -102,41 +129,6 @@ impl ReflectRelationship {
             found = Some(metadata);
         }
         found.ok_or_else(|| format!("unknown relationship {key}"))
-    }
-
-    fn relate<R: Relationship>(
-        world: &mut World,
-        source: Entity,
-        target: Entity,
-    ) -> Result<(), String> {
-        if source == target && !R::ALLOW_SELF_REFERENTIAL {
-            return Err("self relationship is not allowed".to_string());
-        }
-        world.entity_mut(source).insert(R::from(target));
-        Ok(())
-    }
-
-    fn target<R: Relationship>(world: &World, entity: Entity) -> Result<Option<Uuid>, String> {
-        let Some(relationship) = world.get::<R>(entity) else {
-            return Ok(None);
-        };
-        let source_scope = world
-            .get::<Scope>(entity)
-            .ok_or("missing relationship source scope")?;
-        let target_scope = world
-            .get::<Scope>(relationship.get())
-            .ok_or("missing relationship target scope")?;
-        if source_scope.0 != target_scope.0 {
-            return Err("cross-scope relationship".to_string());
-        }
-        let target = world
-            .get::<Id>(relationship.get())
-            .ok_or("relationship target has no stable identity")?;
-        let id = target
-            .0
-            .parse()
-            .map_err(|_| "invalid relationship target identity")?;
-        Ok(Some(id))
     }
 }
 
