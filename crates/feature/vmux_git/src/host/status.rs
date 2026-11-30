@@ -1,68 +1,56 @@
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_ecs::{FileUiStateUpdates, FileUiStateWrite};
-
+use bevy::winit::{EventLoopProxy, WinitUserEvent};
 use vmux_path::PathIdentity;
 
 use crate::event::{
-    DiffKind, FileGitBranchesRequest, FileGitState, FileStatus, GitCommitDraftRequest,
-    GitCommitRequest, GitCommitSubmitRequest, GitDiffRevealRequest, GitDiffRow, GitDiffViewport,
+    DiffKind, FileGitState, FileStatus, GitDiffRevealRequest, GitDiffRow, GitDiffViewport,
     GitFileStatus, GitOperationResult,
 };
 
-use super::GitDiffSource;
 use super::GitUpdateSet;
-use super::repository::GitRepository;
-use super::runtime::{GitRuntime, GitTask};
-use super::watch::GitWatch;
+use super::runtime::GitRuntime;
+use editor::FileEditorPlugin;
+pub(super) use scheduler::GitStatusRefresh;
+use scheduler::StatusSchedulerPlugin;
+
+mod debounce;
+mod editor;
+mod scheduler;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StatusSet {
+    Refresh,
+    Branches,
+    Dispatch,
+}
 
 pub(super) struct StatusPlugin;
 
 impl Plugin for StatusPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GitRuntime>()
-            .init_resource::<GitStatusScheduler>()
-            .add_plugins(UiEventPlugin::<(FileGitBranchesRequest,)>::default())
-            .add_observer(file_added)
-            .add_observer(load_branches)
-            .add_observer(edit_commit)
-            .add_observer(submit_commit)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    refresh_changed_sources,
-                    start_refreshes,
-                    poll_refreshes,
-                    cancel_stale_tasks,
-                    bevy::ecs::schedule::ApplyDeferred,
-                    poll_tasks,
-                    start_branch_tasks,
-                    poll_branch_tasks,
-                    dispatch_requests,
-                    publish_file_state,
-                )
+                (StatusSet::Refresh, StatusSet::Branches, StatusSet::Dispatch)
                     .chain()
                     .in_set(GitUpdateSet::Status),
-            );
+            )
+            .add_plugins((StatusSchedulerPlugin, FileEditorPlugin));
     }
 }
 
 #[derive(Component, Clone, Debug)]
 pub struct FileGit {
-    document: u64,
+    pub(super) document: u64,
     generation: u64,
     status_applied: bool,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     revealed_diff: super::state::GitDiffRevealRanges,
-    state: FileGitState,
+    pub(super) state: FileGitState,
 }
 
 impl FileGit {
@@ -391,632 +379,17 @@ impl FileGitStates<'_, '_> {
     }
 }
 
-#[derive(Component)]
-struct FileBranchesTask {
-    webview: Entity,
-    document: u64,
-    repo_root: String,
-    branch: String,
-    task: GitTask<Result<Vec<crate::event::FileGitBranch>, String>>,
-}
-
-#[derive(Component)]
-struct PendingFileBranches;
-
-fn load_branches(
-    trigger: On<UiInput<FileGitBranchesRequest>>,
-    files: Query<&FileGit>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok(file) = files.get(webview) else {
-        return;
-    };
-    if file.state.branches_loading || file.state.repo_root.is_empty() {
-        return;
-    }
-    commands.entity(webview).try_insert(PendingFileBranches);
-}
-
-fn start_branch_tasks(
-    mut files: Query<(Entity, &mut FileGit), With<PendingFileBranches>>,
-    runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
-    for (webview, mut file) in &mut files {
-        if file.state.branches_loading || file.state.repo_root.is_empty() {
-            commands.entity(webview).remove::<PendingFileBranches>();
-            continue;
-        }
-        let document = file.document;
-        let repo_root = file.state.repo_root.clone();
-        let branch = file.state.branch.clone();
-        let root = PathBuf::from(&repo_root);
-        let Some(task) = runtime.spawn(wake.clone(), move || {
-            GitRepository::at(root)
-                .file_branches()
-                .map_err(|error| error.0)
-        }) else {
-            continue;
-        };
-        file.state.branches_loading = true;
-        commands.entity(webview).remove::<PendingFileBranches>();
-        commands.spawn(FileBranchesTask {
-            webview,
-            document,
-            repo_root,
-            branch,
-            task,
-        });
-    }
-}
-
-fn poll_branch_tasks(
-    mut tasks: Query<(Entity, &mut FileBranchesTask)>,
-    mut files: Query<&mut FileGit>,
-    mut commands: Commands,
-) {
-    for (entity, mut task) in &mut tasks {
-        let Some(result) = task.task.poll() else {
-            continue;
-        };
-        if let Ok(mut file) = files.get_mut(task.webview)
-            && file.document == task.document
-            && file.state.repo_root == task.repo_root
-            && file.state.branch == task.branch
-        {
-            file.state.branches_loading = false;
-            match result {
-                Ok(Ok(branches)) => {
-                    file.state.branches = branches;
-                    file.state.branches_loaded = true;
-                }
-                Ok(Err(message)) => file.state.message = message,
-                Err(_) => {}
-            }
-        }
-        commands.entity(entity).despawn();
-    }
-}
-
-fn edit_commit(trigger: On<UiInput<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
-    let Ok(mut file) = files.get_mut(trigger.event().webview) else {
-        return;
-    };
-    file.state
-        .commit_message
-        .clone_from(&trigger.event().payload.message);
-}
-
-fn submit_commit(
-    trigger: On<UiInput<GitCommitSubmitRequest>>,
-    mut files: Query<&mut FileGit>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event().webview;
-    let Ok(mut file) = files.get_mut(webview) else {
-        return;
-    };
-    let message = file.state.commit_message.trim().to_string();
-    if message.is_empty() || file.state.staged_count == 0 || !file.state.commit_pending.is_empty() {
-        return;
-    }
-    let path = file.state.repo_root.clone();
-    if path.is_empty() {
-        return;
-    }
-    file.state.commit_pending.clone_from(&message);
-    commands.trigger(UiInput {
-        webview,
-        payload: GitCommitRequest { path, message },
-    });
-}
-
-#[derive(Component)]
-pub(super) struct GitStatusRefresh {
-    revision: u64,
-    due: Instant,
-    wake: Option<EventLoopProxy<WinitUserEvent>>,
-    discover_repository: bool,
-}
-
-#[derive(Resource)]
-struct GitStatusScheduler {
-    sender: mpsc::Sender<ScheduledGitStatusWake>,
-}
-
-struct ScheduledGitStatusWake {
-    target: Entity,
-    revision: u64,
-    due: Instant,
-    wake: Option<EventLoopProxy<WinitUserEvent>>,
-}
-
-impl PartialEq for ScheduledGitStatusWake {
-    fn eq(&self, other: &Self) -> bool {
-        self.due == other.due && self.target == other.target && self.revision == other.revision
-    }
-}
-
-impl Eq for ScheduledGitStatusWake {}
-
-impl PartialOrd for ScheduledGitStatusWake {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for ScheduledGitStatusWake {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.due
-            .cmp(&other.due)
-            .then(self.target.cmp(&other.target))
-            .then(self.revision.cmp(&other.revision))
-    }
-}
-
-impl Default for GitStatusScheduler {
-    fn default() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("vmux-git-status-debounce".to_string())
-            .spawn(move || Self::run(receiver));
-        Self { sender }
-    }
-}
-
-impl GitStatusScheduler {
-    fn schedule(&self, target: Entity, refresh: &GitStatusRefresh) {
-        let _ = self.sender.send(ScheduledGitStatusWake {
-            target,
-            revision: refresh.revision,
-            due: refresh.due,
-            wake: refresh.wake.clone(),
-        });
-    }
-
-    fn run(receiver: mpsc::Receiver<ScheduledGitStatusWake>) {
-        let mut pending = BinaryHeap::<Reverse<ScheduledGitStatusWake>>::new();
-        let mut latest = HashMap::<Entity, u64>::new();
-        loop {
-            let received = match pending.peek() {
-                Some(Reverse(next)) => {
-                    let timeout = next.due.saturating_duration_since(Instant::now());
-                    receiver.recv_timeout(timeout)
-                }
-                None => match receiver.recv() {
-                    Ok(value) => {
-                        latest.insert(value.target, value.revision);
-                        pending.push(Reverse(value));
-                        continue;
-                    }
-                    Err(_) => return,
-                },
-            };
-            match received {
-                Ok(value) => {
-                    latest.insert(value.target, value.revision);
-                    pending.push(Reverse(value));
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let now = Instant::now();
-                    let mut wake = None;
-                    while pending.peek().is_some_and(|next| next.0.due <= now) {
-                        let Some(Reverse(next)) = pending.pop() else {
-                            break;
-                        };
-                        if latest.get(&next.target) != Some(&next.revision) {
-                            continue;
-                        }
-                        latest.remove(&next.target);
-                        wake = wake.or(next.wake);
-                    }
-                    if let Some(wake) = wake {
-                        let _ = wake.send_event(WinitUserEvent::WakeUp);
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[derive(Component, Clone, Debug)]
-struct PendingGitStatus {
-    repo_root: Option<PathBuf>,
-    path: PathBuf,
-    document: u64,
-    revision: u64,
-    dirty: bool,
-    prepare_watch: bool,
-}
-
-struct GitStatusRequestInput {
-    webview: Entity,
-    path: PathBuf,
-    document: u64,
-    revision: u64,
-    dirty: bool,
-    repo_root: Option<PathBuf>,
-    prepare_watch: bool,
-}
-
-impl GitStatusRequestInput {
-    fn identity(&self) -> GitStatusRequestIdentity {
-        GitStatusRequestIdentity {
-            webview: self.webview,
-            document: self.document,
-            revision: self.revision,
-        }
-    }
-
-    fn non_repository(self) -> GitStatusResult {
-        let status = GitRepository::non_repository_status(&self.path);
-        GitStatusResult {
-            identity: self.identity(),
-            status: Ok(status),
-            watch: Ok(None),
-        }
-    }
-
-    fn failed(self, message: String) -> GitStatusResult {
-        GitStatusResult {
-            identity: self.identity(),
-            status: Err(message),
-            watch: Ok(None),
-        }
-    }
-}
-
-#[derive(Component)]
-struct GitStatusTask {
-    key: Option<PathBuf>,
-    requests: Vec<GitStatusRequestIdentity>,
-    task: GitTask<GitStatusResults>,
-}
-
-#[derive(Clone, Copy)]
-struct GitStatusRequestIdentity {
-    webview: Entity,
-    document: u64,
-    revision: u64,
-}
-
-struct GitStatusResult {
-    identity: GitStatusRequestIdentity,
-    status: Result<GitFileStatus, String>,
-    watch: Result<Option<super::watch::GitWatchSubscription>, String>,
-}
-
-struct GitStatusResults {
-    values: Vec<GitStatusResult>,
-}
-
-impl GitStatusResults {
-    fn read(requests: Vec<GitStatusRequestInput>) -> Self {
-        let mut values = Vec::new();
-        let mut repositories =
-            HashMap::<PathBuf, (GitRepository, Vec<GitStatusRequestInput>)>::new();
-        for request in requests {
-            let repository = match request.repo_root.as_ref() {
-                Some(root) => Ok(GitRepository::at(root.clone())),
-                None => GitRepository::discover(&request.path),
-            };
-            match repository {
-                Ok(repository) => {
-                    let key = PathIdentity::resolve(repository.path()).into_path_buf();
-                    repositories
-                        .entry(key)
-                        .or_insert_with(|| (repository, Vec::new()))
-                        .1
-                        .push(request);
-                }
-                Err(error) if GitRepository::has_repository(&request.path) => {
-                    values.push(request.failed(error.0));
-                }
-                Err(_) => values.push(request.non_repository()),
-            }
-        }
-        for (_, (repository, requests)) in repositories {
-            values.extend(Self::read_repository(repository, requests));
-        }
-        Self { values }
-    }
-
-    fn read_repository(
-        repository: GitRepository,
-        requests: Vec<GitStatusRequestInput>,
-    ) -> Vec<GitStatusResult> {
-        let prepare_watch = requests.iter().any(|request| request.prepare_watch);
-        let watch = if prepare_watch {
-            super::watch::GitWatchSubscription::read(repository.path())
-                .map(Some)
-                .map_err(|error| error.0)
-        } else {
-            Ok(None)
-        };
-        let paths = requests
-            .iter()
-            .map(|request| request.path.clone())
-            .collect::<Vec<_>>();
-        match repository.statuses(&paths) {
-            Ok(events) => requests
-                .into_iter()
-                .zip(events)
-                .map(|(request, mut status)| {
-                    if request.dirty {
-                        status.file_status = match status.file_status {
-                            FileStatus::Clean => FileStatus::Modified,
-                            FileStatus::Staged => FileStatus::StagedModified,
-                            value => value,
-                        };
-                    }
-                    GitStatusResult {
-                        identity: request.identity(),
-                        status: Ok(status),
-                        watch: watch.clone(),
-                    }
-                })
-                .collect(),
-            Err(error) => requests
-                .into_iter()
-                .map(|request| GitStatusResult {
-                    identity: request.identity(),
-                    status: Err(error.0.clone()),
-                    watch: watch.clone(),
-                })
-                .collect(),
-        }
-    }
-}
-
-type ChangedDiffSourceFilter = (Changed<GitDiffSource>, With<FileGit>);
-
-#[derive(SystemParam)]
-struct ChangedDiffSources<'w, 's> {
-    values: Query<'w, 's, (Entity, Ref<'static, GitDiffSource>), ChangedDiffSourceFilter>,
-}
-
-fn file_added(
-    trigger: On<Add, FileGit>,
-    mut files: FileGitStates,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
-    let Some(refresh) = files.schedule(
-        trigger.entity,
-        Duration::ZERO,
-        wake.as_deref().map(|wake| (**wake).clone()),
-        true,
-    ) else {
-        return;
-    };
-    commands.entity(trigger.entity).insert(refresh);
-}
-
-fn refresh_changed_sources(
-    sources: ChangedDiffSources,
-    mut files: FileGitStates,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
-    for (entity, source) in &sources.values {
-        if source.is_added() {
-            continue;
-        }
-        if let Some(refresh) =
-            files.schedule(entity, FileGitStates::STATUS_DEBOUNCE, wake.clone(), false)
-        {
-            commands.entity(entity).insert(refresh);
-        }
-    }
-}
-
-fn start_refreshes(
-    refreshes: Query<(Entity, &GitStatusRefresh), Changed<GitStatusRefresh>>,
-    scheduler: Res<GitStatusScheduler>,
-) {
-    for (entity, refresh) in &refreshes {
-        scheduler.schedule(entity, refresh);
-    }
-}
-
-fn poll_refreshes(
-    refreshes: Query<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
-    mut files: FileGitStates,
-    mut commands: Commands,
-) {
-    for (entity, refresh, source) in &refreshes {
-        if Instant::now() < refresh.due {
-            continue;
-        }
-        commands.entity(entity).remove::<GitStatusRefresh>();
-        let Some((path, document, repo_root)) =
-            files.settle(entity, refresh.revision, refresh.discover_repository)
-        else {
-            continue;
-        };
-        let prepare_watch = refresh.discover_repository || repo_root.is_none();
-        commands.entity(entity).insert(PendingGitStatus {
-            repo_root,
-            path,
-            document,
-            revision: refresh.revision,
-            dirty: source.is_some_and(|source| source.dirty),
-            prepare_watch,
-        });
-    }
-}
-
-fn poll_tasks(
-    mut tasks: Query<(Entity, &mut GitStatusTask)>,
-    mut files: FileGitStates,
-    mut watch: Option<NonSendMut<GitWatch>>,
-    mut commands: Commands,
-) {
-    for (entity, mut task) in &mut tasks {
-        let Some(output) = task.task.poll() else {
-            continue;
-        };
-        let results = match output {
-            Ok(results) => results,
-            Err(_) => GitStatusResults {
-                values: task
-                    .requests
-                    .iter()
-                    .copied()
-                    .map(|identity| GitStatusResult {
-                        identity,
-                        status: Err("Git status worker panicked".to_string()),
-                        watch: Ok(None),
-                    })
-                    .collect(),
-            },
-        };
-        for result in results.values {
-            if !files.accepts(
-                result.identity.webview,
-                result.identity.document,
-                result.identity.revision,
-            ) {
-                continue;
-            }
-            match result.status {
-                Ok(status) => {
-                    let path = status.path.clone();
-                    files.apply_status(result.identity.webview, status);
-                    let watch_error = match result.watch {
-                        Ok(Some(subscription)) => watch.as_deref_mut().and_then(|watch| {
-                            watch
-                                .subscribe_file(
-                                    result.identity.webview,
-                                    Path::new(&path),
-                                    subscription,
-                                )
-                                .err()
-                                .map(|error| error.0)
-                        }),
-                        Ok(None) => None,
-                        Err(message) => Some(message),
-                    };
-                    if let Some(message) = watch_error {
-                        files.apply_error(result.identity.webview, message);
-                    }
-                    commands.trigger(super::diff::FileDiffRefresh {
-                        entity: result.identity.webview,
-                    });
-                }
-                Err(message) => files.apply_error(result.identity.webview, message),
-            }
-        }
-        commands.entity(entity).despawn();
-    }
-}
-
-type OrphanedGitStatusFilter = (
-    Or<(With<GitStatusRefresh>, With<PendingGitStatus>)>,
-    Without<FileGit>,
-);
-
-fn cancel_stale_tasks(
-    refreshes: Query<Entity, OrphanedGitStatusFilter>,
-    tasks: Query<(Entity, &GitStatusTask)>,
-    files: Query<&FileGit>,
-    mut commands: Commands,
-) {
-    for entity in &refreshes {
-        commands
-            .entity(entity)
-            .remove::<(GitStatusRefresh, PendingGitStatus)>();
-    }
-    for (entity, task) in &tasks {
-        let current = task.requests.iter().any(|identity| {
-            files
-                .get(identity.webview)
-                .is_ok_and(|file| file.accepts(identity.document, identity.revision))
-        });
-        if !current {
-            commands.entity(entity).despawn();
-        }
-    }
-}
-
-fn dispatch_requests(
-    pending: Query<(Entity, &PendingGitStatus)>,
-    tasks: Query<&GitStatusTask>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    runtime: Res<GitRuntime>,
-    mut commands: Commands,
-) {
-    let active: HashSet<Option<PathBuf>> = tasks.iter().map(|task| task.key.clone()).collect();
-    let mut batches: HashMap<Option<PathBuf>, Vec<GitStatusRequestInput>> = HashMap::new();
-    for (webview, request) in &pending {
-        let key = request
-            .repo_root
-            .as_ref()
-            .map(|root| PathIdentity::lexical(root).into_path_buf());
-        if active.contains(&key) {
-            continue;
-        }
-        batches.entry(key).or_default().push(GitStatusRequestInput {
-            webview,
-            path: request.path.clone(),
-            document: request.document,
-            revision: request.revision,
-            dirty: request.dirty,
-            repo_root: request.repo_root.clone(),
-            prepare_watch: request.prepare_watch,
-        });
-    }
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
-    for (key, requests) in batches {
-        let identities = requests
-            .iter()
-            .map(GitStatusRequestInput::identity)
-            .collect::<Vec<_>>();
-        let pending = identities
-            .iter()
-            .map(|identity| identity.webview)
-            .collect::<Vec<_>>();
-        let Some(task) = runtime.spawn(wake.clone(), move || GitStatusResults::read(requests))
-        else {
-            continue;
-        };
-        for webview in pending {
-            commands.entity(webview).remove::<PendingGitStatus>();
-        }
-        commands.spawn(GitStatusTask {
-            key,
-            requests: identities,
-            task,
-        });
-    }
-}
-
-fn publish_file_state(
-    files: Query<(Entity, &FileGit), Changed<FileGit>>,
-    pages: Query<(), With<FileUiStateUpdates>>,
-    mut commands: Commands,
-) {
-    for (entity, file) in &files {
-        if pages.contains(entity) {
-            commands.trigger(FileUiStateWrite::from_event(entity, &file.state));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::GitDiffSource;
     use crate::host::repository::test_repo;
     use bevy_cef::prelude::{
         BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
     };
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_api::{UiEventPermissions, UiState as _};
+    use vmux_ecs::FileUiStateUpdates;
     use vmux_ecs::event::FileUiState;
 
     #[derive(Resource, Default)]

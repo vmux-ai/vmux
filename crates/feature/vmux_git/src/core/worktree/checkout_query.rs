@@ -1,0 +1,179 @@
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::core::repository::{GitCommand, GitError};
+
+use super::CheckoutInfo;
+use super::branches::{BranchChange, BranchHolder};
+
+#[derive(Clone)]
+pub struct WorktreeCommand {
+    pub directory: PathBuf,
+    pub arguments: Vec<String>,
+    pub guard: Option<Arc<File>>,
+}
+
+impl vmux_job::Job for WorktreeCommand {
+    type Output = Result<(String, String, bool), GitError>;
+
+    fn lane(&self) -> vmux_job::blocking::Lane {
+        vmux_job::blocking::Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let mut arguments = Vec::with_capacity(self.arguments.len());
+        for argument in &self.arguments {
+            arguments.push(argument.as_str());
+        }
+        let result = GitCommand::run(&self.directory, &arguments);
+        drop(self.guard);
+        result
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeInfo {
+    pub path: PathBuf,
+    pub branch: String,
+    pub base_ref: String,
+    pub repo_root: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeRegistration {
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub prunable: bool,
+}
+
+impl CheckoutInfo {
+    pub fn worktrees(&self) -> Result<Vec<PathBuf>, GitError> {
+        Ok(self
+            .worktree_registrations()?
+            .into_iter()
+            .map(|registration| registration.path)
+            .collect())
+    }
+
+    pub fn worktree_registrations(&self) -> Result<Vec<WorktreeRegistration>, GitError> {
+        let (stdout, stderr, ok) =
+            GitCommand::run(&self.root, &["worktree", "list", "--porcelain"])?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        let mut registrations = Vec::new();
+        let mut path = None;
+        let mut branch = None;
+        let mut prunable = false;
+        for line in stdout.lines().chain(std::iter::once("")) {
+            if line.is_empty() {
+                if let Some(path) = path.take() {
+                    registrations.push(WorktreeRegistration {
+                        path,
+                        branch: branch.take(),
+                        prunable,
+                    });
+                }
+                prunable = false;
+            } else if let Some(value) = line.strip_prefix("worktree ") {
+                let value = PathBuf::from(value);
+                path = Some(Self::normalize_worktree_path(&value).unwrap_or(value));
+            } else if let Some(value) = line.strip_prefix("branch refs/heads/") {
+                branch = Some(value.to_string());
+            } else if line == "prunable" || line.starts_with("prunable ") {
+                prunable = true;
+            }
+        }
+        Ok(registrations)
+    }
+
+    pub fn local_branches(&self) -> Result<Vec<String>, GitError> {
+        let (stdout, stderr, ok) = GitCommand::run(
+            &self.root,
+            &[
+                "branch",
+                "--sort=-committerdate",
+                "--format=%(refname:short)",
+            ],
+        )?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        Ok(stdout
+            .lines()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .collect())
+    }
+
+    pub fn branch_holders(&self) -> Result<Vec<BranchHolder>, GitError> {
+        let registrations = self.worktree_registrations()?;
+        let mut holders = Vec::new();
+        for branch in self.local_branches()? {
+            let mut checkout = None;
+            for registration in &registrations {
+                if !registration.prunable
+                    && registration.path.is_dir()
+                    && registration.branch.as_deref() == Some(branch.as_str())
+                {
+                    checkout = Some(registration.path.clone());
+                    break;
+                }
+            }
+            holders.push(BranchHolder {
+                branch,
+                checkout,
+                change: BranchChange::default(),
+            });
+        }
+        Ok(holders)
+    }
+
+    pub fn is_linked(dir: &Path) -> bool {
+        let Ok(git_dir) = Self::rev_parse_path(dir, "--git-dir", "git directory") else {
+            return false;
+        };
+        let Ok(common_dir) = Self::rev_parse_path(dir, "--git-common-dir", "git common directory")
+        else {
+            return false;
+        };
+        git_dir != common_dir
+    }
+}
+
+pub struct ValidatedLinkedWorkspace {
+    pub cwd: PathBuf,
+    pub workspace_cwd: PathBuf,
+    pub checkout: CheckoutInfo,
+}
+
+impl ValidatedLinkedWorkspace {
+    pub fn new(cwd: &Path, workspace_cwd: &Path, branch: &str) -> Result<Self, String> {
+        let cwd = cwd
+            .canonicalize()
+            .map_err(|error| format!("invalid worktree directory: {error}"))?;
+        let workspace_cwd = workspace_cwd
+            .canonicalize()
+            .map_err(|error| format!("invalid project directory: {error}"))?;
+        let checkout = CheckoutInfo::try_from(cwd.as_path()).map_err(|error| error.0)?;
+        let workspace = CheckoutInfo::try_from(workspace_cwd.as_path()).map_err(|error| error.0)?;
+        if checkout.common_dir != workspace.common_dir {
+            return Err("worktree belongs to a different repository".to_string());
+        }
+        if !CheckoutInfo::is_linked(&cwd) {
+            return Err("worktree directory is not a linked worktree".to_string());
+        }
+        let actual_branch = checkout.head_ref().map_err(|error| error.0)?;
+        if actual_branch != branch {
+            return Err(format!(
+                "worktree is on branch {actual_branch}, expected {branch}"
+            ));
+        }
+        Ok(Self {
+            cwd,
+            workspace_cwd,
+            checkout,
+        })
+    }
+}
