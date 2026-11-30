@@ -1,0 +1,217 @@
+use bevy::prelude::*;
+use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_job::{JobRequest, JobResult};
+
+use super::{
+    CleanupFailure, ClosingStaging, ConfigurationPending, InspectRequest, Lease, OwnerRetired,
+    Prepared, Released, RemoveRequest, Removed, Request, RetiringStaging, Scopes, StagingFor,
+    Transfer,
+};
+use crate::driver::package::{CloseStaging, CreateStaging, Staging, StagingTransfer};
+
+pub(super) struct CleanupPlugin;
+
+impl Plugin for CleanupPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (adopt, retire_staging, close_staging, closed, release)
+                .chain()
+                .after(vmux_job::JobSet::Cleanup),
+        );
+    }
+}
+
+fn adopt(
+    transfers: Query<(Entity, &StagingTransfer, Has<JobRequest<CreateStaging>>)>,
+    captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, transfer, pending) in &transfers {
+        if let Some(staging) = transfer.take() {
+            commands.spawn((
+                Name::new("ACP staging custody"),
+                Operation::bundle("acp.package.staging").unwrap().running(),
+                OperationRetained,
+                staging.clone(),
+                StagingFor(entity),
+            ));
+            commands
+                .entity(entity)
+                .insert(staging)
+                .remove::<StagingTransfer>();
+        } else if !pending && !captured.iter().any(|target| target.entity() == entity) {
+            commands.entity(entity).remove::<StagingTransfer>();
+        } else {
+            continue;
+        }
+        if let Some(wake) = &wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn retire_staging(
+    staging: Query<(Entity, &StagingFor), Without<RetiringStaging>>,
+    owners: Query<&OperationState>,
+    mut commands: Commands,
+) {
+    for (entity, owner) in &staging {
+        if owners
+            .get(owner.0)
+            .is_ok_and(|state| matches!(state, OperationState::Pending | OperationState::Running))
+        {
+            continue;
+        }
+        if let Ok(mut owner) = commands.get_entity(owner.0) {
+            owner.remove::<Staging>();
+        }
+        commands.entity(entity).insert(RetiringStaging);
+    }
+}
+
+fn close_staging(
+    staging: Query<
+        (Entity, &Staging),
+        (
+            With<RetiringStaging>,
+            Without<ClosingStaging>,
+            Without<CleanupFailure>,
+        ),
+    >,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, staging) in &staging {
+        if staging.exclusive() {
+            commands.entity(entity).insert((
+                ClosingStaging,
+                JobRequest(CloseStaging {
+                    staging: staging.clone(),
+                }),
+            ));
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
+        }
+    }
+}
+
+fn closed(
+    staging: Query<(Entity, &StagingFor, &JobResult<CloseStaging>), With<ClosingStaging>>,
+    owners: Query<&OperationState>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, owner, result) in &staging {
+        match &result.0 {
+            Ok(Ok(())) => {
+                commands.entity(entity).despawn();
+            }
+            Ok(Err(error)) | Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<(ClosingStaging, JobResult<CloseStaging>)>()
+                    .insert((
+                        CleanupFailure,
+                        OperationState::Failed,
+                        vmux_ecs::OperationError::new(format!(
+                            "ACP staging cleanup failed: {error}"
+                        ))
+                        .unwrap(),
+                    ));
+                if let Ok(state) = owners.get(owner.0)
+                    && let Ok(mut parent) = commands.get_entity(owner.0)
+                {
+                    parent.insert(Prepared(Err(format!(
+                        "ACP staging cleanup failed: {error}"
+                    ))));
+                    if *state != OperationState::Canceled {
+                        parent.insert(OperationState::Failed);
+                    }
+                }
+            }
+        }
+        if let Some(wake) = &wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn release(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&Children>,
+            Has<OwnerRetired>,
+            Has<RemoveRequest>,
+            Has<ConfigurationPending>,
+            Has<StagingTransfer>,
+        ),
+        (Or<(With<Request>, With<RemoveRequest>)>, Without<Released>),
+    >,
+    inputs: Query<(Option<&Request>, Option<&RemoveRequest>, Option<&Scopes>)>,
+    mut inspections: MessageWriter<InspectRequest>,
+    captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    staging: Query<&StagingFor>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, state, children, retired, removal, configuration, transferring) in &requests {
+        if transferring || staging.iter().any(|owner| owner.0 == entity) {
+            continue;
+        }
+        if !matches!(
+            state,
+            OperationState::Succeeded | OperationState::Failed | OperationState::Canceled
+        ) || captured.iter().any(|target| {
+            target.entity() == entity
+                || children.is_some_and(|children| children.contains(&target.entity()))
+        }) {
+            continue;
+        }
+        if let Ok((request, remove, scopes)) = inputs.get(entity) {
+            let input = match (request, remove) {
+                (Some(request), _) => {
+                    Some((request.store.path().to_path_buf(), request.agent.id.clone()))
+                }
+                (_, Some(remove)) => Some((
+                    remove.store.path().to_path_buf(),
+                    remove.name.as_str().to_string(),
+                )),
+                _ => None,
+            };
+            if let Some((agents, id)) = input {
+                inspections.write(InspectRequest {
+                    agents,
+                    id,
+                    scopes: scopes.map(|scopes| scopes.0.clone()).unwrap_or_default(),
+                });
+            }
+        }
+        if retired {
+            commands.entity(entity).despawn();
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
+            continue;
+        }
+        let mut operation = commands.entity(entity);
+        operation.remove::<(Staging, Transfer)>().insert(Released);
+        if !configuration {
+            operation.remove::<Lease>();
+        }
+        if *state == OperationState::Canceled {
+            if removal {
+                operation.insert(Removed(Err("ACP package removal canceled".into())));
+            } else {
+                operation.insert(Prepared(Err("ACP package preparation canceled".into())));
+            }
+        }
+        if let Some(wake) = &wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}

@@ -9,31 +9,20 @@ use vmux_ecs::{
     PendingPromptAttachments, ProcessAnchor,
 };
 use vmux_flex::Visibility;
-use vmux_layout::space::FocusedSpace;
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::{AgentConversationTitle, AgentId, QueuedPrompts, Route, Session, SessionId};
 use vmux_setting::AppSettings;
-use vmux_ui::i18n::translate;
 
-use super::acp::installed::{Checked, InstalledAgent};
-use super::acp::registry::RegistryAgent;
+pub(super) use self::catalog::AcpCatalog;
+pub(super) use self::workspace::AgentPageOpenWorkspace;
 use super::attach::AcpAgentAttachment;
 use super::attachment::{AcpResume, DeferredAttachmentPrompt};
 use crate::AcpSessionId;
 
-#[derive(SystemParam)]
-pub(super) struct AcpCatalog<'w, 's> {
-    agents: Query<'w, 's, &'static RegistryAgent>,
-    installed: Query<'w, 's, &'static RegistryAgent, With<InstalledAgent>>,
-    checked: Query<'w, 's, (), With<Checked>>,
-}
-
-#[derive(SystemParam)]
-pub(super) struct AgentPageOpenWorkspace<'w, 's> {
-    active_space: FocusedSpace<'w, 's>,
-    hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
-}
+mod catalog;
+mod surface;
+mod workspace;
 
 #[derive(SystemParam)]
 pub(super) struct PageOpener<'w, 's> {
@@ -74,54 +63,6 @@ pub(super) enum PageOpenCompletion {
 
 #[derive(Component)]
 pub(super) struct RetryRequested;
-
-impl AcpCatalog<'_, '_> {
-    pub(super) fn agent(&self, id: &str) -> Option<&RegistryAgent> {
-        self.agents.iter().find(|agent| agent.id == id)
-    }
-
-    fn installed_id(&self) -> Option<String> {
-        self.installed.iter().next().map(|agent| agent.id.clone())
-    }
-
-    fn pending(&self) -> bool {
-        self.agents.iter().count() > self.checked.iter().count()
-    }
-
-    pub(super) fn icon(&self, id: &str) -> Option<String> {
-        self.agent(id).and_then(|agent| agent.icon.clone())
-    }
-
-    pub(super) fn profile_name(
-        &self,
-        id: &str,
-        config: Option<&vmux_setting::AcpAgentConfig>,
-    ) -> String {
-        self.agent(id)
-            .map(|agent| agent.name.trim())
-            .filter(|name| !name.is_empty())
-            .or_else(|| {
-                let name = config?.name.trim();
-                (!name.is_empty()).then_some(name)
-            })
-            .unwrap_or(id)
-            .to_string()
-    }
-}
-
-impl AgentPageOpenWorkspace<'_, '_> {
-    pub(super) fn startup_dir(
-        &self,
-        entity: Entity,
-        settings: &AppSettings,
-    ) -> Option<vmux_setting::StartupDir> {
-        let space_id = self
-            .hierarchy
-            .id(entity)
-            .or_else(|| self.active_space.id().map(str::to_string))?;
-        vmux_setting::StartupDir::resolve(settings, &space_id, None)
-    }
-}
 
 impl PageOpener<'_, '_> {
     pub(super) fn waiting_for_installed(&self, task: &PageOpenTask) -> bool {
@@ -408,72 +349,6 @@ impl PageOpener<'_, '_> {
         DeferredAttachmentPrompt { text, attachments }
     }
 
-    fn open_manager(&mut self, task: &PageOpenTask, transition_webview: Option<Entity>, url: &str) {
-        let stack = task.stack;
-        let title = translate("sessions-title");
-        self.retarget_handoff(transition_webview, task.id);
-        let view = transition_webview.unwrap_or_else(|| {
-            let previous = self.previous_surfaces(stack, None);
-            for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
-            }
-            self.commands
-                .spawn((
-                    vmux_layout::Browser::hosted_page(url, &title),
-                    self.new_handoff(previous, task.id),
-                    SessionManagerView,
-                    ChildOf(stack),
-                ))
-                .insert(Visibility::Hidden)
-                .id()
-        });
-        self.commands.entity(view).remove::<SessionView>().insert((
-            PageMetadata {
-                url: url.to_string(),
-                title,
-                bg_color: None,
-                icon: default(),
-            },
-            SessionManagerView,
-        ));
-    }
-
-    fn open_provider(&mut self, task: &PageOpenTask, transition_webview: Option<Entity>) {
-        let title = translate("sessions-title");
-        self.retarget_handoff(transition_webview, task.id);
-        let view = transition_webview.unwrap_or_else(|| {
-            let previous = self.previous_surfaces(task.stack, None);
-            for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
-            }
-            self.commands
-                .spawn((
-                    vmux_layout::Browser::hosted_page(&task.url, &title),
-                    self.new_handoff(previous, task.id),
-                    SessionView,
-                    ChildOf(task.stack),
-                ))
-                .insert(Visibility::Hidden)
-                .id()
-        });
-        self.commands
-            .entity(view)
-            .remove::<SessionManagerView>()
-            .insert((
-                PageMetadata {
-                    url: task.url.clone(),
-                    title,
-                    bg_color: None,
-                    icon: default(),
-                },
-                SessionView,
-            ));
-    }
-
     fn open_session_view(
         &mut self,
         task: &PageOpenTask,
@@ -546,15 +421,6 @@ impl PageOpener<'_, '_> {
         navigation: vmux_ecs::PageOpenId,
     ) -> vmux_layout::hosted_page::SurfaceHandoff {
         vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, self.time.elapsed())
-    }
-
-    fn retarget_handoff(&mut self, webview: Option<Entity>, navigation: vmux_ecs::PageOpenId) {
-        let Some(webview) = webview else {
-            return;
-        };
-        if let Ok(mut handoff) = self.handoffs.get_mut(webview) {
-            handoff.retarget(navigation, self.time.elapsed());
-        }
     }
 
     pub(super) fn bind_workspace(&mut self, stack: Entity, cwd: &Path) {

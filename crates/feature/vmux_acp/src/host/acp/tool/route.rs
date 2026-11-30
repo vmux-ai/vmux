@@ -1,0 +1,227 @@
+use std::marker::PhantomData;
+
+use bevy::prelude::*;
+use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_editor::lsp::package_path::PackageName;
+use vmux_editor::lsp::store::PackageStore;
+use vmux_tool::state::{
+    ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
+    ToolUpdateRequest,
+};
+use vmux_tool::{
+    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet,
+    ToolProviderTarget, ToolStoreOperation, ToolStoreTarget,
+};
+
+use super::{Accepted, Context, Preparation, Removal, Selection};
+use crate::host::acp::package;
+
+pub(super) struct RoutePlugin;
+
+impl Plugin for RoutePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                install::<ToolInstallRequest>,
+                install::<ToolUpdateRequest>,
+                uninstall,
+            )
+                .in_set(ToolOperationRouteSet),
+        );
+    }
+}
+
+fn install<R: Clone + Send + Sync + 'static>(
+    requests: Query<
+        (
+            Entity,
+            &ToolOperationRequest<R>,
+            &ToolStoreTarget,
+            &ToolProviderTarget,
+            &OperationState,
+            Has<OperationRetained>,
+        ),
+        (Without<Selection>, Without<ToolOperationFinished>),
+    >,
+    context: Context,
+    mut commands: Commands,
+) where
+    ToolOperationKey: From<R>,
+{
+    for (entity, request, store, provider, state, retained) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || !context
+                .providers
+                .get(provider.entity())
+                .is_ok_and(|provider| provider.0.id() == "acp")
+        {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<vmux_tool::ExternalToolOperation>()
+            .insert(ToolStoreOperation);
+        let key = ToolOperationKey::from(request.0.clone());
+        if key.provider.id() != "acp" {
+            commands.entity(entity).insert((
+                ToolOperationFailed("tool provider does not match request".into()),
+                ToolOperationFinished,
+            ));
+            continue;
+        }
+        let id = key.item_id.trim();
+        let Some((profile, agents, catalog_entity, catalog)) = context.catalog() else {
+            continue;
+        };
+        let agent = context
+            .agents
+            .iter()
+            .find(|(agent, parent)| parent.parent() == catalog_entity && agent.id == id)
+            .map(|(agent, _)| agent.clone());
+        let Some(agent) = agent else {
+            commands.entity(entity).insert((
+                ToolStoreOperation,
+                ToolOperationFinished,
+                ToolOperationFailed(format!("agent not in ACP registry: {id}")),
+            ));
+            continue;
+        };
+        let Ok(current) = context.stores.get(store.entity()) else {
+            continue;
+        };
+        let native = commands
+            .spawn((
+                Name::new(format!("Prepare ACP tool {id}")),
+                Operation::bundle("acp.tool.prepare").unwrap(),
+                OperationRetained,
+                OperationTarget::new(entity),
+                package::ConfigurationPending,
+                package::Request {
+                    agent,
+                    version: None,
+                    store: PackageStore::at(agents.clone()),
+                },
+            ))
+            .id();
+        let message = if key.kind == ToolOperationKind::Update {
+            format!("{id} updated")
+        } else {
+            format!("{id} installed")
+        };
+        commands
+            .entity(entity)
+            .remove::<vmux_tool::ExternalToolOperation>()
+            .insert((
+                ToolStoreOperation,
+                OperationRetained,
+                OperationState::Running,
+                Accepted::<R>(PhantomData),
+                Preparation(native),
+                Selection {
+                    store_entity: store.entity(),
+                    store: current.clone(),
+                    provider: provider.entity(),
+                    profile,
+                    agents,
+                    catalog: Some((catalog_entity, catalog.revision)),
+                    id: id.into(),
+                    message,
+                    release: !retained,
+                },
+            ));
+    }
+}
+
+fn uninstall(
+    requests: Query<
+        (
+            Entity,
+            &ToolOperationRequest<ToolUninstallRequest>,
+            &ToolStoreTarget,
+            &ToolProviderTarget,
+            &OperationState,
+            Has<OperationRetained>,
+        ),
+        (Without<Selection>, Without<ToolOperationFinished>),
+    >,
+    context: Context,
+    mut commands: Commands,
+) {
+    for (entity, request, store, provider, state, retained) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running)
+            || !context
+                .providers
+                .get(provider.entity())
+                .is_ok_and(|provider| provider.0.id() == "acp")
+        {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .remove::<vmux_tool::ExternalToolOperation>()
+            .insert(ToolStoreOperation);
+        if request.0.provider.id() != "acp" {
+            commands.entity(entity).insert((
+                ToolOperationFailed("tool provider does not match request".into()),
+                ToolOperationFinished,
+            ));
+            continue;
+        }
+        let name = match PackageName::parse(request.0.id.trim()) {
+            Ok(name) => name,
+            Err(error) => {
+                commands.entity(entity).insert((
+                    ToolStoreOperation,
+                    ToolOperationFinished,
+                    ToolOperationFailed(error),
+                ));
+                continue;
+            }
+        };
+        let Some(profile) = context.profile.entity() else {
+            continue;
+        };
+        let Some(paths) = context.profile.paths() else {
+            continue;
+        };
+        let agents = paths.agents();
+        let Ok(current) = context.stores.get(store.entity()) else {
+            continue;
+        };
+        let native = commands
+            .spawn((
+                Name::new(format!("Remove ACP tool {}", name.as_str())),
+                Operation::bundle("acp.tool.remove").unwrap(),
+                OperationRetained,
+                OperationTarget::new(entity),
+                package::ConfigurationPending,
+                package::RemoveRequest {
+                    store: PackageStore::at(agents.clone()),
+                    name: name.clone(),
+                },
+            ))
+            .id();
+        commands
+            .entity(entity)
+            .remove::<vmux_tool::ExternalToolOperation>()
+            .insert((
+                ToolStoreOperation,
+                OperationRetained,
+                OperationState::Running,
+                Accepted::<ToolUninstallRequest>(PhantomData),
+                Removal(native),
+                Selection {
+                    store_entity: store.entity(),
+                    store: current.clone(),
+                    provider: provider.entity(),
+                    profile,
+                    agents,
+                    catalog: None,
+                    id: name.as_str().into(),
+                    message: format!("{} removed", name.as_str()),
+                    release: !retained,
+                },
+            ));
+    }
+}

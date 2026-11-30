@@ -12,7 +12,7 @@ mod command;
 mod command_bar;
 mod continuation;
 mod event;
-mod external;
+pub(crate) mod external;
 mod follow;
 mod follow_layout;
 mod handoff;

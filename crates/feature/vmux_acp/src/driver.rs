@@ -7,6 +7,10 @@ pub(crate) mod broker;
 #[cfg(all(host, feature = "service"))]
 pub(crate) mod catalog;
 #[cfg(all(host, feature = "app"))]
+pub(crate) mod codex;
+#[cfg(all(host, feature = "app"))]
+pub(crate) mod conversation;
+#[cfg(all(host, feature = "app"))]
 pub(crate) mod fs;
 #[cfg(all(host, feature = "app"))]
 pub(crate) mod mcp;

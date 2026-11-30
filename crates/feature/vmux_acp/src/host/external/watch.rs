@@ -1,0 +1,358 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use vmux_ecs::EntityTarget;
+use vmux_ecs::page::{Activity, PageReady};
+use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
+use vmux_session::host::{SessionManagerView, SessionView, SessionViews};
+use vmux_session::provider::Entries as ProviderEntries;
+use vmux_session::{
+    AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState, Session,
+    SourceUpdatedAt,
+};
+
+use super::catalog::CatalogControl;
+use super::codex;
+use super::state::{
+    ActivationDirty, ConversationFile, ConversationWatchPaths, NativeSources, Runtime, SourceKind,
+};
+use super::watch_state::{
+    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChanges,
+    SourceWatchEvents,
+};
+use super::{ConversationSource, ExternalPhase, SourcePaths};
+
+pub(super) struct WatchPlugin;
+
+impl bevy::prelude::Plugin for WatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                mark_activation_dirty.in_set(ExternalPhase::MarkDirty),
+                activate.in_set(ExternalPhase::Activate),
+                forward_events.in_set(ExternalPhase::ForwardEvents),
+                watch.in_set(ExternalPhase::Watch),
+            ),
+        );
+    }
+}
+
+#[derive(SystemParam)]
+struct RuntimeActivation<'w, 's> {
+    runtime: Query<'w, 's, (Entity, &'static mut Runtime, &'static SourcePaths)>,
+    native_sources: NativeSources<'w, 's>,
+    commands: Commands<'w, 's>,
+}
+
+impl RuntimeActivation<'_, '_> {
+    fn apply(
+        &mut self,
+        sources: HashSet<SourceKind>,
+        watch_codex_activity: bool,
+        manager: bool,
+        conversation_paths: HashSet<ConversationTarget>,
+        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+    ) {
+        if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
+            for (entity, _, _) in &mut self.runtime {
+                self.commands.entity(entity).despawn();
+            }
+            return;
+        }
+        if let Ok((_, mut runtime, _)) = self.runtime.single_mut() {
+            if let Some(watch) = &mut runtime.conversation_watch {
+                watch.set_paths(conversation_paths);
+            }
+            if runtime.sources != sources
+                || runtime.watch_codex_activity != watch_codex_activity
+                || runtime.manager != manager
+            {
+                let requested = sources
+                    .difference(&runtime.sources)
+                    .copied()
+                    .collect::<HashSet<_>>();
+                runtime.sources = sources;
+                runtime.watch_codex_activity = watch_codex_activity;
+                runtime.manager = manager;
+                runtime.watches_dirty = true;
+                for source in requested {
+                    self.native_sources.queue(source);
+                }
+            }
+            return;
+        }
+        let Some(paths) = SourcePaths::current() else {
+            return;
+        };
+        let events = SourceWatchEvents::start(wake);
+        let mut conversation_watch = ConversationWatch::start(events.sender.clone());
+        conversation_watch.set_paths(conversation_paths);
+        let runtime = Runtime {
+            change_sender: events.sender,
+            changes: Mutex::new(events.receiver),
+            watched: HashMap::new(),
+            watches_dirty: true,
+            sources: sources.clone(),
+            watch_codex_activity,
+            manager,
+            conversation_watch: Some(conversation_watch),
+        };
+        self.commands
+            .spawn((Name::new("ACP provider session catalog"), runtime, paths));
+        for source in sources {
+            self.native_sources.queue(source);
+        }
+    }
+}
+
+fn activate(
+    manager_activity: Activity<SessionManagerView>,
+    session_activity: Activity<SessionView>,
+    acp: ProviderEntries,
+    view_targets: SessionViews,
+    views: Query<Entity, With<SessionView>>,
+    sessions: Query<
+        (
+            Entity,
+            &ProviderKind,
+            &ProviderSessionId,
+            Option<&ConversationFile>,
+            Option<&RunState>,
+            Option<&ConversationWatchPaths>,
+        ),
+        With<Session>,
+    >,
+    mut dirty: ResMut<ActivationDirty>,
+    mut activation: RuntimeActivation,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    if !dirty.0 {
+        return;
+    }
+    dirty.0 = false;
+    let manager = Activity::present(manager_activity);
+    let session = Activity::present(session_activity);
+    let available = SourceKind::ALL
+        .into_iter()
+        .filter(|source| acp.allows_fallback(&source.family()))
+        .collect::<HashSet<_>>();
+    let codex_family = SourceKind::Codex.family();
+    let viewed = if session {
+        views
+            .iter()
+            .filter_map(|view| view_targets.session(view))
+            .collect::<HashSet<_>>()
+    } else {
+        HashSet::new()
+    };
+    let mut watch_codex_activity = manager;
+    let mut sources = if manager {
+        available.clone()
+    } else {
+        HashSet::new()
+    };
+    let mut conversation_paths = HashSet::new();
+    for (entity, kind, sid, file, state, watched) in &sessions {
+        if !manager && let Some(agent) = kind.0.strip_prefix("acp:") {
+            let family = AgentFamily::of(agent);
+            if viewed.contains(&entity) && family == codex_family {
+                watch_codex_activity = true;
+            }
+            if let Some(source) = SourceKind::for_family(&family)
+                && available.contains(&source)
+            {
+                sources.insert(source);
+            }
+        }
+        if viewed.contains(&entity)
+            && ConversationSource::new(kind, sid, 0).is_some()
+            && let (Some(file), Some(RunState::Errored)) = (file, state)
+        {
+            let paths = watched
+                .map(|watched| watched.0.clone())
+                .unwrap_or_else(|| vec![file.0.clone()]);
+            for path in paths {
+                conversation_paths.insert(ConversationTarget {
+                    session: ProviderSessionKey::new(kind.clone(), sid.clone()),
+                    path,
+                });
+            }
+        }
+    }
+    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    activation.apply(
+        sources,
+        watch_codex_activity,
+        manager,
+        conversation_paths,
+        wake,
+    );
+}
+
+fn mark_activation_dirty(
+    mut acp: ProviderEntries,
+    managers: Query<
+        (),
+        (
+            With<SessionManagerView>,
+            Or<(Added<SessionManagerView>, Added<PageReady>)>,
+        ),
+    >,
+    views: Query<
+        (),
+        (
+            With<SessionView>,
+            Or<(Added<SessionView>, Added<PageReady>, Changed<ChildOf>)>,
+        ),
+    >,
+    sessions: Query<
+        (),
+        (
+            With<Session>,
+            Or<(
+                Added<Session>,
+                Added<ProviderKind>,
+                Changed<ProviderKind>,
+                Changed<RunState>,
+                Changed<ConversationFile>,
+                Changed<ConversationWatchPaths>,
+            )>,
+        ),
+    >,
+    targets: Query<(), Changed<EntityTarget<Session>>>,
+    mut removed_managers: RemovedComponents<SessionManagerView>,
+    mut removed_views: RemovedComponents<SessionView>,
+    mut removed_ready: RemovedComponents<PageReady>,
+    mut removed_sessions: RemovedComponents<Session>,
+    mut removed_providers: RemovedComponents<ProviderKind>,
+    mut removed_targets: RemovedComponents<EntityTarget<Session>>,
+    mut dirty: ResMut<ActivationDirty>,
+) {
+    let manager_removed = removed_managers.read().count() > 0;
+    let view_removed = removed_views.read().count() > 0;
+    let ready_removed = removed_ready.read().count() > 0;
+    let session_removed = removed_sessions.read().count() > 0;
+    let provider_removed = removed_providers.read().count() > 0;
+    let target_removed = removed_targets.read().count() > 0;
+    let changed = acp.is_changed()
+        || !managers.is_empty()
+        || !views.is_empty()
+        || !sessions.is_empty()
+        || !targets.is_empty()
+        || manager_removed
+        || view_removed
+        || ready_removed
+        || session_removed
+        || provider_removed
+        || target_removed;
+    if changed {
+        dirty.0 = true;
+    }
+}
+
+fn forward_events(
+    mut events: MessageReader<FileWatchEvent>,
+    mut runtime: Query<(&mut Runtime, &SourcePaths)>,
+) {
+    let Ok((mut runtime, paths)) = runtime.single_mut() else {
+        events.clear();
+        return;
+    };
+    for event in events.read() {
+        let changes = paths.changes(event);
+        if changes.is_empty() {
+            continue;
+        }
+        if event.directory_removed
+            || matches!(
+                event.kind,
+                FileWatchEventKind::Created
+                    | FileWatchEventKind::Removed
+                    | FileWatchEventKind::Renamed
+            )
+        {
+            runtime.watches_dirty = true;
+        }
+        for change in changes {
+            let _ = runtime.change_sender.send(change);
+        }
+    }
+}
+
+fn watch(
+    runtime: Single<(Entity, &mut Runtime)>,
+    mut sources: NativeSources,
+    mut entries: Query<
+        (&ProviderSessionId, &AgentId, &mut SourceUpdatedAt),
+        With<vmux_session::provider::Entry>,
+    >,
+    mut catalogs: Single<&mut CatalogControl>,
+    mut conversations: MessageWriter<ProviderConversationChanged>,
+) {
+    let (_, mut runtime) = runtime.into_inner();
+    let mut changes = SourceChanges::default();
+    {
+        let Ok(receiver) = runtime.changes.lock() else {
+            return;
+        };
+        while let Ok(received) = receiver.try_recv() {
+            changes.extend(received);
+        }
+    }
+    if changes.is_empty() {
+        return;
+    }
+    for (session, updated_at) in changes.conversations.drain() {
+        conversations.write(ProviderConversationChanged {
+            session,
+            updated_at,
+        });
+    }
+    changes
+        .scans
+        .retain(|source| runtime.sources.contains(source));
+    if !runtime.sources.contains(&SourceKind::Codex) && !runtime.watch_codex_activity {
+        changes.codex_activity.clear();
+    }
+    if changes.scans.contains(&SourceKind::Codex) {
+        changes.codex_archives = false;
+    }
+    if changes.codex_archives && runtime.manager && runtime.sources.contains(&SourceKind::Codex) {
+        sources.archives(SourceKind::Codex);
+    }
+    runtime.watches_dirty = true;
+    for path in changes.codex_activity {
+        let Some(activity) = codex::RolloutActivity::read(&path) else {
+            continue;
+        };
+        conversations.write(ProviderConversationChanged::codex(&activity));
+        let mut refreshed = false;
+        for (id, agent, mut updated_at) in &mut entries {
+            if id.0 == activity.sid() && AgentFamily::of(&agent.0) == SourceKind::Codex.family() {
+                let next = updated_at.0.max(activity.updated_at().0);
+                if updated_at.0 != next {
+                    updated_at.0 = next;
+                }
+                refreshed = true;
+            }
+        }
+        if !refreshed {
+            if runtime.watch_codex_activity {
+                catalogs.refresh = true;
+            }
+            if runtime.sources.contains(&SourceKind::Codex) {
+                changes.scans.insert(SourceKind::Codex);
+            }
+        }
+    }
+    if changes.scans.is_empty() {
+        return;
+    }
+    for source in changes.scans {
+        sources.queue(source);
+    }
+}

@@ -1,17 +1,16 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::TryLockError;
-use std::hash::{DefaultHasher, Hasher};
-use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
-use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
+use self::codec::{Content, Json};
+use self::job::{FileJob, ScopeJob};
 use crate::approval::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
+
+mod codec;
+mod job;
 
 pub(crate) struct ApprovalIoPlugin;
 
@@ -40,188 +39,6 @@ impl bevy::prelude::Plugin for ApprovalIoPlugin {
         .add_systems(PostUpdate, write)
         .add_message::<AppExit>()
         .add_systems(Last, flush);
-    }
-}
-
-#[derive(Default, Deserialize, Serialize)]
-struct Json {
-    by_agent: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
-}
-
-impl Json {
-    fn decode(bytes: &[u8]) -> Result<Vec<(String, String, String)>, String> {
-        let data: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        let mut records = Vec::new();
-        for (agent, scopes) in data.by_agent {
-            for (scope, tools) in scopes {
-                for tool in tools {
-                    records.push((agent.clone(), scope.clone(), tool));
-                }
-            }
-        }
-        Ok(records)
-    }
-
-    fn encode(records: Vec<(&str, &str, &str)>) -> Result<Vec<u8>, String> {
-        let mut data = Self::default();
-        for (agent, scope, tool) in records {
-            data.by_agent
-                .entry(agent.into())
-                .or_default()
-                .entry(scope.into())
-                .or_default()
-                .insert(tool.into());
-        }
-        let bytes = serde_json::to_vec_pretty(&data).map_err(|error| error.to_string())?;
-        if bytes.len() > FileJob::LIMIT {
-            return Err("approval snapshot exceeds the 16 MiB decoder limit".into());
-        }
-        Ok(bytes)
-    }
-}
-
-enum Content {
-    Read {
-        records: Vec<(String, String, String)>,
-        fingerprint: Option<u64>,
-    },
-    Written(u64),
-}
-
-#[derive(Clone)]
-struct FileJob {
-    path: PathBuf,
-    bytes: Option<Arc<[u8]>>,
-    expected: Option<u64>,
-}
-
-impl FileJob {
-    const LIMIT: usize = 16 * 1024 * 1024;
-
-    fn read(path: PathBuf) -> Self {
-        Self {
-            path,
-            bytes: None,
-            expected: None,
-        }
-    }
-
-    fn write(path: PathBuf, bytes: Vec<u8>, expected: Option<u64>) -> Self {
-        Self {
-            path,
-            bytes: Some(bytes.into()),
-            expected,
-        }
-    }
-
-    fn execute(&self, deadline: Instant) -> Result<Content, String> {
-        if vmux_job::BlockingCancellation::canceled() {
-            return Err("approval IO canceled before dispatch".into());
-        }
-        let parent = self.path.parent().ok_or("approval file has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let name = self
-            .path
-            .file_name()
-            .ok_or("approval file has no name")?
-            .to_string_lossy();
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(parent.join(format!(".{name}.lock")))
-            .map_err(|error| error.to_string())?;
-        let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
-        loop {
-            if vmux_job::BlockingCancellation::canceled() {
-                return Err("approval lock canceled".into());
-            }
-            if Instant::now() >= deadline {
-                return Err("approval file lock timed out".into());
-            }
-            match lock.try_lock() {
-                Ok(()) => break,
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-                Err(TryLockError::Error(error)) => return Err(error.to_string()),
-            }
-        }
-        if vmux_job::BlockingCancellation::canceled() {
-            return Err("approval IO canceled before file access".into());
-        }
-        let original = self.read_bytes()?;
-        let fingerprint = original.as_ref().map(|bytes| Self::fingerprint(bytes));
-        if let Some(bytes) = &self.bytes {
-            if fingerprint != self.expected {
-                return Err("approval file changed before replacement write".into());
-            }
-            vmux_path::AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
-            return Ok(Content::Written(Self::fingerprint(bytes)));
-        }
-        let records = if let Some(bytes) = original {
-            Json::decode(&bytes)?
-        } else {
-            Vec::new()
-        };
-        Ok(Content::Read {
-            records,
-            fingerprint,
-        })
-    }
-
-    fn read_bytes(&self) -> Result<Option<Vec<u8>>, String> {
-        let source = match std::fs::File::open(&self.path) {
-            Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let mut bytes = Vec::new();
-        source
-            .take(Self::LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > Self::LIMIT {
-            return Err("approval file exceeds the 16 MiB decoder limit".into());
-        }
-        Ok(Some(bytes))
-    }
-
-    fn fingerprint(bytes: &[u8]) -> u64 {
-        let mut hash = DefaultHasher::new();
-        hash.write(bytes);
-        hash.finish()
-    }
-}
-
-impl Job for FileJob {
-    type Output = Result<Content, String>;
-
-    fn run(self) -> Self::Output {
-        self.execute(Instant::now() + Duration::from_secs(2))
-    }
-}
-
-#[derive(Clone)]
-struct ScopeJob(PathBuf);
-
-impl ScopeJob {
-    fn execute(&self) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
-        if vmux_job::BlockingCancellation::canceled() {
-            return Err("approval scope resolution canceled".into());
-        }
-        let repository = vmux_git::worktree::CheckoutInfo::try_from(self.0.as_path())
-            .ok()
-            .map(|checkout| checkout.common_dir);
-        let directory = std::fs::canonicalize(&self.0).ok();
-        Ok((repository, directory))
-    }
-}
-
-impl Job for ScopeJob {
-    type Output = Result<(Option<PathBuf>, Option<PathBuf>), String>;
-
-    fn run(self) -> Self::Output {
-        self.execute()
     }
 }
 

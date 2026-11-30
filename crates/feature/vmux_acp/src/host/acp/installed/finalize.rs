@@ -1,0 +1,119 @@
+use bevy::prelude::*;
+use vmux_ecs::{OperationState, OperationTarget};
+use vmux_editor::lsp::store::Receipt;
+use vmux_job::JobResult;
+
+use super::{
+    Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
+};
+use crate::driver::package::{Exists, FileExists};
+use crate::host::acp::registry::RegistryAgent;
+
+pub(super) struct FinalizePlugin;
+
+impl Plugin for FinalizePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (files, publish).chain().in_set(InstalledPhase::Finalize),
+        )
+        .add_systems(PostUpdate, release.after(vmux_job::JobSet::Cleanup));
+    }
+}
+
+fn files(
+    files: Query<(Entity, &JobResult<Exists>), (With<File>, Without<Ready>)>,
+    mut commands: Commands,
+) {
+    for (entity, result) in &files {
+        let ready = matches!(&result.0, Ok(Ok(FileExists(true))));
+        commands
+            .entity(entity)
+            .insert(Ready(ready))
+            .remove::<JobResult<Exists>>();
+    }
+}
+
+fn publish(
+    probes: Query<(
+        Entity,
+        &Probe,
+        Option<&OperationTarget>,
+        &OperationState,
+        Option<&InstalledLaunch>,
+        Option<&Receipt>,
+        Has<Finished>,
+    )>,
+    files: Query<(&ChildOf, Option<&Ready>), With<File>>,
+    context: Context,
+    definitions: Query<(&RegistryAgent, &ChildOf)>,
+    mut commands: Commands,
+) {
+    let source = context.source();
+    for (entity, probe, target, state, launch, receipt, finished) in &probes {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let Some(target) = target else {
+            commands.entity(entity).insert(OperationState::Canceled);
+            continue;
+        };
+        let mut ready = launch.is_some();
+        let mut pending = launch.is_none() && !finished;
+        for (parent, result) in &files {
+            if parent.parent() != entity {
+                continue;
+            }
+            pending |= result.is_none();
+            ready &= result.is_some_and(|ready| ready.0);
+        }
+        if pending {
+            continue;
+        }
+        if source.as_ref() == Some(&probe.source)
+            && definitions
+                .get(target.entity())
+                .is_ok_and(|(_, parent)| parent.parent() == probe.source.catalog)
+        {
+            let mut owner = commands.entity(target.entity());
+            owner.insert(probe.source.clone());
+            if ready && let (Some(launch), Some(receipt)) = (launch, receipt) {
+                owner.insert((InstalledAgent, launch.clone(), receipt.clone()));
+            }
+        }
+        commands
+            .entity(entity)
+            .insert((Finished, OperationState::Succeeded));
+    }
+}
+
+fn release(
+    probes: Query<(Entity, &OperationState), With<Probe>>,
+    files: Query<(Entity, &ChildOf, &OperationState), With<File>>,
+    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    for (entity, state) in &probes {
+        if matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let mut pending = captures.iter().any(|target| target.entity() == entity);
+        for (child, parent, status) in &files {
+            if parent.parent() != entity {
+                continue;
+            }
+            if matches!(status, OperationState::Pending | OperationState::Running) {
+                commands.entity(child).insert(OperationState::Canceled);
+            }
+            pending |= captures.iter().any(|target| target.entity() == child);
+        }
+        if pending {
+            continue;
+        }
+        commands.entity(entity).despawn();
+        if let Some(wake) = &wake {
+            wake.0.wake_by_ref();
+        }
+    }
+}

@@ -1,0 +1,272 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::task::Waker;
+
+use agent_client_protocol::schema::v1::PermissionOptionKind as Kind;
+use agent_client_protocol::schema::v1::{
+    Implementation, PermissionOption, PermissionOptionId, ReadTextFileRequest, SessionConfigOption,
+    SessionModeState, SessionUpdate, WriteTextFileRequest,
+};
+use tokio::sync::oneshot;
+use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
+use vmux_api::session::RemoteApproval;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
+
+use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
+use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
+
+pub(crate) struct AcpConfigStateInput {
+    pub(crate) config_options: Vec<SessionConfigOption>,
+    pub(crate) modes: Option<SessionModeState>,
+}
+
+pub(crate) struct AcpSelectedConfigInput {
+    pub(crate) config_id: Option<String>,
+    pub(crate) value: String,
+    pub(crate) config_options: Vec<SessionConfigOption>,
+}
+
+pub(crate) struct AcpProjectionSenders {
+    events: ChannelSender<AcpProjectionEvent>,
+}
+
+impl AcpProjectionSenders {
+    pub(crate) fn open_with_waker(waker: Waker) -> (Self, AsyncChannel<AcpProjectionEvent>) {
+        let (events, channel) = AsyncChannel::unbounded_with_waker(waker);
+        (Self { events }, channel)
+    }
+
+    pub(crate) fn begin_history_replay(&self) {
+        let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
+    }
+
+    pub(crate) fn session_update(&self, update: SessionUpdate) {
+        let _ = self
+            .events
+            .send(AcpProjectionEvent::SessionUpdate(Box::new(update)));
+    }
+
+    pub(crate) fn finish_history_replay(&self, loaded: bool) {
+        let _ = self
+            .events
+            .send(AcpProjectionEvent::FinishHistoryReplay { loaded });
+    }
+
+    pub(crate) fn request_snapshot(&self) {
+        let _ = self.events.send(AcpProjectionEvent::RequestSnapshot);
+    }
+
+    pub(super) fn agent_info(&self, name: String) {
+        let _ = self.events.send(AcpProjectionEvent::AgentInfo(name));
+    }
+
+    pub(super) fn config_state(&self, input: AcpConfigStateInput) {
+        let _ = self.events.send(AcpProjectionEvent::ConfigState(input));
+    }
+
+    pub(super) fn selected_config(&self, input: AcpSelectedConfigInput) {
+        let _ = self.events.send(AcpProjectionEvent::SelectedConfig(input));
+    }
+
+    pub(super) fn status(&self, status: AgentRunStatus) {
+        let _ = self.events.send(AcpProjectionEvent::Status(status));
+    }
+
+    pub(super) fn approval_requested(&self, approval: RemoteApproval) {
+        let _ = self
+            .events
+            .send(AcpProjectionEvent::ApprovalRequested(approval));
+    }
+
+    pub(super) fn approval_resolved(&self, call_id: String) {
+        let _ = self
+            .events
+            .send(AcpProjectionEvent::ApprovalResolved(call_id));
+    }
+
+    pub(crate) fn approval_details(
+        &self,
+        query: ApprovalDetailsQuery,
+        response: oneshot::Sender<Option<(String, String)>>,
+    ) {
+        let _ = self.events.send(AcpProjectionEvent::ApprovalDetails(
+            ApprovalDetailsRequest { query, response },
+        ));
+    }
+
+    pub(super) fn startup_ready(&self) {
+        let _ = self.events.send(AcpProjectionEvent::Startup(true));
+    }
+
+    pub(super) fn startup_failed(&self) {
+        let _ = self.events.send(AcpProjectionEvent::Startup(false));
+    }
+
+    pub(super) async fn selection_snapshot(&self) -> AcpSelectionSnapshot {
+        let (response, receiver) = oneshot::channel();
+        let _ = self
+            .events
+            .send(AcpProjectionEvent::SelectionSnapshot(response));
+        receiver.await.unwrap_or_default()
+    }
+}
+
+pub(crate) struct AcpPromptCommand {
+    pub(crate) text: String,
+    pub(crate) context: Option<String>,
+    pub(crate) attachments: Vec<AgentAttachment>,
+    pub(crate) preferred_mode: Option<String>,
+}
+
+pub(crate) struct AcpApprovalCommand {
+    pub(crate) call_id: String,
+    pub(crate) decision: ApprovalDecision,
+}
+
+pub(crate) struct AcpConfigCommand {
+    pub(crate) request_id: u64,
+    pub(crate) config_id: Option<String>,
+    pub(crate) value: String,
+}
+
+#[derive(Clone)]
+pub(super) struct AcpFsScope {
+    pub(super) cwd: PathBuf,
+}
+
+impl AcpFsScope {
+    pub(super) fn resolve(&self, path: &std::path::Path) -> Option<PathBuf> {
+        vmux_path::ScopedPath::resolve(&self.cwd, path)
+            .ok()
+            .map(vmux_path::ScopedPath::into_path_buf)
+    }
+
+    pub(super) fn read(&self, request: &ReadTextFileRequest) -> Result<String, String> {
+        let path = self
+            .resolve(&request.path)
+            .ok_or("path outside session cwd")?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        Ok(AcpFileContents(text).slice(request.line, request.limit))
+    }
+
+    pub(super) fn write(&self, request: &WriteTextFileRequest) -> Result<(), String> {
+        let path = self
+            .resolve(&request.path)
+            .ok_or("path outside session cwd")?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("mkdir {}: {error}", parent.display()))?;
+        }
+        std::fs::write(&path, &request.content)
+            .map_err(|error| format!("write {}: {error}", path.display()))
+    }
+}
+
+pub(super) struct AcpFileContents(pub(super) String);
+
+impl AcpFileContents {
+    pub(super) fn slice(&self, line: Option<u32>, limit: Option<u32>) -> String {
+        if line.is_none() && limit.is_none() {
+            return self.0.clone();
+        }
+        let start = line.unwrap_or(1).saturating_sub(1) as usize;
+        let lines = self.0.lines().collect::<Vec<_>>();
+        let end = limit
+            .map(|limit| start.saturating_add(limit as usize).min(lines.len()))
+            .unwrap_or(lines.len());
+        lines.get(start..end).unwrap_or(&[]).join("\n")
+    }
+}
+
+pub(super) struct AcpAttachment<'a>(pub(super) &'a AgentAttachment);
+
+impl AcpAttachment<'_> {
+    pub(super) fn uri(&self) -> String {
+        let path = &self.0.path;
+        url::Url::from_file_path(path)
+            .map(|url| url.to_string())
+            .unwrap_or_else(|_| format!("file://{path}"))
+    }
+}
+
+pub(super) struct AcpAgentInfo<'a>(pub(super) Option<&'a Implementation>);
+
+impl AcpAgentInfo<'_> {
+    pub(super) fn display_name(&self) -> Option<String> {
+        let info = self.0?;
+        info.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                let name = info.name.trim();
+                (!name.is_empty()).then_some(name)
+            })
+            .map(str::to_string)
+    }
+}
+
+pub(super) struct AcpPermissionOptions<'a>(pub(super) &'a [PermissionOption]);
+
+impl AcpPermissionOptions<'_> {
+    pub(super) fn select(&self, decision: ApprovalDecision) -> Option<PermissionOptionId> {
+        let preferred: &[Kind] = match decision {
+            ApprovalDecision::Allow => &[Kind::AllowOnce, Kind::AllowAlways],
+            ApprovalDecision::Deny => &[Kind::RejectOnce, Kind::RejectAlways],
+            ApprovalDecision::AllowAlways => &[Kind::AllowAlways],
+        };
+        preferred
+            .iter()
+            .find_map(|kind| self.0.iter().find(|option| &option.kind == kind))
+            .map(|option| option.option_id.clone())
+    }
+}
+
+pub(super) struct PromptCompletion {
+    pub(super) cancelled: bool,
+    pub(super) error: Option<String>,
+}
+
+impl PromptCompletion {
+    pub(super) fn status(self) -> AgentRunStatus {
+        if self.cancelled {
+            AgentRunStatus::Interrupted
+        } else if let Some(error) = self.error {
+            AgentRunStatus::Errored(error)
+        } else {
+            AgentRunStatus::Idle
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct AcpStderrTail(Mutex<VecDeque<String>>);
+
+impl AcpStderrTail {
+    const CAPACITY: usize = 50;
+    pub(super) const SHOWN: usize = 8;
+
+    pub(super) fn push(&self, line: String) {
+        let mut tail = self.0.lock().unwrap();
+        if tail.len() >= Self::CAPACITY {
+            tail.pop_front();
+        }
+        tail.push_back(line);
+    }
+
+    pub(super) fn detail(&self, shown: usize) -> String {
+        let tail = self.0.lock().unwrap();
+        let lines = tail
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>();
+        if lines.is_empty() {
+            return String::new();
+        }
+        let start = lines.len().saturating_sub(shown);
+        format!("\n\n{}", lines[start..].join("\n"))
+    }
+}
