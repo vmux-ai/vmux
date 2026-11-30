@@ -91,7 +91,9 @@ pub struct HitRegion {
 pub struct CellGrid {
     cols: u16,
     rows: u16,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     front: Vec<Cell>,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     back: Vec<Cell>,
     hits: Vec<HitRegion>,
     cursor: Option<(u16, u16)>,

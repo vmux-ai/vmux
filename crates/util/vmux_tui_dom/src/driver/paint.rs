@@ -10,16 +10,16 @@ use crate::driver::elements::NodeKind;
 use crate::driver::grid::{CellGrid, CellRect, HitRegion};
 use crate::style::{CellModifiers, CellStyle, Color, Overflow, TextWrap};
 
-pub(super) struct PaintContext<'a, 'w, 's> {
-    pub(super) page: Entity,
-    pub(super) entities: &'a HashMap<(Entity, ElementId), Entity>,
-    pub(super) computed: &'a Query<'w, 's, &'static ComputedNode>,
-    pub(super) focused: Option<ElementId>,
-    pub(super) tick: u64,
+pub(crate) struct PaintContext<'a, 'w, 's> {
+    pub(crate) page: Entity,
+    pub(crate) entities: &'a HashMap<(Entity, ElementId), Entity>,
+    pub(crate) computed: &'a Query<'w, 's, &'static ComputedNode>,
+    pub(crate) focused: Option<ElementId>,
+    pub(crate) tick: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn paint_subtree(
+pub(crate) fn paint_subtree(
     ctx: &PaintContext<'_, '_, '_>,
     tree: &TuiDomTree,
     element: ElementId,

@@ -8,7 +8,7 @@ use crate::driver::dom::{TuiDom, TuiEffect};
 use crate::driver::elements::NodeKind;
 use crate::driver::grid::CellRect;
 
-pub(super) fn apply_single_effect(
+pub(crate) fn apply_single_effect(
     page: Entity,
     dom: &mut TuiDom,
     effect: TuiEffect,

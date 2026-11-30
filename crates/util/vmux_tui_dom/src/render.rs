@@ -9,18 +9,14 @@ use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
 use vmux_flex::{ComputedNode, FlexViewport, LayoutSystems, Node};
 
 use crate::driver::dom::{TuiDomNode, TuiDomTree};
+use crate::driver::effects::apply_single_effect;
 use crate::driver::elements::NodeKind;
 use crate::driver::grid::{CellGrid, measure_text};
+use crate::driver::paint::{PaintContext, paint_subtree};
 use crate::driver::terminal::TerminalDriver;
 use crate::style::CellStyle;
 use crate::surface::{TuiDomStore, TuiPage};
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
-
-use effects::apply_single_effect;
-use paint::{PaintContext, paint_subtree};
-
-mod effects;
-mod paint;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TuiRenderSet {

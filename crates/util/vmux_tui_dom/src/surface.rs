@@ -19,6 +19,7 @@ use crate::terminal_plugin::{TuiInputSet, TuiSession};
 pub struct TuiPageRegistration {
     pub url: &'static str,
     pub owns_subtree: bool,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub component: TuiPageComponent,
 }
 
@@ -46,6 +47,7 @@ impl TuiPageRegistration {
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TuiPage {
+    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub component: TuiPageComponent,
 }
 
