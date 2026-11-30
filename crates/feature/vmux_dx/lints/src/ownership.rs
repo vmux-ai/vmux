@@ -607,7 +607,10 @@ impl<'tcx> Ownership<'tcx> {
         let cargo_crate = std::env::var("CARGO_CRATE_NAME").unwrap_or_default();
         if cx.tcx.sess.opts.test
             || !package.starts_with("vmux_")
-            || package == "vmux_macro"
+            || matches!(
+                package.as_str(),
+                "vmux_macro" | "vmux_cef" | "vmux_cef_core"
+            )
             || local_crate.as_str().starts_with("build_script_")
             || cargo_crate.starts_with("build_script_")
         {
