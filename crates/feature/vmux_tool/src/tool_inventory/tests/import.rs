@@ -45,15 +45,15 @@ impl Plugin for ImportProcessPlugin {
         app.add_plugins(vmux_job::JobPlugin::<ImportProcess>::default())
             .add_systems(
                 Update,
-                intercept_import_process
+                intercept_process
                     .after(ToolTaskSet::Start)
                     .before(vmux_job::JobSet::Submit),
             )
-            .add_systems(Update, receive_import_process.before(ToolTaskSet::Start));
+            .add_systems(Update, receive_process.before(ToolTaskSet::Start));
     }
 }
 
-fn intercept_import_process(
+fn intercept_process(
     requests: Query<(Entity, &vmux_job::JobRequest<crate::io::Execute>)>,
     process: Res<ImportProcess>,
     mut commands: Commands,
@@ -67,7 +67,7 @@ fn intercept_import_process(
     }
 }
 
-fn receive_import_process(
+fn receive_process(
     mut results: Query<(Entity, &mut vmux_job::JobResult<ImportProcess>)>,
     process: Res<ImportProcess>,
     mut commands: Commands,
