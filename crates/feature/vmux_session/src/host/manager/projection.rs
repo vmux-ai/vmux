@@ -1,0 +1,375 @@
+use std::collections::{HashMap, HashSet};
+
+use bevy_app::{App, Plugin, PostUpdate};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Order, UiStateWrite};
+
+use super::super::catalog::SessionManagerView;
+use super::input::FilterReads;
+use super::{ManagerDisplayMode, ManagerFilters, ManagerQuery, Project, Publish, Selected};
+use crate::event::{ProviderSessionTarget, SessionRepositories};
+use crate::manager::{ManagerPresentation, SessionFilter};
+use crate::state::ManagerUiState;
+use crate::{AgentFamily, ProviderKind, ProviderSessionId, SessionId};
+
+pub(super) struct ProjectionPlugin;
+
+impl Plugin for ProjectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(reconcile)
+            .add_observer(project)
+            .add_systems(PostUpdate, sync.after(crate::model::CanonicalizeSet));
+    }
+}
+
+#[derive(Component)]
+pub(super) struct Membership {
+    pub(super) target: Entity,
+}
+
+impl ManagerFilters {
+    fn project(
+        &self,
+        filters: &[SessionFilter],
+        snapshot: crate::CatalogSnapshot,
+        repositories: SessionRepositories,
+        query: &ManagerQuery,
+        grid: bool,
+        leaving: &HashSet<String>,
+    ) -> ManagerPresentation {
+        let selected_archived = Self::archived_selected(filters);
+        let filter_requested = query.0.starts_with('#');
+        let filter_needle = query
+            .0
+            .strip_prefix('#')
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let search = if filter_requested {
+            String::new()
+        } else {
+            query.0.trim().to_ascii_lowercase()
+        };
+        let mut active = Vec::new();
+        let mut archived = Vec::new();
+        for session in &snapshot.sessions {
+            if session.archived_at > 0 {
+                archived.push(session.clone());
+                if !selected_archived && leaving.contains(&session.id) {
+                    active.push(session.clone());
+                }
+            } else {
+                active.push(session.clone());
+                if selected_archived && leaving.contains(&session.id) {
+                    archived.push(session.clone());
+                }
+            }
+        }
+        let category_groups = Self::from_catalog(&snapshot.stages, &active, &search);
+        let mut groups = if selected_archived {
+            Self::filtered(&Self::archived(&archived, &search), filters, &repositories)
+        } else {
+            let groups = Self::filtered(&category_groups, filters, &repositories);
+            if Self::stage(filters).is_none() {
+                Self::inbox(&groups)
+            } else {
+                groups
+            }
+        };
+        if grid {
+            groups.sort_by_key(|group| match group.stage.id.as_str() {
+                "stale" => (0, 0),
+                _ => (1, group.stage.order),
+            });
+        }
+        let mut visible_ids = HashSet::new();
+        for group in &groups {
+            for session in &group.sessions {
+                visible_ids.insert(session.id.clone());
+            }
+        }
+        ManagerPresentation {
+            query: query.0.clone(),
+            filters: filters.to_vec(),
+            grid,
+            selected_stage: Self::stage(filters).map(str::to_string),
+            selected_archived,
+            archived_count: archived.len(),
+            filter_requested,
+            filter_needle,
+            visible_sessions: !visible_ids.is_empty(),
+            visible_ids,
+            agent_options: Self::agents(&snapshot.sessions),
+            project_options: Self::projects(&snapshot.sessions, &repositories),
+            snapshot,
+            repositories,
+            category_groups,
+            groups,
+            ..Default::default()
+        }
+    }
+}
+
+impl Membership {
+    fn identity(
+        kind: Option<&ProviderKind>,
+        provider: Option<&ProviderSessionId>,
+        local: Option<&SessionId>,
+    ) -> String {
+        if let (Some(kind), Some(provider)) = (kind, provider) {
+            return format!(
+                "{:?}:{}",
+                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                provider.0
+            );
+        }
+        format!("local:{}", local.map_or("", |id| id.0.as_str()))
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Members<'w, 's> {
+    records: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Order,
+            &'static Membership,
+            Option<&'static ProviderKind>,
+            Option<&'static ProviderSessionId>,
+            Option<&'static SessionId>,
+            Has<Selected>,
+        ),
+        With<Membership>,
+    >,
+}
+
+impl Members<'_, '_> {
+    fn retained(&self, owner: Entity) -> HashSet<Entity> {
+        let mut retained = HashSet::new();
+        for (_, parent, _, member, ..) in &self.records {
+            if parent.parent() == owner {
+                retained.insert(member.target);
+            }
+        }
+        retained
+    }
+
+    fn positions(
+        &self,
+        owner: Entity,
+        sources: &crate::catalog::CatalogSources,
+    ) -> (HashMap<String, u32>, HashSet<String>) {
+        let mut positions = HashMap::new();
+        let mut selected = HashSet::new();
+        for (_, parent, order, member, _, _, _, is_selected) in &self.records {
+            if parent.parent() != owner {
+                continue;
+            }
+            if let Some(id) = sources.id(member.target) {
+                positions.insert(id.clone(), order.0);
+                if is_selected {
+                    selected.insert(id);
+                }
+            }
+        }
+        (positions, selected)
+    }
+}
+
+fn reconcile(
+    event: On<Project>,
+    views: Query<(), With<SessionManagerView>>,
+    sources: crate::catalog::CatalogSources,
+    members: Members,
+    mut commands: Commands,
+) {
+    if !views.contains(event.entity) {
+        return;
+    }
+    let retained = members.retained(event.entity);
+    let snapshot = sources.view_snapshot(&retained);
+    let mut existing = HashMap::new();
+    let mut order = 0;
+    for (entity, parent, position, target, kind, provider, local, selected) in &members.records {
+        if parent.parent() != event.entity {
+            continue;
+        }
+        order = order.max(position.0.saturating_add(1));
+        existing.insert(
+            Membership::identity(kind, provider, local),
+            (entity, position.0, target.target, selected),
+        );
+    }
+    for session in &snapshot.sessions {
+        let kind = (!session.provider_kind.is_empty())
+            .then(|| ProviderKind(session.provider_kind.clone()));
+        let provider = (!session.provider_sid.is_empty())
+            .then(|| ProviderSessionId(session.provider_sid.clone()));
+        let local = SessionId(session.id.clone());
+        let identity = Membership::identity(kind.as_ref(), provider.as_ref(), Some(&local));
+        let Some(target) = sources.display_target(
+            &session.id,
+            existing.get(&identity).map(|(_, _, target, _)| *target),
+        ) else {
+            continue;
+        };
+        let (entity, _position, previous, _was_selected) = match existing.remove(&identity) {
+            Some(member) => member,
+            None => {
+                let entity = commands
+                    .spawn((ChildOf(event.entity), Order(order), Membership { target }))
+                    .id();
+                if let (Some(kind), Some(provider)) = (kind, provider) {
+                    commands.entity(entity).insert((kind, provider));
+                } else {
+                    commands.entity(entity).insert(local);
+                }
+                order = order.saturating_add(1);
+                (entity, order - 1, target, false)
+            }
+        };
+        if previous != target {
+            commands.entity(entity).insert(Membership { target });
+        }
+    }
+    for (entity, ..) in existing.into_values() {
+        commands.entity(entity).despawn();
+    }
+
+    commands.trigger(Publish {
+        entity: event.entity,
+    });
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct ProjectionReads<'w, 's> {
+    repositories: Res<'w, SessionRepositories>,
+    filters: FilterReads<'w, 's>,
+    members: Members<'w, 's>,
+    tombstones: Query<
+        'w,
+        's,
+        (&'static ProviderKind, &'static ProviderSessionId),
+        With<crate::ProviderSessionTombstone>,
+    >,
+}
+
+impl ProjectionReads<'_, '_> {
+    fn restorable(&self) -> Vec<ProviderSessionTarget> {
+        let mut targets = Vec::new();
+        for (kind, id) in &self.tombstones {
+            targets.push(ProviderSessionTarget {
+                kind: kind.0.clone(),
+                sid: id.0.clone(),
+            });
+        }
+        targets.sort_by(|a, b| (&a.kind, &a.sid).cmp(&(&b.kind, &b.sid)));
+        targets
+    }
+}
+
+fn project(
+    event: On<Publish>,
+    views: Query<
+        (
+            &ManagerQuery,
+            &ManagerFilters,
+            &ManagerDisplayMode,
+            &crate::provider::NativeContext,
+        ),
+        With<SessionManagerView>,
+    >,
+    profile: vmux_ecs::profile::CurrentProfile,
+    sources: crate::catalog::CatalogSources,
+    effects: super::super::manager_operations::MutationViews,
+    projection: ProjectionReads,
+    mut commands: Commands,
+) {
+    let Ok((query, filters, mode, context)) = views.get(event.entity) else {
+        return;
+    };
+    if !context.matches(profile.entity(), profile.profile(), profile.paths()) {
+        commands.trigger(UiStateWrite::<ManagerUiState>::from_event(
+            event.entity,
+            &ManagerUiState {
+                query: query.0.clone(),
+                grid: mode.0,
+                ..Default::default()
+            },
+        ));
+        return;
+    }
+    let retained = projection.members.retained(event.entity);
+    let mut snapshot = sources.view_snapshot(&retained);
+    let mut leaving = HashSet::new();
+    for row in &mut snapshot.sessions {
+        let fallback = retained
+            .iter()
+            .find(|target| sources.id(**target).as_deref() == Some(row.id.as_str()))
+            .copied();
+        let Some(target) = sources.display_target(&row.id, fallback) else {
+            continue;
+        };
+        if let Some(stage) = effects.stage(target) {
+            row.stage.clone_from(&stage.0);
+        }
+        if let Some(archive) = effects.archive(target) {
+            row.archived_at = if archive.archived {
+                archive.accepted_at.max(1)
+            } else {
+                0
+            };
+        }
+        if effects.leaving(target, event.entity) {
+            leaving.insert(row.id.clone());
+        }
+    }
+    let (positions, mut selected) = projection.members.positions(event.entity, &sources);
+    snapshot
+        .sessions
+        .sort_by_key(|row| positions.get(&row.id).copied().unwrap_or(u32::MAX));
+    let values = projection.filters.values(event.entity);
+    let filter_values = values
+        .iter()
+        .map(|(_, value)| value.clone())
+        .collect::<Vec<_>>();
+    let mut presentation = filters.project(
+        &filter_values,
+        snapshot,
+        projection.repositories.clone(),
+        query,
+        mode.0,
+        &leaving,
+    );
+    presentation.loading = sources.loading() && presentation.snapshot.sessions.is_empty();
+    for (entity, parent, _, target, ..) in &projection.members.records {
+        if parent.parent() != event.entity {
+            continue;
+        }
+        let visible = presentation.snapshot.sessions.iter().any(|row| {
+            sources.id(target.target).as_deref() == Some(row.id.as_str())
+                && presentation.visible_ids.contains(&row.id)
+        });
+        if !visible {
+            commands.entity(entity).try_remove::<Selected>();
+        }
+    }
+    selected.retain(|id| presentation.visible_ids.contains(id));
+    presentation.selected_ids = selected;
+    presentation.filter_ids = values.iter().map(|(entity, _)| entity.to_bits()).collect();
+    presentation.leaving_ids = leaving;
+    presentation.restorable = projection.restorable();
+    commands.trigger(UiStateWrite::<ManagerUiState>::from_event(
+        event.entity,
+        &presentation,
+    ));
+}
+
+fn sync(views: Query<Entity, With<SessionManagerView>>, mut commands: Commands) {
+    for entity in &views {
+        commands.trigger(Project { entity });
+    }
+}

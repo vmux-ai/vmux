@@ -1,0 +1,342 @@
+use std::cell::RefCell;
+
+use dioxus::prelude::*;
+use vmux_api::chat::{ChatDiffLineKind, ChatPlanStatus, ChatTurnRow};
+use vmux_api::protocol::{AgentDelegationEnvelope, AgentPromptEnvelope};
+use vmux_markdown::HtmlRenderer;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
+
+use super::super::activity::{ActivityIconView, FileActivityIcon};
+use super::subagent::SubagentRow;
+use super::tool::{FinishedToolCalls, ToolCall};
+use super::turn::{BlockIdentity, DisclosureIcon, ROW_SUMMARY};
+use crate::activity::ActivityIcon;
+
+#[component]
+pub fn TurnBlock(
+    row: ChatTurnRow,
+    #[props(default)] identity: String,
+    #[props(default)] turn_index: usize,
+    #[props(default)] streaming: bool,
+    #[props(default)] expanded: bool,
+) -> Element {
+    let key = row.index();
+    let stable = BlockIdentity::key(key);
+    match row {
+        ChatTurnRow::Text { text, .. } => {
+            rsx! {
+                div { key: "{stable}", id: "chat-response-{turn_index}-{key}",
+                    StreamingMarkdown { text, streaming }
+                }
+            }
+        }
+        ChatTurnRow::Thinking { text, .. } => rsx! {
+            div { key: "{key}", class: "agent-row-hover grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors",
+                ActivityIconView { kind: ActivityIcon::Thinking }
+                details { open: false, class: "disclosure min-w-0 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "thinking"),
+                    summary { class: ROW_SUMMARY,
+                        DisclosureIcon {}
+                        span { class: "font-medium", {translate("agent-thinking")} }
+                    }
+                    div { class: "mt-2 whitespace-pre-wrap border-l border-foreground/15 pl-3 text-xs leading-relaxed", "{text}" }
+                }
+            }
+        },
+        ChatTurnRow::Tool(call) => rsx! { ToolCall { call } },
+        ChatTurnRow::FinishedTools { calls, .. } => {
+            rsx! { FinishedToolCalls { calls, open: expanded, identity } }
+        }
+        ChatTurnRow::Subagent(subagent) => rsx! { SubagentRow { subagent } },
+        ChatTurnRow::Plan { steps, .. } => {
+            let n = steps.len();
+            rsx! {
+                div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-indigo-500/[0.035]",
+                    ActivityIconView { kind: ActivityIcon::Plan }
+                    details { open: true, class: "disclosure min-w-0 text-sm", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "plan"),
+                        summary { class: ROW_SUMMARY,
+                            DisclosureIcon {}
+                            span { class: "font-medium text-foreground/80", {translate("agent-plan")} }
+                            span {
+                                class: "text-xs text-muted-foreground",
+                                {translate_with(
+                                    "agent-tasks",
+                                    &[("count", TranslationValue::Number(n as i64))],
+                                )}
+                            }
+                        }
+                        ul { class: "mt-2 flex flex-col gap-1.5 border-l border-indigo-500/20 pl-3",
+                            for (i , step) in steps.iter().enumerate() {
+                                li { key: "{i}", class: "flex items-start gap-2 text-xs",
+                                    span { class: "mt-px {plan_glyph_class(step.status)}", "{plan_glyph(step.status)}" }
+                                    span { class: plan_text_class(step.status), "{step.content}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ChatTurnRow::Diff(diff) => {
+            rsx! {
+                div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-success/[0.035]",
+                    FileActivityIcon { path: diff.path.clone(), write: true }
+                    details { class: "disclosure min-w-0 text-sm text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "diff"),
+                        summary { class: ROW_SUMMARY,
+                            DisclosureIcon {}
+                            span { class: "font-medium", {format!("{} ", translate("agent-edited"))} }
+                            code { class: "truncate font-mono text-xs text-foreground/70", "{diff.name}" }
+                        }
+                        div { class: "mt-2 overflow-hidden rounded-lg ring-1 ring-inset ring-foreground/10",
+                            div { class: "overflow-x-auto bg-foreground/[0.02] py-1 font-mono text-[11px] leading-relaxed",
+                                for (i , line) in diff.lines.iter().enumerate() {
+                                    div { key: "{i}", class: diff_line_class(line.kind), "{diff_line_prefix(line.kind)} {line.text}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ChatTurnRow::ToolResult {
+            content, is_error, ..
+        } => rsx! {
+            StandaloneToolResult { result_key: key as usize, content, is_error }
+        },
+        ChatTurnRow::Reconnect { attempt, total, .. } => rsx! {
+            div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-amber-500/[0.035]",
+                ActivityIconView { kind: ActivityIcon::Reconnect }
+                span {
+                    class: "font-medium tabular-nums",
+                    {translate_with(
+                        "agent-reconnecting",
+                        &[
+                            ("attempt", TranslationValue::Number(attempt as i64)),
+                            ("total", TranslationValue::Number(total as i64)),
+                        ],
+                    )}
+                }
+            }
+        },
+    }
+}
+
+#[component]
+pub(super) fn NestedToolResult(result_key: usize, content: String, is_error: bool) -> Element {
+    let key = BlockIdentity::key(result_key as u32);
+    let anchor = BlockIdentity::anchor(result_key as u32, "result");
+    let disclosure = BlockIdentity::disclosure(result_key as u32, "result");
+    let content = content.as_str();
+    let preview = OutputPreview::new(content);
+    let tone = if is_error {
+        "text-red-500"
+    } else {
+        "text-foreground/70"
+    };
+    let panel = if is_error {
+        "bg-red-500/[0.045]"
+    } else {
+        "bg-foreground/[0.03]"
+    };
+    let label = if is_error {
+        translate("common-error")
+    } else {
+        translate("common-output")
+    };
+    rsx! {
+        details { key: "{key}", id: anchor, "data-vmux-scroll-anchor": "", "data-vmux-disclosure-key": disclosure, class: "disclosure group/output rounded-lg px-0 py-1 text-xs {tone} {panel}",
+            summary { class: "flex cursor-pointer select-none items-center gap-2 list-none [&::-webkit-details-marker]:hidden",
+                DisclosureIcon {}
+                span { class: "font-medium", "{label}" }
+                span { class: "min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground group-open/output:hidden", "{preview.0}" }
+            }
+            pre { class: "mt-1.5 max-h-72 overflow-auto whitespace-pre-wrap px-0.5 pb-1 font-mono text-[11px] leading-relaxed text-muted-foreground", "{content}" }
+        }
+    }
+}
+
+#[component]
+pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error: bool) -> Element {
+    let key = BlockIdentity::key(result_key as u32);
+    let anchor = BlockIdentity::anchor(result_key as u32, "result");
+    let disclosure = BlockIdentity::disclosure(result_key as u32, "result");
+    let content = content.as_str();
+    let incoming = if is_error {
+        None
+    } else {
+        AgentDelegationEnvelope::new(content).input()
+    };
+    let content = match incoming {
+        Some(input) => AgentPromptEnvelope::new(input).display().unwrap_or(input),
+        None => content,
+    };
+    let preview = OutputPreview::new(content);
+    let tone = if is_error {
+        "text-red-500"
+    } else {
+        "text-foreground/70"
+    };
+    let panel = if is_error {
+        "bg-red-500/[0.045]"
+    } else {
+        "bg-foreground/[0.03]"
+    };
+    let row = if is_error {
+        "hover:bg-red-500/[0.035]"
+    } else {
+        "hover:bg-foreground/[0.025]"
+    };
+    let label = if is_error {
+        translate("common-error")
+    } else if incoming.is_some() {
+        translate("agent-incoming-message")
+    } else {
+        translate("common-output")
+    };
+    let icon = if is_error {
+        ActivityIcon::Error
+    } else {
+        ActivityIcon::Output
+    };
+    rsx! {
+        div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors {row}",
+            if incoming.is_some() {
+                span { class: "flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground/75", aria_hidden: "true",
+                    LineIconView { icon: LineIcon::MessagesRound, class: "h-4 w-4" }
+                }
+            } else {
+                ActivityIconView { kind: icon }
+            }
+            details { class: "disclosure group/output min-w-0 rounded-lg px-0 py-1 text-sm {tone} {panel}", id: anchor, "data-vmux-scroll-anchor": "", "data-vmux-disclosure-key": disclosure,
+                summary { class: "flex cursor-pointer select-none items-center gap-2 list-none [&::-webkit-details-marker]:hidden",
+                    DisclosureIcon {}
+                    span { class: "font-medium", "{label}" }
+                    span { class: "min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground group-open/output:hidden", "{preview.0}" }
+                }
+                pre { class: "mt-1.5 max-h-72 overflow-auto whitespace-pre-wrap px-0.5 pb-1 font-mono text-[11px] leading-relaxed text-muted-foreground", "{content}" }
+            }
+        }
+    }
+}
+
+pub(super) struct OutputPreview(pub(super) String);
+
+impl OutputPreview {
+    pub(super) fn new(content: &str) -> Self {
+        let mut body = content.trim();
+        if (body.starts_with("Script completed") || body.starts_with("Script running"))
+            && let Some((_, output)) = body.split_once("\nOutput:\n")
+        {
+            body = output.trim();
+        } else if let Some(output) = body.strip_prefix("Script completed\n\n") {
+            body = output.trim();
+        }
+        if let Ok(serde_json::Value::Object(value)) = serde_json::from_str(body)
+            && (value.contains_key("exit_code") || value.contains_key("chunk_id"))
+            && let Some(output) = value.get("output").and_then(serde_json::Value::as_str)
+        {
+            return Self::line(output);
+        }
+        Self::line(body)
+    }
+
+    fn line(content: &str) -> Self {
+        for line in content.lines() {
+            let line = line.trim();
+            if !line.is_empty() {
+                return Self(line.to_string());
+            }
+        }
+        Self(String::new())
+    }
+}
+
+fn plan_glyph(status: ChatPlanStatus) -> &'static str {
+    match status {
+        ChatPlanStatus::Complete => "✓",
+        ChatPlanStatus::Active => "◐",
+        ChatPlanStatus::Pending => "○",
+    }
+}
+
+fn plan_glyph_class(status: ChatPlanStatus) -> &'static str {
+    match status {
+        ChatPlanStatus::Complete => "text-success",
+        ChatPlanStatus::Active => "text-amber-500",
+        ChatPlanStatus::Pending => "text-muted-foreground",
+    }
+}
+
+fn plan_text_class(status: ChatPlanStatus) -> &'static str {
+    match status {
+        ChatPlanStatus::Complete => "text-muted-foreground line-through",
+        ChatPlanStatus::Active => "text-foreground",
+        ChatPlanStatus::Pending => "text-muted-foreground",
+    }
+}
+
+fn diff_line_class(kind: ChatDiffLineKind) -> &'static str {
+    match kind {
+        ChatDiffLineKind::Removed => "px-3 bg-red-500/10 text-red-300",
+        ChatDiffLineKind::Added => "px-3 bg-success/10 text-success",
+    }
+}
+
+fn diff_line_prefix(kind: ChatDiffLineKind) -> &'static str {
+    match kind {
+        ChatDiffLineKind::Removed => "-",
+        ChatDiffLineKind::Added => "+",
+    }
+}
+
+const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[1.6] break-words \
+    [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 \
+    [&_:is(h1,h2,h3,h4)]:font-semibold [&_:is(h1,h2,h3,h4)]:leading-[1.3] \
+    [&_:is(h1,h2,h3,h4)]:[margin:0.9em_0_0.35em] \
+    [&_h1]:text-[1.35em] [&_h2]:text-[1.2em] [&_h3]:text-[1.05em] [&_h4]:text-[1em] \
+    [&_p]:my-[0.5em] \
+    [&_:is(ul,ol)]:pl-[1.4em] [&_:not(li)>:is(ul,ol)]:my-[0.4em] [&_li>:is(ul,ol)]:my-[0.15em] \
+    [&_ul]:list-disc [&_ol]:list-decimal [&_li]:my-[0.15em] \
+    [&_strong]:font-semibold [&_em]:italic \
+    [&_a]:text-[color-mix(in_srgb,var(--agent-accent)_82%,currentColor)] \
+    [&_a]:decoration-[color-mix(in_srgb,var(--agent-accent)_45%,transparent)] \
+    [&_a]:underline-offset-[0.16em] \
+    [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.88em] \
+    [&_:not(pre)>code]:bg-foreground/[0.055] \
+    [&_:not(pre)>code]:[padding:0.1em_0.35em] [&_:not(pre)>code]:rounded-[0.4em] \
+    [&_pre]:bg-foreground/[0.045] \
+    [&_pre]:[padding:0.7em_0.9em] [&_pre]:rounded-[0.7em] [&_pre]:overflow-x-auto \
+    [&_pre]:my-[0.6em] [&_pre]:font-mono [&_pre_code]:text-[0.85em] \
+    [&_blockquote]:border-l-2 \
+    [&_blockquote]:border-l-[color-mix(in_srgb,var(--agent-accent)_48%,transparent)] \
+    [&_blockquote]:pl-[0.8em] [&_blockquote]:my-[0.5em] [&_blockquote]:opacity-85 \
+    [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-t-[rgba(127,127,127,0.25)] [&_hr]:my-[0.9em] \
+    [&_table]:border-collapse [&_table]:my-[0.5em] [&_table]:text-[0.95em] \
+    [&_:is(th,td)]:border [&_:is(th,td)]:border-[rgba(127,127,127,0.3)] \
+    [&_:is(th,td)]:[padding:0.3em_0.6em] [&_:is(th,td)]:text-left";
+
+pub(super) fn md_to_html(src: &str) -> String {
+    HtmlRenderer::render(src)
+}
+
+#[component]
+pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
+    let previous = use_hook(|| RefCell::new(String::new()));
+    let html = if streaming {
+        let previous_text = previous.borrow().clone();
+        md_to_streaming_html(&text, &previous_text)
+    } else {
+        md_to_html(&text)
+    };
+    previous.replace(text.clone());
+    rsx! {
+        div {
+            class: CHAT_MD_CLASS,
+            dangerous_inner_html: html,
+        }
+    }
+}
+
+pub(super) fn md_to_streaming_html(src: &str, previous: &str) -> String {
+    HtmlRenderer::render_streaming(src, previous)
+}

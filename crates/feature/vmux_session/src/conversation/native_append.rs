@@ -1,0 +1,61 @@
+use bevy_ecs::prelude::Entity;
+use vmux_api::session::{ConversationEvent as SerializedEvent, EventId, MemberId, Message};
+
+use super::index::EventIndex;
+use super::materializer::EventMaterializer;
+use super::types::MaterializationSource;
+use super::{MessageContent, MessageDelivery};
+use crate::history::Read;
+
+impl EventMaterializer<'_, '_> {
+    pub(super) fn append_native_event(
+        &mut self,
+        index: &mut EventIndex,
+        session: Entity,
+        read: &Read,
+        message: &Message,
+        created_at: u64,
+    ) -> Vec<(Entity, Option<usize>, Option<usize>)> {
+        let sequence = index
+            .latest_sequences
+            .get(&session)
+            .copied()
+            .unwrap_or_default()
+            .checked_add(1)
+            .expect("preflight bounded history sequence");
+        let id = EventId::new(format!(
+            "session:{}:event:{sequence}",
+            read.session.as_str()
+        ));
+        let is_user = matches!(message, Message::User { .. });
+        let _ = self.apply(
+            index,
+            SerializedEvent {
+                event_id: id.clone(),
+                session_id: read.session.clone(),
+                actor_id: if is_user {
+                    MemberId::local(&read.session)
+                } else {
+                    MemberId::agent(&read.session)
+                },
+                client_op_id: None,
+                server_seq: sequence,
+                created_at_ms: created_at,
+                reply_to: if is_user {
+                    None
+                } else {
+                    index.latest_users.get(&session).map(|(_, id)| id.clone())
+                },
+                message: message.clone(),
+            },
+            MessageDelivery::Committed,
+            MaterializationSource::Native,
+        );
+        let entity = index.events[&(session, id)];
+        let mut bindings = Vec::new();
+        for slot in MessageContent::slots(message) {
+            bindings.push((entity, slot, slot));
+        }
+        bindings
+    }
+}

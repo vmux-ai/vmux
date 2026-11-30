@@ -1,0 +1,304 @@
+use bevy_app::{App, Plugin, Update};
+use bevy_cef::prelude::UiInput;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_api::ProcessId;
+use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::agent::{
+    AgentCommandResponse, AgentContinuationRequest, AgentRequestAppExt, AgentRequestMessage,
+    AgentRequestRouteSet, AgentSessionRoot,
+};
+use vmux_ecs::{Description, EntityTarget};
+use vmux_session::{Session, SessionId};
+
+use super::projections::{ChatSynced, SessionView};
+
+#[vmux_api::agent]
+pub(crate) struct AgentRequestUserChoice {
+    pub anchor: ProcessId,
+    pub question: String,
+    pub options: Vec<String>,
+}
+
+pub(super) struct AgentProjectionPlugin;
+
+impl Plugin for AgentProjectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_agent_request::<AgentRequestUserChoice>()
+            .add_message::<AgentContinuationRequest>()
+            .add_observer(resume_choice)
+            .add_systems(
+                Update,
+                (
+                    request_user_choice.after(AgentRequestRouteSet),
+                    finalize_conversation_title,
+                ),
+            );
+    }
+}
+
+pub const USER_CHOICE_REQUESTED: &str = "User choice requested. Stop this turn and wait. vmux will resume this same conversation with the selected option.";
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct PendingAgentChoice {
+    pub session_entity: Entity,
+    pub question: String,
+    pub options: Vec<String>,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResumeAgentChoice;
+
+#[derive(SystemParam)]
+struct AgentChatTarget<'w, 's> {
+    anchors: Query<'w, 's, (Entity, &'static ProcessId)>,
+    child_of: Query<'w, 's, &'static ChildOf>,
+    targets: Query<'w, 's, &'static EntityTarget<Session>>,
+    session_roots: Query<'w, 's, (), With<AgentSessionRoot>>,
+}
+
+impl AgentChatTarget<'_, '_> {
+    fn resolve(&self, anchor: ProcessId) -> Option<(Entity, Entity)> {
+        let agent = self
+            .anchors
+            .iter()
+            .find_map(|(entity, process_id)| (*process_id == anchor).then_some(entity))?;
+        let stack = self.child_of.get(agent).ok()?.parent();
+        let session = self.targets.get(stack).ok()?.entity();
+        self.session_roots
+            .contains(session)
+            .then_some((agent, session))
+    }
+}
+
+fn request_user_choice(
+    mut requests: MessageReader<AgentRequestMessage<AgentRequestUserChoice>>,
+    targets: AgentChatTarget,
+    choices: Query<(), With<PendingAgentChoice>>,
+    views: Query<(), With<SessionView>>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let result = match targets.resolve(request.payload.anchor) {
+            None => AgentCommandResult::Error("agent pane not found".to_string()),
+            Some((agent, _)) if choices.contains(agent) => {
+                AgentCommandResult::Text(USER_CHOICE_REQUESTED.to_string())
+            }
+            Some((agent, session)) if views.contains(agent) => {
+                commands
+                    .entity(agent)
+                    .insert((
+                        PendingAgentChoice {
+                            session_entity: session,
+                            question: request.payload.question.clone(),
+                            options: request.payload.options.clone(),
+                        },
+                        ResumeAgentChoice,
+                    ))
+                    .remove::<ChatSynced>();
+                AgentCommandResult::Text(USER_CHOICE_REQUESTED.to_string())
+            }
+            Some(_) => AgentCommandResult::Error(
+                "Native choice prompts require the chat agent view; ask the user with the same numbered options in the current terminal session."
+                    .to_string(),
+            ),
+        };
+        responses.write(request.reply.response(result));
+    }
+}
+
+fn finalize_conversation_title(
+    sessions: Query<
+        (
+            Entity,
+            &SessionId,
+            &vmux_session::RunState,
+            Has<vmux_session::TitlePending>,
+            Option<&Description>,
+        ),
+        (With<Session>, Changed<vmux_session::RunState>),
+    >,
+    transcripts: vmux_session::Transcripts,
+    mut commands: Commands,
+) {
+    for (entity, session_id, run_state, title_pending, description) in &sessions {
+        if !matches!(run_state, vmux_session::RunState::Idle) {
+            continue;
+        }
+        let needs_description = description.is_none_or(|value| value.0.trim().is_empty());
+        if !title_pending && !needs_description {
+            continue;
+        }
+        let history = transcripts.get(entity);
+        let mut first_user = None;
+        let mut first_assistant = None;
+        for message in &history.messages {
+            match message {
+                vmux_api::session::Message::User { text, .. }
+                    if first_user.is_none() && !text.trim().is_empty() =>
+                {
+                    first_user = Some(text.as_str());
+                }
+                vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
+                    for block in blocks {
+                        if let vmux_api::session::AssistantBlock::Text(text) = block
+                            && !text.trim().is_empty()
+                        {
+                            first_assistant = Some(text.as_str());
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (Some(user_prompt), Some(assistant_reply)) = (first_user, first_assistant) else {
+            continue;
+        };
+        let Some(prompt_line) = first_prose_line(user_prompt) else {
+            continue;
+        };
+        let summary_source =
+            first_prose_line(assistant_reply).unwrap_or_else(|| prompt_line.clone());
+        let summary = truncate_words(first_sentence(&summary_source).trim(), 240);
+        if summary.is_empty() {
+            continue;
+        }
+        if !title_pending {
+            commands.queue(crate::mutation::Request::local(
+                session_id.clone(),
+                crate::mutation::Mutation::describe(summary),
+            ));
+            continue;
+        }
+        let mut raw_title = prompt_line.as_str();
+        let lower = raw_title.to_ascii_lowercase();
+        for prefix in [
+            "please ",
+            "can you please ",
+            "could you please ",
+            "can you ",
+            "could you ",
+            "would you ",
+            "help me ",
+            "i want to ",
+            "i need to ",
+            "i would like to ",
+            "let's ",
+        ] {
+            if lower.starts_with(prefix) && raw_title.len() > prefix.len() {
+                raw_title = raw_title[prefix.len()..].trim();
+                break;
+            }
+        }
+        let clause = first_sentence(raw_title)
+            .trim_end_matches(['.', '!', '?', ':', ';', ','])
+            .trim();
+        if clause.is_empty() {
+            continue;
+        }
+        let truncated_title = truncate_words(clause, 72);
+        let mut chars = truncated_title.chars();
+        let Some(first) = chars.next() else {
+            continue;
+        };
+        let mut title = String::with_capacity(truncated_title.len());
+        for ch in first.to_uppercase() {
+            title.push(ch);
+        }
+        title.push_str(chars.as_str());
+        commands.queue(crate::mutation::Request::local(
+            session_id.clone(),
+            crate::mutation::Mutation::summarize(title, summary),
+        ));
+    }
+}
+
+fn first_prose_line(text: &str) -> Option<String> {
+    let mut in_fence = false;
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || trimmed.is_empty() {
+            continue;
+        }
+        let stripped = trimmed
+            .trim_start_matches(['#', '>', '-', '*', ' '])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !stripped.is_empty() {
+            return Some(stripped);
+        }
+    }
+    None
+}
+
+fn first_sentence(text: &str) -> &str {
+    for (index, ch) in text.char_indices() {
+        if matches!(ch, '.' | '!' | '?') {
+            let next = index + ch.len_utf8();
+            if text.len() == next || text[next..].starts_with(char::is_whitespace) {
+                return &text[..next];
+            }
+        }
+    }
+    text
+}
+
+fn truncate_words(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let budget = max_chars.saturating_sub(1);
+    let mut result = String::new();
+    for word in text.split_whitespace() {
+        let candidate_len = if result.is_empty() {
+            word.chars().count()
+        } else {
+            result.chars().count() + 1 + word.chars().count()
+        };
+        if candidate_len > budget {
+            break;
+        }
+        if !result.is_empty() {
+            result.push(' ');
+        }
+        result.push_str(word);
+    }
+    if result.is_empty() {
+        result = text.chars().take(budget).collect();
+    }
+    result.push('…');
+    result
+}
+
+fn resume_choice(
+    trigger: On<UiInput<crate::event::ChatChoiceSelected>>,
+    choices: Query<&PendingAgentChoice, With<ResumeAgentChoice>>,
+    mut continuations: MessageWriter<AgentContinuationRequest>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let Ok(choice) = choices.get(event.webview) else {
+        return;
+    };
+    let Some(selected) = choice.options.get(event.payload.index as usize) else {
+        return;
+    };
+    continuations.write(AgentContinuationRequest {
+        session: choice.session_entity,
+        context: format!(
+            "VMUX USER CHOICE: For \"{}\", the user selected \"{}\". Continue the original request in this same conversation.",
+            choice.question, selected
+        ),
+    });
+    commands
+        .entity(event.webview)
+        .remove::<(PendingAgentChoice, ResumeAgentChoice)>()
+        .remove::<ChatSynced>();
+}

@@ -1,0 +1,635 @@
+mod timestamp_tests {
+    use super::super::block::md_to_streaming_html;
+    use super::super::*;
+
+    #[test]
+    fn message_timestamp_is_local_clock_time() {
+        let timestamp = message_timestamp(1_788_979_740_000).expect("timestamp");
+
+        assert_eq!(timestamp.len(), 5);
+        assert_eq!(timestamp.as_bytes()[2], b':');
+        assert!(!timestamp.contains('-'));
+    }
+
+    #[test]
+    fn missing_message_timestamp_stays_hidden() {
+        assert_eq!(message_timestamp(0), None);
+    }
+
+    #[test]
+    fn streaming_markdown_animates_each_new_word() {
+        let html = md_to_streaming_html("Hello brave world", "Hello ");
+
+        assert_eq!(html.matches("chat-stream-word").count(), 2);
+        assert!(html.contains("Hello "));
+        assert!(html.contains("brave"));
+        assert!(html.contains("world"));
+    }
+
+    #[test]
+    fn streaming_markdown_keeps_existing_words_stable() {
+        let html = md_to_streaming_html("One two three", "One two");
+
+        assert_eq!(html.matches("chat-stream-word").count(), 1);
+        assert!(html.contains("One two "));
+    }
+}
+
+mod disclosure_tests {
+    use super::super::super::FilePlacement;
+    use super::super::block::{
+        NestedToolResult, NestedToolResultProps, OutputPreview, StandaloneToolResult,
+        StandaloneToolResultProps,
+    };
+    use super::super::subagent::{ToolChildCall, ToolChildCallProps};
+    use super::super::tool::{
+        FileReference, FinishedToolCalls, FinishedToolCallsProps, ToolCall, ToolCallProps,
+        ToolFileLink, ToolFileLinkProps,
+    };
+    use super::super::*;
+    use dioxus::core::{AttributeValue, Mutation};
+    use dioxus::prelude::Event as UiEvent;
+    use dioxus_html::{
+        Code, EventData, Key, Location, Modifiers, SerializedHtmlEventConverter,
+        SerializedKeyboardData, SerializedMouseData, SerializedResizeData,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use vmux_api::BinEvent;
+    use vmux_api::chat::{
+        ChatBlock, ChatToolArguments, ChatToolCall, ChatToolChildCall, ChatTurn, ChatTurnRow,
+    };
+    use vmux_api::command_bar::OpenRequest;
+    use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
+    use vmux_api::protocol::AgentPromptEnvelope;
+    use vmux_ui::transport::{
+        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
+    };
+
+    #[component]
+    fn VideoAttachmentFixture() -> Element {
+        rsx! { UserAttachment {
+            attachment: ChatAttachment {
+                path: "/tmp/clip.mov".into(),
+                name: "clip.mov".into(),
+                mime_type: "video/mp4".into(),
+                media_url: "http://127.0.0.1:12345/capability".into(),
+                ..Default::default()
+            },
+            onload: move |_| {},
+        } }
+    }
+
+    #[test]
+    fn video_attachment_has_a_preview_play_button_and_no_autoplay() {
+        let mut dom = VirtualDom::new(VideoAttachmentFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("<video"));
+        assert!(html.contains("src=\"http://127.0.0.1:12345/capability#t=0.001\""));
+        assert!(html.contains(&translate("agent-video-play")));
+        assert!(!html.contains("autoplay"));
+    }
+
+    #[component]
+    fn PastedVideoFixture() -> Element {
+        rsx! { ChatItemRow {
+            absolute_index: 0,
+            item: ChatItem::User { event_id: String::new(), text: r"inspect /tmp/Screen\ Recording.mov".into(), context: None, attachments: Vec::new(), created_at_ms: 0 },
+            agent_id: String::new(), agent_name: String::new(), agent_avatar: None, agent_color: String::new(),
+            user_name: "Junichi".to_string(), user_color: "#888888".to_string(),
+            on_media_load: move |_| {},
+        } }
+    }
+
+    #[test]
+    fn pasted_video_reserves_its_preview_before_host_hydration() {
+        let mut dom = VirtualDom::new(PastedVideoFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("<video"));
+        assert!(html.contains("disabled"));
+        assert!(html.contains(r"inspect /tmp/Screen\ Recording.mov"));
+    }
+
+    #[derive(Default)]
+    struct FileHost(
+        RefCell<Vec<OpenRequest>>,
+        RefCell<Vec<crate::event::ChatToolFileOpen>>,
+    );
+
+    impl PageHost for FileHost {
+        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+            if id == crate::event::ChatToolFileOpen::id() {
+                let request =
+                    rkyv::from_bytes::<crate::event::ChatToolFileOpen, rkyv::rancor::Error>(bytes)
+                        .unwrap();
+                self.0.borrow_mut().push(OpenRequest {
+                    value: request.url.clone(),
+                    open: request.open,
+                });
+                self.1.borrow_mut().push(request);
+            }
+            if id == OpenRequest::id() {
+                self.0
+                    .borrow_mut()
+                    .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
+            }
+            Ok(())
+        }
+
+        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn read_only_exploration_stays_inside_the_expandable_call_details() {
+        let arguments = ChatToolArguments::Raw("cat /work/skills/caveman/SKILL.md".into());
+        let mut call = VirtualDom::new_with_props(
+            ToolCall,
+            ToolCallProps {
+                call: ChatToolCall {
+                    kind: vmux_api::chat::ChatToolKind::Command,
+                    arguments: arguments.clone(),
+                    ..Default::default()
+                },
+            },
+        );
+        call.rebuild_in_place();
+        let mut child = VirtualDom::new_with_props(
+            ToolChildCall,
+            ToolChildCallProps {
+                call: ChatToolChildCall {
+                    kind: vmux_api::chat::ChatToolKind::Command,
+                    arguments,
+                    ..Default::default()
+                },
+            },
+        );
+        child.rebuild_in_place();
+        for dom in [&call, &child] {
+            let html = dioxus_ssr::render(dom);
+            let summary = html
+                .split("<summary")
+                .nth(1)
+                .unwrap()
+                .split("</summary>")
+                .next()
+                .unwrap();
+            assert!(summary.contains(&translate("agent-tool-read-files")));
+            assert!(summary.contains("caveman/SKILL.md"));
+            let (details, following) = html.split_once("</details>").unwrap();
+            let read = translate_with(
+                "agent-tool-explore-read",
+                &[("path", TranslationValue::String("caveman/SKILL.md"))],
+            );
+            assert!(details.contains(&read));
+            assert!(!following.contains(&read));
+        }
+    }
+
+    #[test]
+    fn inter_agent_output_is_labelled_as_agent_message_and_keeps_its_input_expandable() {
+        let input = AgentPromptEnvelope::compose(
+            "Review the next PR\nKeep the existing branch.",
+            Some("private project instructions"),
+        );
+        let content = format!(
+            "<codex_delegation><source_thread_id>peer</source_thread_id><input>{input}</input></codex_delegation>"
+        );
+        let mut dom = VirtualDom::new_with_props(
+            StandaloneToolResult,
+            StandaloneToolResultProps {
+                result_key: 0,
+                content,
+                is_error: false,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains(&translate("agent-incoming-message")));
+        assert!(html.contains("Review the next PR\nKeep the existing branch."));
+        assert!(!html.contains("codex_delegation"));
+        assert!(!html.contains("private project instructions"));
+        assert!(!html.contains("chat-user-bubble"));
+    }
+
+    #[test]
+    fn output_summaries_preview_one_line_and_keep_the_full_output_expandable() {
+        for error in [false, true] {
+            let content = "\nFirst result\nSecond result".to_string();
+            let mut nested = VirtualDom::new_with_props(
+                NestedToolResult,
+                NestedToolResultProps {
+                    result_key: 0,
+                    content: content.clone(),
+                    is_error: error,
+                },
+            );
+            nested.rebuild_in_place();
+            let mut standalone = VirtualDom::new_with_props(
+                StandaloneToolResult,
+                StandaloneToolResultProps {
+                    result_key: 0,
+                    content,
+                    is_error: error,
+                },
+            );
+            standalone.rebuild_in_place();
+            for dom in [&nested, &standalone] {
+                let html = dioxus_ssr::render(dom);
+                let summary = html
+                    .split("<summary")
+                    .nth(1)
+                    .unwrap()
+                    .split("</summary>")
+                    .next()
+                    .unwrap();
+                assert!(summary.contains("First result"));
+                assert!(!summary.contains("Second result"));
+                let full = html
+                    .split("<pre")
+                    .nth(1)
+                    .unwrap()
+                    .split("</pre>")
+                    .next()
+                    .unwrap();
+                assert!(full.contains("First result\nSecond result"));
+            }
+        }
+        let content = "Script completed\nWall time 0.2 seconds\nOutput:\n{\"exit_code\":0,\"output\":\"Actual output\\nRemaining output\"}";
+        assert_eq!(OutputPreview::new(content).0, "Actual output");
+        assert_eq!(OutputPreview::new("Script completed\n\nclean").0, "clean");
+        assert_eq!(
+            OutputPreview::new("Script completed successfully\n\nDetails").0,
+            "Script completed successfully"
+        );
+        assert_eq!(
+            OutputPreview::new("First line\n\nSecond line").0,
+            "First line"
+        );
+    }
+
+    #[test]
+    fn folded_reads_and_batches_keep_clickable_file_names() {
+        let path = "/work/skills/caveman/SKILL.md";
+        let call = ChatToolCall {
+            kind: vmux_api::chat::ChatToolKind::ReadFile,
+            arguments: ChatToolArguments::Raw(format!(
+                "text(await tools.exec_command({{cmd: \"cat {path}\"}}));"
+            )),
+            ..Default::default()
+        };
+        let mut row = VirtualDom::new_with_props(ToolCall, ToolCallProps { call: call.clone() });
+        row.rebuild_in_place();
+        let mut batch = VirtualDom::new_with_props(
+            FinishedToolCalls,
+            FinishedToolCallsProps {
+                calls: vec![call],
+                open: false,
+                identity: String::new(),
+            },
+        );
+        batch.rebuild_in_place();
+        for dom in [&row, &batch] {
+            let html = dioxus_ssr::render(dom);
+            let summary = html
+                .split("<summary")
+                .nth(1)
+                .unwrap()
+                .split("</summary>")
+                .next()
+                .unwrap();
+            assert!(summary.contains("caveman/SKILL.md"));
+            assert!(summary.contains("href=\"file:///work/skills/caveman/SKILL.md\""));
+        }
+    }
+
+    #[test]
+    fn file_references_resolve_relative_paths_and_preserve_editor_locations() {
+        let file = FileReference::new("src/a #?.rs", "/work/p root");
+        assert_eq!(
+            file.url.as_deref(),
+            Some("file:///work/p%20root/src/a%20%23%3F.rs")
+        );
+        assert_eq!(file.label, "src/a #?.rs");
+        let file = FileReference::new("file:///work/src/main.rs#L9", "/work");
+        assert_eq!(file.url.as_deref(), Some("file:///work/src/main.rs#L9"));
+        assert_eq!(file.label, "src/main.rs");
+        assert!(FileReference::new("src/main.rs", "").url.is_none());
+        assert!(
+            FileReference::new("https://example.com/main.rs", "/work")
+                .url
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn file_clicks_send_native_open_requests_without_toggling_the_disclosure() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        for (meta, shift, target) in [
+            (false, false, OpenTarget::InNewStack),
+            (true, false, OpenTarget::InNewStack),
+            (true, true, OpenTarget::InNewTab),
+        ] {
+            let host = Rc::new(FileHost::default());
+            let mut dom = VirtualDom::new_with_props(
+                ToolFileLink,
+                ToolFileLinkProps {
+                    path: "/work/a #?.rs".into(),
+                    read: false,
+                },
+            );
+            dom.provide_root_context(HostBinding(host.clone()));
+            let edits = dom.rebuild_to_vec();
+            let link = edits
+                .edits
+                .iter()
+                .find_map(|edit| match edit {
+                    Mutation::SetAttribute {
+                        name: "href",
+                        value: AttributeValue::Text(url),
+                        id,
+                        ..
+                    } if url == "file:///work/a%20%23%3F.rs" => Some(*id),
+                    _ => None,
+                })
+                .unwrap();
+            let mut data = serde_json::to_value(SerializedMouseData::default()).unwrap();
+            data["meta_key"] = meta.into();
+            data["shift_key"] = shift.into();
+            let mouse = serde_json::from_value::<SerializedMouseData>(data).unwrap();
+            let event = UiEvent::new(EventData::Mouse(mouse).into_any(), true);
+            dom.runtime().handle_event("click", event.clone(), link);
+            assert!(!event.default_action_enabled());
+            assert!(!event.propagates());
+            let opened = host.0.borrow();
+            assert_eq!(opened.len(), 1);
+            assert_eq!(opened[0].value, "file:///work/a%20%23%3F.rs");
+            assert_eq!(opened[0].open, if meta { Some(target) } else { None });
+        }
+    }
+
+    #[component]
+    fn ResponsiveFileLink() -> Element {
+        let placement = FilePlacement::provide();
+        rsx! {
+            main {
+                onresize: move |event: UiEvent<ResizeData>| placement.resize(&event.data()),
+                ToolFileLink { path: "/work/main.rs" }
+            }
+        }
+    }
+
+    #[test]
+    fn file_clicks_adapt_to_pane_resizing_and_keep_modifier_destinations() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let host = Rc::new(FileHost::default());
+        let mut dom = VirtualDom::new(ResponsiveFileLink);
+        dom.provide_root_context(HostBinding(host.clone()));
+        let edits = dom.rebuild_to_vec();
+        let resize = edits
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if name == "resize" => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        let link = edits
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "href",
+                    value: AttributeValue::Text(url),
+                    id,
+                    ..
+                } if url == "file:///work/main.rs" => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+        for (width, meta, shift, target) in [
+            (800.0, false, false, OpenTarget::InNewStack),
+            (
+                1600.0,
+                false,
+                false,
+                OpenTarget::InPane {
+                    direction: PaneDirection::Right,
+                    target: PaneTarget::Existing,
+                    mode: PaneOpenMode::NewStack,
+                },
+            ),
+            (900.0, false, false, OpenTarget::InNewStack),
+            (1600.0, true, false, OpenTarget::InNewStack),
+            (1600.0, true, true, OpenTarget::InNewTab),
+        ] {
+            let size = dioxus_html::geometry::PixelsSize::new(width, 900.0);
+            dom.runtime().handle_event(
+                "resize",
+                UiEvent::new(
+                    EventData::Resize(SerializedResizeData::new(size, size)).into_any(),
+                    true,
+                ),
+                resize,
+            );
+            dom.render_immediate_to_vec();
+            let mut data = serde_json::to_value(SerializedMouseData::default()).unwrap();
+            data["meta_key"] = meta.into();
+            data["shift_key"] = shift.into();
+            let mouse = serde_json::from_value::<SerializedMouseData>(data).unwrap();
+            let event = UiEvent::new(EventData::Mouse(mouse).into_any(), true);
+            dom.runtime().handle_event("click", event.clone(), link);
+            assert!(!event.default_action_enabled());
+            assert!(!event.propagates());
+            assert_eq!(
+                host.0.borrow().last().unwrap().open,
+                if meta { Some(target) } else { None }
+            );
+            assert_eq!(host.1.borrow().last().unwrap().width, width);
+        }
+        assert_eq!(host.0.borrow().len(), 5);
+    }
+
+    #[test]
+    fn file_context_menu_opens_the_editor_in_the_chosen_container() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        for (index, target) in [
+            OpenTarget::InPane {
+                direction: PaneDirection::Right,
+                target: PaneTarget::NewSplit,
+                mode: PaneOpenMode::NewStack,
+            },
+            OpenTarget::InNewStack,
+            OpenTarget::InNewTab,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let host = Rc::new(FileHost::default());
+            let mut dom = VirtualDom::new(MenuFileLink);
+            dom.provide_root_context(HostBinding(host.clone()));
+            let edits = dom.rebuild_to_vec();
+            let trigger = edits
+                .edits
+                .iter()
+                .find_map(|edit| match edit {
+                    Mutation::SetAttribute {
+                        name: "href",
+                        value: AttributeValue::Text(url),
+                        id,
+                        ..
+                    } if url == "file:///work/main.rs" => Some(*id),
+                    _ => None,
+                })
+                .unwrap();
+            dom.runtime().handle_event(
+                "contextmenu",
+                UiEvent::new(
+                    EventData::Mouse(SerializedMouseData::default()).into_any(),
+                    true,
+                ),
+                trigger,
+            );
+            let opened = dom.render_immediate_to_vec();
+            let html = dioxus_ssr::render(&dom);
+            let (row, popup) = html.split_once("</details>").unwrap();
+            assert!(!row.contains("role=\"menu\""));
+            assert!(popup.contains("role=\"menu\""));
+            let buttons = opened
+                .edits
+                .iter()
+                .filter_map(|edit| match edit {
+                    Mutation::NewEventListener { name, id } if name == "pointerenter" => Some(*id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(buttons.len(), 3);
+            dom.runtime().handle_event(
+                "keydown",
+                UiEvent::new(
+                    EventData::Keyboard(SerializedKeyboardData::new(
+                        Key::Enter,
+                        Code::Enter,
+                        Location::Standard,
+                        false,
+                        Modifiers::empty(),
+                        false,
+                    ))
+                    .into_any(),
+                    true,
+                ),
+                buttons[index],
+            );
+            let opened = host.0.borrow();
+            assert_eq!(opened.len(), 1);
+            assert_eq!(opened[0].value, "file:///work/main.rs");
+            assert_eq!(opened[0].open, Some(target));
+        }
+    }
+
+    #[component]
+    fn MenuFileLink() -> Element {
+        rsx! {
+            ToolFileMenu {
+                details { summary { ToolFileLink { path: "/work/main.rs" } } }
+            }
+        }
+    }
+
+    #[test]
+    fn command_rows_show_exploration_steps_and_real_commands_instead_of_the_wrapper() {
+        let call = ChatToolCall {
+            kind: vmux_api::chat::ChatToolKind::Command,
+            arguments: ChatToolArguments::Raw(r#"text(await tools.exec_command({cmd:"sed -n '1,10p' src/host.rs; rg -n 'fixed' crates"}));"#.into()),
+            ..Default::default()
+        };
+        let mut dom = VirtualDom::new_with_props(ToolCall, ToolCallProps { call });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains(&translate("agent-tool-explored")));
+        assert!(html.contains("host.rs"));
+        assert!(html.contains("fixed"));
+        assert!(!html.contains("tools.exec_command"));
+    }
+
+    #[component]
+    fn ToolBatch(first_done: bool, second_done: bool, text: bool, latest: bool) -> Element {
+        let mut blocks = Vec::new();
+        let mut calls = Vec::new();
+        for (index, call_id) in ["first", "second"].into_iter().enumerate() {
+            blocks.push(ChatBlock::ToolUse {
+                call_id: call_id.into(),
+                name: "read_file".into(),
+                args: "{}".into(),
+                parent_call_id: None,
+
+                kind: None,
+            });
+            calls.push(ChatToolCall {
+                index: index as u32,
+                name: "read_file".into(),
+                fallback_label: call_id.into(),
+                ..Default::default()
+            });
+        }
+        for (done, call_id) in [(first_done, "first"), (second_done, "second")] {
+            if done {
+                blocks.push(ChatBlock::ToolResult {
+                    call_id: call_id.into(),
+                    content: "done".into(),
+                    is_error: false,
+                });
+            }
+        }
+        let mut rows = vec![ChatTurnRow::FinishedTools { index: 0, calls }];
+        if text {
+            rows.push(ChatTurnRow::Text {
+                index: blocks.len() as u32,
+                text: "Continue".into(),
+            });
+            blocks.push(ChatBlock::Text("Continue".into()));
+        }
+        rsx! {
+            TurnView {
+                turn_index: 0,
+                turn: ChatTurn { blocks, rows, ..Default::default() },
+                agent_id: "codex", agent_name: "Codex",
+                agent_avatar: None, agent_color: String::new(), latest,
+            }
+        }
+    }
+
+    #[test]
+    fn latest_tool_batch_stays_open_until_all_results_and_the_following_text_arrive() {
+        for (first_done, second_done, text, latest, open) in [
+            (false, false, false, true, true),
+            (true, true, false, true, true),
+            (true, false, true, true, true),
+            (true, true, true, true, false),
+            (false, false, false, false, false),
+        ] {
+            let mut dom = VirtualDom::new_with_props(
+                ToolBatch,
+                ToolBatchProps {
+                    first_done,
+                    second_done,
+                    text,
+                    latest,
+                },
+            );
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            let disclosure = html
+                .split("<details")
+                .nth(1)
+                .unwrap()
+                .split('>')
+                .next()
+                .unwrap();
+            assert_eq!(disclosure.contains(" open"), open, "{html}");
+        }
+    }
+}

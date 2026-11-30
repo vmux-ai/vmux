@@ -1,0 +1,282 @@
+use std::collections::HashSet;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_cef::prelude::UiInput;
+use bevy_ecs::prelude::*;
+use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget, PageTransition, UiStateWrite};
+use vmux_session::{DescriptionUpdateRequest, RenameRequest, Route};
+
+use super::super::session::SessionView;
+use super::ManagerSyncSet;
+use super::queries::{
+    CatalogContent, CatalogEntities, CatalogViews, ManagerChanges, ManagerLocations,
+    ScopeProjectionRequest, SessionCatalogUiStateComponent, SessionCatalogView, SessionDetailView,
+    SessionManagerView, SessionScopeUiStateComponent, SessionScopeView,
+};
+use crate::event::{SessionsDescriptionUpdate, SessionsOpen, SessionsRename};
+use crate::state::{
+    SessionCatalogUiState, SessionCatalogUiStatePatch, SessionDetailUiState, SessionScopeUiState,
+};
+
+pub(super) struct ActionsPlugin;
+
+impl Plugin for ActionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(open)
+            .add_observer(address_request)
+            .add_observer(rename)
+            .add_observer(update_description)
+            .add_observer(scope_projection)
+            .add_observer(ready)
+            .add_systems(Update, sync_manager_views.in_set(ManagerSyncSet));
+    }
+}
+
+fn open(
+    trigger: On<UiInput<SessionsOpen>>,
+    views: Query<&ChildOf, With<SessionView>>,
+    entities: CatalogEntities,
+    mut opens: MessageWriter<PageOpenRequest>,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().webview;
+    let Ok(parent) = views.get(webview) else {
+        return;
+    };
+    if let Some(session) = entities.local(&trigger.event().payload.id) {
+        opens.write(PageOpenRequest {
+            target: PageOpenTarget::Stack(parent.parent()),
+            url: Route::Session(session.id.clone()).url(),
+            request_id: None,
+        });
+        return;
+    }
+    let Some(source) = entities.provider(&trigger.event().payload.id) else {
+        return;
+    };
+    commands.trigger(UiInput {
+        webview,
+        payload: crate::event::ResumeSession {
+            kind: source.kind.0.clone(),
+            sid: source.id.0.clone(),
+            cwd: source.cwd.0.to_string_lossy().into_owned(),
+            open: Some(vmux_api::open_target::OpenTarget::InPlace),
+        },
+    });
+}
+
+fn address_request(
+    event: On<vmux_ecs::page::AddressIntentRequest>,
+    views: Query<(), With<SessionView>>,
+    mut commands: Commands,
+) {
+    if !views.contains(event.entity) {
+        return;
+    }
+    if let vmux_api::address::AddressIntent::Session { id } = &event.intent {
+        commands.trigger(UiInput {
+            webview: event.entity,
+            payload: SessionsOpen { id: id.clone() },
+        });
+    }
+}
+
+fn sync_manager_views(
+    views: Query<(Entity, &PageMetadata, Has<SessionManagerView>), With<HostsPage>>,
+    mut changes: ManagerChanges,
+    locations: ManagerLocations,
+    children: Query<&Children>,
+    transitions: Query<(), With<PageTransition>>,
+    mut commands: Commands,
+) {
+    let mut dirty = HashSet::new();
+    dirty.extend(changes.changed_views.iter());
+    for container in &changes.changed_containers {
+        if let Ok(children) = children.get(container) {
+            dirty.extend(children.iter().filter(|child| views.contains(*child)));
+        }
+    }
+    for transition in changes
+        .added_transitions
+        .iter()
+        .chain(changes.removed_transitions.read())
+    {
+        let Ok(parent) = locations.parents.get(transition) else {
+            continue;
+        };
+        let Ok(children) = children.get(parent.parent()) else {
+            continue;
+        };
+        dirty.extend(children.iter().filter(|child| views.contains(*child)));
+    }
+    for entity in dirty {
+        let Ok((entity, page, manager)) = views.get(entity) else {
+            continue;
+        };
+        let stack = locations
+            .parents
+            .get(entity)
+            .ok()
+            .map(ChildOf::parent)
+            .filter(|parent| locations.page_containers.contains(*parent));
+        let route = stack
+            .and_then(|stack| locations.page_containers.get(stack).ok())
+            .and_then(|page| Route::parse(&page.url));
+        let target_manager = matches!(route.as_ref(), Some(Route::Manager));
+        let transitioning = stack
+            .and_then(|stack| children.get(stack).ok())
+            .is_some_and(|children| children.iter().any(|child| transitions.contains(child)));
+        if transitioning && !target_manager {
+            if manager {
+                commands.entity(entity).remove::<(
+                    SessionManagerView,
+                    SessionCatalogView,
+                    SessionCatalogUiStateComponent,
+                )>();
+            }
+            continue;
+        }
+        let manager_route =
+            target_manager && matches!(Route::parse(&page.url), Some(Route::Manager));
+        if let Some(stack) = stack {
+            locations.sync_stack_fallback(
+                stack,
+                manager_route,
+                transitioning,
+                route.as_ref(),
+                &mut commands,
+            );
+        }
+        match (manager_route, manager) {
+            (true, false) => {
+                commands.entity(entity).try_insert(SessionManagerView);
+            }
+            (false, true) => {
+                commands.entity(entity).remove::<SessionManagerView>();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn rename(
+    trigger: On<UiInput<SessionsRename>>,
+    views: CatalogViews,
+    entities: CatalogEntities,
+    mut requests: MessageWriter<RenameRequest>,
+) {
+    let request = &trigger.event().payload;
+    let Some(target) = entities.local(&request.id) else {
+        return;
+    };
+    let id = target.id;
+    if !views.can_mutate(trigger.event().webview, Some(id), &target.cwd.0) {
+        return;
+    }
+    requests.write(RenameRequest {
+        id: id.clone(),
+        name: request.name.clone(),
+    });
+}
+
+fn update_description(
+    trigger: On<UiInput<SessionsDescriptionUpdate>>,
+    views: CatalogViews,
+    entities: CatalogEntities,
+    mut requests: MessageWriter<DescriptionUpdateRequest>,
+) {
+    let request = &trigger.event().payload;
+    let Some(target) = entities.local(&request.id) else {
+        return;
+    };
+    let id = target.id;
+    if !views.can_mutate(trigger.event().webview, Some(id), &target.cwd.0) {
+        return;
+    }
+    requests.write(DescriptionUpdateRequest {
+        id: id.clone(),
+        description: request.description.clone(),
+    });
+}
+
+fn ready(
+    trigger: On<UiInput<PageReady>>,
+    content: CatalogContent,
+    spares: Query<(), With<vmux_ecs::page::PrewarmedPage>>,
+    views: CatalogViews,
+    pages: Query<&PageMetadata>,
+    scopes: Query<&SessionScopeView>,
+    mut commands: Commands,
+) {
+    let target = trigger.event().webview;
+    if spares.contains(target) {
+        return;
+    }
+    if views.manager_contains(target) {
+        commands.entity(target).insert(SessionCatalogView);
+        commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
+            target,
+            &SessionCatalogUiStatePatch {
+                catalog: Some(Box::new(content.catalog.clone())),
+                repositories: Some(Box::new(content.repositories.clone())),
+                loading: Some(content.providers.loading()),
+            },
+        ));
+    }
+    if views.chats.contains(target)
+        && let Ok(page) = pages.get(target)
+    {
+        commands.entity(target).insert(SessionDetailView);
+        let state = SessionDetailUiState::project(page, &content.catalog, &content.repositories);
+        commands.trigger(UiInput {
+            webview: target,
+            payload: vmux_api::address::PageAddressPublish {
+                address: state.address(page.url.clone()),
+            },
+        });
+        commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(
+            target, &state,
+        ));
+    }
+    if let Ok(scope) = scopes.get(target) {
+        let state = SessionScopeView::project(&scope.0, &content.sources.snapshot());
+        commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
+            target, &state,
+        ));
+    }
+}
+
+fn scope_projection(
+    trigger: On<ScopeProjectionRequest>,
+    owners: Query<(Has<SessionManagerView>, Has<SessionView>)>,
+    sources: crate::catalog::CatalogSources,
+    profile: vmux_ecs::profile::CurrentProfile,
+    mut commands: Commands,
+) {
+    let target = trigger.event().webview;
+    let Some(cwd) = &trigger.event().cwd else {
+        commands
+            .entity(target)
+            .remove::<(SessionScopeView, SessionScopeUiStateComponent)>();
+        if owners
+            .get(target)
+            .is_ok_and(|(manager, chat)| !manager && !chat)
+        {
+            commands.entity(target).remove::<SessionCatalogView>();
+        }
+        return;
+    };
+    commands.entity(target).insert((
+        SessionScopeView(cwd.clone()),
+        crate::provider::NativeContext::capture(
+            profile.entity(),
+            profile.profile(),
+            profile.paths(),
+        ),
+    ));
+    let state = SessionScopeView::project(cwd, &sources.snapshot());
+    commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
+        target, &state,
+    ));
+}
