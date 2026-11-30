@@ -1,0 +1,267 @@
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::message::MessageWriter;
+use bevy_ecs::query::With;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::{Query, Res};
+use vmux_ecs::time::Clock;
+use vmux_ecs::{OperationRetained, OperationState};
+use vmux_ui::i18n::translate;
+
+use super::{
+    ActiveConnectionHandle, AuthStage, CatalogRefresh, ConnectionAttempt, ConnectionAttemptOrigin,
+    ConnectionCloseOp, ConnectionNotice, ConnectionOps, ConnectionPairing, ConnectionReachable,
+    ConnectionSource, CredentialsLoadOp, PairDraft, RefreshDeadline, SourceEpoch,
+};
+use crate::MaterializeSet;
+use crate::catalog::ReconcileSessions;
+use crate::credentials::CredentialsPath;
+use crate::io::{
+    CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
+    ReadSessionsReceipt,
+};
+use crate::remote::ApiError;
+
+pub(super) struct ConnectionHandshakePlugin;
+
+impl BevyPlugin for ConnectionHandshakePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (
+                adopt_loaded_credentials,
+                adopt_opened,
+                adopt_attempt_sessions,
+                retire_closed,
+            )
+                .in_set(MaterializeSet),
+        );
+    }
+}
+
+fn adopt_loaded_credentials(
+    mut ops: Query<(Entity, &CredentialsLoadOp, &mut LoadCredentialsReceipt)>,
+    mut sources: Query<
+        (
+            &mut SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+        ),
+        With<ConnectionSource>,
+    >,
+    mut ops_cmd: ConnectionOps,
+) {
+    for (entity, op, receipt) in &mut ops {
+        ops_cmd
+            .commands
+            .entity(entity)
+            .remove::<LoadCredentialsReceipt>()
+            .remove::<OperationRetained>()
+            .insert(OperationState::Succeeded);
+        let Ok((mut epoch, mut auth, mut draft, mut notice)) = sources.get_mut(op.source) else {
+            continue;
+        };
+        if epoch.0 != op.epoch {
+            continue;
+        }
+        match &receipt.0 {
+            Ok(Some(credentials)) => {
+                draft.0 = credentials.pairing_url();
+                let next_epoch = epoch.advance();
+                ops_cmd.spawn_attempt(
+                    op.source,
+                    next_epoch,
+                    ConnectionAttemptOrigin::Restore,
+                    credentials.clone(),
+                );
+            }
+            Ok(None) => {
+                *auth = AuthStage::Unpaired;
+            }
+            Err(error) => {
+                *auth = AuthStage::Unpaired;
+                notice.0 = error.clone();
+            }
+        }
+    }
+}
+
+fn adopt_opened(
+    mut ops: Query<(Entity, &mut ConnectionAttempt, &OpenConnectionReceipt)>,
+    mut sources: Query<
+        (
+            &SourceEpoch,
+            &mut AuthStage,
+            &mut ConnectionPairing,
+            &mut ConnectionNotice,
+            &CredentialsPath,
+        ),
+        With<ConnectionSource>,
+    >,
+    mut ops_cmd: ConnectionOps,
+) {
+    for (entity, mut attempt, receipt) in &mut ops {
+        ops_cmd
+            .commands
+            .entity(entity)
+            .remove::<OpenConnectionReceipt>();
+        let Ok((epoch, mut auth, mut pairing, mut notice, path)) = sources.get_mut(attempt.source)
+        else {
+            if let Ok(handle) = &receipt.0 {
+                ops_cmd.schedule_close(handle.clone());
+            }
+            ops_cmd.retire(entity, OperationState::Canceled);
+            continue;
+        };
+        if epoch.0 != attempt.epoch {
+            if let Ok(handle) = &receipt.0 {
+                ops_cmd.schedule_close(handle.clone());
+            }
+            ops_cmd.retire(entity, OperationState::Canceled);
+            continue;
+        }
+        match &receipt.0 {
+            Ok(handle) => {
+                attempt.handle = Some(handle.clone());
+                ops_cmd.commands.entity(entity).insert(ReadSessionsJob {
+                    handle: handle.clone(),
+                });
+            }
+            Err(error) => {
+                pairing.0 = false;
+                *auth = AuthStage::Unpaired;
+                notice.0 = error.to_string();
+                ops_cmd.schedule_remove_credentials(attempt.source, attempt.epoch, path.clone());
+                ops_cmd.retire(entity, OperationState::Failed);
+            }
+        }
+    }
+}
+
+type AttemptSourceQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SourceEpoch,
+        &'static mut AuthStage,
+        &'static mut PairDraft,
+        &'static mut ConnectionNotice,
+        &'static mut ConnectionReachable,
+        &'static mut ConnectionPairing,
+        &'static mut ActiveConnectionHandle,
+        &'static CredentialsPath,
+    ),
+    With<ConnectionSource>,
+>;
+
+fn adopt_attempt_sessions(
+    mut ops: Query<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
+    mut sources: AttemptSourceQuery,
+    clock: Res<Clock>,
+    mut reconcile: MessageWriter<ReconcileSessions>,
+    mut ops_cmd: ConnectionOps,
+) {
+    for (entity, mut attempt, receipt) in &mut ops {
+        ops_cmd
+            .commands
+            .entity(entity)
+            .remove::<ReadSessionsReceipt>();
+        let candidate = attempt.handle.take();
+        let Ok((
+            epoch,
+            mut auth,
+            mut draft,
+            mut notice,
+            mut reachable,
+            mut pairing,
+            mut active_handle,
+            path,
+        )) = sources.get_mut(attempt.source)
+        else {
+            if let Some(handle) = candidate {
+                ops_cmd.schedule_close(handle);
+            }
+            ops_cmd.retire(entity, OperationState::Canceled);
+            continue;
+        };
+        if epoch.0 != attempt.epoch {
+            if let Some(handle) = candidate {
+                ops_cmd.schedule_close(handle);
+            }
+            ops_cmd.retire(entity, OperationState::Canceled);
+            continue;
+        }
+        pairing.0 = false;
+        let Some(handle) = candidate else {
+            ops_cmd.retire(entity, OperationState::Failed);
+            continue;
+        };
+        match &receipt.0 {
+            Ok(sessions) => {
+                if let Some(displaced) = active_handle.0.replace(handle.clone()) {
+                    ops_cmd.schedule_close(displaced);
+                }
+                *auth = AuthStage::Paired;
+                draft.0.clear();
+                notice.0.clear();
+                reachable.0 = true;
+                ops_cmd
+                    .commands
+                    .entity(attempt.source)
+                    .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+                reconcile.write(ReconcileSessions {
+                    source: attempt.source,
+                    epoch: attempt.epoch,
+                    sessions: sessions.clone(),
+                });
+                ops_cmd.spawn_post_connect_reads(attempt.source, attempt.epoch, handle);
+                ops_cmd.retire(entity, OperationState::Succeeded);
+            }
+            Err(ApiError::Unauthorized) => {
+                ops_cmd.schedule_close(handle);
+                ops_cmd.schedule_remove_credentials(attempt.source, attempt.epoch, path.clone());
+                *auth = AuthStage::Unpaired;
+                notice.0 = match attempt.origin {
+                    ConnectionAttemptOrigin::Restore => translate("mobile-error-pairing-expired"),
+                    ConnectionAttemptOrigin::Pair => translate("mobile-error-token-rejected"),
+                };
+                ops_cmd.retire(entity, OperationState::Failed);
+            }
+            Err(error) => match attempt.origin {
+                ConnectionAttemptOrigin::Restore => {
+                    if let Some(displaced) = active_handle.0.replace(handle) {
+                        ops_cmd.schedule_close(displaced);
+                    }
+                    *auth = AuthStage::Paired;
+                    reachable.0 = false;
+                    notice.0 = error.to_string();
+                    ops_cmd
+                        .commands
+                        .entity(attempt.source)
+                        .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+                    ops_cmd.retire(entity, OperationState::Failed);
+                }
+                ConnectionAttemptOrigin::Pair => {
+                    ops_cmd.schedule_close(handle);
+                    *auth = AuthStage::Unpaired;
+                    notice.0 = error.to_string();
+                    ops_cmd.retire(entity, OperationState::Failed);
+                }
+            },
+        }
+    }
+}
+
+fn retire_closed(
+    ops: Query<Entity, (With<ConnectionCloseOp>, With<CloseConnectionReceipt>)>,
+    mut ops_cmd: ConnectionOps,
+) {
+    for entity in &ops {
+        ops_cmd
+            .commands
+            .entity(entity)
+            .remove::<CloseConnectionReceipt>();
+        ops_cmd.retire(entity, OperationState::Succeeded);
+    }
+}

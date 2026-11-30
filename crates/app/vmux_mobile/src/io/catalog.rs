@@ -1,0 +1,336 @@
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::{Commands, Query};
+use bevy_tasks::Task;
+use vmux_api::session::{ClientOpId, NewChatRequest, RemoteAgent, RemoteSession, SessionId};
+
+use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome, io_pool, poll_task};
+use crate::credentials::Credentials;
+use crate::quic::StreamFrame;
+use crate::remote::{Api, ApiError};
+use crate::{CollectSet, SubmitSet};
+
+pub(super) struct IoCatalogPlugin;
+
+impl BevyPlugin for IoCatalogPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (
+                collect_read_sessions,
+                collect_read_agents,
+                collect_read_upgraded,
+                collect_open_stream,
+                collect_read_stream_event,
+                collect_create_chat,
+            )
+                .in_set(CollectSet),
+        )
+        .add_systems(
+            PreUpdate,
+            (
+                submit_read_sessions,
+                submit_read_agents,
+                submit_read_upgraded,
+                submit_open_stream,
+                submit_read_stream_event,
+                submit_create_chat,
+            )
+                .in_set(SubmitSet),
+        );
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct ReadSessionsJob {
+    pub(crate) handle: ConnectionHandle,
+}
+
+#[derive(Component)]
+pub(crate) struct ReadSessionsReceipt(pub(crate) Result<Vec<RemoteSession>, ApiError>);
+
+#[derive(Component)]
+struct ReadSessionsTask(Task<Result<Vec<RemoteSession>, ApiError>>);
+
+#[derive(Component)]
+pub(crate) struct ReadAgentsJob {
+    pub(crate) handle: ConnectionHandle,
+}
+
+#[derive(Component)]
+pub(crate) struct ReadAgentsReceipt(pub(crate) Result<Vec<RemoteAgent>, ApiError>);
+
+#[derive(Component)]
+struct ReadAgentsTask(Task<Result<Vec<RemoteAgent>, ApiError>>);
+
+#[derive(Component)]
+pub(crate) struct ReadUpgradedCredentialJob {
+    pub(crate) handle: ConnectionHandle,
+}
+
+#[derive(Component)]
+pub(crate) struct ReadUpgradedCredentialReceipt(pub(crate) Option<Credentials>);
+
+#[derive(Component)]
+struct ReadUpgradedCredentialTask(Task<Option<Credentials>>);
+
+#[derive(Component)]
+pub(crate) struct OpenStreamJob {
+    pub(crate) handle: ConnectionHandle,
+    pub(crate) sid: SessionId,
+}
+
+#[derive(Component)]
+pub(crate) struct OpenStreamReceipt(pub(crate) Result<StreamHandle, ApiError>);
+
+#[derive(Component)]
+struct OpenStreamTask(Task<Result<StreamHandle, ApiError>>);
+
+#[derive(Component)]
+pub(crate) struct ReadStreamEventJob {
+    pub(crate) stream: Option<StreamHandle>,
+    pub(crate) cancel: StreamCancel,
+}
+
+#[derive(Component)]
+pub(crate) struct ReadStreamEventReceipt {
+    pub(crate) outcome: StreamReadOutcome,
+    pub(crate) stream: Option<StreamHandle>,
+}
+
+#[derive(Component)]
+struct ReadStreamEventTask(Task<ReadStreamEventReceipt>);
+
+#[derive(Component)]
+pub(crate) struct CreateChatJob {
+    pub(crate) handle: ConnectionHandle,
+    pub(crate) client_op_id: ClientOpId,
+    pub(crate) text: String,
+    pub(crate) agent_url: Option<String>,
+}
+
+#[derive(Component)]
+pub(crate) struct CreateChatReceipt(pub(crate) Result<SessionId, ApiError>);
+
+#[derive(Component)]
+struct CreateChatTask(Task<Result<SessionId, ApiError>>);
+
+fn submit_read_sessions(jobs: Query<(Entity, &ReadSessionsJob)>, mut commands: Commands) {
+    for (entity, job) in &jobs {
+        let handle = job.handle.clone();
+        let task = io_pool().spawn(async move { handle.require_api()?.sessions().await });
+        commands
+            .entity(entity)
+            .remove::<ReadSessionsJob>()
+            .insert(ReadSessionsTask(task));
+    }
+}
+
+fn collect_read_sessions(
+    mut tasks: Query<(Entity, &mut ReadSessionsTask)>,
+    mut commands: Commands,
+) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<ReadSessionsTask>()
+            .insert(ReadSessionsReceipt(result));
+    }
+}
+
+fn submit_read_agents(jobs: Query<(Entity, &ReadAgentsJob)>, mut commands: Commands) {
+    for (entity, job) in &jobs {
+        let handle = job.handle.clone();
+        let task = io_pool().spawn(async move { handle.require_api()?.agents().await });
+        commands
+            .entity(entity)
+            .remove::<ReadAgentsJob>()
+            .insert(ReadAgentsTask(task));
+    }
+}
+
+fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut commands: Commands) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<ReadAgentsTask>()
+            .insert(ReadAgentsReceipt(result));
+    }
+}
+
+fn submit_read_upgraded(jobs: Query<(Entity, &ReadUpgradedCredentialJob)>, mut commands: Commands) {
+    for (entity, job) in &jobs {
+        let handle = job.handle.clone();
+        let task = io_pool().spawn(async move {
+            let api = handle.api?;
+            api.paired_credentials().await
+        });
+        commands
+            .entity(entity)
+            .remove::<ReadUpgradedCredentialJob>()
+            .insert(ReadUpgradedCredentialTask(task));
+    }
+}
+
+fn collect_read_upgraded(
+    mut tasks: Query<(Entity, &mut ReadUpgradedCredentialTask)>,
+    mut commands: Commands,
+) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<ReadUpgradedCredentialTask>()
+            .insert(ReadUpgradedCredentialReceipt(result));
+    }
+}
+
+fn submit_open_stream(jobs: Query<(Entity, &OpenStreamJob)>, mut commands: Commands) {
+    for (entity, job) in &jobs {
+        let handle = job.handle.clone();
+        let sid = job.sid.0.clone();
+        let task = io_pool().spawn(async move {
+            let subscription = handle.require_api()?.subscribe(&sid).await?;
+            Ok(StreamHandle::live(subscription))
+        });
+        commands
+            .entity(entity)
+            .remove::<OpenStreamJob>()
+            .insert(OpenStreamTask(task));
+    }
+}
+
+fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut commands: Commands) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<OpenStreamTask>()
+            .insert(OpenStreamReceipt(result));
+    }
+}
+
+fn submit_read_stream_event(
+    mut jobs: Query<(Entity, &mut ReadStreamEventJob)>,
+    mut commands: Commands,
+) {
+    for (entity, mut job) in &mut jobs {
+        let mut stream = job.stream.take();
+        let cancel = job.cancel.clone();
+        let task = io_pool().spawn(async move {
+            let Some(mut handle) = stream.take() else {
+                return ReadStreamEventReceipt {
+                    outcome: StreamReadOutcome::Ended,
+                    stream: None,
+                };
+            };
+            let Some(subscription) = handle.subscription.as_mut() else {
+                return ReadStreamEventReceipt {
+                    outcome: StreamReadOutcome::Ended,
+                    stream: None,
+                };
+            };
+            let frame = tokio::select! {
+                biased;
+                _ = cancel.wait() => {
+                    handle.stop();
+                    return ReadStreamEventReceipt {
+                        outcome: StreamReadOutcome::Canceled,
+                        stream: None,
+                    };
+                }
+                frame = subscription.next_frame() => frame,
+            };
+            match frame {
+                StreamFrame::Event(shared) => match Api::event(*shared) {
+                    Some(event) => ReadStreamEventReceipt {
+                        outcome: StreamReadOutcome::Event(event),
+                        stream: Some(handle),
+                    },
+                    None => ReadStreamEventReceipt {
+                        outcome: StreamReadOutcome::Malformed,
+                        stream: Some(handle),
+                    },
+                },
+                StreamFrame::Malformed => ReadStreamEventReceipt {
+                    outcome: StreamReadOutcome::Malformed,
+                    stream: Some(handle),
+                },
+                StreamFrame::Ended => {
+                    handle.stop();
+                    ReadStreamEventReceipt {
+                        outcome: StreamReadOutcome::Ended,
+                        stream: None,
+                    }
+                }
+                StreamFrame::Refused(error) => {
+                    handle.stop();
+                    ReadStreamEventReceipt {
+                        outcome: StreamReadOutcome::Refused(error.into()),
+                        stream: None,
+                    }
+                }
+            }
+        });
+        commands
+            .entity(entity)
+            .remove::<ReadStreamEventJob>()
+            .insert(ReadStreamEventTask(task));
+    }
+}
+
+fn collect_read_stream_event(
+    mut tasks: Query<(Entity, &mut ReadStreamEventTask)>,
+    mut commands: Commands,
+) {
+    for (entity, mut task) in &mut tasks {
+        let Some(receipt) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<ReadStreamEventTask>()
+            .insert(receipt);
+    }
+}
+
+fn submit_create_chat(jobs: Query<(Entity, &CreateChatJob)>, mut commands: Commands) {
+    for (entity, job) in &jobs {
+        let handle = job.handle.clone();
+        let request = NewChatRequest {
+            client_op_id: job.client_op_id.clone(),
+            text: job.text.clone(),
+            agent_url: job.agent_url.clone(),
+        };
+        let task =
+            io_pool().spawn(async move { handle.require_api()?.create_chat(&request).await });
+        commands
+            .entity(entity)
+            .remove::<CreateChatJob>()
+            .insert(CreateChatTask(task));
+    }
+}
+
+fn collect_create_chat(mut tasks: Query<(Entity, &mut CreateChatTask)>, mut commands: Commands) {
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll_task(&mut task.0) else {
+            continue;
+        };
+        commands
+            .entity(entity)
+            .remove::<CreateChatTask>()
+            .insert(CreateChatReceipt(result));
+    }
+}

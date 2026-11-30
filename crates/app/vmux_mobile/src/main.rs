@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use bevy_app::{App as BevyApp, AppExit, Plugin, PreUpdate};
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
+use bevy_app::{App as BevyApp, AppExit, Plugin};
+use bevy_ecs::schedule::SystemSet;
 use dioxus::mobile::tao::event::Event;
 use dioxus::prelude::*;
 #[cfg(target_os = "ios")]
@@ -12,6 +12,7 @@ use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::translate;
 
 use crate::connection::{DisconnectRequest, PairCard, PairLinkChanged, PairRequest, ScanRequest};
+pub(crate) use crate::domain::MobileDomainPlugin;
 use crate::logs::Logs;
 use crate::presentation::{
     MobileAuthStage, MobileConnectionUiState, MobileScreenRoute, MobileSessionUiState,
@@ -23,6 +24,7 @@ mod actions;
 mod catalog;
 mod connection;
 mod credentials;
+mod domain;
 mod host;
 mod io;
 mod lifecycle;
@@ -69,41 +71,6 @@ fn main() {
             MobilePlugin,
         ))
         .run();
-}
-
-pub(crate) struct MobileDomainPlugin;
-
-impl Plugin for MobileDomainPlugin {
-    fn build(&self, app: &mut BevyApp) {
-        if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
-            app.add_plugins(vmux_ecs::PrimitivesPlugin);
-        }
-        if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
-            app.add_plugins(vmux_ecs::OperationPlugin);
-        }
-        app.configure_sets(
-            PreUpdate,
-            (
-                AdmitSet,
-                InvalidateSet,
-                CollectSet,
-                MaterializeSet,
-                DecideSet,
-                SubmitSet,
-                ProjectSet,
-            )
-                .chain(),
-        )
-        .add_plugins((
-            runtime::RuntimePlugin,
-            connection::MobileConnectionPlugin,
-            catalog::MobileCatalogPlugin,
-            session::MobileSessionPlugin,
-            stream::MobileStreamPlugin,
-            actions::MobileActionsPlugin,
-            presentation::MobilePresentationPlugin,
-        ));
-    }
 }
 
 struct MobilePlugin;
