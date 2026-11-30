@@ -1,0 +1,200 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
+use bevy_ecs::reflect::AppTypeRegistry;
+use vmux_ecs::record::Captured;
+use vmux_ecs::{ProfileId, Revision, Uuid as Id};
+
+use super::{
+    Creation, EnsureDirectory, Initializing, MutationCompleted, Sent, Target, WriteRequest, Writing,
+};
+use crate::account::Set;
+use crate::catalog::{Error, Loading, Root};
+use crate::profile::{Binding, Failure, SyncEnabled};
+#[cfg(feature = "profile-sync")]
+use crate::sync::{CheckpointChange, ExpectedScope};
+
+pub(super) struct DispatchPlugin;
+
+impl bevy_app::Plugin for DispatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (propose, write).chain().in_set(Set::Write));
+    }
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct Capture {
+    entity: Entity,
+    parent: &'static ChildOf,
+    id: &'static Id,
+    target: &'static Target,
+    captured: &'static mut Captured,
+    name: Option<&'static Name>,
+    directory: Option<&'static ProfileId>,
+    revision: Option<&'static Revision>,
+    ensure: Option<&'static EnsureDirectory>,
+    creation: Has<Creation>,
+    initializing: Has<Initializing>,
+    binding: Option<&'static Binding>,
+    sync: Option<&'static SyncEnabled>,
+    #[cfg(feature = "profile-sync")]
+    scope: Option<&'static ExpectedScope>,
+    #[cfg(feature = "profile-sync")]
+    checkpoint: Option<&'static CheckpointChange>,
+}
+
+#[derive(Component)]
+struct Writable;
+
+fn propose(
+    mut captures: Query<Capture, (Without<Sent>, Without<Writable>)>,
+    registry: Res<AppTypeRegistry>,
+    mut commands: Commands,
+) {
+    let registry = registry.read();
+    for mut capture in &mut captures {
+        if capture.initializing || capture.creation {
+            commands.entity(capture.entity).insert(Writable);
+            continue;
+        }
+        let (target, name, binding, sync) =
+            (capture.target, capture.name, capture.binding, capture.sync);
+        let revision = capture.revision.unwrap().0;
+        let mut value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
+        if let Ok(records) = &mut value {
+            let mut failure = None;
+            for record in records {
+                if record.id != target.0 {
+                    if binding.is_some_and(|binding| !binding.is_linked()) {
+                        match record
+                            .revision
+                            .checked_add(1)
+                            .filter(|revision| *revision <= i64::MAX as u64)
+                        {
+                            Some(next) => record.revision = next,
+                            None => {
+                                failure = Some("profile revision exhausted".into());
+                                break;
+                            }
+                        }
+                        if let Err(error) = record.set(&registry, &SyncEnabled(false)) {
+                            failure = Some(error);
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                record.revision = revision;
+                let result = if let Some(binding) = binding {
+                    record.set(&registry, binding)
+                } else if let Some(sync) = sync {
+                    record.set(&registry, sync)
+                } else {
+                    record.set(&registry, name.unwrap())
+                };
+                if let Err(error) = result {
+                    failure = Some(error);
+                    break;
+                }
+            }
+            if let Some(error) = failure {
+                value = Err(error);
+            }
+        }
+        capture.captured.0 = value;
+        commands.entity(capture.entity).insert(Writable);
+    }
+}
+
+fn write(
+    mut captures: Query<Capture, (Without<Sent>, With<Writable>)>,
+    generations: Query<&Revision, With<Root>>,
+    mut requests: MessageWriter<WriteRequest>,
+    mut replies: MessageWriter<MutationCompleted>,
+    mut commands: Commands,
+    #[cfg(feature = "profile-sync")] sync_context: crate::sync_runtime::Context,
+) {
+    for mut capture in &mut captures {
+        let root = capture.parent.parent();
+        let (entity, id, target) = (capture.entity, capture.id, capture.target);
+        let (name, binding, sync) = (capture.name, capture.binding, capture.sync);
+        let (creation, initializing) = (capture.creation, capture.initializing);
+        #[cfg(feature = "profile-sync")]
+        if capture
+            .scope
+            .is_some_and(|scope| !sync_context.accepts_scope(root, scope))
+        {
+            replies.write(MutationCompleted::failed(
+                root,
+                id,
+                Failure::account_mismatch(),
+                creation,
+            ));
+            commands.entity(root).remove::<Writing>();
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let Ok(generation) = generations.get(root) else {
+            continue;
+        };
+        let value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
+        let records = match value {
+            Ok(records) => records,
+            Err(error) => {
+                let failure = Failure::storage(error);
+                if initializing {
+                    commands.entity(root).insert(Error(failure));
+                } else {
+                    replies.write(MutationCompleted::failed(root, id, failure, creation));
+                }
+                commands
+                    .entity(root)
+                    .remove::<Writing>()
+                    .remove::<Loading>();
+                commands.entity(entity).despawn();
+                continue;
+            }
+        };
+        let intent = if initializing {
+            serde_json::json!({"initialize": target.0}).to_string()
+        } else if creation {
+            let name = name.unwrap().as_str();
+            serde_json::json!({"create": name}).to_string()
+        } else if let Some(binding) = binding {
+            serde_json::json!({"link": target.0, "binding": binding}).to_string()
+        } else if let Some(sync) = sync {
+            serde_json::json!({"sync": target.0, "enabled": sync.0}).to_string()
+        } else {
+            serde_json::json!({"rename": target.0, "name": name.unwrap().as_str()}).to_string()
+        };
+        #[cfg(feature = "profile-sync")]
+        let intent = if let (Some(scope), Some(checkpoint)) = (capture.scope, capture.checkpoint) {
+            serde_json::json!({"profile_adopt": target.0, "name": name.map(|name| name.as_str()), "scope": scope, "checkpoint": checkpoint, "creation": creation}).to_string()
+        } else {
+            intent
+        };
+        requests.write(WriteRequest {
+            entity,
+            root,
+            generation: generation.0,
+            operation_id: id.0.parse().unwrap(),
+            intent,
+            target_id: target.0,
+            records,
+            directory: if creation {
+                Some(capture.directory.unwrap().0.clone())
+            } else {
+                capture.ensure.map(|directory| directory.0.clone())
+            },
+            exclusive: creation,
+            #[cfg(feature = "profile-sync")]
+            outbound: None,
+            #[cfg(feature = "profile-sync")]
+            scope: capture.scope.cloned(),
+            #[cfg(feature = "profile-sync")]
+            checkpoint: capture.checkpoint.cloned(),
+        });
+        commands.entity(entity).insert(Sent).remove::<Captured>();
+    }
+}

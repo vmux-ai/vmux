@@ -1,0 +1,77 @@
+use bevy_ecs::component::Component;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct When(Vec<WhenTerm>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WhenTerm {
+    key: String,
+    negated: bool,
+}
+
+impl When {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut terms = Vec::new();
+        for term in text.split("&&") {
+            let term = term.trim();
+            let (negated, key) = match term.strip_prefix('!') {
+                Some(rest) => (true, rest.trim()),
+                None => (false, term),
+            };
+            if key.is_empty() {
+                return None;
+            }
+            terms.push(WhenTerm {
+                key: key.to_string(),
+                negated,
+            });
+        }
+        (!terms.is_empty()).then_some(Self(terms))
+    }
+
+    pub(super) fn specificity(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(super) fn matches(&self, context: &KeyContext) -> bool {
+        self.0
+            .iter()
+            .all(|term| context.has(&term.key) != term.negated)
+    }
+}
+
+impl std::fmt::Display for When {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, term) in self.0.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str(" && ")?;
+            }
+            if term.negated {
+                formatter.write_str("!")?;
+            }
+            formatter.write_str(&term.key)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyContext(std::collections::BTreeSet<String>);
+
+impl KeyContext {
+    pub const NONE: &'static Self = &Self(std::collections::BTreeSet::new());
+
+    pub fn has(&self, key: &str) -> bool {
+        self.0.contains(key)
+    }
+
+    pub fn set(&mut self, keys: impl IntoIterator<Item = String>) {
+        self.0 = keys.into_iter().collect();
+    }
+}
+
+impl FromIterator<String> for KeyContext {
+    fn from_iter<I: IntoIterator<Item = String>>(keys: I) -> Self {
+        Self(keys.into_iter().collect())
+    }
+}

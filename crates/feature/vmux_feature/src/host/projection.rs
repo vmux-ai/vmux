@@ -1,0 +1,342 @@
+use std::collections::BTreeMap;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy_app::{App, Plugin, Update};
+use vmux_ecs::{Revision, UiStateWrite};
+
+use super::{
+    AuditReceived, Context, Declarations, Draft, Flag, History, HostPhase, OwnedPageValues,
+    PublicationAttempt, Received, Selection,
+};
+use crate::driver::native::Endpoint;
+use crate::flag::Configuration;
+use crate::state::{ChangeRow, FeaturesUiState, FlagRow, HistoryRow};
+
+pub(super) struct ProjectionPlugin;
+
+impl Plugin for ProjectionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (adopt, adopt_audit, emit).chain().in_set(HostPhase::Adopt),
+        );
+    }
+}
+
+#[derive(SystemParam)]
+struct PageValues<'w, 's> {
+    flags: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Flag)>,
+    drafts: Query<
+        'w,
+        's,
+        (
+            &'static Name,
+            &'static Revision,
+            &'static ChildOf,
+            &'static Draft,
+        ),
+    >,
+    history: Query<'w, 's, (&'static ChildOf, &'static History)>,
+}
+
+#[derive(Component)]
+struct LastEmittedUiState(FeaturesUiState);
+
+type EmittedContexts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Context,
+        &'static Selection,
+        Option<&'static crate::inspection::OverrideOutcome>,
+        Option<&'static LastEmittedUiState>,
+    ),
+>;
+
+fn adopt_audit(
+    mut received: MessageReader<AuditReceived>,
+    mut contexts: Query<&mut Context>,
+    endpoints: Query<&Endpoint>,
+    history: Query<(&ChildOf, &History)>,
+    access: crate::access::Access,
+    mut commands: Commands,
+) {
+    for receipt in received.read() {
+        let Ok(mut context) = contexts.get_mut(receipt.page) else {
+            continue;
+        };
+        if context.endpoint != Some(receipt.endpoint)
+            || context.generation != receipt.generation
+            || !context.capabilities.audit
+            || context.audit_before != Some(receipt.before)
+            || receipt.snapshot.environment != context.environment
+            || !endpoints.get(receipt.endpoint).is_ok_and(|endpoint| {
+                endpoint.fingerprint() == receipt.configuration
+                    && access.current(receipt.endpoint, endpoint)
+            })
+        {
+            continue;
+        }
+        let conflict = receipt.snapshot.publications.iter().any(|entry| {
+            history.iter().any(|(parent, existing)| {
+                parent.parent() == receipt.page
+                    && existing.0.revision == entry.revision
+                    && existing.0 != *entry
+            })
+        });
+        if conflict {
+            context.error = "features-invalid-snapshot".into();
+            continue;
+        }
+        for publication in &receipt.snapshot.publications {
+            if history.iter().any(|(parent, existing)| {
+                parent.parent() == receipt.page && existing.0.revision == publication.revision
+            }) {
+                continue;
+            }
+            commands.spawn((
+                Name::new(publication.operation_id.clone()),
+                ChildOf(receipt.page),
+                History(publication.clone()),
+            ));
+        }
+        context.audit_before = receipt.snapshot.next;
+        context.error.clear();
+    }
+}
+
+fn adopt(
+    mut received: MessageReader<Received>,
+    mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
+    owned: OwnedPageValues<'_, '_>,
+    flags: Query<(&Name, &ChildOf, &Flag)>,
+    declarations: Declarations,
+    mut commands: Commands,
+    access: crate::access::Access,
+) {
+    for received in received.read() {
+        let Ok((mut context, attempt)) = contexts.get_mut(received.page) else {
+            continue;
+        };
+        if context.endpoint != Some(received.endpoint) || context.generation != received.generation
+        {
+            continue;
+        }
+        if !declarations
+            .endpoints
+            .get(received.endpoint)
+            .is_ok_and(|endpoint| {
+                endpoint.fingerprint() == received.configuration
+                    && access.current(received.endpoint, endpoint)
+            })
+        {
+            continue;
+        }
+        let snapshot = &received.snapshot;
+        let mut local = BTreeMap::new();
+        if received.preserve && context.loaded {
+            for (name, owner, flag) in &flags {
+                if owner.parent() == received.page && flag.unsaved() {
+                    local.insert(name.as_str().to_string(), flag.desired.clone());
+                }
+            }
+        }
+        for (entity, owner) in &owned {
+            if owner.parent() == received.page {
+                commands.entity(entity).despawn();
+            }
+        }
+        context
+            .read_snapshot_metadata(snapshot, declarations.endpoints.get(received.endpoint).ok());
+        let mut values = snapshot.flags.clone();
+        if let Some(draft) = &snapshot.draft {
+            values.extend(draft.flags.clone());
+        }
+        for (name, value) in declarations.defaults(&snapshot.environment) {
+            values.entry(name).or_insert(value);
+        }
+        for (key, saved) in values {
+            let desired = local.get(&key).cloned().unwrap_or_else(|| saved.clone());
+            let published = snapshot.flags.get(&key).cloned();
+            let persisted = published.is_some()
+                || snapshot
+                    .draft
+                    .as_ref()
+                    .is_some_and(|draft| draft.flags.contains_key(&key));
+            let staged = local.contains_key(&key)
+                || snapshot
+                    .draft
+                    .as_ref()
+                    .is_some_and(|draft| draft.flags.get(&key) != published.as_ref());
+            commands.spawn((
+                Name::new(key),
+                ChildOf(received.page),
+                Flag {
+                    published,
+                    saved,
+                    desired,
+                    persisted,
+                    staged,
+                },
+            ));
+        }
+        if let Some(draft) = &snapshot.draft {
+            commands.spawn((
+                Name::new(draft.id.clone()),
+                Revision(draft.revision),
+                ChildOf(received.page),
+                Draft {
+                    base: draft.base_revision,
+                    reviewed: draft.reviewed_revision,
+                },
+            ));
+        } else if !local.is_empty() {
+            commands.spawn(Draft::local(received.page, snapshot.revision));
+        }
+        for publication in &snapshot.history {
+            commands.spawn((
+                Name::new(publication.operation_id.clone()),
+                ChildOf(received.page),
+                History(publication.clone()),
+            ));
+        }
+        if let Some(attempt) = attempt
+            && attempt.settled_by(snapshot)
+        {
+            commands
+                .entity(received.page)
+                .remove::<PublicationAttempt>();
+        }
+    }
+}
+
+fn emit(
+    contexts: EmittedContexts,
+    values: PageValues,
+    declarations: Declarations,
+    inspection: crate::inspection::Inspection,
+    mut commands: Commands,
+    access: crate::access::Access,
+) {
+    for (page, context, selection, outcome, previous) in &contexts {
+        let environment = context.environment.clone();
+        let valid = context
+            .endpoint
+            .and_then(|entity| declarations.endpoints.get(entity).ok())
+            .is_some_and(|endpoint| {
+                context.matches(endpoint)
+                    && context
+                        .endpoint
+                        .is_some_and(|provider| access.current(provider, endpoint))
+            });
+        let defaults = declarations.defaults(&environment);
+        let mut state = FeaturesUiState {
+            assignments: inspection.generations(&environment),
+            inspection: inspection.rows(&environment),
+            can_override: inspection.allows_overrides(),
+            override_error: outcome.map_or(String::new(), |outcome| outcome.0.clone()),
+            environment: environment.clone(),
+            environments: declarations
+                .endpoints
+                .iter()
+                .map(|endpoint| endpoint.environment.clone())
+                .collect(),
+            loaded: context.loaded,
+            busy: context.pending.is_some(),
+            can_edit: valid && context.capabilities.edit,
+            can_review: valid && context.capabilities.review,
+            can_publish: valid && context.capabilities.publish,
+            can_audit: valid && context.capabilities.audit,
+            audit_before: if valid { context.audit_before } else { None },
+            can_rollback: valid
+                && context
+                    .endpoint
+                    .and_then(|provider| declarations.endpoints.get(provider).ok())
+                    .is_some_and(|endpoint| context.can_rollback(endpoint)),
+            revision: context.revision,
+            query: selection.query.clone(),
+            selected: selection.key.clone(),
+            tab: selection.tab.clone(),
+            error: context.error.clone(),
+            ..Default::default()
+        };
+        for (name, owner, flag) in &values.flags {
+            if owner.parent() != page {
+                continue;
+            }
+            let default = defaults.get(name.as_str());
+            state.unsaved |= flag.unsaved();
+            state.flags.push(flag_row(name, flag, default));
+        }
+        state.flags.sort_by(|left, right| left.key.cmp(&right.key));
+        if let Some((name, revision, _, draft)) = values
+            .drafts
+            .iter()
+            .find(|(_, _, owner, _)| owner.parent() == page)
+        {
+            state.draft_id = name.as_str().into();
+            state.draft_revision = revision.0;
+            state.base_revision = draft.base;
+            state.reviewed = draft.reviewed == Some(revision.0)
+                && !state.unsaved
+                && context.revision == draft.base;
+        }
+        let mut entries: Vec<_> = values
+            .history
+            .iter()
+            .filter(|(owner, _)| owner.parent() == page)
+            .map(|(_, history)| &history.0)
+            .collect();
+        entries.sort_by_key(|entry| entry.revision);
+        let mut prior: BTreeMap<String, Configuration> = BTreeMap::new();
+        for entry in entries {
+            let mut changes = Vec::new();
+            for (key, value) in &entry.flags {
+                let before = prior.get(key);
+                if before != Some(value) {
+                    changes.push(ChangeRow {
+                        key: key.clone(),
+                        before: before.map(Configuration::encode),
+                        after: value.encode(),
+                    });
+                }
+            }
+            state.history.push(HistoryRow {
+                revision: entry.revision,
+                actor: entry.actor.clone(),
+                created_at: entry.created_at,
+                changes,
+            });
+            prior = entry.flags.clone();
+        }
+        if previous.map(|last| &last.0) != Some(&state) {
+            commands.trigger(UiStateWrite::<FeaturesUiState>::from_event(page, &state));
+            commands.entity(page).insert(LastEmittedUiState(state));
+        }
+    }
+}
+
+fn flag_row(name: &Name, flag: &Flag, default: Option<&Configuration>) -> FlagRow {
+    FlagRow {
+        key: name.as_str().into(),
+        published: flag
+            .published
+            .as_ref()
+            .and_then(|configuration| configuration.value.as_boolean()),
+        proposed: flag.desired.value.as_boolean().unwrap_or(false),
+        default: default.and_then(|configuration| configuration.value.as_boolean()),
+        configuration: flag.desired.encode(),
+        published_configuration: flag.published.as_ref().map(Configuration::encode),
+        value_type: format!("{:?}", flag.desired.value.value_type()),
+        default_value: default.map_or(String::new(), |configuration| configuration.value.encode()),
+        source: if flag.published.is_some() {
+            "published"
+        } else {
+            "default"
+        }
+        .into(),
+        changed: flag.staged && Some(&flag.desired) != flag.published.as_ref(),
+    }
+}

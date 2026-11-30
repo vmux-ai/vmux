@@ -1,0 +1,374 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
+use uuid::Uuid;
+use vmux_ecs::record::CaptureRequest;
+use vmux_ecs::{Operation, Order, ProfileId, Ready, Revision, Uuid as Id};
+
+use super::{
+    Accepted, AwaitReload, Creation, ExpectedBinding, MutationCompleted, Prepared, Proposal,
+    Target, Writing,
+};
+use crate::account::Set;
+use crate::catalog::{Catalog, Error, Root};
+use crate::profile::{Account, Binding, Failure, Profile, SyncEnabled};
+#[cfg(feature = "profile-sync")]
+use crate::sync::{CheckpointChange, ExpectedScope};
+
+pub(super) struct StagePlugin;
+
+impl bevy_app::Plugin for StagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                validate_scope,
+                validate_name,
+                select,
+                prepare_binding,
+                prepare,
+            )
+                .chain()
+                .in_set(Set::Prepare),
+        );
+    }
+}
+
+#[derive(Component)]
+struct Selected;
+
+#[derive(QueryData)]
+struct PendingData {
+    entity: Entity,
+    parent: &'static ChildOf,
+    id: &'static Id,
+    name: Option<&'static Name>,
+    order: &'static Order,
+    target: Option<&'static Target>,
+    creation: Has<Creation>,
+    binding: Option<&'static Binding>,
+    sync: Option<&'static SyncEnabled>,
+    expected: Option<&'static ExpectedBinding>,
+    #[cfg(feature = "profile-sync")]
+    scope: Option<&'static ExpectedScope>,
+    #[cfg(feature = "profile-sync")]
+    checkpoint: Option<&'static CheckpointChange>,
+    #[cfg(feature = "profile-sync")]
+    outbound: Has<crate::sync_runtime::Outbound>,
+    selected: Has<Selected>,
+}
+
+type Pending<'w, 's> = Query<
+    'w,
+    's,
+    PendingData,
+    (
+        With<Operation>,
+        Without<Prepared>,
+        Without<Accepted>,
+        Without<AwaitReload>,
+        Or<(With<Creation>, With<Target>, With<Binding>)>,
+    ),
+>;
+
+fn validate_scope(
+    pending: Pending,
+    catalog: Catalog,
+    #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
+    mut replies: MessageWriter<MutationCompleted>,
+    mut commands: Commands,
+) {
+    for input in &pending {
+        #[cfg(feature = "profile-sync")]
+        {
+            let Some(scope) = input.scope else {
+                continue;
+            };
+            if input.outbound {
+                continue;
+            }
+            let root = input.parent.parent();
+            let current_revision = input
+                .target
+                .and_then(|target| catalog.profile(root, target.0))
+                .and_then(|entity| catalog.profiles.get(entity).ok())
+                .map(|value| value.5.0);
+            let result = if !context.accepts_scope(root, scope) {
+                Err(Failure::account_mismatch())
+            } else if !input.creation
+                && input
+                    .checkpoint
+                    .is_some_and(|change| current_revision != Some(change.through_local_revision))
+            {
+                Err(Failure::conflict())
+            } else {
+                Ok(())
+            };
+            if let Err(error) = result {
+                replies.write(MutationCompleted::failed(
+                    root,
+                    input.id,
+                    error,
+                    input.creation,
+                ));
+                commands.entity(input.entity).despawn();
+            }
+        }
+        #[cfg(not(feature = "profile-sync"))]
+        let _ = (&input, &catalog, &mut replies, &mut commands);
+    }
+}
+
+fn validate_name(
+    pending: Pending,
+    catalog: Catalog,
+    consent: Query<&SyncEnabled, With<Profile>>,
+    mut replies: MessageWriter<MutationCompleted>,
+    mut commands: Commands,
+) {
+    for input in &pending {
+        #[cfg(feature = "profile-sync")]
+        if input.outbound {
+            continue;
+        }
+        let root = input.parent.parent();
+        let Some(profile) = input
+            .target
+            .and_then(|target| catalog.profile(root, target.0))
+        else {
+            continue;
+        };
+        let enabled = input.sync.map_or_else(
+            || consent.get(profile).is_ok_and(|value| value.0),
+            |value| value.0,
+        );
+        if !enabled {
+            continue;
+        }
+        let Ok((_, _, _, current_name, _, _, _)) = catalog.profiles.get(profile) else {
+            continue;
+        };
+        let name = input.name.unwrap_or(current_name).as_str();
+        if name.len() > 256 {
+            replies.write(MutationCompleted::failed(
+                root,
+                input.id,
+                Failure::invalid_name(),
+                false,
+            ));
+            commands.entity(input.entity).despawn();
+        }
+    }
+}
+
+fn select(
+    pending: Pending,
+    reserved: Query<&ChildOf, With<Selected>>,
+    catalog: Catalog,
+    available: AvailableRoots,
+    mut replies: MessageWriter<MutationCompleted>,
+    account_state: Query<(&Revision, Option<&Binding>), With<Account>>,
+    mut commands: Commands,
+) {
+    let mut ordered: Vec<_> = pending.iter().collect();
+    ordered.sort_by_key(|input| input.order.0);
+    let mut busy = std::collections::HashSet::new();
+    for parent in &reserved {
+        busy.insert(parent.parent());
+    }
+    for input in ordered {
+        #[cfg(feature = "profile-sync")]
+        if input.outbound {
+            continue;
+        }
+        let operation = input.entity;
+        let root = input.parent.parent();
+        let (binding, sync, expected) = (input.binding, input.sync, input.expected);
+        if !available.contains(root) || !busy.insert(root) {
+            continue;
+        }
+        let Some((account, _)) = catalog.account(root) else {
+            continue;
+        };
+        let (account_revision, current_binding) = account_state.get(account).unwrap();
+        let id = input.id;
+        if expected.is_some_and(|expected| expected.0 != account_revision.0)
+            || binding.is_some_and(|binding| {
+                binding.is_linked()
+                    && current_binding
+                        .is_some_and(|current| current.is_linked() && current != binding)
+            })
+        {
+            replies.write(MutationCompleted::failed(
+                root,
+                id,
+                Failure::account_mismatch(),
+                false,
+            ));
+            commands.entity(operation).despawn();
+            continue;
+        }
+        if binding.is_none()
+            && sync.is_some_and(|sync| sync.0)
+            && !current_binding.is_some_and(Binding::is_linked)
+        {
+            replies.write(MutationCompleted::failed(
+                root,
+                id,
+                Failure::not_linked(),
+                false,
+            ));
+            commands.entity(operation).despawn();
+            continue;
+        }
+        commands.entity(operation).insert(Selected);
+    }
+}
+
+fn prepare_binding(
+    pending: Pending,
+    catalog: Catalog,
+    available: AvailableRoots,
+    revisions: Query<&Revision, With<Account>>,
+    mut replies: MessageWriter<MutationCompleted>,
+    mut commands: Commands,
+) {
+    for input in &pending {
+        if !input.selected || input.binding.is_none() {
+            continue;
+        }
+        let root = input.parent.parent();
+        let operation = input.entity;
+        if !available.contains(root) {
+            commands.entity(operation).remove::<Selected>();
+            continue;
+        }
+        let Some((account, scope)) = catalog.account(root) else {
+            continue;
+        };
+        let Some(revision) = revisions
+            .get(account)
+            .ok()
+            .and_then(|revision| revision.0.checked_add(1))
+            .filter(|revision| *revision <= i64::MAX as u64)
+        else {
+            replies.write(MutationCompleted::failed(
+                root,
+                input.id,
+                Failure::not_ready(),
+                false,
+            ));
+            commands.entity(operation).despawn();
+            continue;
+        };
+        commands.entity(root).insert(Writing);
+        commands.entity(operation).remove::<Selected>().insert((
+            Prepared,
+            Target(scope),
+            Revision(revision),
+            CaptureRequest {
+                scope_id: scope,
+                entities: catalog.entities(root),
+            },
+        ));
+    }
+}
+
+fn prepare(
+    pending: Pending,
+    catalog: Catalog,
+    available: AvailableRoots,
+    mut replies: MessageWriter<MutationCompleted>,
+    mut commands: Commands,
+) {
+    let mut ordered: Vec<_> = pending.iter().collect();
+    ordered.sort_by_key(|input| input.order.0);
+    for input in ordered {
+        #[cfg(feature = "profile-sync")]
+        if input.outbound {
+            continue;
+        }
+        let operation = input.entity;
+        let root = input.parent.parent();
+        let (name, target) = (input.name, input.target);
+        let (creation, binding) = (input.creation, input.binding);
+        if !input.selected {
+            continue;
+        }
+        if !available.contains(root) {
+            commands.entity(operation).remove::<Selected>();
+            continue;
+        }
+        let Some((account, scope)) = catalog.account(root) else {
+            commands.entity(operation).remove::<Selected>();
+            continue;
+        };
+        let id = input.id;
+        if binding.is_some() {
+            continue;
+        }
+        let (target_id, directory, revision) = if creation {
+            let directory = catalog.available_directory(account, name.unwrap().as_str());
+            (
+                target.map_or_else(Uuid::new_v4, |target| target.0),
+                directory,
+                1,
+            )
+        } else {
+            let target_id = target.unwrap().0;
+            let Some(entity) = catalog.profile(root, target_id) else {
+                replies.write(MutationCompleted::failed(
+                    root,
+                    id,
+                    Failure::unknown_profile(),
+                    false,
+                ));
+                commands.entity(operation).despawn();
+                continue;
+            };
+            let (_, _, directory, _, _, revision, _) = catalog.profiles.get(entity).unwrap();
+            let Some(revision) = revision
+                .0
+                .checked_add(1)
+                .filter(|revision| *revision <= i64::MAX as u64)
+            else {
+                replies.write(MutationCompleted::failed(
+                    root,
+                    id,
+                    Failure::not_ready(),
+                    false,
+                ));
+                commands.entity(operation).despawn();
+                continue;
+            };
+            (target_id, directory.0.clone(), revision)
+        };
+        let mut entities = catalog.entities(root);
+        if creation {
+            let label = name.unwrap().as_str();
+            let proposal = commands
+                .spawn((
+                    Profile::bundle(scope, target_id, &directory, label, account),
+                    SyncEnabled(input.sync.is_some_and(|sync| sync.0)),
+                    Proposal,
+                    ChildOf(operation),
+                ))
+                .id();
+            entities.push(proposal);
+        }
+        commands.entity(root).insert(Writing);
+        commands.entity(operation).remove::<Selected>().insert((
+            Prepared,
+            Target(target_id),
+            ProfileId(directory),
+            Revision(revision),
+            CaptureRequest {
+                scope_id: scope,
+                entities,
+            },
+        ));
+    }
+}
+
+type AvailableRoots<'w, 's> =
+    Query<'w, 's, (), (With<Root>, With<Ready>, Without<Writing>, Without<Error>)>;

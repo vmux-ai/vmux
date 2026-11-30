@@ -1,0 +1,345 @@
+use std::path::PathBuf;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use uuid::Uuid;
+use vmux_ecs::{JobWake, Operation, Uuid as Id};
+use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+
+use super::settlement::{Acknowledge, SaveConflict};
+use super::{
+    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh,
+    RemoteProfile, Results, SentOn, SyncPhase,
+};
+use crate::cloud::transport::Reply;
+use crate::mutations::Target;
+use crate::sync::{Origin, Pending, UploadRequest};
+use crate::sync_store::Store;
+use crate::wire::{ProfileChange, Response};
+use crate::{Location, Root};
+
+pub(super) struct TransferPlugin;
+
+impl bevy_app::Plugin for TransferPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((JobPlugin::<Pause>::default(), JobPlugin::<Seal>::default()))
+            .add_observer(wake::<Pause>)
+            .add_observer(wake::<Seal>)
+            .add_systems(
+                Update,
+                (seal, receive_seal, receive_upload, delay)
+                    .chain()
+                    .in_set(SyncPhase::Transfer),
+            );
+    }
+}
+
+#[derive(Component)]
+struct Sending;
+
+#[derive(Clone)]
+struct Seal {
+    data: PathBuf,
+    origin: Origin,
+    operation: Uuid,
+    revision: u64,
+}
+
+impl Job for Seal {
+    type Output = Result<Pending, String>;
+    fn run(self) -> Self::Output {
+        Store::seal(&self.data, &self.origin, self.operation, self.revision)
+    }
+}
+
+fn wake<J: Job>(_input: On<Add, JobRequest<J>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
+        wake.0.wake_by_ref();
+    }
+}
+
+type BusyOwners<'w, 's> =
+    Query<'w, 's, (&'static ChildOf, &'static Origin), (With<Outbound>, With<Busy>)>;
+
+type ConflictOwners<'w, 's> = Query<
+    'w,
+    's,
+    (&'static ChildOf, &'static Target, &'static Origin),
+    (With<Outbound>, With<Conflict>),
+>;
+
+type SealPending<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Id,
+        &'static Target,
+        &'static Origin,
+        &'static vmux_ecs::Order,
+    ),
+    (
+        With<Outbound>,
+        Without<Busy>,
+        Without<Conflict>,
+        Without<Delayed>,
+    ),
+>;
+
+type ReceiveUploadPending<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Id,
+        &'static Target,
+        &'static Origin,
+        &'static SentOn,
+        &'static BaseRevision,
+        &'static mut Reply,
+    ),
+    With<Sending>,
+>;
+
+fn seal(
+    pending: SealPending<'_, '_>,
+    busy: BusyOwners<'_, '_>,
+    context: Context,
+    roots: Query<&Location, With<Root>>,
+    mut commands: Commands,
+    conflicts: ConflictOwners<'_, '_>,
+) {
+    let mut ordered: Vec<_> = pending.iter().collect();
+    ordered.sort_by_key(|item| item.5.0);
+    let mut active = std::collections::HashSet::new();
+    for (owner, origin) in &busy {
+        if context
+            .origin(owner.parent())
+            .is_some_and(|(current, _)| current == *origin)
+        {
+            active.insert(owner.parent());
+        }
+    }
+    for (entity, parent, id, target, origin, _) in ordered {
+        let root = parent.parent();
+        if active.contains(&root) {
+            continue;
+        }
+        let Some((connection, current, binding_revision)) = context.connection(root) else {
+            continue;
+        };
+        if current != *origin {
+            continue;
+        }
+        if conflicts.iter().any(|(parent, conflicting, current)| {
+            parent.parent() == root && conflicting.0 == target.0 && *current == *origin
+        }) {
+            continue;
+        }
+        let Some((_, revision)) = context.profile(root, target.0, origin) else {
+            continue;
+        };
+        let Ok(path) = roots.get(root) else {
+            continue;
+        };
+        commands.entity(entity).insert((
+            Busy,
+            SentOn {
+                connection,
+                binding_revision,
+            },
+            JobRequest(Seal {
+                data: path.0.clone(),
+                origin: origin.clone(),
+                operation: id.0.parse().unwrap(),
+                revision,
+            }),
+        ));
+        active.insert(root);
+    }
+}
+
+fn receive_seal(
+    mut results: Results<Seal>,
+    context: Context,
+    sent: Query<(&ChildOf, &SentOn, &Origin)>,
+    mut requests: MessageWriter<UploadRequest>,
+    mut commands: Commands,
+    attempts: Query<&Attempts>,
+    wake: Option<Res<JobWake>>,
+) {
+    for (entity, mut result, owner, parent) in &mut results {
+        if !owner.accepts(parent) {
+            continue;
+        }
+        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
+        let Ok((parent, sent, origin)) = sent.get(entity) else {
+            continue;
+        };
+        if let Ok(Ok(entry)) = value {
+            if context
+                .connection(parent.parent())
+                .is_some_and(|(connection, current, revision)| {
+                    connection == sent.connection
+                        && current == *origin
+                        && revision == sent.binding_revision
+                        && context
+                            .profile(parent.parent(), entry.profile_id, origin)
+                            .is_some()
+                })
+            {
+                requests.write(UploadRequest {
+                    entity,
+                    connection: sent.connection,
+                    change: ProfileChange {
+                        operation_id: entry.operation_id,
+                        id: entry.profile_id,
+                        base_revision: entry.base_revision.unwrap(),
+                        name: entry.name,
+                    },
+                });
+                if let Some(wake) = &wake {
+                    wake.0.wake_by_ref();
+                }
+                commands
+                    .entity(entity)
+                    .insert((Sending, BaseRevision(entry.base_revision)));
+            } else {
+                let count = Attempts(
+                    attempts
+                        .get(entity)
+                        .map_or(0, |value| value.0.saturating_add(1)),
+                );
+                let delay = count.delay();
+                commands
+                    .entity(entity)
+                    .remove::<Busy>()
+                    .insert((count, Pause { duration: delay }));
+                commands.entity(parent.parent()).insert(Refresh);
+            }
+        } else {
+            let count = Attempts(
+                attempts
+                    .get(entity)
+                    .map_or(0, |value| value.0.saturating_add(1)),
+            );
+            let delay = count.delay();
+            commands
+                .entity(entity)
+                .remove::<Busy>()
+                .insert((count, Pause { duration: delay }));
+            commands.entity(parent.parent()).insert(Refresh);
+        }
+        commands
+            .entity(entity)
+            .remove::<JobResult<Seal>>()
+            .remove::<JobRequest<Seal>>();
+    }
+}
+
+fn receive_upload(
+    mut pending: ReceiveUploadPending<'_, '_>,
+    context: Context,
+    roots: Query<&Location, With<Root>>,
+    mut commands: Commands,
+    attempts: Query<&Attempts>,
+) {
+    for (entity, parent, id, target, origin, sent, base, mut reply) in &mut pending {
+        let root = parent.parent();
+        let current = context
+            .connection(root)
+            .is_some_and(|(connection, current, revision)| {
+                connection == sent.connection
+                    && current == *origin
+                    && revision == sent.binding_revision
+            });
+        let value = reply.0.take();
+        if current {
+            let Ok(path) = roots.get(root) else {
+                continue;
+            };
+            match value {
+                Some(Ok(Response::Committed(receipt)))
+                    if receipt.operation_id.to_string() == id.0
+                        && receipt.entity_id == target.0
+                        && base.0.and_then(|revision| revision.checked_add(1))
+                            == Some(receipt.revision) =>
+                {
+                    commands.entity(entity).insert(JobRequest(Acknowledge {
+                        data: path.0.clone(),
+                        origin: origin.clone(),
+                        receipt,
+                    }));
+                }
+                Some(Ok(Response::Conflict { current })) => {
+                    if current.as_ref().is_none_or(|record| {
+                        record.id == target.0 && RemoteProfile::name(record, origin.account).is_ok()
+                    }) {
+                        let request = SaveConflict {
+                            data: path.0.clone(),
+                            origin: origin.clone(),
+                            operation: id.0.parse().unwrap(),
+                            current: current.clone(),
+                        };
+                        commands.entity(entity).insert((
+                            Conflict(current.clone()),
+                            request.clone(),
+                            JobRequest(request),
+                        ));
+                    } else {
+                        let count = Attempts(
+                            attempts
+                                .get(entity)
+                                .map_or(0, |value| value.0.saturating_add(1)),
+                        );
+                        let delay = count.delay();
+                        commands
+                            .entity(entity)
+                            .remove::<Busy>()
+                            .insert((count, Pause { duration: delay }));
+                    }
+                }
+                _ => {
+                    let count = Attempts(
+                        attempts
+                            .get(entity)
+                            .map_or(0, |value| value.0.saturating_add(1)),
+                    );
+                    let delay = count.delay();
+                    commands
+                        .entity(entity)
+                        .remove::<Busy>()
+                        .insert((count, Pause { duration: delay }));
+                }
+            }
+        } else {
+            let count = Attempts(
+                attempts
+                    .get(entity)
+                    .map_or(0, |value| value.0.saturating_add(1)),
+            );
+            let delay = count.delay();
+            commands
+                .entity(entity)
+                .remove::<Busy>()
+                .insert((count, Pause { duration: delay }));
+        }
+        commands
+            .entity(entity)
+            .remove::<Reply>()
+            .remove::<Sending>();
+    }
+}
+
+fn delay(pending: Query<(Entity, &Pause), Without<Delayed>>, mut commands: Commands) {
+    for (target, pause) in &pending {
+        commands.spawn((
+            Operation::bundle("account.profile-delay").unwrap(),
+            ChildOf(target),
+            JobRequest(pause.clone()),
+        ));
+        commands.entity(target).insert(Delayed).remove::<Pause>();
+    }
+}
