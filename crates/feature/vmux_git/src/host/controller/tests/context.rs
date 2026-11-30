@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{GitDirectoryOpenRequest, GitRepositoryRequest, GitRepositorySnapshot};
@@ -40,11 +40,11 @@ impl InitialRequests {
         }
     }
 
-    fn repository(trigger: On<UiIpcInput<GitRepositoryRequest>>, mut requests: ResMut<Self>) {
+    fn repository(trigger: On<UiEvent<GitRepositoryRequest>>, mut requests: ResMut<Self>) {
         requests.repositories.push(trigger.event().payload.clone());
     }
 
-    fn directory(trigger: On<UiIpcInput<GitDirectoryOpenRequest>>, mut requests: ResMut<Self>) {
+    fn directory(trigger: On<UiEvent<GitDirectoryOpenRequest>>, mut requests: ResMut<Self>) {
         requests
             .directories
             .push(trigger.event().payload.path.clone());

@@ -90,7 +90,7 @@ fn attach_counter(
 }
 
 fn apply_delta(
-    trigger: On<UiIpcInput<CounterDelta>>,
+    trigger: On<UiEvent<CounterDelta>>,
     mut counters: Query<&mut CounterValue>,
     mut writer: UiStateWriter<CounterUiState>,
 ) {

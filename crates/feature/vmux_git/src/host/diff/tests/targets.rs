@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 
 use crate::event::{DiffKind, GitDiffNextRequest, GitDiffViewport};
 use crate::host::job::{BranchFilesJob, DiffJob, DiffScope, GitForegroundRead};
@@ -464,7 +464,7 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
         ))
         .id();
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitDiffNextRequest {
             generation: 1,
@@ -480,7 +480,7 @@ fn stale_next_request_cannot_prefetch_a_replaced_diff() {
         0
     );
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitDiffNextRequest {
             generation: 2,

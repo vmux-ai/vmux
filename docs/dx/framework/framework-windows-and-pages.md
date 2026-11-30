@@ -44,7 +44,7 @@ app.add_plugins(UiPlugin::<MyUiState, (SaveEvent, DeleteEvent)>::default());
 `UiPlugin` accepts single types or tuples for both `States` and `Events` (`UiPlugin::<MyUiState>::default()` for state-only, `UiPlugin::events::<(EventA, EventB)>()` for events-only, `UiPlugin::default()` for base IPC, and `UiPlugin::<...>::with_post_update_flush()` for `PostUpdate` flushing). Under the hood it composes:
 
 1. **Host → UI (`UiStatePlugin<S>`)**: write updates through `UiStateWriter<S>` or `UiStateWrite<S>`. `UiStatePlugin<S>` batches same-frame updates, enforces `UiEventPermissions` and authority (`UiIpcGeneration`, `UiIpcNavigationRevision`, `UiIpcEpoch`), emits `UiEmitEvent`, tracks delivery receipts with bounded retries, and replays the latest snapshot on `UiPageReady` or `Remove<UiIpcBlocked>`.
-2. **UI → Host (`UiIpcEventPlugin<E>`)**: Dioxus pages send typed `#[ui_event]` values via `send_ui_event(&event)` and subscribe via `use_ui_state::<S>()`. `UiIpcEventPlugin<E>` validates authority, blocking state, and `UiEventPermissions` before triggering `On<UiIpcInput<E>>`.
+2. **UI → Host (`UiPlugin::events::<E>()`)**: Dioxus pages send typed `#[ui_event]` values via `send_ui_event(&event)` and subscribe via `use_ui_state::<S>()`. `UiPlugin::events::<E>()` validates authority, blocking state, and `UiEventPermissions` before triggering `On<UiEvent<E>>`.
 
 ## Declarative OS menus
 

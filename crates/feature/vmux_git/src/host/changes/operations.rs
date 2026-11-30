@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitAmendRequest, GitCheckoutCommitRequest, GitCherryPickRequest, GitCreateBranchRequest,
@@ -40,7 +40,7 @@ impl Plugin for OperationChangesPlugin {
 }
 
 fn amend_request(
-    trigger: On<UiIpcInput<GitAmendRequest>>,
+    trigger: On<UiEvent<GitAmendRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -59,7 +59,7 @@ fn amend_request(
 }
 
 fn checkout_commit_request(
-    trigger: On<UiIpcInput<GitCheckoutCommitRequest>>,
+    trigger: On<UiEvent<GitCheckoutCommitRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -84,7 +84,7 @@ fn checkout_commit_request(
 }
 
 fn cherry_pick_request(
-    trigger: On<UiIpcInput<GitCherryPickRequest>>,
+    trigger: On<UiEvent<GitCherryPickRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -109,7 +109,7 @@ fn cherry_pick_request(
 }
 
 fn create_branch_request(
-    trigger: On<UiIpcInput<GitCreateBranchRequest>>,
+    trigger: On<UiEvent<GitCreateBranchRequest>>,
     authority: MutationAuthority,
     mut pending: Query<&mut PendingBranchCheckout>,
     mut commands: Commands,
@@ -143,7 +143,7 @@ fn create_branch_request(
 }
 
 fn delete_branch_request(
-    trigger: On<UiIpcInput<GitDeleteBranchRequest>>,
+    trigger: On<UiEvent<GitDeleteBranchRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -168,7 +168,7 @@ fn delete_branch_request(
 }
 
 fn fast_forward_request(
-    trigger: On<UiIpcInput<GitFastForwardRequest>>,
+    trigger: On<UiEvent<GitFastForwardRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -193,7 +193,7 @@ fn fast_forward_request(
 }
 
 fn merge_request(
-    trigger: On<UiIpcInput<GitMergeRequest>>,
+    trigger: On<UiEvent<GitMergeRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -218,7 +218,7 @@ fn merge_request(
 }
 
 fn rebase_request(
-    trigger: On<UiIpcInput<GitRebaseRequest>>,
+    trigger: On<UiEvent<GitRebaseRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -243,7 +243,7 @@ fn rebase_request(
 }
 
 fn revert_request(
-    trigger: On<UiIpcInput<GitRevertRequest>>,
+    trigger: On<UiEvent<GitRevertRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -268,7 +268,7 @@ fn revert_request(
 }
 
 fn stash_drop_request(
-    trigger: On<UiIpcInput<GitStashDropRequest>>,
+    trigger: On<UiEvent<GitStashDropRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -293,7 +293,7 @@ fn stash_drop_request(
 }
 
 fn stash_pop_request(
-    trigger: On<UiIpcInput<GitStashPopRequest>>,
+    trigger: On<UiEvent<GitStashPopRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -318,7 +318,7 @@ fn stash_pop_request(
 }
 
 fn stash_push_request(
-    trigger: On<UiIpcInput<GitStashPushRequest>>,
+    trigger: On<UiEvent<GitStashPushRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {

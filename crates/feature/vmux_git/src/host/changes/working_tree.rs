@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
@@ -46,7 +46,7 @@ impl Plugin for WorkingTreeChangesPlugin {
 }
 
 fn stage_request(
-    trigger: On<UiIpcInput<GitStageRequest>>,
+    trigger: On<UiEvent<GitStageRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -64,7 +64,7 @@ fn stage_request(
 }
 
 fn unstage_request(
-    trigger: On<UiIpcInput<GitUnstageRequest>>,
+    trigger: On<UiEvent<GitUnstageRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -82,7 +82,7 @@ fn unstage_request(
 }
 
 fn discard_request(
-    trigger: On<UiIpcInput<GitDiscardRequest>>,
+    trigger: On<UiEvent<GitDiscardRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -100,7 +100,7 @@ fn discard_request(
 }
 
 fn commit_request(
-    trigger: On<UiIpcInput<GitCommitRequest>>,
+    trigger: On<UiEvent<GitCommitRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -126,7 +126,7 @@ fn commit_request(
 }
 
 fn fetch_request(
-    trigger: On<UiIpcInput<GitFetchRequest>>,
+    trigger: On<UiEvent<GitFetchRequest>>,
     mut pages: Query<&mut GitState>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -153,7 +153,7 @@ fn fetch_request(
 }
 
 fn pull_request(
-    trigger: On<UiIpcInput<GitPullRequest>>,
+    trigger: On<UiEvent<GitPullRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -169,7 +169,7 @@ fn pull_request(
 }
 
 fn push_request(
-    trigger: On<UiIpcInput<GitPushRequest>>,
+    trigger: On<UiEvent<GitPushRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -191,7 +191,7 @@ fn push_request(
 }
 
 fn stage_all_request(
-    trigger: On<UiIpcInput<GitStageAllRequest>>,
+    trigger: On<UiEvent<GitStageAllRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
@@ -213,7 +213,7 @@ fn stage_all_request(
 }
 
 fn hunk_request(
-    trigger: On<UiIpcInput<GitHunkRequest>>,
+    trigger: On<UiEvent<GitHunkRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {

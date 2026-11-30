@@ -59,10 +59,7 @@ fn materialize_vault(mut demo: ResMut<KnowledgeDemoVault>, mut commands: Command
     }
 }
 
-fn handle_search(
-    trigger: On<UiIpcInput<SearchKnowledgeEvent>>,
-    mut demo: ResMut<KnowledgeDemoVault>,
-) {
+fn handle_search(trigger: On<UiEvent<SearchKnowledgeEvent>>, mut demo: ResMut<KnowledgeDemoVault>) {
     demo.query = trigger.event().query.clone();
 }
 

@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitDirectoryActivateRequest, GitDirectoryAscendRequest, GitDirectoryDescendRequest,
@@ -38,7 +38,7 @@ impl Plugin for DirectoryInputPlugin {
     }
 }
 
-fn open_request(trigger: On<UiIpcInput<GitDirectoryOpenRequest>>, mut commands: Commands) {
+fn open_request(trigger: On<UiEvent<GitDirectoryOpenRequest>>, mut commands: Commands) {
     commands.trigger(DirectoryLoad {
         webview: trigger.event().page,
         path: trigger.event().payload.path.clone(),
@@ -47,7 +47,7 @@ fn open_request(trigger: On<UiIpcInput<GitDirectoryOpenRequest>>, mut commands: 
 }
 
 fn select_request(
-    trigger: On<UiIpcInput<GitDirectorySelectRequest>>,
+    trigger: On<UiEvent<GitDirectorySelectRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -66,7 +66,7 @@ fn select_request(
 }
 
 fn next_request(
-    trigger: On<UiIpcInput<GitDirectoryNextRequest>>,
+    trigger: On<UiEvent<GitDirectoryNextRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -83,7 +83,7 @@ fn next_request(
 }
 
 fn previous_request(
-    trigger: On<UiIpcInput<GitDirectoryPreviousRequest>>,
+    trigger: On<UiEvent<GitDirectoryPreviousRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -100,7 +100,7 @@ fn previous_request(
 }
 
 fn ascend_request(
-    trigger: On<UiIpcInput<GitDirectoryAscendRequest>>,
+    trigger: On<UiEvent<GitDirectoryAscendRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -122,7 +122,7 @@ fn ascend_request(
 }
 
 fn descend_request(
-    trigger: On<UiIpcInput<GitDirectoryDescendRequest>>,
+    trigger: On<UiEvent<GitDirectoryDescendRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -140,7 +140,7 @@ fn descend_request(
 }
 
 fn activate_request(
-    trigger: On<UiIpcInput<GitDirectoryActivateRequest>>,
+    trigger: On<UiEvent<GitDirectoryActivateRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -158,7 +158,7 @@ fn activate_request(
 }
 
 fn parent_request(
-    trigger: On<UiIpcInput<GitDirectoryParentRequest>>,
+    trigger: On<UiEvent<GitDirectoryParentRequest>>,
     navigation: Query<&GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -179,7 +179,7 @@ fn parent_request(
 }
 
 fn toggle_hidden(
-    trigger: On<UiIpcInput<GitDirectoryToggleHiddenRequest>>,
+    trigger: On<UiEvent<GitDirectoryToggleHiddenRequest>>,
     mut navigation: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {

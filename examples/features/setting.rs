@@ -68,7 +68,7 @@ fn seed_temp_profile(status: Res<SettingsDemoStatus>, mut commands: Commands) {
 }
 
 fn on_set_color_scheme(
-    trigger: On<UiIpcInput<SetColorSchemeEvent>>,
+    trigger: On<UiEvent<SetColorSchemeEvent>>,
     mut settings: ResMut<AppSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut status: ResMut<SettingsDemoStatus>,
@@ -89,7 +89,7 @@ fn on_set_color_scheme(
 }
 
 fn on_set_search_engine(
-    trigger: On<UiIpcInput<SetSearchEngineEvent>>,
+    trigger: On<UiEvent<SetSearchEngineEvent>>,
     mut settings: ResMut<AppSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut status: ResMut<SettingsDemoStatus>,
@@ -113,7 +113,7 @@ fn on_set_search_engine(
 }
 
 fn on_adjust_radius(
-    trigger: On<UiIpcInput<AdjustRadiusEvent>>,
+    trigger: On<UiEvent<AdjustRadiusEvent>>,
     mut settings: ResMut<AppSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut status: ResMut<SettingsDemoStatus>,

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitDiffNextRequest, GitDiffRetryRequest, GitDiffRevealRequest, GitDiffSeekRequest,
@@ -275,7 +275,7 @@ fn seed(
 }
 
 fn reveal(
-    trigger: On<UiIpcInput<GitDiffRevealRequest>>,
+    trigger: On<UiEvent<GitDiffRevealRequest>>,
     mut states: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
     mut files: FileGitStates,
 ) {
@@ -294,7 +294,7 @@ fn reveal(
 
 #[allow(clippy::type_complexity)]
 fn load_next(
-    trigger: On<UiIpcInput<GitDiffNextRequest>>,
+    trigger: On<UiEvent<GitDiffNextRequest>>,
     mut pages: Query<(
         &GitState,
         &mut GitDiffQuery,
@@ -347,7 +347,7 @@ fn load_next(
 }
 
 fn seek(
-    trigger: On<UiIpcInput<GitDiffSeekRequest>>,
+    trigger: On<UiEvent<GitDiffSeekRequest>>,
     pages: Query<(&GitState, &GitDiffQuery, &BranchDiffCursor)>,
     mut commands: Commands,
 ) {
@@ -378,7 +378,7 @@ fn seek(
 }
 
 fn retry(
-    trigger: On<UiIpcInput<GitDiffRetryRequest>>,
+    trigger: On<UiEvent<GitDiffRetryRequest>>,
     mut pages: Query<(&mut GitState, &GitDiffQuery, &mut GitDiffRevealRanges)>,
     mut commands: Commands,
 ) {

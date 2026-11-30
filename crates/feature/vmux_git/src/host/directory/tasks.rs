@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 
 use crate::event::GitRepositoryRequest;
 
@@ -199,7 +199,7 @@ fn poll_loads(
             continue;
         };
         let repo_root = repo_root.to_string_lossy().into_owned();
-        commands.trigger(UiIpcInput {
+        commands.trigger(UiEvent {
             page: entity,
             payload: GitRepositoryRequest::at(repo_root),
         });

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 
 use crate::event::{
     DiffKind, DiffLine, GitDiffNextRequest, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
@@ -185,7 +185,7 @@ impl BranchReads {
     }
 
     fn seek(&mut self, generation: u64, revision: u64, path: &str) {
-        self.app.world_mut().trigger(UiIpcInput {
+        self.app.world_mut().trigger(UiEvent {
             page: self.page,
             payload: GitDiffSeekRequest {
                 generation,
@@ -197,7 +197,7 @@ impl BranchReads {
     }
 
     fn next(&mut self) {
-        self.app.world_mut().trigger(UiIpcInput {
+        self.app.world_mut().trigger(UiEvent {
             page: self.page,
             payload: GitDiffNextRequest {
                 generation: 1,

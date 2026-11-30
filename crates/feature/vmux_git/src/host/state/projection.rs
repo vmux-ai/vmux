@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitCatalog, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest,
@@ -343,7 +343,7 @@ struct RepositoryViews<'w, 's> {
 }
 
 fn repository_request(
-    trigger: On<UiIpcInput<GitRepositoryRequest>>,
+    trigger: On<UiEvent<GitRepositoryRequest>>,
     mut views: RepositoryViews,
     watch: Option<NonSendMut<GitWatch>>,
     loads: Repositories,

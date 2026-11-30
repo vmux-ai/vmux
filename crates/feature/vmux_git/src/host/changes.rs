@@ -113,7 +113,7 @@ mod tests {
     use crate::host::job::StageJob;
     use crate::host::job_runner::GitJob;
     use crate::host::repository::{GitRepository, test_repo};
-    use vmux_ecs::UiIpcInput;
+    use vmux_ecs::UiEvent;
 
     fn page(app: &mut App, root: &std::path::Path, file: &std::path::Path) -> Entity {
         let request = GitRepositoryRequest::at(root.to_string_lossy().into_owned());
@@ -161,7 +161,7 @@ mod tests {
         app.add_plugins(ChangesPlugin);
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiIpcInput {
+        app.world_mut().trigger(UiEvent {
             page: webview,
             payload: GitStageRequest {
                 repo_root: "/tmp/untrusted".to_string(),
@@ -194,7 +194,7 @@ mod tests {
         app.add_plugins(ChangesPlugin);
         let webview = page(&mut app, repository.path(), &file);
 
-        app.world_mut().trigger(UiIpcInput {
+        app.world_mut().trigger(UiEvent {
             page: webview,
             payload: GitStageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),
@@ -221,7 +221,7 @@ mod tests {
             .snapshot
             .loading = true;
 
-        app.world_mut().trigger(UiIpcInput {
+        app.world_mut().trigger(UiEvent {
             page: webview,
             payload: GitStageRequest {
                 repo_root: repository.path().to_string_lossy().into_owned(),

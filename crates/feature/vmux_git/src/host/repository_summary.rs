@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_ecs::{JobWake, UiIpcInput, UiPlugin};
+use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use super::runtime::{GitRuntime, GitTask};
 use crate::event::{
@@ -70,7 +70,7 @@ impl RepositorySummary {
     }
 }
 
-fn subscribe(event: On<UiIpcInput<RepositorySummaryRequest>>, mut commands: Commands) {
+fn subscribe(event: On<UiEvent<RepositorySummaryRequest>>, mut commands: Commands) {
     let mut roots = Vec::new();
     for root in &event.payload.roots {
         if root.is_empty() || roots.contains(root) {
@@ -250,7 +250,7 @@ mod tests {
                     vmux_ecs::PagePresented,
                 ))
                 .id();
-            self.0.world_mut().trigger(UiIpcInput {
+            self.0.world_mut().trigger(UiEvent {
                 page: owner,
                 payload: RepositorySummaryRequest {
                     roots: vec![root.to_string_lossy().into_owned()],

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     FileGitBranch, FileGitBranchesRequest, GitCommitDraftRequest, GitCommitRequest,
@@ -43,7 +43,7 @@ struct FileBranchesTask {
 struct PendingFileBranches;
 
 fn load_branches(
-    trigger: On<UiIpcInput<FileGitBranchesRequest>>,
+    trigger: On<UiEvent<FileGitBranchesRequest>>,
     files: Query<&FileGit>,
     mut commands: Commands,
 ) {
@@ -120,7 +120,7 @@ fn poll_branch_tasks(
     }
 }
 
-fn edit_commit(trigger: On<UiIpcInput<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
+fn edit_commit(trigger: On<UiEvent<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
     let Ok(mut file) = files.get_mut(trigger.event().page) else {
         return;
     };
@@ -130,7 +130,7 @@ fn edit_commit(trigger: On<UiIpcInput<GitCommitDraftRequest>>, mut files: Query<
 }
 
 fn submit_commit(
-    trigger: On<UiIpcInput<GitCommitSubmitRequest>>,
+    trigger: On<UiEvent<GitCommitSubmitRequest>>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
@@ -147,7 +147,7 @@ fn submit_commit(
         return;
     }
     file.state.commit_pending.clone_from(&message);
-    commands.trigger(UiIpcInput {
+    commands.trigger(UiEvent {
         page: webview,
         payload: GitCommitRequest { path, message },
     });

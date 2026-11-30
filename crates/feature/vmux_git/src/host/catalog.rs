@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{GitCatalog, GitCatalogNextRequest};
 use crate::state::{GitCatalogPatch, GitPageControllerState, GitPanel, GitUiState};
@@ -248,7 +248,7 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
 }
 
 fn load_next(
-    trigger: On<UiIpcInput<GitCatalogNextRequest>>,
+    trigger: On<UiEvent<GitCatalogNextRequest>>,
     mut pages: Query<(
         &mut super::state::GitState,
         &mut super::state::GitCatalogRevision,

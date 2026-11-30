@@ -45,7 +45,7 @@ impl Plugin for VaultDemoPlugin {
 }
 
 fn handle_generate_recovery(
-    _trigger: On<UiIpcInput<GenerateRecoveryEvent>>,
+    _trigger: On<UiEvent<GenerateRecoveryEvent>>,
     mut state: ResMut<VaultDemoState>,
 ) {
     state.recovery_preview = match GeneratedRecoveryKey::generate() {
@@ -54,7 +54,7 @@ fn handle_generate_recovery(
     };
 }
 
-fn handle_check_path(trigger: On<UiIpcInput<CheckPathEvent>>, mut state: ResMut<VaultDemoState>) {
+fn handle_check_path(trigger: On<UiEvent<CheckPathEvent>>, mut state: ResMut<VaultDemoState>) {
     let relative = trigger.event().relative.trim();
     if relative.is_empty() {
         return;

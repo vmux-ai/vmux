@@ -25,7 +25,7 @@ pub use repository_provision::{
 };
 pub use runtime::{GitRuntime, GitTask};
 pub use status::FileGit;
-use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiIpcInput, UiPlugin};
+use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::RepoInfoCache;
 
@@ -123,7 +123,7 @@ enum GitUpdateSet {
 pub struct GitCheckForUpdatesRequest;
 
 fn config_edit_request(
-    trigger: On<UiIpcInput<GitConfigEditRequest>>,
+    trigger: On<UiEvent<GitConfigEditRequest>>,
     child_of: Query<&ChildOf>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<JobWake>>,
@@ -174,7 +174,7 @@ fn poll_config_edits(
 }
 
 fn update_check_request(
-    _trigger: On<UiIpcInput<GitUpdateCheckRequest>>,
+    _trigger: On<UiEvent<GitUpdateCheckRequest>>,
     mut requests: MessageWriter<GitCheckForUpdatesRequest>,
 ) {
     requests.write(GitCheckForUpdatesRequest);

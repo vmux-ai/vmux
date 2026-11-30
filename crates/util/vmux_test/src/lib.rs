@@ -6,7 +6,9 @@ use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{UiEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_api::{
+    UiEvent as UiEventContract, UiEventPermissions, UiState as UiStateContract, UiStateFrame,
+};
 use vmux_ecs::{
     Operation, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin, UiEmitEvent,
     UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
@@ -122,7 +124,7 @@ pub trait TestAppExt {
 
     fn send_test_ui_event<E>(&mut self, page: Entity, event: &E)
     where
-        E: UiEvent
+        E: UiEventContract
             + for<'a> rkyv::Serialize<
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >;
@@ -246,7 +248,7 @@ impl TestAppExt for App {
 
     fn send_test_ui_event<E>(&mut self, page: Entity, event: &E)
     where
-        E: UiEvent
+        E: UiEventContract
             + for<'a> rkyv::Serialize<
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >,
@@ -357,9 +359,7 @@ mod tests {
     use super::*;
     use bevy_ecs::prelude::Query;
     use vmux_api::BinEvent;
-    use vmux_ecs::{
-        OperationCompleted, UiIpcEventPlugin, UiIpcInput, UiStatePlugin, UiStateWriter,
-    };
+    use vmux_ecs::{OperationCompleted, UiEvent, UiIpcEventPlugin, UiStatePlugin, UiStateWriter};
 
     #[vmux_api::ui_state(Default, Eq)]
     struct DemoUiState {
@@ -375,7 +375,7 @@ mod tests {
     struct Counter(i32);
 
     fn handle_increment(
-        trigger: On<UiIpcInput<DemoIncrement>>,
+        trigger: On<UiEvent<DemoIncrement>>,
         mut counters: Query<&mut Counter>,
         mut writer: UiStateWriter<DemoUiState>,
     ) {

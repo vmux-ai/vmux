@@ -118,7 +118,7 @@ fn sync_keymap(
 }
 
 fn on_invoke_event(
-    trigger: On<UiIpcInput<InvokeCommandEvent>>,
+    trigger: On<UiEvent<InvokeCommandEvent>>,
     mut pending: ResMut<PendingInvocations>,
 ) {
     let id = trigger.event().id.trim();
@@ -128,7 +128,7 @@ fn on_invoke_event(
 }
 
 fn on_resolve_shortcut(
-    trigger: On<UiIpcInput<ResolveShortcutEvent>>,
+    trigger: On<UiEvent<ResolveShortcutEvent>>,
     keymaps: Query<&Keymap>,
     mut state: ResMut<CommandDemoState>,
     mut pending: ResMut<PendingInvocations>,
@@ -159,14 +159,14 @@ fn on_resolve_shortcut(
 }
 
 fn on_toggle_context(
-    _trigger: On<UiIpcInput<ToggleEditorContextEvent>>,
+    _trigger: On<UiEvent<ToggleEditorContextEvent>>,
     mut state: ResMut<CommandDemoState>,
 ) {
     state.editor_context = !state.editor_context;
 }
 
 fn on_filter_commands(
-    trigger: On<UiIpcInput<FilterCommandsEvent>>,
+    trigger: On<UiEvent<FilterCommandsEvent>>,
     mut state: ResMut<CommandDemoState>,
 ) {
     state.filter = trigger.event().query.clone();

@@ -10,7 +10,7 @@ use crate::host::job_runner::JobPlugin;
 use crate::host::repository::test_repo;
 use crate::host::state::{GitState, StatePlugin};
 use crate::state::GitUiState;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 
 struct ReadPages(App);
 
@@ -40,7 +40,7 @@ impl ReadPages {
             .snapshot
             .repository_request_id
             + 1;
-        self.0.world_mut().trigger(UiIpcInput {
+        self.0.world_mut().trigger(UiEvent {
             page,
             payload: GitRepositoryRequest {
                 request_id,

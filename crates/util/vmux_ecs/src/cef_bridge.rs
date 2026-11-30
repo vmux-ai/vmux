@@ -217,7 +217,7 @@ mod tests {
 
     use super::*;
     use crate::UiPlugin;
-    use crate::ui::UiIpcInput;
+    use crate::ui::UiEvent;
 
     #[vmux_api::ui_event(Eq)]
     struct SampleRequest {
@@ -227,7 +227,7 @@ mod tests {
     #[derive(Resource, Default)]
     struct Received(Vec<u32>);
 
-    fn capture(trigger: On<UiIpcInput<SampleRequest>>, mut received: ResMut<Received>) {
+    fn capture(trigger: On<UiEvent<SampleRequest>>, mut received: ResMut<Received>) {
         received.0.push(trigger.event().value);
     }
 

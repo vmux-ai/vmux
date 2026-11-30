@@ -83,7 +83,7 @@ fn seed_provider(
 }
 
 fn on_push_cloud_flag(
-    trigger: On<UiIpcInput<PushCloudFlagEvent>>,
+    trigger: On<UiEvent<PushCloudFlagEvent>>,
     mut pending: ResMut<PendingSnapshot>,
 ) {
     pending.0 = Some(trigger.event().enabled);
@@ -122,7 +122,7 @@ fn flush_snapshot(
 }
 
 fn on_set_dev_override(
-    trigger: On<UiIpcInput<SetDevOverrideEvent>>,
+    trigger: On<UiEvent<SetDevOverrideEvent>>,
     live_entities: Query<Entity, With<Live>>,
     mut state: ResMut<RemoteDemoState>,
     mut commands: Commands,

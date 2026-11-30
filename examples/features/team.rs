@@ -70,7 +70,7 @@ impl Plugin for TeamDemoPlugin {
     }
 }
 
-fn on_add_agent(trigger: On<UiIpcInput<AddAgentEvent>>, mut state: ResMut<TeamDemoState>) {
+fn on_add_agent(trigger: On<UiEvent<AddAgentEvent>>, mut state: ResMut<TeamDemoState>) {
     let name = trigger.event().name.trim();
     if name.is_empty() {
         return;
@@ -85,7 +85,7 @@ fn on_add_agent(trigger: On<UiIpcInput<AddAgentEvent>>, mut state: ResMut<TeamDe
     state.status = format!("Added agent {name}");
 }
 
-fn on_clear_agents(_trigger: On<UiIpcInput<ClearAgentsEvent>>, mut state: ResMut<TeamDemoState>) {
+fn on_clear_agents(_trigger: On<UiEvent<ClearAgentsEvent>>, mut state: ResMut<TeamDemoState>) {
     state.members.retain(|member| member.is_user);
     state.dirty = true;
     state.status = String::from("Cleared agent roster");

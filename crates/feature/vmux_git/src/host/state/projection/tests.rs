@@ -94,7 +94,7 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
     let page = app.world_mut().spawn(GitState::default()).id();
     let request = GitRepositoryRequest::at("/tmp/repository");
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: request.clone(),
     });
@@ -109,7 +109,7 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
 
     app.world_mut().entity_mut(page).remove::<GitState>();
     app.world_mut().entity_mut(page).insert(GitState::default());
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: request,
     });
@@ -239,7 +239,7 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
         ))
         .id();
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitRepositoryRequest::at("/tmp/repository").with_commit(Some(commit.clone())),
     });
@@ -274,7 +274,7 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
         },
     ));
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitRepositoryRequest::at("/tmp/repository"),
     });
@@ -298,11 +298,11 @@ fn duplicate_repository_request_queues_one_load() {
         ..GitRepositoryRequest::at("/tmp/repository")
     };
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: request.clone(),
     });
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: request,
     });
@@ -321,7 +321,7 @@ fn stale_repository_request_is_rejected() {
     state.snapshot.workspace = "/tmp/current".to_string();
     let page = app.world_mut().spawn(state).id();
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitRepositoryRequest {
             request_id: 6,
@@ -375,7 +375,7 @@ fn inactive_git_page_queues_repository_work_until_activation() {
         .spawn((vmux_ecs::PageMetadata::default(), GitState::default()))
         .id();
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
     });

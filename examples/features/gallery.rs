@@ -52,11 +52,11 @@ impl Plugin for GalleryDemoPlugin {
     }
 }
 
-fn on_filter(trigger: On<UiIpcInput<FilterStoriesEvent>>, mut state: ResMut<GalleryDemoState>) {
+fn on_filter(trigger: On<UiEvent<FilterStoriesEvent>>, mut state: ResMut<GalleryDemoState>) {
     state.filter = trigger.event().query.clone();
 }
 
-fn on_select(trigger: On<UiIpcInput<SelectStoryEvent>>, mut state: ResMut<GalleryDemoState>) {
+fn on_select(trigger: On<UiEvent<SelectStoryEvent>>, mut state: ResMut<GalleryDemoState>) {
     if trigger.event().index < Story::ALL.len() {
         state.selected = trigger.event().index;
     }

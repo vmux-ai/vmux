@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{UiIpcInput, UiPlugin};
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{GitBranchFilesNextRequest, GitBranchFilesRetryRequest};
 use crate::state::{
@@ -161,7 +161,7 @@ fn sync(
 }
 
 fn load_next(
-    trigger: On<UiIpcInput<GitBranchFilesNextRequest>>,
+    trigger: On<UiEvent<GitBranchFilesNextRequest>>,
     mut pages: Query<(
         &mut GitState,
         &GitPageControllerState,
@@ -205,7 +205,7 @@ fn load_next(
 }
 
 fn retry(
-    trigger: On<UiIpcInput<GitBranchFilesRetryRequest>>,
+    trigger: On<UiEvent<GitBranchFilesRetryRequest>>,
     mut states: Query<&mut GitState>,
     mut commands: Commands,
 ) {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
-use vmux_ecs::{JobWake, UiIpcInput, UiPlugin};
+use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use crate::event::GitRepositoryPickerRequest;
 use crate::state::{GitRepositoryPicked, GitUiState};
@@ -39,7 +39,7 @@ impl PendingGitRepositoryPicker {
 }
 
 fn request(
-    trigger: On<UiIpcInput<GitRepositoryPickerRequest>>,
+    trigger: On<UiEvent<GitRepositoryPickerRequest>>,
     pending: Query<&PendingGitRepositoryPicker>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

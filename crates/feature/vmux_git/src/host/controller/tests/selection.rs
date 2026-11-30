@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 
 use crate::event::{
     GitBranchSelectRequest, GitPanelSelectRequest, GitRepositoryRequest, GitRepositorySnapshot,
@@ -111,7 +111,7 @@ impl CommitSelectionFixture {
     }
 
     fn select_panel(&mut self, panel: GitPanel) {
-        self.app.world_mut().trigger(UiIpcInput {
+        self.app.world_mut().trigger(UiEvent {
             page: self.page,
             payload: GitPanelSelectRequest { panel },
         });
@@ -313,7 +313,7 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
         ))
         .id();
 
-    app.world_mut().trigger(UiIpcInput {
+    app.world_mut().trigger(UiEvent {
         page,
         payload: GitBranchSelectRequest {
             reference: "feature".to_string(),

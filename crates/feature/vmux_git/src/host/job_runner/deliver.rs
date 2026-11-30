@@ -182,7 +182,7 @@ fn diff_outputs(
                 && succeeded
                 && budget.is_some_and(|mut budget| budget.continue_after(loaded_lines))
             {
-                commands.trigger(vmux_ecs::UiIpcInput {
+                commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
                     payload: next_request,
                 });
@@ -303,7 +303,7 @@ fn operation_outputs(
                 .apply_result(webview, &output.result)
                 .unwrap_or_default();
             if let Some(branch) = branch {
-                commands.trigger(vmux_ecs::UiIpcInput {
+                commands.trigger(vmux_ecs::UiEvent {
                     page: webview,
                     payload: vmux_ecs::event::space::ProjectActivateRequest {
                         path: workspace.clone(),

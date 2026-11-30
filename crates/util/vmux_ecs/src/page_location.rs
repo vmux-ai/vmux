@@ -4,7 +4,7 @@ use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
 use vmux_api::{BinEvent, PageMetadata, UiEventPermissions};
 
 use crate::UiPlugin;
-use crate::ui::{UiIpcInput, UiPageReady};
+use crate::ui::{UiEvent, UiPageReady};
 
 pub struct PageLocationPlugin;
 
@@ -17,7 +17,7 @@ impl Plugin for PageLocationPlugin {
     }
 }
 
-fn request(event: On<UiIpcInput<PageLocationRequest>>, mut pages: Query<&mut PageMetadata>) {
+fn request(event: On<UiEvent<PageLocationRequest>>, mut pages: Query<&mut PageMetadata>) {
     let Some(location) = event.payload.location() else {
         return;
     };
@@ -104,7 +104,7 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        app.world_mut().trigger(UiIpcInput {
+        app.world_mut().trigger(UiEvent {
             page: first,
             payload: PageLocationRequest {
                 fragment: "appearance".to_string(),

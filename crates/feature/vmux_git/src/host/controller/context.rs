@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiIpcInput;
+use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
 use crate::event::{GitDirectoryOpenRequest, GitOperationError, GitRepositoryRequest};
@@ -168,7 +168,7 @@ fn workspace_changed(
     commit_result.0 = 0;
     revealed.0.clear();
     *directory = GitDirectoryNavigation::default();
-    commands.trigger(UiIpcInput {
+    commands.trigger(UiEvent {
         page: webview,
         payload: GitRepositoryRequest::project(path.clone(), String::new(), branch.clone()),
     });
@@ -325,7 +325,7 @@ fn directory_received(
         return;
     };
     *directory = GitDirectoryNavigation::default();
-    commands.trigger(UiIpcInput {
+    commands.trigger(UiEvent {
         page: event.webview,
         payload: GitDirectoryOpenRequest {
             path: event.path.clone(),
@@ -446,12 +446,12 @@ fn deliver_repository_probes(
             let selected_commit = controller
                 .selected_commit_is_object_id()
                 .then(|| controller.selected_commit.clone());
-            commands.trigger(UiIpcInput {
+            commands.trigger(UiEvent {
                 page: probe.owner,
                 payload: GitRepositoryRequest::at(probe.path.clone()).with_commit(selected_commit),
             });
         } else {
-            commands.trigger(UiIpcInput {
+            commands.trigger(UiEvent {
                 page: probe.owner,
                 payload: GitDirectoryOpenRequest {
                     path: probe.path.clone(),

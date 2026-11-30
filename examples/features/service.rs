@@ -75,10 +75,7 @@ impl Plugin for ServiceDemoPlugin {
     }
 }
 
-fn on_rotate_token(
-    _trigger: On<UiIpcInput<RotateTokenEvent>>,
-    mut state: ResMut<ServiceDemoState>,
-) {
+fn on_rotate_token(_trigger: On<UiEvent<RotateTokenEvent>>, mut state: ResMut<ServiceDemoState>) {
     match state.store.reset() {
         Ok(()) => match state.refresh() {
             Ok(()) => {
@@ -94,7 +91,7 @@ fn on_rotate_token(
     }
 }
 
-fn on_set_relay(trigger: On<UiIpcInput<SetRelayEvent>>, mut state: ResMut<ServiceDemoState>) {
+fn on_set_relay(trigger: On<UiEvent<SetRelayEvent>>, mut state: ResMut<ServiceDemoState>) {
     let raw = trigger.event().url.trim();
     if let Some(relay) = Relay::normalized(raw) {
         let previous = state.relay.clone();
