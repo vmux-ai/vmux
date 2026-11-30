@@ -1,0 +1,362 @@
+use std::path::{Path, PathBuf};
+
+use bevy::prelude::*;
+use bevy_cef::prelude::{WebviewSize, WebviewWindowed};
+use vmux_api::PageIcon;
+use vmux_api::protocol::{CommandLifecycleKind, ProcessId};
+use vmux_ecs::PageMetadata;
+use vmux_ecs::page::{BindsEditingChords, HostsPage};
+use vmux_flex::prelude::*;
+use vmux_layout::{Browser, CloseRequiresConfirmation};
+use vmux_setting::{AppSettings, TerminalTheme};
+
+use super::TerminalPlugin;
+use crate::Terminal;
+use crate::host::process_control::TerminalGridSize;
+use crate::launch::TerminalLaunch;
+
+#[derive(EntityEvent, Clone)]
+pub(in crate::host) struct SpawnPlacedTerminal {
+    #[event_target]
+    pub(in crate::host) stack: Entity,
+    pub(in crate::host) request: TerminalStackSpawnRequest,
+}
+
+#[derive(Event)]
+pub struct RestartPty {
+    pub entity: Entity,
+}
+
+#[derive(Message, Clone)]
+pub struct TerminalStackSpawnRequest {
+    pub pane: Entity,
+    pub cwd: Option<PathBuf>,
+    pub shell: Option<String>,
+    pub agent_run: bool,
+    pub pending_input: Option<Vec<u8>>,
+    pub process_id: Option<ProcessId>,
+    pub activate: bool,
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TerminalStackSpawnSet;
+
+#[derive(Bundle)]
+pub struct TerminalBundle {
+    terminal: Terminal,
+    browser: Browser,
+    close_confirmation: CloseRequiresConfirmation,
+    process_id: ProcessId,
+    launch: TerminalLaunch,
+    pending_create: PendingServiceCreate,
+    metadata: PageMetadata,
+    webview: WebviewWindowed,
+    page_host: HostsPage,
+    editing_chords: BindsEditingChords,
+    size: WebviewSize,
+    grid_size: TerminalGridSize,
+    transform: Transform,
+    node: Node,
+    visibility: Visibility,
+}
+
+impl TerminalBundle {
+    pub(super) fn default_shell(settings: &AppSettings) -> String {
+        settings
+            .terminal
+            .as_ref()
+            .map(|terminal| terminal.resolve_theme(&terminal.default_theme).shell)
+            .unwrap_or_else(TerminalTheme::default_shell)
+    }
+
+    pub fn new(settings: &AppSettings) -> Self {
+        Self::with_cwd(settings, None)
+    }
+
+    pub fn with_cwd(settings: &AppSettings, cwd: Option<&Path>) -> Self {
+        Self::with_shell(settings, cwd, None)
+    }
+
+    pub(super) fn with_shell(
+        settings: &AppSettings,
+        cwd: Option<&Path>,
+        shell: Option<&str>,
+    ) -> Self {
+        let shell = shell.map(str::to_string).unwrap_or_else(|| {
+            settings
+                .terminal
+                .as_ref()
+                .map(|t| t.resolve_theme(&t.default_theme).shell)
+                .unwrap_or_else(TerminalTheme::default_shell)
+        });
+        let cwd = cwd
+            .filter(|directory| !directory.to_string_lossy().contains("://"))
+            .map(|directory| directory.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let process_id = ProcessId::new();
+        Self {
+            terminal: Terminal,
+            browser: Browser,
+            close_confirmation: CloseRequiresConfirmation,
+            process_id,
+            launch: TerminalLaunch {
+                command: shell,
+                args: Vec::new(),
+                cwd,
+                env: Vec::new(),
+            },
+            pending_create: PendingServiceCreate,
+            metadata: PageMetadata {
+                title: format!("Terminal ({})", &process_id.to_string()[..8]),
+                url: TerminalPlugin::url().to_string(),
+                icon: PageIcon::None,
+                bg_color: None,
+            },
+            webview: WebviewWindowed,
+            page_host: HostsPage,
+            editing_chords: BindsEditingChords,
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            grid_size: TerminalGridSize::default(),
+            transform: Transform::default(),
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..default()
+            },
+            visibility: Visibility::Visible,
+        }
+    }
+}
+
+#[derive(Bundle)]
+pub struct ReattachedTerminalBundle {
+    terminal: Terminal,
+    browser: Browser,
+    close_confirmation: CloseRequiresConfirmation,
+    process_id: ProcessId,
+    pending_attach: PendingServiceAttach,
+    metadata: PageMetadata,
+    webview: WebviewWindowed,
+    page_host: HostsPage,
+    editing_chords: BindsEditingChords,
+    size: WebviewSize,
+    grid_size: TerminalGridSize,
+    transform: Transform,
+    node: Node,
+    visibility: Visibility,
+}
+
+impl ReattachedTerminalBundle {
+    pub fn new(process_id: ProcessId) -> Self {
+        Self {
+            terminal: Terminal,
+            browser: Browser,
+            close_confirmation: CloseRequiresConfirmation,
+            process_id,
+            pending_attach: PendingServiceAttach,
+            metadata: PageMetadata {
+                title: format!("Terminal ({})", &process_id.to_string()[..8]),
+                url: TerminalPlugin::url().to_string(),
+                icon: PageIcon::None,
+                bg_color: None,
+            },
+            webview: WebviewWindowed,
+            page_host: HostsPage,
+            editing_chords: BindsEditingChords,
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            grid_size: TerminalGridSize::default(),
+            transform: Transform::default(),
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..default()
+            },
+            visibility: Visibility::Visible,
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct PendingServiceCreate;
+
+impl PendingServiceCreate {
+    pub(super) const MAX_CONCURRENT: usize = 8;
+
+    pub(super) fn budget(in_flight: usize, max_concurrent: usize) -> usize {
+        max_concurrent.saturating_sub(in_flight)
+    }
+}
+
+#[derive(Component)]
+pub(super) struct PendingServiceAttach;
+
+#[derive(Component)]
+pub(crate) struct ShellOutputSeen;
+
+impl ShellOutputSeen {
+    pub(super) fn ready(has_content: bool, cursor_col: u16) -> bool {
+        has_content && cursor_col > 0
+    }
+}
+
+#[derive(Component)]
+pub struct AwaitingProcessCreated;
+
+#[derive(EntityEvent)]
+pub struct TerminalRestartRequest {
+    #[event_target]
+    pub terminal: Entity,
+}
+
+#[derive(Message, Debug, Clone)]
+pub struct ProcessExitedEvent {
+    pub process_id: ProcessId,
+}
+
+#[derive(Message, Debug, Clone)]
+pub struct CommandLifecycleEvent {
+    pub process_id: ProcessId,
+    pub kind: CommandLifecycleKind,
+}
+
+#[derive(Message, Debug, Clone)]
+pub struct TerminalReinputRequest {
+    pub process_id: ProcessId,
+    pub data: Vec<u8>,
+}
+
+#[derive(Message, Debug, Clone)]
+pub struct OscTitleChanged {
+    pub process_id: ProcessId,
+    pub title: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::message::Messages;
+
+    use super::super::tests::process_id;
+    use crate::host::input_queue::{InputQueuePlugin, QueueTerminalInput, TerminalProcessIndex};
+
+    #[test]
+    fn terminal_reinput_preserves_existing_queued_input() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputQueuePlugin));
+        let pid = process_id(7);
+        let terminal = app.world_mut().spawn((Terminal, pid)).id();
+        app.world_mut().write_message(QueueTerminalInput {
+            terminal,
+            data: b"initial\r".to_vec(),
+        });
+        app.world_mut().write_message(TerminalReinputRequest {
+            process_id: pid,
+            data: b"next\r".to_vec(),
+        });
+        app.update();
+
+        assert_eq!(
+            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            [b"initial\r".to_vec(), b"next\r".to_vec()]
+        );
+    }
+
+    #[test]
+    fn terminal_reinput_preserves_multiple_messages_in_order() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputQueuePlugin));
+        let pid = process_id(8);
+        let terminal = app.world_mut().spawn((Terminal, pid)).id();
+
+        app.world_mut()
+            .resource_mut::<Messages<TerminalReinputRequest>>()
+            .write(TerminalReinputRequest {
+                process_id: pid,
+                data: b"one\r".to_vec(),
+            });
+        app.world_mut()
+            .resource_mut::<Messages<TerminalReinputRequest>>()
+            .write(TerminalReinputRequest {
+                process_id: pid,
+                data: b"two\r".to_vec(),
+            });
+        app.update();
+
+        assert_eq!(
+            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            [b"one\r".to_vec(), b"two\r".to_vec()]
+        );
+    }
+
+    #[test]
+    fn terminal_send_resolves_target_by_process_id_uuid() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::host::request::TerminalRequestPlugin));
+        app.world_mut()
+            .spawn(vmux_layout::active_pane::ActiveStack::default().local_bundle());
+
+        let parent = app.world_mut().spawn_empty().id();
+        let pid = process_id(7);
+        let terminal = app
+            .world_mut()
+            .spawn((Terminal, pid))
+            .insert(ChildOf(parent))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Messages<crate::TerminalSendRequest>>()
+            .write(crate::TerminalSendRequest {
+                text: "hi".to_string(),
+                terminal: Some(pid.to_string()),
+            });
+        app.update();
+
+        assert_eq!(
+            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            [b"hi".to_vec()]
+        );
+    }
+
+    #[test]
+    fn process_create_budget_bounds_in_flight() {
+        assert_eq!(
+            PendingServiceCreate::budget(0, 8),
+            8,
+            "full budget when nothing in flight"
+        );
+        assert_eq!(PendingServiceCreate::budget(3, 8), 5);
+        assert_eq!(
+            PendingServiceCreate::budget(8, 8),
+            0,
+            "no budget at the cap"
+        );
+        assert_eq!(
+            PendingServiceCreate::budget(99, 8),
+            0,
+            "never negative when over the cap"
+        );
+    }
+
+    #[test]
+    fn shell_prompt_ready_only_once_cursor_is_past_column_zero() {
+        assert!(!ShellOutputSeen::ready(false, 0), "no output yet");
+        assert!(
+            !ShellOutputSeen::ready(true, 0),
+            "banner line ends in a newline (cursor at column 0)"
+        );
+        assert!(
+            !ShellOutputSeen::ready(true, 0),
+            "further banner lines are still column 0"
+        );
+        assert!(
+            ShellOutputSeen::ready(true, 3),
+            "drawn prompt leaves the cursor after the prompt string"
+        );
+    }
+}

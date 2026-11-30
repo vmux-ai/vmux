@@ -1,0 +1,179 @@
+use super::super::server::{
+    Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
+};
+use super::*;
+use bevy::prelude::MinimalPlugins;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use tokio::net::UnixListener;
+use tokio::sync::mpsc;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_ecs::service::{Executor, Wake};
+use vmux_feature::Provider;
+use vmux_transport::service::ServiceConnection;
+
+struct Fixture {
+    sender: App,
+    daemon: App,
+    provider: Entity,
+    source: Entity,
+    socket: PathBuf,
+    binary: PathBuf,
+    _directory: tempfile::TempDir,
+    exited: mpsc::Receiver<()>,
+}
+
+#[cfg(test)]
+impl Fixture {
+    async fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("service.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let binary = std::env::current_exe().unwrap();
+        let (wake, _wakes) = mpsc::unbounded_channel();
+        let (exit, exited) = mpsc::channel(1);
+        let installation = Uuid::new_v4();
+        let mut daemon = App::new();
+        daemon.add_plugins((MinimalPlugins, ServiceDaemonPlugin));
+        daemon.world_mut().spawn((
+            Daemon,
+            SocketListener(Some(listener)),
+            ExitSignal(exit),
+            Executor(tokio::runtime::Handle::current()),
+            Wake(wake),
+            TrustedDesktop::for_binary(&binary).unwrap(),
+        ));
+        daemon.world_mut().spawn((
+            Provider::bundle("development"),
+            ReleaseProvider,
+            Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
+        ));
+        daemon.world_mut().spawn((
+            Name::new("Daemon installation"),
+            InstallationScope,
+            vmux_feature::flag::Context::installation(&installation.to_string()),
+        ));
+        daemon.update();
+        let mut sender = App::new();
+        sender.insert_resource(ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap());
+        sender.add_plugins((vmux_feature::FeaturePlugin, ControlDeliveryPlugin));
+        let provider = sender
+            .world_mut()
+            .spawn((
+                Provider::bundle("development"),
+                ReleaseProvider,
+                Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
+            ))
+            .id();
+        sender.world_mut().spawn((
+            Name::new("Sender installation"),
+            InstallationScope,
+            vmux_feature::flag::Context::installation(&installation.to_string()),
+        ));
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let source = sender
+            .world_mut()
+            .spawn((
+                Name::new("Desktop Control broker credential"),
+                Credential::new(
+                    "fixture-delivered-credential".into(),
+                    Uuid::new_v4(),
+                    Uuid::new_v4(),
+                    Uuid::new_v4(),
+                    "development".into(),
+                    now + 120,
+                )
+                .unwrap(),
+                Revision(1),
+            ))
+            .id();
+        sender
+            .world_mut()
+            .entity_mut(provider)
+            .insert(CredentialSource(source));
+        Self {
+            sender,
+            daemon,
+            provider,
+            source,
+            socket,
+            binary,
+            _directory: directory,
+            exited,
+        }
+    }
+
+    async fn settle(&mut self, present: bool) {
+        let until = Instant::now() + Duration::from_secs(8);
+        loop {
+            self.sender.update();
+            self.daemon.update();
+            let world = self.daemon.world_mut();
+            let installed = world.query::<&Credential>().iter(world).next().is_some();
+            let world = self.sender.world_mut();
+            let settled = world
+                .query_filtered::<&Delivery, (With<Channel>, Without<Pending>)>()
+                .single(world)
+                .is_ok_and(|delivery| {
+                    delivery.applied == present && (present || delivery.revision > 1)
+                });
+            if installed == present && settled {
+                return;
+            }
+            assert!(
+                Instant::now() < until,
+                "production credential delivery did not settle"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    async fn stop(mut self) {
+        self.sender.world_mut().entity_mut(self.provider).despawn();
+        self.sender.update();
+        let requirement = CodeRequirement::for_binary(&self.binary).unwrap();
+        let connection = ServiceConnection::connect_checked(&self.socket, &requirement, unsafe {
+            libc::geteuid()
+        })
+        .await
+        .unwrap();
+        connection.send(&ClientMessage::Shutdown).await.unwrap();
+        let result = tokio::spawn(async move { connection.recv().await.unwrap().unwrap() });
+        while !result.is_finished() {
+            self.daemon.update();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert!(matches!(
+            result.await.unwrap(),
+            ServiceMessage::ProcessList { .. }
+        ));
+        self.exited.recv().await.unwrap();
+        self.daemon.update();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_desktop_source_reaches_an_independent_signed_daemon_and_unlink_withdraws_it() {
+    let mut fixture = Fixture::new().await;
+    fixture.settle(true).await;
+    let expected = fixture
+        .sender
+        .world()
+        .get::<Credential>(fixture.source)
+        .unwrap()
+        .lease();
+    let world = fixture.daemon.world_mut();
+    assert_eq!(
+        world.query::<&Credential>().single(world).unwrap().lease(),
+        expected
+    );
+    fixture
+        .sender
+        .world_mut()
+        .entity_mut(fixture.source)
+        .remove::<Credential>();
+    fixture.settle(false).await;
+    fixture.stop().await;
+}

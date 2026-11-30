@@ -1,0 +1,226 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use std::time::Duration;
+use uuid::Uuid;
+use vmux_api::control::{CredentialOffer, CredentialWithdraw};
+use vmux_ecs::Operation;
+use vmux_job::{JobOwner, JobRequest, JobResult};
+
+use super::{
+    Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
+    Pending, ReadyChannels, RetryAt,
+};
+use crate::driver::control_delivery::{Offer, Withdraw};
+
+pub(super) struct LeasePlugin;
+
+impl bevy_app::Plugin for LeasePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (offer, withdraw).chain().in_set(LeaseSubmitSet))
+            .add_systems(Update, (offered, withdrawn).chain().in_set(LeaseApplySet));
+    }
+}
+
+type ReplyResults<'w, 's, J> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static JobOwner<J>,
+        &'static Captured,
+        &'static mut JobResult<J>,
+    ),
+>;
+
+fn offered(
+    mut results: ReplyResults<Offer>,
+    mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
+    current: Current,
+    mut commands: Commands,
+) {
+    for (entity, parent, accepted, captured, mut result) in &mut results {
+        let value = std::mem::replace(&mut result.0, Err("Control offer result consumed".into()));
+        commands.entity(entity).despawn();
+        let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
+            continue;
+        };
+        if pending.0 != entity
+            || nonce.0 != captured.nonce
+            || delivery.generation != captured.generation
+            || delivery.operation != Some(captured.operation)
+            || !accepted.accepts(Some(parent))
+            || !current.valid(binding)
+        {
+            continue;
+        }
+        commands.entity(parent.parent()).remove::<Pending>();
+        match value {
+            Ok(Ok(reply)) if captured.accepts(&reply) => {
+                delivery.applied = true;
+                delivery.revision = captured.revision;
+                delivery.operation = None;
+            }
+            _ => {
+                commands
+                    .entity(parent.parent())
+                    .remove::<(Nonce, Connected)>()
+                    .insert(RetryAt::new(Duration::from_secs(3)));
+            }
+        }
+    }
+}
+
+fn withdrawn(
+    mut results: ReplyResults<Withdraw>,
+    mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
+    current: Current,
+    mut commands: Commands,
+) {
+    for (entity, parent, accepted, captured, mut result) in &mut results {
+        let value = std::mem::replace(
+            &mut result.0,
+            Err("Control withdraw result consumed".into()),
+        );
+        commands.entity(entity).despawn();
+        let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
+            continue;
+        };
+        if pending.0 != entity
+            || nonce.0 != captured.nonce
+            || delivery.generation != captured.generation
+            || delivery.operation != Some(captured.operation)
+            || !accepted.accepts(Some(parent))
+            || !current.valid(binding)
+        {
+            continue;
+        }
+        commands.entity(parent.parent()).remove::<Pending>();
+        match value {
+            Ok(Ok(reply)) if captured.accepts(&reply) => {
+                delivery.applied = false;
+                delivery.revision = captured.revision;
+                delivery.operation = None;
+            }
+            _ => {
+                commands
+                    .entity(parent.parent())
+                    .remove::<(Nonce, Connected)>()
+                    .insert(RetryAt::new(Duration::from_secs(3)));
+            }
+        }
+    }
+}
+
+fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) {
+    for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
+        if !current.valid(binding) {
+            continue;
+        }
+        let (Some(connection), Some(nonce)) = (connected, nonce) else {
+            continue;
+        };
+        let connection = connection.0.clone();
+        let nonce = nonce.0;
+        let Some((source, credential, revision)) = current.source(binding) else {
+            continue;
+        };
+        if revision == 0 {
+            continue;
+        }
+        if delivery.source != Some(source) {
+            delivery.generation = delivery.generation.saturating_add(1);
+            delivery.source = Some(source);
+            delivery.revision = 0;
+            delivery.operation = None;
+        }
+        if delivery.applied && delivery.revision == revision {
+            continue;
+        }
+        if delivery.operation_revision != revision {
+            delivery.operation = None;
+            delivery.operation_revision = revision;
+        }
+        let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
+        delivery.operation = Some(operation_id);
+        let request = CredentialOffer {
+            operation_id,
+            version: 1,
+            nonce,
+            installation: binding.installation,
+            source_generation: delivery.generation,
+            source_revision: revision,
+            lease: credential.lease(),
+        };
+        let captured = Captured {
+            operation: operation_id,
+            nonce,
+            generation: delivery.generation,
+            revision,
+        };
+        let input = Offer {
+            connection,
+            request,
+            timeout: Duration::from_secs(3),
+        };
+        let operation = commands
+            .spawn((
+                Operation::bundle("control.credential.offer").expect("Control offer kind"),
+                ChildOf(entity),
+                captured,
+                input.clone(),
+                JobRequest(input),
+            ))
+            .id();
+        commands.entity(entity).insert(Pending(operation));
+    }
+}
+
+fn withdraw(mut channels: ReadyChannels, current: Current, mut commands: Commands) {
+    for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
+        if !current.valid(binding) || current.source(binding).is_some() {
+            continue;
+        }
+        let (Some(connection), Some(nonce)) = (connected, nonce) else {
+            continue;
+        };
+        let connection = connection.0.clone();
+        let nonce = nonce.0;
+        if !delivery.applied {
+            continue;
+        }
+        let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
+        delivery.operation = Some(operation_id);
+        let revision = delivery.revision.saturating_add(1);
+        let request = CredentialWithdraw {
+            operation_id,
+            version: 1,
+            nonce,
+            installation: binding.installation,
+            environment: binding.environment.clone(),
+            source_generation: delivery.generation,
+            source_revision: revision,
+        };
+        let captured = Captured {
+            operation: operation_id,
+            nonce,
+            generation: delivery.generation,
+            revision,
+        };
+        let input = Withdraw {
+            connection,
+            request,
+            timeout: Duration::from_secs(3),
+        };
+        let operation = commands
+            .spawn((
+                Operation::bundle("control.credential.withdraw").expect("Control withdraw kind"),
+                ChildOf(entity),
+                captured,
+                input.clone(),
+                JobRequest(input),
+            ))
+            .id();
+        commands.entity(entity).insert(Pending(operation));
+    }
+}

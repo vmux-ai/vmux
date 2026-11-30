@@ -1,0 +1,118 @@
+use std::path::Path;
+
+use bevy::prelude::*;
+use bevy::reflect::TypeRegistry;
+use bevy_world_serialization::WorldFilter;
+use moonshine_save::prelude::Save;
+use vmux_ecs::store::{StoreAppExt, WorkspaceStore};
+use vmux_ecs::{CreatedAt, PageMetadata};
+
+use crate::driver::SpaceFsIo;
+
+pub(super) const STORE_SCHEMA_VERSION: u32 = 4;
+
+pub(super) struct SchemaPlugin;
+
+impl Plugin for SchemaPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(vmux_ecs::store::SchemaPlugin::<PageStore>::default())
+            .track_store::<Save>();
+    }
+}
+
+#[vmux_ecs::store(domain = WorkspaceStore, track;
+    PageMetadata,
+    vmux_ecs::WorkspaceKind,
+    vmux_ecs::Cwd,
+    vmux_ecs::Description,
+    vmux_ecs::CollectionView,
+    CreatedAt,
+    vmux_ecs::LastActivatedAt,
+    vmux_ecs::ArchivedAt,
+    vmux_ecs::Order,
+)]
+struct PageStore;
+
+#[derive(Component)]
+pub(super) struct SnapshotFilter {
+    pub(super) components: WorldFilter,
+}
+
+pub(super) struct WorkspaceStoreSource<'a>(pub(super) &'a str);
+
+impl WorkspaceStoreSource<'_> {
+    pub(super) fn normalize_if_needed(path: &Path) {
+        let Ok(body) = SpaceFsIo::read_to_string(path) else {
+            return;
+        };
+        let Some(normalized) = WorkspaceStoreSource(&body).without_resources() else {
+            return;
+        };
+        if let Err(error) = SpaceFsIo::write(path, normalized) {
+            warn!(
+                "Failed to remove legacy workspace resources from {:?}: {error}",
+                path
+            );
+        } else {
+            info!("Removed legacy workspace resources from {:?}", path);
+        }
+    }
+
+    pub(super) fn without_resources(&self) -> Option<String> {
+        let marker = self.0.find("resources:")? + "resources:".len();
+        let open = marker + self.0[marker..].find('{')?;
+        let close = self.matching_brace(open)?;
+        if self.0[open + 1..close].trim().is_empty() {
+            return None;
+        }
+        let mut normalized = self.0.to_string();
+        normalized.replace_range(open + 1..close, "");
+        Some(normalized)
+    }
+
+    fn matching_brace(&self, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        let mut quoted = false;
+        let mut escaped = false;
+        for (offset, character) in self.0[open..].char_indices() {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if character == '"' {
+                    quoted = false;
+                }
+                continue;
+            }
+            match character {
+                '"' => quoted = true,
+                '{' => depth += 1,
+                '}' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(open + offset);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+pub(super) fn space_has_unregistered_types(body: &str, registry: &TypeRegistry) -> bool {
+    component_type_path_keys(body).any(|path| registry.get_with_type_path(path).is_none())
+}
+
+fn component_type_path_keys(body: &str) -> impl Iterator<Item = &str> {
+    body.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix('"')?;
+        let (key, after) = rest.split_once('"')?;
+        if key.contains("::") && after.trim_start().starts_with(':') {
+            Some(key)
+        } else {
+            None
+        }
+    })
+}

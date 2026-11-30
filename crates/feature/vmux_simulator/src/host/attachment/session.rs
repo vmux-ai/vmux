@@ -1,0 +1,377 @@
+use super::super::device::{Axe, SimulatorDevice};
+use super::super::input::{DeviceTouchSession, SimulatorClipboard, SimulatorKeyboard};
+use super::super::stream::StreamServer;
+use super::super::{DevicePixels, DevicePoints};
+use super::{
+    AttachedRoute, Attaching, Attempt, Busy, NativeTask, Phase, Pixels, Points, SessionSet,
+};
+use crate::driver::hid::HidBroker;
+use crate::url::SimulatorRoute;
+use bevy::prelude::*;
+use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use vmux_ecs::page::PageReady;
+use vmux_ecs::{EntityTarget, OperationCompleted, OperationState, OperationTarget, PageMetadata};
+
+pub(super) struct AttachmentSessionPlugin;
+
+impl Plugin for AttachmentSessionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                read_points,
+                read_pixels,
+                connect_hid,
+                connect_clipboard,
+                connect_keyboard,
+                start_stream,
+                finish,
+            )
+                .chain()
+                .in_set(SessionSet),
+        );
+    }
+}
+
+type PointRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        Option<&'static Points>,
+    ),
+    Attaching,
+>;
+
+fn read_points(
+    requests: PointRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, result) in &requests {
+        if *phase != Phase::Points
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Pixels);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(async move { Ok(Points(device.point_size(&axe))) }, wake);
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type PixelRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        Option<&'static Pixels>,
+    ),
+    Attaching,
+>;
+
+fn read_pixels(
+    requests: PixelRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, result) in &requests {
+        if *phase != Phase::Pixels
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Hid);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(async move { Ok(Pixels(device.pixel_size(&axe))) }, wake);
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type HidRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        Option<&'static HidBroker>,
+    ),
+    Attaching,
+>;
+
+fn connect_hid(
+    requests: HidRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, result) in &requests {
+        if *phase != Phase::Hid
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Clipboard);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(
+            async move {
+                HidBroker::start(&axe, &device)
+                    .map_err(|error| format!("could not start simulator input: {error}"))
+            },
+            wake,
+        );
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type ClipboardRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        Option<&'static SimulatorClipboard>,
+    ),
+    Attaching,
+>;
+
+fn connect_clipboard(
+    requests: ClipboardRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, result) in &requests {
+        if *phase != Phase::Clipboard
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Keyboard);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(
+            async move {
+                SimulatorClipboard::start(&axe, &device)
+                    .map_err(|error| format!("could not start simulator clipboard: {error}"))
+            },
+            wake,
+        );
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type KeyboardRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        Option<&'static SimulatorKeyboard>,
+    ),
+    Attaching,
+>;
+
+fn connect_keyboard(
+    requests: KeyboardRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, result) in &requests {
+        if *phase != Phase::Keyboard
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Stream);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(
+            async move {
+                SimulatorKeyboard::start(&axe, &device)
+                    .map_err(|error| format!("could not start simulator keyboard: {error}"))
+            },
+            wake,
+        );
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type StreamRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static OperationState,
+        &'static Axe,
+        &'static SimulatorDevice,
+        &'static Pixels,
+        Option<&'static StreamServer>,
+    ),
+    Attaching,
+>;
+
+fn start_stream(
+    requests: StreamRequests,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (entity, phase, state, axe, device, pixels, result) in &requests {
+        if *phase != Phase::Stream
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        if result.is_some() {
+            commands.entity(entity).insert(Phase::Complete);
+            continue;
+        }
+        let axe = Axe::at(axe.path().to_path_buf());
+        let device = device.clone();
+        let pixels = pixels.0;
+        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let task = NativeTask::spawn(
+            async move {
+                StreamServer::start(&axe, device, pixels)
+                    .map_err(|error| format!("could not serve the simulator stream: {error}"))
+            },
+            wake,
+        );
+        commands.entity(entity).insert((Busy, task));
+    }
+}
+
+type Finished<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Phase,
+        &'static AttachedRoute,
+        &'static OperationState,
+        &'static OperationTarget,
+        &'static Axe,
+        &'static SimulatorDevice,
+        &'static Points,
+        &'static Pixels,
+        &'static HidBroker,
+        &'static SimulatorClipboard,
+        &'static SimulatorKeyboard,
+        &'static StreamServer,
+    ),
+    Attaching,
+>;
+
+fn finish(
+    requests: Finished,
+    views: Query<(&PageMetadata, &EntityTarget<Attempt>), With<PageReady>>,
+    wake: Option<Res<EventLoopProxyWrapper>>,
+    mut commands: Commands,
+) {
+    for (
+        entity,
+        phase,
+        route,
+        state,
+        target,
+        axe,
+        device,
+        points,
+        pixels,
+        _hid,
+        _clipboard,
+        _keyboard,
+        stream,
+    ) in &requests
+    {
+        if *phase != Phase::Complete
+            || !matches!(state, OperationState::Pending | OperationState::Running)
+        {
+            continue;
+        }
+        let view = target.entity();
+        let Ok((metadata, target)) = views.get(view) else {
+            commands.entity(entity).insert(OperationState::Canceled);
+            continue;
+        };
+        if target.entity() != entity
+            || SimulatorRoute::try_from(metadata.url.as_str())
+                .ok()
+                .as_ref()
+                != Some(&route.0)
+        {
+            commands.entity(entity).insert(OperationState::Canceled);
+            continue;
+        }
+        commands.entity(entity).move_components::<(
+            HidBroker,
+            SimulatorClipboard,
+            SimulatorKeyboard,
+            StreamServer,
+        )>(view);
+        info!(
+            "mirroring {} on loopback port {}",
+            device.name,
+            stream.port()
+        );
+        let mut view = commands.entity(view);
+        view.remove::<EntityTarget<Attempt>>().insert((
+            Axe::at(axe.path().to_path_buf()),
+            device.clone(),
+            DeviceTouchSession::default(),
+        ));
+        if let Some((width, height)) = points.0 {
+            view.insert(DevicePoints(width, height));
+        }
+        if let Some((width, height)) = pixels.0 {
+            view.insert(DevicePixels(width, height));
+        }
+        commands.trigger(OperationCompleted {
+            entity,
+            result: Ok(()),
+        });
+        if let Some(wake) = wake.as_deref() {
+            let _ = wake.send_event(WinitUserEvent::WakeUp);
+        }
+    }
+}

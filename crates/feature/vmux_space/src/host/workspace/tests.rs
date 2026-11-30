@@ -1,0 +1,384 @@
+use bevy::ecs::system::RunSystemOnce;
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::{ProcessAnchor, ProcessId};
+use vmux_session::event::ChatChoiceSelected;
+use vmux_session::host::{PendingAgentChoice, SessionView};
+use vmux_ui::i18n::Locale;
+
+use super::selection::InitializeGitAgentChoice;
+use super::*;
+
+struct TestRepository(tempfile::TempDir);
+
+impl TestRepository {
+    fn new() -> Self {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .current_dir(repo.path())
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
+        git(&["add", "seed.txt"]);
+        git(&["commit", "-qm", "init"]);
+        Self(repo)
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+#[test]
+fn workspace_selection_continuations_resume_original_request() {
+    let ready = PendingWorkspacePicker::git_ready_continuation(Path::new("/repo/dashboard"));
+    let plain = PendingWorkspacePicker::plain_ready_continuation(Path::new("/tmp/demo"));
+    let cancelled =
+        PendingWorkspacePicker::failed_continuation("The user cancelled project selection");
+
+    assert!(ready.contains("same conversation"));
+    assert!(ready.contains("Git project /repo/dashboard is ready"));
+    assert!(ready.contains("Immediately before the first edit"));
+    assert!(ready.contains("create_worktree"));
+    assert!(plain.contains("Project /tmp/demo is ready without Git"));
+    assert!(plain.contains("Do not call create_worktree"));
+    assert!(cancelled.contains("Do not retry automatically"));
+}
+
+#[test]
+fn initialize_git_choice_uses_new_project_root_directly() {
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace_path = workspace.path().canonicalize().unwrap();
+    let mut app = App::new();
+    app.add_plugins(WorkspaceAgentPlugin);
+    let session = app.world_mut().spawn_empty().id();
+    let tab = app
+        .world_mut()
+        .spawn(Tab {
+            name: "Project".into(),
+            startup_dir: Some(workspace_path.to_string_lossy().into_owned()),
+        })
+        .id();
+    let webview = app
+        .world_mut()
+        .spawn((
+            PendingAgentChoice {
+                session_entity: session,
+                question: Locale::from("en-US").translate(InitializeGitAgentChoice::QUESTION_ID),
+                options: InitializeGitAgentChoice::OPTION_IDS
+                    .into_iter()
+                    .map(|id| Locale::from("en-US").translate(id))
+                    .collect(),
+            },
+            InitializeGitAgentChoice {
+                tab_entity: tab,
+                workspace: workspace_path.clone(),
+            },
+        ))
+        .id();
+
+    app.world_mut().trigger(UiInput {
+        webview,
+        payload: ChatChoiceSelected { index: 0 },
+    });
+    app.update();
+
+    assert!(workspace_path.join(".git").is_dir());
+    assert!(app.world().get::<RepositoryNeedsWorktree>(tab).is_none());
+    let continuations = app
+        .world_mut()
+        .resource_mut::<Messages<AgentContinuationRequest>>()
+        .drain()
+        .collect::<Vec<_>>();
+    assert_eq!(continuations.len(), 1);
+    assert_eq!(continuations[0].session, session);
+    assert!(
+        continuations[0]
+            .context
+            .contains("Do not call create_worktree")
+    );
+}
+
+#[test]
+fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
+    let repo = TestRepository::new();
+    let project_dir = repo.path().canonicalize().unwrap();
+    let managed_root = tempfile::tempdir().unwrap();
+    let native = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
+    let path = managed_root.path().join("workspace-test");
+    native
+        .add_worktree(&path, "feature/fun-terminal", "HEAD")
+        .unwrap();
+    let checkout = CheckoutInfo::try_from(path.as_path()).unwrap();
+    let metadata = TabWorktree {
+        repo_root: project_dir.to_string_lossy().into_owned(),
+        checkout_dir: path.canonicalize().unwrap().to_string_lossy().into_owned(),
+        branch: "feature/fun-terminal".into(),
+        base_ref: "main".into(),
+    };
+    let directory = path.canonicalize().unwrap();
+    let ready = TabWorktreeReady::new(
+        &directory,
+        &project_dir.to_string_lossy(),
+        &metadata,
+        &checkout,
+    )
+    .unwrap();
+    let activation = TabWorktreeActivation {
+        execution_dir: directory,
+        metadata,
+        ready,
+    };
+    let execution_dir = activation.execution_dir.clone();
+    let anchor = ProcessId::new();
+    let projects_dir = tempfile::tempdir().unwrap();
+    let projects = projects_dir.path().to_path_buf();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    let tab = app
+        .world_mut()
+        .spawn((
+            Tab {
+                name: "Tab 1".into(),
+                startup_dir: None,
+            },
+            PendingProject(project_dir.clone()),
+        ))
+        .id();
+    let pane = app.world_mut().spawn(ChildOf(tab)).id();
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("routing-session".into()),
+            Cwd(projects.clone()),
+            ProcessAnchor(anchor),
+        ))
+        .id();
+    let stack = app
+        .world_mut()
+        .spawn((EntityTarget::<Session>::new(session), ChildOf(pane)))
+        .id();
+    let view = app
+        .world_mut()
+        .spawn((SessionView, anchor, ChildOf(stack)))
+        .id();
+
+    let project_for_system = project_dir.clone();
+    let rebind = app
+        .world_mut()
+        .run_system_once(
+            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
+                workspace.activate_worktree(
+                    tab,
+                    view,
+                    &project_for_system,
+                    activation.clone(),
+                    &mut commands,
+                )
+            },
+        )
+        .unwrap()
+        .unwrap()
+        .1
+        .unwrap();
+
+    let tab_state = app.world().get::<Tab>(tab).unwrap();
+    assert_eq!(
+        tab_state.startup_dir.as_deref(),
+        Some(execution_dir.to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        app.world().get::<TabWorkspace>(tab).unwrap().project_dir,
+        project_dir.to_string_lossy()
+    );
+    assert_eq!(
+        app.world().get::<TabWorktree>(tab).unwrap().branch,
+        "feature/fun-terminal"
+    );
+    assert!(app.world().get::<TabWorktreeReady>(tab).is_some());
+    assert!(app.world().get::<PendingProject>(tab).is_none());
+    assert_eq!(
+        app.world().get::<SessionId>(session).unwrap().0,
+        "routing-session"
+    );
+    assert_eq!(app.world().get::<ProcessAnchor>(session).unwrap().0, anchor);
+    assert_eq!(app.world().get::<Cwd>(session).unwrap().0, execution_dir);
+    assert_eq!(app.world().get::<ChildOf>(view).unwrap().parent(), stack);
+    assert!(app.world().get::<SessionView>(view).is_some());
+    assert!(matches!(
+        rebind,
+        ClientMessage::RebindAcpWorkspace { sid, cwd }
+            if sid == "routing-session" && cwd == execution_dir.to_string_lossy()
+    ));
+}
+
+#[test]
+fn selected_workspace_binds_repository_without_eager_worktree_creation() {
+    let repo = TestRepository::new();
+    let project_dir = repo.path().canonicalize().unwrap();
+    let external_root = tempfile::tempdir().unwrap();
+    let external = external_root.path().join("existing");
+    let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
+    checkout
+        .add_worktree(&external, "feature/existing", "main")
+        .unwrap();
+    let external = external.canonicalize().unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+
+    let linked_tab = app
+        .world_mut()
+        .spawn(Tab {
+            name: "Existing".into(),
+            startup_dir: None,
+        })
+        .id();
+    let linked_agent = app.world_mut().spawn(ChildOf(linked_tab)).id();
+    let external_for_system = external.clone();
+    let linked_execution = app
+        .world_mut()
+        .run_system_once(
+            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
+                workspace.activate_selected(
+                    linked_tab,
+                    linked_agent,
+                    &external_for_system,
+                    &mut commands,
+                )
+            },
+        )
+        .unwrap()
+        .unwrap()
+        .0;
+
+    assert_eq!(linked_execution, external);
+    assert!(app.world().get::<TabWorktree>(linked_tab).is_none());
+    assert!(
+        app.world()
+            .get::<RepositoryNeedsWorktree>(linked_tab)
+            .is_none()
+    );
+    assert_eq!(
+        app.world()
+            .get::<TabWorkspace>(linked_tab)
+            .unwrap()
+            .project_dir,
+        external.to_string_lossy()
+    );
+    assert_eq!(checkout.worktrees().unwrap().len(), 2);
+
+    let managed_tab = app
+        .world_mut()
+        .spawn(Tab {
+            name: "Managed".into(),
+            startup_dir: None,
+        })
+        .id();
+    let managed_agent = app.world_mut().spawn(ChildOf(managed_tab)).id();
+    let project_for_system = project_dir.clone();
+    let managed_execution = app
+        .world_mut()
+        .run_system_once(
+            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
+                workspace.activate_selected(
+                    managed_tab,
+                    managed_agent,
+                    &project_for_system,
+                    &mut commands,
+                )
+            },
+        )
+        .unwrap()
+        .unwrap()
+        .0;
+
+    assert_eq!(managed_execution, project_dir);
+    assert!(app.world().get::<TabWorktree>(managed_tab).is_none());
+    assert!(
+        app.world()
+            .get::<RepositoryNeedsWorktree>(managed_tab)
+            .is_some()
+    );
+    assert_eq!(
+        app.world()
+            .get::<TabWorkspace>(managed_tab)
+            .unwrap()
+            .project_dir,
+        project_dir.to_string_lossy()
+    );
+    assert_eq!(checkout.worktrees().unwrap().len(), 2);
+}
+
+#[test]
+fn selected_workspace_binds_non_git_directory_without_worktree() {
+    let directory = tempfile::tempdir().unwrap();
+    let selected = directory.path().canonicalize().unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    let tab = app
+        .world_mut()
+        .spawn(Tab {
+            name: "Create".into(),
+            startup_dir: None,
+        })
+        .id();
+    let agent = app.world_mut().spawn(ChildOf(tab)).id();
+    let selected_for_system = selected.clone();
+
+    let (execution_dir, _, is_git) = app
+        .world_mut()
+        .run_system_once(
+            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
+                workspace.activate_selected(tab, agent, &selected_for_system, &mut commands)
+            },
+        )
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(execution_dir, selected);
+    assert!(!is_git);
+    assert_eq!(
+        app.world().get::<TabWorkspace>(tab).unwrap().project_dir,
+        selected.to_string_lossy()
+    );
+    assert!(app.world().get::<RepositoryNeedsWorktree>(tab).is_none());
+}
+
+#[test]
+fn worktree_candidates_resolve_known_path_and_offer_create_when_ambiguous() {
+    let repo = TestRepository::new();
+    let project_dir = repo.path().canonicalize().unwrap();
+    let roots = tempfile::tempdir().unwrap();
+    let first = roots.path().join("first");
+    let second = roots.path().join("second");
+    let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
+    checkout
+        .add_worktree(&first, "feature/first", "main")
+        .unwrap();
+    checkout
+        .add_worktree(&second, "feature/second", "main")
+        .unwrap();
+
+    let candidates = ExistingWorktreeCandidates::for_project(&project_dir).unwrap();
+    let resolved = ExistingWorktreeCandidates::resolve(&project_dir, &first).unwrap();
+    let message = candidates.ambiguous_message();
+
+    assert_eq!(candidates.0.len(), 2);
+    assert_eq!(resolved.branch, "feature/first");
+    assert!(message.contains("1. Create new worktree"));
+    assert!(message.contains("feature/first"));
+    assert!(message.contains("feature/second"));
+    assert!(message.contains("create=true"));
+}
