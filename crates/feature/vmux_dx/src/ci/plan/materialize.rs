@@ -1,0 +1,295 @@
+use std::ffi::OsStr;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliInvocation;
+
+use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::{Plan, PlanStep};
+use crate::Settings;
+use crate::driver::ci::fs::{Print, Written};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct MaterializePlugin;
+
+impl bevy_app::Plugin for MaterializePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                checkout_start,
+                checkout_tree,
+                checkout_date,
+                checkout_commit,
+                checkout_finish,
+            )
+                .chain()
+                .in_set(PlanStep::Materialize),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    checkout_print_slot_written: Reads<'w, 's, Written, CheckoutPrintSlot>,
+    checkout_tree_slot_captured: Reads<'w, 's, Captured, CheckoutTreeSlot>,
+    date_slot_captured: Reads<'w, 's, Captured, DateSlot>,
+    commit_slot_captured: Reads<'w, 's, Captured, CommitSlot>,
+    checkout_slot_captured: Reads<'w, 's, Captured, CheckoutSlot>,
+}
+
+#[derive(Component)]
+#[require(CheckoutPhase)]
+struct Checkout {
+    head: String,
+    base: String,
+    tree: String,
+    commit: String,
+}
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
+enum CheckoutPhase {
+    #[default]
+    Tree,
+    Date,
+    Commit,
+    Checkout,
+    Printed,
+}
+#[derive(Component)]
+struct CheckoutTreeSlot;
+#[derive(Component)]
+struct DateSlot;
+#[derive(Component)]
+struct CommitSlot;
+#[derive(Component)]
+struct CheckoutSlot;
+#[derive(Component)]
+struct CheckoutPrintSlot;
+type Checkouts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Context,
+        &'static Settings,
+        &'static mut Checkout,
+        &'static mut CheckoutPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.checkout") {
+            continue;
+        }
+        let base = settings
+            .0
+            .get("VMUX_CI_BASE")
+            .and_then(OsStr::to_str)
+            .unwrap_or("")
+            .to_owned();
+        let head = settings
+            .0
+            .get("VMUX_CI_HEAD")
+            .and_then(OsStr::to_str)
+            .unwrap_or("")
+            .to_owned();
+        let tree = settings
+            .0
+            .get("VMUX_CI_TREE")
+            .and_then(OsStr::to_str)
+            .unwrap_or("")
+            .to_owned();
+        let request = Checkout {
+            head,
+            base,
+            tree,
+            commit: String::new(),
+        };
+        if request.base.is_empty() {
+            io.request(
+                entity,
+                &mut sequence,
+                context.git(&settings.0, &["rev-parse", "HEAD"]),
+                CommitSlot,
+            );
+            io.commands
+                .entity(entity)
+                .insert((request, CheckoutPhase::Commit));
+            continue;
+        }
+        if [&request.head, &request.base, &request.tree]
+            .iter()
+            .any(|value| Plan::sha(value).is_err())
+        {
+            io.fail(entity, "Invalid CI checkout identifiers");
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &["merge-tree", "--write-tree", &request.base, &request.head],
+            ),
+            CheckoutTreeSlot,
+        );
+        io.commands
+            .entity(entity)
+            .insert((request, CheckoutPhase::Tree));
+    }
+}
+fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
+    for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
+        if *phase != CheckoutPhase::Tree {
+            continue;
+        }
+        let Some(result) = results
+            .checkout_tree_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let value = match result {
+            Ok(value) => value.lines().next().unwrap_or("").trim().to_owned(),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if value != request.tree {
+            io.fail(entity, "CI merge tree changed after planning");
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", "-s", "--format=%cI", &request.head]),
+            DateSlot,
+        );
+        *phase = CheckoutPhase::Date;
+    }
+}
+fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
+    for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
+        if *phase != CheckoutPhase::Date {
+            continue;
+        }
+        let Some(result) = results.date_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let date = match result {
+            Ok(value) => value.trim().to_owned(),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let mut process = context.git(
+            &settings.0,
+            &[
+                "commit-tree",
+                &request.tree,
+                "-p",
+                &request.base,
+                "-p",
+                &request.head,
+            ],
+        );
+        for (key, value) in [
+            ("GIT_AUTHOR_NAME", "CI"),
+            ("GIT_COMMITTER_NAME", "CI"),
+            ("GIT_AUTHOR_EMAIL", "ci@vmux.ai"),
+            ("GIT_COMMITTER_EMAIL", "ci@vmux.ai"),
+            ("GIT_AUTHOR_DATE", date.as_str()),
+            ("GIT_COMMITTER_DATE", date.as_str()),
+        ] {
+            process.environment.set(key, value);
+        }
+        process.input = Some(b"CI merge validation\n".to_vec());
+        io.request(entity, &mut sequence, process, CommitSlot);
+        *phase = CheckoutPhase::Commit;
+    }
+}
+fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
+    for (entity, context, settings, mut request, mut phase, mut sequence) in &mut requests {
+        if *phase != CheckoutPhase::Commit {
+            continue;
+        }
+        let Some(result) = results.commit_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let commit = match result {
+            Ok(value) => value.trim().to_owned(),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if let Err(error) = Plan::sha(&commit) {
+            io.fail(entity, error);
+            continue;
+        }
+        request.commit = commit;
+        if request.base.is_empty() {
+            io.emit(
+                entity,
+                &mut sequence,
+                Print(format!("commit={}\n", request.commit).into_bytes()),
+                CheckoutPrintSlot,
+            );
+            *phase = CheckoutPhase::Printed;
+        } else {
+            io.request(
+                entity,
+                &mut sequence,
+                context.git(&settings.0, &["checkout", "--detach", &request.commit]),
+                CheckoutSlot,
+            );
+            *phase = CheckoutPhase::Checkout;
+        }
+    }
+}
+fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
+    for (entity, _, _, request, mut phase, mut sequence) in &mut requests {
+        if *phase == CheckoutPhase::Checkout {
+            let Some(result) = results
+                .checkout_slot_captured
+                .get(entity)
+                .map(Captured::text)
+            else {
+                continue;
+            };
+            if let Err(error) = result {
+                io.fail(entity, error);
+                continue;
+            }
+            io.emit(
+                entity,
+                &mut sequence,
+                Print(format!("commit={}\n", request.commit).into_bytes()),
+                CheckoutPrintSlot,
+            );
+            *phase = CheckoutPhase::Printed;
+        } else if *phase == CheckoutPhase::Printed
+            && results.checkout_print_slot_written.get(entity).is_some()
+        {
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}
+
+type CheckoutStartRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Context,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Checkout>, Without<Completed>),
+>;

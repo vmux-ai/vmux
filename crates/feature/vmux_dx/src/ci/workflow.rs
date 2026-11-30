@@ -97,7 +97,7 @@ impl MarkedEventReceiver for Syntax {
 #[cfg(test)]
 mod tests {
     use crate::ci::plan::Plan;
-    use crate::ci::testing::Fixture;
+    use crate::ci::tests::Fixture;
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
 

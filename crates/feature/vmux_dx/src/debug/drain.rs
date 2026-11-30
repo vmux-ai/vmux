@@ -1,0 +1,258 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_ecs::{JobWake, OperationState};
+
+use super::queries::{Finishing, Scope};
+use super::state::{After, CleanupWitness, OutputsDropped, Reaping, Released, Sent, Submitted};
+use super::{Admitted, Complete, Failed, Io, Lease, Queued, Request, Root, Stage};
+use crate::Completion;
+use crate::driver::debug::{
+    AcquiredLock, CleanupFlight, CleanupQueue, Flight, PendingValue, ProcessValue, ReapRequest,
+    TemporaryValue,
+};
+use crate::execution::Failure;
+
+pub(super) struct DrainPlugin;
+
+impl bevy_app::Plugin for DrainPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (admit, ApplyDeferred).chain().in_set(Stage::Admit))
+            .add_systems(
+                Update,
+                (
+                    release,
+                    receive_cleanups,
+                    reap,
+                    collect_reaped,
+                    released,
+                    forget_cleanups,
+                    finish,
+                )
+                    .chain()
+                    .in_set(Stage::Release),
+            );
+    }
+}
+
+#[derive(SystemParam)]
+struct Readiness<'w, 's> {
+    active: Query<'w, 's, &'static OperationState, With<Io>>,
+    owners: Query<'w, 's, (Option<&'static Failed>, Option<&'static Complete>), With<Request>>,
+    states: Query<'w, 's, &'static OperationState>,
+}
+
+fn admit(pending: Pending, readiness: Readiness, scope: Scope, mut commands: Commands) {
+    if readiness
+        .active
+        .iter()
+        .any(|state| *state == OperationState::Running)
+    {
+        return;
+    }
+    for (entity, parent, predecessor) in &pending {
+        let Ok((failed, complete)) = readiness.owners.get(parent.parent()) else {
+            continue;
+        };
+        if !scope.live(parent.parent()) || failed.is_some() || complete.is_some() {
+            continue;
+        }
+        if predecessor.is_some_and(|previous| {
+            !readiness
+                .states
+                .get(previous.0)
+                .is_ok_and(|state| *state == OperationState::Succeeded)
+        }) {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .insert((Admitted, OperationState::Running));
+        break;
+    }
+}
+
+fn release(
+    requests: Releasing,
+    roots: Query<&Root>,
+    results: Query<(Entity, &ChildOf), With<Io>>,
+    flights: Query<(&Root, &Flight)>,
+    dropped: Query<(), With<OutputsDropped>>,
+    mut commands: Commands,
+) {
+    for entity in &requests {
+        if dropped.contains(entity) {
+            continue;
+        };
+        let Ok(owner) = roots.get(entity) else {
+            continue;
+        };
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+        {
+            continue;
+        };
+        commands.entity(entity).remove::<Lease>();
+        for (result, parent) in &results {
+            if parent.parent() == entity {
+                commands
+                    .entity(result)
+                    .remove::<(TemporaryValue, ProcessValue, PendingValue, AcquiredLock)>();
+            }
+        }
+        commands.entity(entity).insert(OutputsDropped);
+    }
+}
+
+fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
+    while let Some((entity, data)) = cleanup.receive() {
+        if let Ok(mut witness) = commands.get_entity(entity) {
+            witness.insert(ReapRequest::new(data));
+        } else {
+            commands.spawn((
+                Root(data.root()),
+                data.io(),
+                data.flight(),
+                CleanupWitness,
+                ReapRequest::new(data),
+            ));
+        }
+    }
+}
+
+fn reap(
+    runtime: Res<vmux_job::blocking::BlockingRuntime>,
+    wake: Res<JobWake>,
+    pending: Query<(Entity, &ReapRequest), Without<Reaping>>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &pending {
+        if let Ok(task) = runtime.try_spawn(
+            vmux_job::blocking::Lane::Process,
+            Some(wake.0.clone()),
+            request.job(),
+        ) {
+            commands.entity(entity).insert(Reaping(task));
+        }
+    }
+}
+
+fn collect_reaped(mut tasks: Query<(Entity, &mut Reaping)>, mut commands: Commands) {
+    for (entity, mut task) in &mut tasks {
+        if task.0.poll().is_some() {
+            commands.entity(entity).remove::<(Reaping, ReapRequest)>();
+        }
+    }
+}
+
+fn released(
+    requests: Releasing,
+    dropped: Query<&Root, With<OutputsDropped>>,
+    flights: Query<(&Root, &Flight)>,
+    cleanups: Query<(&Root, &CleanupFlight)>,
+    mut commands: Commands,
+) {
+    for entity in &requests {
+        let Ok(owner) = dropped.get(entity) else {
+            continue;
+        };
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+            || cleanups
+                .iter()
+                .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+        {
+            continue;
+        }
+        commands.entity(entity).insert(Released);
+    }
+}
+
+type Drained<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Flight, &'static CleanupFlight),
+    (With<CleanupWitness>, Without<ReapRequest>, Without<Reaping>),
+>;
+
+fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
+    for (entity, io, output) in &witnesses {
+        if !io.pending() && !output.pending() {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+type Ownership<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static ChildOf>,
+        Option<&'static Root>,
+        Option<&'static crate::Attempt>,
+    ),
+>;
+
+fn finish(
+    requests: Finishing,
+    ownership: Ownership,
+    flights: Query<(&Root, &Flight)>,
+    mut completions: MessageWriter<Completion>,
+    wake: Res<JobWake>,
+    mut commands: Commands,
+) {
+    for (entity, captured, complete, failed) in &requests {
+        if complete.is_none() && failed.is_none() {
+            continue;
+        }
+        if flights
+            .iter()
+            .any(|(root, flight)| root.0 == captured.root && flight.pending())
+        {
+            continue;
+        }
+        let current = ownership.get(entity).is_ok_and(|(parent, root, attempt)| {
+            parent.is_some_and(|parent| parent.parent() == captured.root)
+                && root.is_some_and(|root| root.0 == captured.root)
+                && attempt.is_some_and(|attempt| attempt.0 == captured.attempt)
+        });
+        let result = match failed {
+            Some(failed) => Err(failed.0.clone()),
+            None if current => Ok(()),
+            None => Err(Failure::message("Development step ownership changed")),
+        };
+        completions.write(Completion {
+            entity,
+            context: captured.root,
+            attempt: captured.attempt,
+            result,
+        });
+        commands.entity(entity).insert(Sent);
+        wake.0.wake_by_ref();
+    }
+}
+
+type Releasing<'w, 's> = Query<
+    'w,
+    's,
+    Entity,
+    (
+        With<Request>,
+        Without<Released>,
+        Or<(With<Complete>, With<Failed>)>,
+    ),
+>;
+
+type Pending<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static ChildOf, Option<&'static After>),
+    (
+        With<Io>,
+        With<Queued>,
+        Without<Submitted>,
+        Without<Admitted>,
+    ),
+>;

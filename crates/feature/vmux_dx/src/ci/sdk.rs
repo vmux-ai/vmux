@@ -317,7 +317,7 @@ type FinishRequests<'w, 's> =
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::testing::Fixture;
+    use crate::ci::tests::Fixture;
     use std::os::unix::fs::PermissionsExt;
 
     struct SdkFixture {

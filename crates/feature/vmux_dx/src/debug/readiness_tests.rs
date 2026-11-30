@@ -10,8 +10,9 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliResult;
 
+use super::state::{Sent, Target};
 use super::tests::Fixture;
-use super::{Publish, Run, Target};
+use super::{Publish, Run};
 
 fn publish_development_fixture() -> (Fixture, Vec<(String, PathBuf)>) {
     let mut fixture = Fixture::new();
@@ -335,8 +336,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
         loop {
             fixture.app.update();
             let settled = fixture.app.world().get::<CliResult>(operation).is_some()
-                || (mutation == "root_canceled"
-                    && fixture.app.world().get::<super::Sent>(step).is_some());
+                || (mutation == "root_canceled" && fixture.app.world().get::<Sent>(step).is_some());
             if settled {
                 break;
             }

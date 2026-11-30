@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -14,6 +14,9 @@ use crate::driver::update::{Guard, Installation, Published, Verified};
 use crate::execution::Failure;
 use crate::signals::Signals;
 
+mod transitions;
+mod workers;
+
 pub struct UpdatesPlugin;
 
 impl bevy_app::Plugin for UpdatesPlugin {
@@ -25,48 +28,29 @@ impl bevy_app::Plugin for UpdatesPlugin {
             .add_message::<Downloaded>()
             .add_message::<PublishedArtifact>()
             .add_message::<HandedOffProcess>()
-            .add_systems(
+            .add_plugins((workers::WorkersPlugin, transitions::TransitionsPlugin))
+            .configure_sets(
                 Update,
                 (
-                    accept,
-                    (
-                        receive_inspect,
-                        receive_save,
-                        receive_check,
-                        receive_download,
-                        receive_publish,
-                        receive_handoff,
-                    ),
-                    (
-                        apply_failed,
-                        apply_inspected,
-                        apply_saved,
-                        apply_checked,
-                        apply_downloaded,
-                        apply_published,
-                        apply_handed_off,
-                    )
-                        .chain(),
-                    select,
-                    select_release,
-                    (
-                        start_inspect,
-                        ApplyDeferred,
-                        start_save,
-                        ApplyDeferred,
-                        start_check,
-                        ApplyDeferred,
-                        start_download,
-                        ApplyDeferred,
-                        start_publish,
-                        ApplyDeferred,
-                        start_handoff,
-                    )
-                        .chain(),
+                    Step::Accept,
+                    Step::Receive,
+                    Step::Apply,
+                    Step::Select,
+                    Step::Start,
                 )
                     .chain(),
-            );
+            )
+            .add_systems(Update, accept.in_set(Step::Accept));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Step {
+    Accept,
+    Receive,
+    Apply,
+    Select,
+    Start,
 }
 
 impl UpdatesPlugin {
@@ -110,11 +94,11 @@ impl UpdatesPlugin {
 }
 
 #[derive(Component, Clone)]
-struct Request {
-    automatic: bool,
-    check: bool,
-    channel: Option<Channel>,
-    enabled: Option<bool>,
+pub(super) struct Request {
+    pub(super) automatic: bool,
+    pub(super) check: bool,
+    pub(super) channel: Option<Channel>,
+    pub(super) enabled: Option<bool>,
 }
 
 impl Request {
@@ -158,7 +142,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    fn due(&self, now: u64) -> bool {
+    pub(super) fn due(&self, now: u64) -> bool {
         self.enabled
             && self
                 .last_check
@@ -198,7 +182,7 @@ pub(crate) struct Manifest {
 }
 
 impl Release {
-    fn available(&self, current: &str, switching: bool) -> Result<bool> {
+    pub(super) fn available(&self, current: &str, switching: bool) -> Result<bool> {
         let candidate = semver::Version::parse(self.version.trim_start_matches('v'))?;
         let current = semver::Version::parse(current)?;
         Ok(if switching {
@@ -219,25 +203,25 @@ pub(crate) struct Download {
 struct Accepted;
 
 #[derive(Component)]
-struct CheckAfterSave;
+pub(super) struct CheckAfterSave;
 
 #[derive(Component)]
-struct Checked;
+pub(super) struct Checked;
 
 #[derive(Component)]
-struct Lease(Arc<Guard>);
+pub(super) struct Lease(pub(super) Arc<Guard>);
 
 #[derive(Component)]
-struct Attempt(u64);
+pub(super) struct Attempt(pub(super) u64);
 
 #[derive(Component)]
-struct HandedOff(u8);
+pub(super) struct HandedOff(pub(super) u8);
 
 #[derive(Component)]
-struct ActiveStep;
+pub(super) struct ActiveStep;
 
 impl ActiveStep {
-    fn bundle<S: Component>(parent: Entity, step: S) -> impl Bundle {
+    pub(super) fn bundle<S: Component>(parent: Entity, step: S) -> impl Bundle {
         (
             ChildOf(parent),
             Name::new("CLI update step"),
@@ -251,37 +235,37 @@ impl ActiveStep {
 }
 
 #[derive(Component)]
-struct ActiveRunning;
+pub(super) struct ActiveRunning;
 
 #[derive(Component, Clone)]
-struct InspectStep(bool);
+pub(super) struct InspectStep(pub(super) bool);
 
 #[derive(Component, Clone)]
-struct SaveStep(Preferences);
+pub(super) struct SaveStep(pub(super) Preferences);
 
 #[derive(Component, Clone)]
-struct CheckStep(Channel);
+pub(super) struct CheckStep(pub(super) Channel);
 
 #[derive(Component, Clone)]
-struct DownloadStep {
-    version: String,
-    download: Download,
+pub(super) struct DownloadStep {
+    pub(super) version: String,
+    pub(super) download: Download,
 }
 
 #[derive(Component, Clone)]
-struct PublishStep(Verified);
+pub(super) struct PublishStep(pub(super) Verified);
 
 #[derive(Component, Clone)]
-struct HandoffStep(Published);
+pub(super) struct HandoffStep(pub(super) Published);
 
 #[derive(Component)]
-struct Running<T: Send + 'static> {
-    attempt: u64,
+pub(super) struct Running<T: Send + 'static> {
+    pub(super) attempt: u64,
     receiver: Mutex<mpsc::Receiver<std::result::Result<T, Failure>>>,
 }
 
 impl<T: Send + 'static> Running<T> {
-    fn spawn(
+    pub(super) fn spawn(
         attempt: u64,
         lease: Option<Arc<Guard>>,
         work: impl FnOnce() -> Result<T> + Send + 'static,
@@ -306,7 +290,7 @@ impl<T: Send + 'static> Running<T> {
         )
     }
 
-    fn poll(&self) -> Option<std::result::Result<T, Failure>> {
+    pub(super) fn poll(&self) -> Option<std::result::Result<T, Failure>> {
         let receiver = self.receiver.lock().unwrap();
         match receiver.try_recv() {
             Ok(result) => Some(result),
@@ -319,51 +303,51 @@ impl<T: Send + 'static> Running<T> {
 }
 
 #[derive(Message)]
-struct StepFailed {
-    entity: Entity,
-    attempt: u64,
-    error: Failure,
+pub(super) struct StepFailed {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) error: Failure,
 }
 
 #[derive(Message)]
-struct Inspected {
-    entity: Entity,
-    attempt: u64,
-    outcome: Option<(Preferences, Arc<Guard>)>,
+pub(super) struct Inspected {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) outcome: Option<(Preferences, Arc<Guard>)>,
 }
 
 #[derive(Message)]
-struct Saved {
-    entity: Entity,
-    attempt: u64,
+pub(super) struct Saved {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
 }
 
 #[derive(Message)]
-struct CheckedManifest {
-    entity: Entity,
-    attempt: u64,
-    manifest: Manifest,
+pub(super) struct CheckedManifest {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) manifest: Manifest,
 }
 
 #[derive(Message)]
-struct Downloaded {
-    entity: Entity,
-    attempt: u64,
-    verified: Verified,
+pub(super) struct Downloaded {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) verified: Verified,
 }
 
 #[derive(Message)]
-struct PublishedArtifact {
-    entity: Entity,
-    attempt: u64,
-    published: Published,
+pub(super) struct PublishedArtifact {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) published: Published,
 }
 
 #[derive(Message)]
-struct HandedOffProcess {
-    entity: Entity,
-    attempt: u64,
-    code: u8,
+pub(super) struct HandedOffProcess {
+    pub(super) entity: Entity,
+    pub(super) attempt: u64,
+    pub(super) code: u8,
 }
 
 type Incoming<'w, 's> =
@@ -374,7 +358,7 @@ type Requests<'w, 's> = Query<
     (Entity, &'static Request, Option<&'static Installation>),
     (Without<Accepted>, Without<CliResult>),
 >;
-type Selection<'w, 's> = Query<
+pub(super) type Selection<'w, 's> = Query<
     'w,
     's,
     (
@@ -388,12 +372,13 @@ type Selection<'w, 's> = Query<
     ),
     Without<CliResult>,
 >;
-type ActiveSteps<'w, 's> = Query<'w, 's, (&'static ChildOf, &'static Attempt), With<ActiveRunning>>;
-type ActiveInstallations<'w, 's> =
+pub(super) type ActiveSteps<'w, 's> =
+    Query<'w, 's, (&'static ChildOf, &'static Attempt), With<ActiveRunning>>;
+pub(super) type ActiveInstallations<'w, 's> =
     Query<'w, 's, (&'static Installation, Option<&'static Lease>), Without<CliResult>>;
-type InspectRunning<'w, 's> =
+pub(super) type InspectRunning<'w, 's> =
     Query<'w, 's, (Entity, &'static Running<Option<(Preferences, Arc<Guard>)>>)>;
-type ReleaseSelection<'w, 's> = Query<
+pub(super) type ReleaseSelection<'w, 's> = Query<
     'w,
     's,
     (
@@ -463,670 +448,6 @@ fn accept(
             installation,
         ));
         commands.spawn(ActiveStep::bundle(entity, InspectStep(request.automatic)));
-    }
-}
-
-fn start_inspect(
-    pending: Query<(Entity, &InspectStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let nonblocking = step.0;
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                let Some(lease) = installation.lock(nonblocking)? else {
-                    return Ok(None);
-                };
-                let lease = Arc::new(lease);
-                let preferences = installation.load()?;
-                Ok(Some((preferences, lease)))
-            }));
-        break;
-    }
-}
-
-fn start_save(
-    pending: Query<(Entity, &SaveStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let preferences = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                installation.save(&preferences)
-            }));
-        break;
-    }
-}
-
-fn start_check(
-    pending: Query<(Entity, &CheckStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let channel = step.0;
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                installation.check(channel)
-            }));
-        break;
-    }
-}
-
-fn start_download(
-    pending: Query<(Entity, &DownloadStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let version = step.version.clone();
-        let download = step.download.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                installation.download(&version, &download)
-            }));
-        break;
-    }
-}
-
-fn start_publish(
-    pending: Query<(Entity, &PublishStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let verified = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                installation.publish(&verified)
-            }));
-        break;
-    }
-}
-
-fn start_handoff(
-    pending: Query<(Entity, &HandoffStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
-    running: Query<Entity, With<ActiveRunning>>,
-    mut commands: Commands,
-) {
-    if !running.is_empty() {
-        return;
-    }
-    for (entity, step, parent, attempt) in &pending {
-        let Ok((installation, lease)) = installations.get(parent.parent()) else {
-            continue;
-        };
-        let installation = installation.clone();
-        let lease = lease.map(|lease| lease.0.clone());
-        let published = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Signals::check()?;
-                installation.handoff(&published)
-            }));
-        break;
-    }
-}
-
-fn receive_inspect(
-    running: InspectRunning,
-    mut ok: MessageWriter<Inspected>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(outcome)) => {
-                ok.write(Inspected {
-                    entity,
-                    attempt: running.attempt,
-                    outcome,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn receive_save(
-    running: Query<(Entity, &Running<()>)>,
-    mut ok: MessageWriter<Saved>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(())) => {
-                ok.write(Saved {
-                    entity,
-                    attempt: running.attempt,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn receive_check(
-    running: Query<(Entity, &Running<Manifest>)>,
-    mut ok: MessageWriter<CheckedManifest>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(manifest)) => {
-                ok.write(CheckedManifest {
-                    entity,
-                    attempt: running.attempt,
-                    manifest,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn receive_download(
-    running: Query<(Entity, &Running<Verified>)>,
-    mut ok: MessageWriter<Downloaded>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(verified)) => {
-                ok.write(Downloaded {
-                    entity,
-                    attempt: running.attempt,
-                    verified,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn receive_publish(
-    running: Query<(Entity, &Running<Published>)>,
-    mut ok: MessageWriter<PublishedArtifact>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(published)) => {
-                ok.write(PublishedArtifact {
-                    entity,
-                    attempt: running.attempt,
-                    published,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn receive_handoff(
-    running: Query<(Entity, &Running<u8>)>,
-    mut ok: MessageWriter<HandedOffProcess>,
-    mut failed: MessageWriter<StepFailed>,
-) {
-    for (entity, running) in &running {
-        match running.poll() {
-            Some(Ok(code)) => {
-                ok.write(HandedOffProcess {
-                    entity,
-                    attempt: running.attempt,
-                    code,
-                });
-            }
-            Some(Err(error)) => {
-                failed.write(StepFailed {
-                    entity,
-                    attempt: running.attempt,
-                    error,
-                });
-            }
-            None => {}
-        }
-    }
-}
-
-fn apply_failed(
-    mut receipts: MessageReader<StepFailed>,
-    steps: ActiveSteps,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        if !operations.contains(entity) {
-            continue;
-        }
-        commands.entity(receipt.entity).despawn();
-        eprintln!("CLI update failed: {}", receipt.error);
-        let state = if Signals::pending().is_some() {
-            OperationState::Canceled
-        } else {
-            OperationState::Failed
-        };
-        commands
-            .entity(entity)
-            .insert((state, CliResult(Ok(receipt.error.code() as u8))))
-            .remove::<Lease>();
-    }
-}
-
-fn apply_inspected(
-    mut receipts: MessageReader<Inspected>,
-    steps: ActiveSteps,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        if !operations.contains(entity) {
-            continue;
-        }
-        commands.entity(receipt.entity).despawn();
-        match &receipt.outcome {
-            None => {
-                commands
-                    .entity(entity)
-                    .insert((OperationState::Succeeded, CliResult::default()));
-            }
-            Some((preferences, lease)) => {
-                commands
-                    .entity(entity)
-                    .insert((preferences.clone(), Lease(lease.clone())));
-            }
-        }
-    }
-}
-
-fn apply_saved(
-    mut receipts: MessageReader<Saved>,
-    steps: ActiveSteps,
-    operations: Query<Option<&CheckAfterSave>, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        let Ok(next) = operations.get(entity) else {
-            continue;
-        };
-        commands.entity(receipt.entity).despawn();
-        if next.is_some() {
-            commands
-                .entity(entity)
-                .remove::<CheckAfterSave>()
-                .insert(Checked);
-        } else {
-            println!("CLI update preferences saved");
-            commands
-                .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
-                .remove::<Lease>();
-        }
-    }
-}
-
-fn apply_checked(
-    mut receipts: MessageReader<CheckedManifest>,
-    steps: ActiveSteps,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        if !operations.contains(entity) {
-            continue;
-        }
-        commands.entity(receipt.entity).despawn();
-        commands.entity(entity).insert(Release {
-            version: receipt.manifest.version.clone(),
-        });
-        for (platform, download) in &receipt.manifest.cli {
-            commands.spawn((
-                ChildOf(entity),
-                Name::new(platform.clone()),
-                CreatedAt::now(),
-                download.clone(),
-            ));
-        }
-    }
-}
-
-fn apply_downloaded(
-    mut receipts: MessageReader<Downloaded>,
-    steps: ActiveSteps,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        if !operations.contains(entity) {
-            continue;
-        }
-        commands.entity(receipt.entity).despawn();
-        commands.spawn(ActiveStep::bundle(
-            entity,
-            PublishStep(receipt.verified.clone()),
-        ));
-    }
-}
-
-fn apply_published(
-    mut receipts: MessageReader<PublishedArtifact>,
-    steps: ActiveSteps,
-    operations: Query<&Request, Without<CliResult>>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        let Ok(request) = operations.get(entity) else {
-            continue;
-        };
-        commands.entity(receipt.entity).despawn();
-        if request.automatic {
-            eprintln!("CLI {} installed", receipt.published.version());
-            commands.entity(entity).remove::<Lease>();
-            commands.spawn(ActiveStep::bundle(
-                entity,
-                HandoffStep(receipt.published.clone()),
-            ));
-        } else {
-            println!("CLI {} installed", receipt.published.version());
-            if let Err(error) = receipt.published.complete() {
-                eprintln!("CLI update backup retained: {error}");
-            }
-            commands
-                .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
-                .remove::<Lease>();
-            commands.spawn((
-                ChildOf(entity),
-                Name::new("Standalone CLI"),
-                CreatedAt::now(),
-                crate::Artifact(receipt.published.executable().to_path_buf()),
-                vmux_ecs::Ready,
-            ));
-        }
-    }
-}
-
-fn apply_handed_off(
-    mut receipts: MessageReader<HandedOffProcess>,
-    steps: ActiveSteps,
-    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
-    mut commands: Commands,
-) {
-    for receipt in receipts.read() {
-        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
-            continue;
-        };
-        if attempt.0 != receipt.attempt {
-            continue;
-        }
-        let entity = parent.parent();
-        if !operations.contains(entity) {
-            continue;
-        }
-        commands.entity(receipt.entity).despawn();
-        commands.entity(entity).insert((
-            HandedOff(receipt.code),
-            if receipt.code == 0 {
-                OperationState::Succeeded
-            } else {
-                OperationState::Failed
-            },
-            CliResult(Ok(receipt.code)),
-        ));
-    }
-}
-
-fn select_release(
-    operations: ReleaseSelection,
-    steps: Query<Entity, With<ActiveStep>>,
-    downloads: Query<(&Name, &Download, &ChildOf)>,
-    mut commands: Commands,
-) {
-    for (entity, request, installation, release, children) in &operations {
-        if children.is_some_and(|children| children.iter().any(|child| steps.contains(child))) {
-            continue;
-        }
-        let available = match release.available(&installation.version, request.channel.is_some()) {
-            Ok(available) => available,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((OperationState::Failed, CliResult(Err(error.to_string()))))
-                    .remove::<Lease>();
-                continue;
-            }
-        };
-        if request.check || !available {
-            if request.automatic {
-                eprintln!(
-                    "CLI release: {} (installed {})",
-                    release.version, installation.version
-                );
-            } else {
-                println!(
-                    "CLI release: {} (installed {})",
-                    release.version, installation.version
-                );
-            }
-            commands
-                .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
-                .remove::<Lease>();
-            continue;
-        }
-        if !installation.standalone() {
-            commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
-            continue;
-        }
-        let mut selected = None;
-        for (name, download, parent) in &downloads {
-            if parent.parent() == entity && name.as_str() == installation.platform {
-                selected = Some(download.clone());
-                break;
-            }
-        }
-        match selected {
-            Some(download) => {
-                commands.spawn(ActiveStep::bundle(
-                    entity,
-                    DownloadStep {
-                        version: release.version.clone(),
-                        download,
-                    },
-                ));
-                commands.entity(entity).remove::<Release>();
-            }
-            None => {
-                commands
-                    .entity(entity)
-                    .insert((
-                        OperationState::Failed,
-                        CliResult(Err(format!(
-                            "No standalone CLI release for {}",
-                            installation.platform
-                        ))),
-                    ))
-                    .remove::<Lease>();
-            }
-        }
-    }
-}
-
-fn select(operations: Selection, steps: Query<Entity, With<ActiveStep>>, mut commands: Commands) {
-    for (entity, request, _installation, preferences, children, checked, release) in &operations {
-        if release.is_some()
-            || children.is_some_and(|children| children.iter().any(|child| steps.contains(child)))
-        {
-            continue;
-        }
-        if checked.is_some() {
-            commands.entity(entity).remove::<Checked>();
-            commands.spawn(ActiveStep::bundle(entity, CheckStep(preferences.channel)));
-            continue;
-        }
-        let mut updated = preferences.clone();
-        if let Some(channel) = request.channel
-            && channel != updated.channel
-        {
-            updated.channel = channel;
-            updated.last_check = None;
-        }
-        if let Some(enabled) = request.enabled {
-            updated.enabled = enabled;
-        }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        if request.automatic && !updated.due(now) {
-            commands
-                .entity(entity)
-                .insert((OperationState::Succeeded, CliResult::default()))
-                .remove::<Lease>();
-            continue;
-        }
-        if request.enabled.is_none() || request.channel.is_some() || request.check {
-            updated.last_check = Some(now);
-            commands.entity(entity).insert(CheckAfterSave);
-        }
-        commands.entity(entity).insert(updated.clone());
-        commands.spawn(ActiveStep::bundle(entity, SaveStep(updated)));
     }
 }
 

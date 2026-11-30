@@ -1,0 +1,386 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliResult;
+use vmux_ecs::{CreatedAt, OperationState};
+
+use super::{
+    ActiveStep, ActiveSteps, CheckAfterSave, CheckStep, Checked, CheckedManifest, Download,
+    DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected, Lease,
+    PublishStep, PublishedArtifact, Release, ReleaseSelection, Request, SaveStep, Saved, Selection,
+    Step, StepFailed,
+};
+use crate::signals::Signals;
+
+pub(super) struct TransitionsPlugin;
+
+impl bevy_app::Plugin for TransitionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                apply_failed,
+                apply_inspected,
+                apply_saved,
+                apply_checked,
+                apply_downloaded,
+                apply_published,
+                apply_handed_off,
+            )
+                .chain()
+                .in_set(Step::Apply),
+        )
+        .add_systems(
+            Update,
+            (select, select_release).chain().in_set(Step::Select),
+        );
+    }
+}
+
+fn apply_failed(
+    mut receipts: MessageReader<StepFailed>,
+    steps: ActiveSteps,
+    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        if !operations.contains(entity) {
+            continue;
+        }
+        commands.entity(receipt.entity).despawn();
+        eprintln!("CLI update failed: {}", receipt.error);
+        let state = if Signals::pending().is_some() {
+            OperationState::Canceled
+        } else {
+            OperationState::Failed
+        };
+        commands
+            .entity(entity)
+            .insert((state, CliResult(Ok(receipt.error.code() as u8))))
+            .remove::<Lease>();
+    }
+}
+
+fn apply_inspected(
+    mut receipts: MessageReader<Inspected>,
+    steps: ActiveSteps,
+    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        if !operations.contains(entity) {
+            continue;
+        }
+        commands.entity(receipt.entity).despawn();
+        match &receipt.outcome {
+            None => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Succeeded, CliResult::default()));
+            }
+            Some((preferences, lease)) => {
+                commands
+                    .entity(entity)
+                    .insert((preferences.clone(), Lease(lease.clone())));
+            }
+        }
+    }
+}
+
+fn apply_saved(
+    mut receipts: MessageReader<Saved>,
+    steps: ActiveSteps,
+    operations: Query<Option<&CheckAfterSave>, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        let Ok(next) = operations.get(entity) else {
+            continue;
+        };
+        commands.entity(receipt.entity).despawn();
+        if next.is_some() {
+            commands
+                .entity(entity)
+                .remove::<CheckAfterSave>()
+                .insert(Checked);
+        } else {
+            println!("CLI update preferences saved");
+            commands
+                .entity(entity)
+                .insert((OperationState::Succeeded, CliResult::default()))
+                .remove::<Lease>();
+        }
+    }
+}
+
+fn apply_checked(
+    mut receipts: MessageReader<CheckedManifest>,
+    steps: ActiveSteps,
+    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        if !operations.contains(entity) {
+            continue;
+        }
+        commands.entity(receipt.entity).despawn();
+        commands.entity(entity).insert(Release {
+            version: receipt.manifest.version.clone(),
+        });
+        for (platform, download) in &receipt.manifest.cli {
+            commands.spawn((
+                ChildOf(entity),
+                Name::new(platform.clone()),
+                CreatedAt::now(),
+                download.clone(),
+            ));
+        }
+    }
+}
+
+fn apply_downloaded(
+    mut receipts: MessageReader<Downloaded>,
+    steps: ActiveSteps,
+    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        if !operations.contains(entity) {
+            continue;
+        }
+        commands.entity(receipt.entity).despawn();
+        commands.spawn(ActiveStep::bundle(
+            entity,
+            PublishStep(receipt.verified.clone()),
+        ));
+    }
+}
+
+fn apply_published(
+    mut receipts: MessageReader<PublishedArtifact>,
+    steps: ActiveSteps,
+    operations: Query<&Request, Without<CliResult>>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        let Ok(request) = operations.get(entity) else {
+            continue;
+        };
+        commands.entity(receipt.entity).despawn();
+        if request.automatic {
+            eprintln!("CLI {} installed", receipt.published.version());
+            commands.entity(entity).remove::<Lease>();
+            commands.spawn(ActiveStep::bundle(
+                entity,
+                HandoffStep(receipt.published.clone()),
+            ));
+        } else {
+            println!("CLI {} installed", receipt.published.version());
+            if let Err(error) = receipt.published.complete() {
+                eprintln!("CLI update backup retained: {error}");
+            }
+            commands
+                .entity(entity)
+                .insert((OperationState::Succeeded, CliResult::default()))
+                .remove::<Lease>();
+            commands.spawn((
+                ChildOf(entity),
+                Name::new("Standalone CLI"),
+                CreatedAt::now(),
+                crate::Artifact(receipt.published.executable().to_path_buf()),
+                vmux_ecs::Ready,
+            ));
+        }
+    }
+}
+
+fn apply_handed_off(
+    mut receipts: MessageReader<HandedOffProcess>,
+    steps: ActiveSteps,
+    operations: Query<Entity, (With<Request>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
+    for receipt in receipts.read() {
+        let Ok((parent, attempt)) = steps.get(receipt.entity) else {
+            continue;
+        };
+        if attempt.0 != receipt.attempt {
+            continue;
+        }
+        let entity = parent.parent();
+        if !operations.contains(entity) {
+            continue;
+        }
+        commands.entity(receipt.entity).despawn();
+        commands.entity(entity).insert((
+            HandedOff(receipt.code),
+            if receipt.code == 0 {
+                OperationState::Succeeded
+            } else {
+                OperationState::Failed
+            },
+            CliResult(Ok(receipt.code)),
+        ));
+    }
+}
+
+fn select_release(
+    operations: ReleaseSelection,
+    steps: Query<Entity, With<ActiveStep>>,
+    downloads: Query<(&Name, &Download, &ChildOf)>,
+    mut commands: Commands,
+) {
+    for (entity, request, installation, release, children) in &operations {
+        if children.is_some_and(|children| children.iter().any(|child| steps.contains(child))) {
+            continue;
+        }
+        let available = match release.available(&installation.version, request.channel.is_some()) {
+            Ok(available) => available,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, CliResult(Err(error.to_string()))))
+                    .remove::<Lease>();
+                continue;
+            }
+        };
+        if request.check || !available {
+            if request.automatic {
+                eprintln!(
+                    "CLI release: {} (installed {})",
+                    release.version, installation.version
+                );
+            } else {
+                println!(
+                    "CLI release: {} (installed {})",
+                    release.version, installation.version
+                );
+            }
+            commands
+                .entity(entity)
+                .insert((OperationState::Succeeded, CliResult::default()))
+                .remove::<Lease>();
+            continue;
+        }
+        if !installation.standalone() {
+            commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
+            continue;
+        }
+        let mut selected = None;
+        for (name, download, parent) in &downloads {
+            if parent.parent() == entity && name.as_str() == installation.platform {
+                selected = Some(download.clone());
+                break;
+            }
+        }
+        match selected {
+            Some(download) => {
+                commands.spawn(ActiveStep::bundle(
+                    entity,
+                    DownloadStep {
+                        version: release.version.clone(),
+                        download,
+                    },
+                ));
+                commands.entity(entity).remove::<Release>();
+            }
+            None => {
+                commands
+                    .entity(entity)
+                    .insert((
+                        OperationState::Failed,
+                        CliResult(Err(format!(
+                            "No standalone CLI release for {}",
+                            installation.platform
+                        ))),
+                    ))
+                    .remove::<Lease>();
+            }
+        }
+    }
+}
+
+fn select(operations: Selection, steps: Query<Entity, With<ActiveStep>>, mut commands: Commands) {
+    for (entity, request, _installation, preferences, children, checked, release) in &operations {
+        if release.is_some()
+            || children.is_some_and(|children| children.iter().any(|child| steps.contains(child)))
+        {
+            continue;
+        }
+        if checked.is_some() {
+            commands.entity(entity).remove::<Checked>();
+            commands.spawn(ActiveStep::bundle(entity, CheckStep(preferences.channel)));
+            continue;
+        }
+        let mut updated = preferences.clone();
+        if let Some(channel) = request.channel
+            && channel != updated.channel
+        {
+            updated.channel = channel;
+            updated.last_check = None;
+        }
+        if let Some(enabled) = request.enabled {
+            updated.enabled = enabled;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        if request.automatic && !updated.due(now) {
+            commands
+                .entity(entity)
+                .insert((OperationState::Succeeded, CliResult::default()))
+                .remove::<Lease>();
+            continue;
+        }
+        if request.enabled.is_none() || request.channel.is_some() || request.check {
+            updated.last_check = Some(now);
+            commands.entity(entity).insert(CheckAfterSave);
+        }
+        commands.entity(entity).insert(updated.clone());
+        commands.spawn(ActiveStep::bundle(entity, SaveStep(updated)));
+    }
+}

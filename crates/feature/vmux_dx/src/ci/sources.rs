@@ -1,69 +1,67 @@
-use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
-use crate::Settings;
-use crate::driver::ci::fs::{
-    CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print, Publish,
-    ReadFile, RemoveDirectory, RemoveFile, SetTimes, SourceFacts, Written,
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
-use vmux_ecs::cli::CliInvocation;
-#[derive(bevy_ecs :: system :: SystemParam)]
-struct Results<'w, 's> {
-    validation: super::Reads<'w, 's, DirectoryFact, ValidationSlot>,
-    timestamps: super::Reads<'w, 's, Written, TimestampSlot>,
-    facts_slot_captured_sources: super::Reads<'w, 's, CapturedSources, FactsSlot>,
-    workspace_manifest_slot_bytes:
-        super::Reads<'w, 's, crate::driver::ci::fs::Bytes, WorkspaceManifestSlot>,
-    configuration_slot_written: super::Reads<'w, 's, Written, ConfigurationSlot>,
-    print_slot_written: super::Reads<'w, 's, Written, PrintSlot>,
-    snapshot_slot_optional_bytes: super::Reads<'w, 's, OptionalBytes, SnapshotSlot>,
-    receipt_slot_written: super::Reads<'w, 's, Written, ReceiptSlot>,
-    checkpoint_configuration_slot_bytes:
-        super::Reads<'w, 's, crate::driver::ci::fs::Bytes, CheckpointConfigurationSlot>,
-    checkpoint_receipt_slot_optional_bytes:
-        super::Reads<'w, 's, OptionalBytes, CheckpointReceiptSlot>,
-    checkpoint_write_slot_written: super::Reads<'w, 's, Written, CheckpointWriteSlot>,
-    checkpoint_remove_slot_written: super::Reads<'w, 's, Written, CheckpointRemoveSlot>,
-    listed_slot_captured: super::Reads<'w, 's, crate::driver::ci::process::Captured, ListedSlot>,
-    metadata_slot_captured:
-        super::Reads<'w, 's, crate::driver::ci::process::Captured, MetadataSlot>,
-    compiler_slot_captured:
-        super::Reads<'w, 's, crate::driver::ci::process::Captured, CompilerSlot>,
-}
+
+use super::{Arguments, Context, Stage};
+use crate::Settings;
+use crate::driver::ci::fs::CapturedSources;
+
+mod hydrate;
+mod plan;
+mod publish;
+
 pub(super) struct CiSourcesPlugin;
+
 impl bevy_app::Plugin for CiSourcesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_plugins((
+            plan::PlanPlugin,
+            hydrate::HydratePlugin,
+            publish::PublishPlugin,
+        ))
+        .configure_sets(
             Update,
             (
-                inputs_start,
-                inputs_capture,
-                inputs_encode,
-                inputs_finish,
-                restore_start,
-                restore_capture,
-                restore_apply,
-                restore_record,
-                restore_finish,
-                checkpoint_start,
-                checkpoint_capture,
-                checkpoint_write,
-                checkpoint_finish,
-                validate,
-                validated,
+                SourceStep::Inputs,
+                SourceStep::Restore,
+                SourceStep::Checkpoint,
             )
                 .chain()
                 .in_set(Stage::Step),
         );
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum SourceStep {
+    Inputs,
+    Restore,
+    Checkpoint,
+}
+
+#[derive(Component)]
+pub(super) struct ListedSlot;
+
+#[derive(Component)]
+pub(super) struct FactsSlot;
+
+#[derive(Component)]
+pub(super) struct PrintSlot;
+
+pub(super) fn now_nanos() -> i128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as i128
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Configuration {
     pub(super) artifacts: Vec<String>,
@@ -73,12 +71,12 @@ pub(super) struct Configuration {
     pub(super) paths: String,
     pub(super) snapshot: String,
     pub(super) target: String,
-    receipt: String,
+    pub(super) receipt: String,
     workspace: String,
-    save: bool,
+    pub(super) save: bool,
 }
 impl Configuration {
-    fn direct(settings: &Settings, workspace: &str, snapshot: &str) -> Self {
+    pub(super) fn direct(settings: &Settings, workspace: &str, snapshot: &str) -> Self {
         let target = settings
             .0
             .get("INPUT_TARGET")
@@ -105,7 +103,7 @@ impl Configuration {
             save: settings.0.get("INPUT_SAVE") == Some(OsStr::new("true")),
         }
     }
-    fn output(&self) -> String {
+    pub(super) fn output(&self) -> String {
         format!(
             "prefix={}\nrestore-prefix={}\nkey={}\npaths<<VMUX_CACHE_PATHS\n{}\nVMUX_CACHE_PATHS\nsnapshot={}\ntarget={}\nreceipt={}\nworkspace={}\nsave={}\n",
             self.prefix,
@@ -120,32 +118,27 @@ impl Configuration {
         )
     }
 }
+
 #[derive(Serialize, Deserialize, Clone)]
-struct FileStamp {
-    hash: String,
-    mode: u32,
-    mtime: String,
+pub(super) struct FileStamp {
+    pub(super) hash: String,
+    pub(super) mode: u32,
+    pub(super) mtime: String,
 }
 #[derive(Serialize, Deserialize, Clone)]
-struct DirectoryStamp {
-    hash: Option<String>,
-    mtime: String,
+pub(super) struct DirectoryStamp {
+    pub(super) hash: Option<String>,
+    pub(super) mtime: String,
 }
 #[derive(Serialize, Deserialize, Clone)]
-struct Snapshot {
-    version: u8,
-    files: BTreeMap<String, FileStamp>,
+pub(super) struct Snapshot {
+    pub(super) version: u8,
+    pub(super) files: BTreeMap<String, FileStamp>,
     #[serde(default)]
-    directories: BTreeMap<String, DirectoryStamp>,
+    pub(super) directories: BTreeMap<String, DirectoryStamp>,
 }
 impl Snapshot {
-    fn now() -> i128 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as i128
-    }
-    fn compiled(facts: &CapturedSources) -> i128 {
+    pub(super) fn compiled(facts: &CapturedSources) -> i128 {
         let mut compiled = 0;
         for entry in &facts.entries {
             if !entry.directory
@@ -166,7 +159,7 @@ impl Snapshot {
             directories: BTreeMap::new(),
         }
     }
-    fn read(bytes: Option<&Vec<u8>>) -> Self {
+    pub(super) fn read(bytes: Option<&Vec<u8>>) -> Self {
         let Some(bytes) = bytes else {
             return Self::empty();
         };
@@ -175,7 +168,7 @@ impl Snapshot {
             _ => Self::empty(),
         }
     }
-    fn capture(facts: &CapturedSources) -> Self {
+    pub(super) fn capture(facts: &CapturedSources) -> Self {
         let mut snapshot = Self::empty();
         let mut directory_hashes: BTreeMap<String, Sha256> = BTreeMap::new();
         for file in &facts.files {
@@ -222,14 +215,9 @@ impl Snapshot {
         }
         snapshot
     }
-    fn time(value: &str) -> Option<i128> {
-        if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        value.parse().ok()
-    }
-    fn publication(&mut self, receipt: &Self, facts: &CapturedSources) {
-        let changed = Snapshot::now()
+
+    pub(super) fn publication(&mut self, receipt: &Self, facts: &CapturedSources) {
+        let changed = now_nanos()
             .max(Snapshot::compiled(facts) + 1_000_000_000)
             .to_string();
         for (name, file) in &mut self.files {
@@ -250,16 +238,17 @@ impl Snapshot {
         }
     }
 }
+
 #[derive(Component)]
-#[require(InputPhase)]
-struct Inputs {
-    partition: String,
-    workspace: String,
-    target: PathBuf,
-    scope: Context,
+#[require(plan::InputPhase)]
+pub(super) struct Inputs {
+    pub(super) partition: String,
+    pub(super) workspace: String,
+    pub(super) target: PathBuf,
+    pub(super) scope: Context,
 }
 impl Inputs {
-    fn manifests(metadata: &Value, context: &Context) -> Result<Vec<PathBuf>, String> {
+    pub(super) fn manifests(metadata: &Value, context: &Context) -> Result<Vec<PathBuf>, String> {
         let members = metadata["workspace_members"]
             .as_array()
             .ok_or("Missing Cargo workspace members")?;
@@ -329,201 +318,9 @@ impl Inputs {
         Ok(profiles)
     }
 }
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-enum InputPhase {
-    #[default]
-    Probes,
-    Facts,
-    Publish,
-    Printed,
-}
-#[derive(Component)]
-struct ListedSlot;
-#[derive(Component)]
-struct MetadataSlot;
-#[derive(Component)]
-struct CompilerSlot;
-#[derive(Component)]
-struct WorkspaceManifestSlot;
-#[derive(Component)]
-struct FactsSlot;
-#[derive(Component)]
-struct ConfigurationSlot;
-#[derive(Component)]
-struct PrintSlot;
-impl Context {
-    fn scoped(&self, workspace: &str) -> Result<Self, String> {
-        if workspace == "." {
-            return Ok(self.clone());
-        }
-        let path = self.location(workspace).resolve()?;
-        if !path.is_dir() {
-            return Err("CI workspace must be a directory".into());
-        }
-        Ok(Self { root: path })
-    }
-    fn paths(text: &str) -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-        for name in text.split('\0') {
-            if !name.is_empty() {
-                paths.push(PathBuf::from(name));
-            }
-        }
-        paths
-    }
-}
-fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-inputs") {
-            continue;
-        }
-        let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        if !partition
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-        {
-            io.fail(entity, "Invalid CI cache partition");
-            continue;
-        }
-        let workspace = settings
-            .0
-            .get("VMUX_CACHE_WORKSPACE")
-            .and_then(OsStr::to_str)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(".")
-            .to_owned();
-        let manifest_scope = match context.scoped(&workspace) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let scope = context.clone();
-        let target = settings
-            .0
-            .get("VMUX_CACHE_TARGET")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("target"));
-        if let Err(error) = scope.location(target.clone()).resolve() {
-            io.fail(entity, error);
-            continue;
-        }
-        io.request(
-            entity,
-            &mut sequence,
-            ReadFile {
-                location: manifest_scope.location("Cargo.toml"),
-                limit: 1024 * 1024,
-            },
-            WorkspaceManifestSlot,
-        );
-        io.request(
-            entity,
-            &mut sequence,
-            scope.git(&settings.0, &["ls-files", "-z"]),
-            ListedSlot,
-        );
-        io.request(
-            entity,
-            &mut sequence,
-            scope.process(
-                &settings.0,
-                "cargo",
-                &[
-                    "metadata",
-                    "--locked",
-                    "--no-deps",
-                    "--format-version=1",
-                    "--manifest-path",
-                    manifest_scope.root.join("Cargo.toml").to_str().unwrap(),
-                ],
-            ),
-            MetadataSlot,
-        );
-        io.request(
-            entity,
-            &mut sequence,
-            scope.process(&settings.0, "rustc", &["-vV"]),
-            CompilerSlot,
-        );
-        io.commands.entity(entity).insert((
-            Inputs {
-                partition,
-                workspace,
-                target,
-                scope,
-            },
-            InputPhase::Probes,
-        ));
-    }
-}
-fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, inputs, mut phase, mut sequence) in &mut requests {
-        if *phase != InputPhase::Probes {
-            continue;
-        }
-        let Some(listed) = results
-            .listed_slot_captured
-            .get(entity)
-            .map(crate::driver::ci::process::Captured::text)
-        else {
-            continue;
-        };
-        let mut paths = match listed {
-            Ok(value) => Context::paths(value),
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let Some(metadata) = results
-            .metadata_slot_captured
-            .get(entity)
-            .map(crate::driver::ci::process::Captured::text)
-        else {
-            continue;
-        };
-        let metadata: Value = match metadata
-            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
-        {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let extra = match Inputs::manifests(&metadata, &inputs.scope) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        paths.extend(extra);
-        paths.sort();
-        paths.dedup();
-        io.request(
-            entity,
-            &mut sequence,
-            SourceFacts {
-                root: inputs.scope.root.clone(),
-                paths,
-                target: Some(inputs.target.clone()),
-            },
-            FactsSlot,
-        );
-        *phase = InputPhase::Facts;
-    }
-}
+
 impl Inputs {
-    fn digest(
+    pub(super) fn digest(
         &self,
         settings: &Settings,
         facts: &CapturedSources,
@@ -593,95 +390,7 @@ impl Inputs {
             restore_prefix,
         ))
     }
-    fn artifacts(
-        &self,
-        metadata: &Value,
-        profiles: &BTreeSet<String>,
-    ) -> Result<BTreeSet<String>, String> {
-        let members = metadata["workspace_members"]
-            .as_array()
-            .ok_or("Missing Cargo workspace members")?;
-        let packages = metadata["packages"]
-            .as_array()
-            .ok_or("Missing Cargo workspace packages")?;
-        let target = self
-            .target
-            .to_str()
-            .ok_or("Cargo cache target must be UTF-8")?;
-        let mut paths = BTreeSet::new();
-        let mut count = 0;
-        for package in packages {
-            if !members.contains(&package["id"]) {
-                continue;
-            }
-            let name = package["name"]
-                .as_str()
-                .ok_or("Missing Cargo package name")?;
-            if name.is_empty()
-                || !name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-            {
-                return Err("Invalid workspace cache package".into());
-            }
-            count += 1;
-            for profile in profiles {
-                for output in [
-                    format!("{target}/{profile}"),
-                    format!("{target}/*/{profile}"),
-                ] {
-                    paths.insert(format!("{output}/.fingerprint/{name}-*"));
-                    paths.insert(format!("{output}/build/{name}-*"));
-                    Self::targets(package, &output, &mut paths)?;
-                }
-            }
-        }
-        if count == 0 {
-            return Err("No workspace packages to cache".into());
-        }
-        paths.insert(format!("!{target}/**/incremental"));
-        paths.insert(format!("!{target}/**/incremental/**"));
-        paths.insert(format!("!{target}/**/.cargo-lock"));
-        for extension in ["app", "dmg", "zip", "tar", "tar.*"] {
-            paths.insert(format!("!{target}/**/*.{extension}"));
-            paths.insert(format!("!{target}/**/*.{extension}/**"));
-        }
-        Ok(paths)
-    }
-    fn targets(package: &Value, output: &str, paths: &mut BTreeSet<String>) -> Result<(), String> {
-        let targets = package["targets"]
-            .as_array()
-            .ok_or("Missing Cargo package targets")?;
-        for target in targets {
-            if target["kind"]
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
-            {
-                continue;
-            }
-            let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
-            if name.is_empty()
-                || !name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-            {
-                return Err("Invalid Cargo target name".into());
-            }
-            let stem = name.replace('-', "_");
-            for path in [
-                format!("{output}/deps/{stem}-*.rlib"),
-                format!("{output}/deps/{stem}-*.rmeta"),
-                format!("{output}/deps/{stem}-*.d"),
-                format!("{output}/deps/lib{stem}-*"),
-                format!("{output}/{name}*"),
-                format!("{output}/lib{stem}*"),
-            ] {
-                paths.insert(path);
-            }
-        }
-        Ok(())
-    }
-    fn configuration(
+    pub(super) fn configuration(
         &self,
         settings: &Settings,
         prefix: String,
@@ -694,15 +403,15 @@ impl Inputs {
             return Err("Invalid cache Git identity".into());
         }
         let profiles = Self::profiles(manifest)?;
-        let paths = self.artifacts(metadata, &profiles)?;
+        let paths = plan::artifacts(&self.target, metadata, &profiles)?;
         let snapshot = format!(".vmux/source-cache-{}.json", self.partition);
         Ok(Configuration {
             key: format!("{prefix}-{sha}"),
             prefix,
             restore_prefix,
-            artifacts: Self::ordered(paths).lines().map(str::to_owned).collect(),
+            artifacts: plan::ordered(paths).lines().map(str::to_owned).collect(),
             paths: format!(".vmux/workspace-cache-{}", self.partition),
-            receipt: format!("{snapshot}.{}.restore", Snapshot::now()),
+            receipt: format!("{snapshot}.{}.restore", now_nanos()),
             snapshot,
             target: self
                 .target
@@ -714,876 +423,32 @@ impl Inputs {
         })
     }
 }
-fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, inputs, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != InputPhase::Facts {
-            continue;
-        }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
-            continue;
-        };
-        let Some(metadata) = results.metadata_slot_captured.get(entity) else {
-            continue;
-        };
-        let Some(manifest) = results.workspace_manifest_slot_bytes.get(entity) else {
-            continue;
-        };
-        let metadata: Value = match metadata
-            .text()
-            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
-        {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let Some(compiler) = results
-            .compiler_slot_captured
-            .get(entity)
-            .map(crate::driver::ci::process::Captured::text)
-        else {
-            continue;
-        };
-        let (prefix, restore_prefix) =
-            match compiler.and_then(|compiler| inputs.digest(settings, facts, compiler)) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
-        let configuration =
-            match inputs.configuration(settings, prefix, restore_prefix, &metadata, &manifest.0) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
-        let output = configuration.output().into_bytes();
-        let bytes = match serde_json::to_vec(&configuration) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error.to_string());
-                continue;
-            }
-        };
-        io.request(
-            entity,
-            &mut sequence,
-            Publish {
-                location: inputs
-                    .scope
-                    .location(format!("{}.inputs", configuration.snapshot)),
-                bytes,
-                executable: false,
-            },
-            ConfigurationSlot,
-        );
-        io.emit(entity, &mut sequence, Print(output), PrintSlot);
-        *phase = InputPhase::Publish;
-    }
-}
-fn inputs_finish(mut requests: InputsFinishRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, mut phase) in &mut requests {
-        if *phase == InputPhase::Publish
-            && results.configuration_slot_written.get(entity).is_some()
-            && results.print_slot_written.get(entity).is_some()
-        {
-            *phase = InputPhase::Printed;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
-        }
-    }
-}
-#[derive(Component)]
-#[require(RestorePhase)]
-struct Restore {
-    scope: Context,
-    snapshot: String,
-    target: PathBuf,
-    receipt: String,
-    save: bool,
-}
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-enum RestorePhase {
-    #[default]
-    Listed,
-    Facts,
-    Applying,
-    Recording,
-    Done,
-}
-#[derive(Component)]
-struct SnapshotSlot;
-#[derive(Component)]
-struct TimestampSlot;
-#[derive(Component)]
-struct ReceiptSlot;
-fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-restore") {
-            continue;
-        }
-        let workspace = settings
-            .0
-            .get("INPUT_WORKSPACE")
-            .and_then(OsStr::to_str)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(".");
-        let scope = match context.scoped(workspace) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let snapshot = match Arguments::text(&settings.0, "INPUT_SNAPSHOT") {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let target = match Arguments::text(&settings.0, "INPUT_TARGET") {
-            Ok(value) => PathBuf::from(value),
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let receipt = settings
-            .0
-            .get("INPUT_RECEIPT")
-            .and_then(OsStr::to_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("{snapshot}.restore"));
-        let save = settings.0.get("INPUT_SAVE") == Some(OsStr::new("true"));
-        io.request(
-            entity,
-            &mut sequence,
-            scope.git(&settings.0, &["ls-files", "-z"]),
-            ListedSlot,
-        );
-        io.request(
-            entity,
-            &mut sequence,
-            OptionalRead {
-                location: scope.location(&snapshot),
-                limit: 8 * 1024 * 1024,
-            },
-            SnapshotSlot,
-        );
-        io.commands.entity(entity).insert((
-            Restore {
-                scope,
-                snapshot,
-                target,
-                receipt,
-                save,
-            },
-            RestorePhase::Listed,
-        ));
-    }
-}
-fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, restore, mut phase, mut sequence) in &mut requests {
-        if *phase != RestorePhase::Listed {
-            continue;
-        }
-        let Some(listed) = results
-            .listed_slot_captured
-            .get(entity)
-            .map(crate::driver::ci::process::Captured::text)
-        else {
-            continue;
-        };
-        let paths = match listed {
-            Ok(value) => Context::paths(value),
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        io.request(
-            entity,
-            &mut sequence,
-            SourceFacts {
-                root: restore.scope.root.clone(),
-                paths,
-                target: Some(restore.target.clone()),
-            },
-            FactsSlot,
-        );
-        *phase = RestorePhase::Facts;
-    }
-}
-#[derive(Serialize, Deserialize)]
-struct Receipt {
-    version: u8,
-    snapshot: String,
-    target: String,
-    workspace: String,
-    restored: Snapshot,
-}
-impl Receipt {
-    fn decode(
-        bytes: &[u8],
-        context: &Context,
-        snapshot: &str,
-        target: &str,
-    ) -> Result<Snapshot, String> {
-        let receipt: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        if receipt.version != 1
-            || receipt.snapshot != snapshot
-            || receipt.target != target
-            || receipt.workspace != context.root.to_str().ok_or("CI workspace must be UTF-8")?
-            || receipt.restored.version != 2
-        {
-            return Err("Source cache restore receipt identity differs".into());
-        }
-        Ok(receipt.restored)
-    }
-}
-#[derive(Component)]
-struct RestoredSnapshot(Snapshot);
-fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, restore, mut phase, mut sequence) in &mut requests {
-        if *phase != RestorePhase::Facts {
-            continue;
-        }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
-            continue;
-        };
-        let Some(saved) = results.snapshot_slot_optional_bytes.get(entity) else {
-            continue;
-        };
-        let facts = facts.clone();
-        let saved = Snapshot::read(saved.0.as_ref());
-        let changed = Snapshot::now().max(Snapshot::compiled(&facts) + 1_000_000_000);
-        let mut restored = Snapshot::capture(&facts);
-        for file in &facts.files {
-            let time = match saved.files.get(&file.name) {
-                Some(previous) if previous.hash == file.hash && previous.mode == file.mode => {
-                    Snapshot::time(&previous.mtime).unwrap_or(changed)
-                }
-                _ => changed,
-            };
-            restored.files.get_mut(&file.name).unwrap().mtime = time.to_string();
-            io.request(
-                entity,
-                &mut sequence,
-                SetTimes {
-                    location: restore.scope.location(&file.name),
-                    accessed: file.accessed,
-                    modified: time,
-                },
-                TimestampSlot,
-            );
-        }
-        for (name, directory) in &facts.directories {
-            let current = &restored.directories[name];
-            let time = match saved.directories.get(name) {
-                Some(previous) if current.hash.is_some() && previous.hash == current.hash => {
-                    Snapshot::time(&previous.mtime).unwrap_or(changed)
-                }
-                _ => changed,
-            };
-            restored.directories.get_mut(name).unwrap().mtime = time.to_string();
-            io.request(
-                entity,
-                &mut sequence,
-                SetTimes {
-                    location: restore.scope.location(name),
-                    accessed: directory.accessed,
-                    modified: time,
-                },
-                TimestampSlot,
-            );
-        }
-        for reference in &facts.git_references {
-            io.request(
-                entity,
-                &mut sequence,
-                SetTimes {
-                    location: restore.scope.location(&reference.name),
-                    accessed: reference.accessed,
-                    modified: changed,
-                },
-                TimestampSlot,
-            );
-        }
-        if !facts.links.is_empty() {
-            for entry in &facts.entries {
-                if entry.directory
-                    && entry
-                        .name
-                        .file_name()
-                        .is_some_and(|name| name == ".fingerprint")
-                {
-                    io.request(
-                        entity,
-                        &mut sequence,
-                        RemoveDirectory(restore.scope.location(entry.name.clone())),
-                        TimestampSlot,
-                    );
-                }
-            }
-        }
-        io.commands
-            .entity(entity)
-            .insert(RestoredSnapshot(restored));
-        *phase = RestorePhase::Applying;
-    }
-}
-fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, restore, restored, mut phase, mut sequence) in &mut requests {
-        if *phase != RestorePhase::Applying {
-            continue;
-        }
-        if results.timestamps.pending(entity) {
-            continue;
-        }
-        if restore.save {
-            let receipt = Receipt {
-                version: 1,
-                snapshot: restore.snapshot.clone(),
-                target: restore.target.to_str().unwrap().into(),
-                workspace: restore.scope.root.to_str().unwrap().into(),
-                restored: restored.0.clone(),
-            };
-            let bytes = match serde_json::to_vec(&receipt) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error.to_string());
-                    continue;
-                }
-            };
-            io.request(
-                entity,
-                &mut sequence,
-                Publish {
-                    location: restore.scope.location(&restore.receipt),
-                    bytes,
-                    executable: false,
-                },
-                ReceiptSlot,
-            );
-            *phase = RestorePhase::Recording;
-        } else {
-            *phase = RestorePhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
-        }
-    }
-}
-fn restore_finish(mut requests: RestoreFinishRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, mut phase) in &mut requests {
-        if *phase == RestorePhase::Recording && results.receipt_slot_written.get(entity).is_some() {
-            *phase = RestorePhase::Done;
-            io.commands.entity(entity).insert(Completed(Ok(0)));
-        }
-    }
-}
-#[derive(Component)]
-#[require(CheckpointPhase)]
-struct Checkpoint {
-    scope: Context,
-    configuration: Option<Configuration>,
-}
-#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
-enum CheckpointPhase {
-    #[default]
-    Configuration,
-    Listed,
-    Facts,
-    Publish,
-    Remove,
-    Done,
-}
-#[derive(Component)]
-struct CheckpointConfigurationSlot;
-#[derive(Component)]
-struct CheckpointReceiptSlot;
-#[derive(Component)]
-struct CheckpointWriteSlot;
-#[derive(Component)]
-struct CheckpointRemoveSlot;
-fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-checkpoint") {
-            continue;
-        }
-        let workspace = if settings.0.present("INPUT_SNAPSHOT") {
-            settings
-                .0
-                .get("INPUT_WORKSPACE")
-                .and_then(OsStr::to_str)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(".")
-        } else {
-            "."
-        };
-        let scope = match context.scoped(workspace) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        if let Some(snapshot) = settings.0.get("INPUT_SNAPSHOT").and_then(OsStr::to_str) {
-            let configuration = Configuration::direct(settings, workspace, snapshot);
-            if !configuration.save {
-                io.emit(
-                    entity,
-                    &mut sequence,
-                    Print(configuration.output().into_bytes()),
-                    PrintSlot,
-                );
-                io.commands.entity(entity).insert((
-                    Checkpoint {
-                        scope,
-                        configuration: Some(configuration),
-                    },
-                    CheckpointPhase::Done,
-                ));
-                continue;
-            }
-            io.request(
-                entity,
-                &mut sequence,
-                scope.git(&settings.0, &["ls-files", "-z"]),
-                ListedSlot,
-            );
-            io.request(
-                entity,
-                &mut sequence,
-                OptionalRead {
-                    location: scope.location(&configuration.receipt),
-                    limit: 8 * 1024 * 1024,
-                },
-                CheckpointReceiptSlot,
-            );
-            io.commands.entity(entity).insert((
-                Checkpoint {
-                    scope,
-                    configuration: Some(configuration),
-                },
-                CheckpointPhase::Listed,
-            ));
-        } else {
-            let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
-            if !partition
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-            {
-                io.fail(entity, "Invalid checkpoint partition");
-                continue;
-            }
-            io.request(
-                entity,
-                &mut sequence,
-                ReadFile {
-                    location: scope.location(format!(".vmux/source-cache-{partition}.json.inputs")),
-                    limit: 1024 * 1024,
-                },
-                CheckpointConfigurationSlot,
-            );
-            io.commands.entity(entity).insert((
-                Checkpoint {
-                    scope,
-                    configuration: None,
-                },
-                CheckpointPhase::Configuration,
-            ));
-        }
-    }
-}
-fn checkpoint_capture(
-    mut requests: CheckpointCaptureRequests<'_, '_>,
-    mut io: Io,
-    results: Results,
-) {
-    for (entity, settings, mut checkpoint, mut phase, mut sequence) in &mut requests {
-        if *phase == CheckpointPhase::Configuration {
-            let Some(bytes) = results.checkpoint_configuration_slot_bytes.get(entity) else {
-                continue;
-            };
-            let configuration: Configuration = match serde_json::from_slice(&bytes.0) {
-                Ok(value) => value,
-                Err(error) => {
-                    io.fail(entity, error.to_string());
-                    continue;
-                }
-            };
-            if !configuration.save {
-                io.emit(
-                    entity,
-                    &mut sequence,
-                    Print(configuration.output().into_bytes()),
-                    PrintSlot,
-                );
-                checkpoint.configuration = Some(configuration);
-                *phase = CheckpointPhase::Done;
-                continue;
-            }
-            io.request(
-                entity,
-                &mut sequence,
-                checkpoint.scope.git(&settings.0, &["ls-files", "-z"]),
-                ListedSlot,
-            );
-            io.request(
-                entity,
-                &mut sequence,
-                OptionalRead {
-                    location: checkpoint.scope.location(&configuration.receipt),
-                    limit: 8 * 1024 * 1024,
-                },
-                CheckpointReceiptSlot,
-            );
-            checkpoint.configuration = Some(configuration);
-            *phase = CheckpointPhase::Listed;
-        } else if *phase == CheckpointPhase::Listed {
-            let Some(listed) = results
-                .listed_slot_captured
-                .get(entity)
-                .map(crate::driver::ci::process::Captured::text)
-            else {
-                continue;
-            };
-            let paths = match listed {
-                Ok(value) => Context::paths(value),
-                Err(error) => {
-                    io.fail(entity, error);
-                    continue;
-                }
-            };
-            let configuration = checkpoint.configuration.as_ref().unwrap();
-            io.request(
-                entity,
-                &mut sequence,
-                SourceFacts {
-                    root: checkpoint.scope.root.clone(),
-                    paths,
-                    target: Some(configuration.target.clone().into()),
-                },
-                FactsSlot,
-            );
-            *phase = CheckpointPhase::Facts;
-        }
-    }
-}
-fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
-        if *phase != CheckpointPhase::Facts {
-            continue;
-        }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
-            continue;
-        };
-        let Some(receipt) = results.checkpoint_receipt_slot_optional_bytes.get(entity) else {
-            continue;
-        };
-        let Some(receipt) = receipt.0.as_ref() else {
-            io.fail(entity, "Missing source cache restore receipt");
-            continue;
-        };
-        let configuration = checkpoint.configuration.as_ref().unwrap();
-        let receipt = match Receipt::decode(
-            receipt,
-            &checkpoint.scope,
-            &configuration.snapshot,
-            &configuration.target,
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error);
-                continue;
-            }
-        };
-        let mut snapshot = Snapshot::capture(facts);
-        snapshot.publication(&receipt, facts);
-        let bytes = match serde_json::to_vec(&snapshot) {
-            Ok(value) => value,
-            Err(error) => {
-                io.fail(entity, error.to_string());
-                continue;
-            }
-        };
-        io.request(
-            entity,
-            &mut sequence,
-            Publish {
-                location: checkpoint.scope.location(&configuration.snapshot),
-                bytes,
-                executable: false,
-            },
-            CheckpointWriteSlot,
-        );
-        io.emit(
-            entity,
-            &mut sequence,
-            Print(configuration.output().into_bytes()),
-            PrintSlot,
-        );
-        *phase = CheckpointPhase::Publish;
-    }
-}
-fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io, results: Results) {
-    for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
-        if *phase == CheckpointPhase::Publish
-            && results.checkpoint_write_slot_written.get(entity).is_some()
-            && results.print_slot_written.get(entity).is_some()
-        {
-            let configuration = checkpoint.configuration.as_ref().unwrap();
-            io.request(
-                entity,
-                &mut sequence,
-                RemoveFile(checkpoint.scope.location(&configuration.receipt)),
-                CheckpointRemoveSlot,
-            );
-            *phase = CheckpointPhase::Remove;
-        } else if *phase == CheckpointPhase::Remove
-            && results.checkpoint_remove_slot_written.get(entity).is_some()
-            || *phase == CheckpointPhase::Done && results.print_slot_written.get(entity).is_some()
-        {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
-        }
-    }
-}
-#[derive(Component)]
-struct Validating;
-impl Inputs {
-    fn ordered(paths: BTreeSet<String>) -> String {
-        let mut positives = Vec::new();
-        let mut exclusions = Vec::new();
-        for path in paths {
-            if path.starts_with('!') {
-                exclusions.push(path);
-            } else {
-                positives.push(path);
-            }
-        }
-        positives.extend(exclusions);
-        positives.join("\n")
-    }
-}
-#[derive(Component)]
-struct ValidationSlot;
-fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-validate") {
-            continue;
-        }
-        let mut paths = BTreeSet::from([
-            "target".to_owned(),
-            ".vmux/cargo".into(),
-            ".vmux/ci-cargo".into(),
-            ".vmux/lints".into(),
-        ]);
-        if let Some(target) = settings.0.get("VMUX_CACHE_TARGET").and_then(OsStr::to_str)
-            && !target.is_empty()
-        {
-            paths.insert(target.into());
-        }
-        for path in paths {
-            io.request(
-                entity,
-                &mut sequence,
-                DirectoryProbe(context.location(path)),
-                ValidationSlot,
-            );
-        }
-        io.commands.entity(entity).insert(Validating);
-    }
-}
-fn validated(requests: ValidatedRequests<'_, '_>, mut io: Io, results: Results) {
-    for entity in &requests {
-        if results.validation.pending(entity) {
-            continue;
-        }
-        let mut valid = true;
-        for (owner, _, _, _, data) in &results.validation.captures {
-            if owner.0 != entity {
-                continue;
-            }
-            if data.is_some_and(|fact| fact.0 == Some(false)) {
-                valid = false;
-                break;
-            }
-        }
-        if valid {
-            io.commands.entity(entity).insert(Completed(Ok(0)));
-        } else {
-            io.fail(entity, "CI cache target must be a directory");
-        }
-    }
-}
 
-type InputsStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Inputs>, Without<Completed>),
->;
-type InputsCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Inputs,
-        &'static mut InputPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type InputsEncodeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Inputs,
-        &'static Settings,
-        &'static mut InputPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type InputsFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut InputPhase),
-    (With<Root>, With<Inputs>, Without<Completed>),
->;
-type RestoreStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Restore>, Without<Completed>),
->;
-type RestoreCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreApplyRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreRecordRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static RestoredSnapshot,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut RestorePhase),
-    (With<Root>, With<Restore>, Without<Completed>),
->;
-type CheckpointStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Checkpoint>, Without<Completed>),
->;
-type CheckpointCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type CheckpointWriteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type CheckpointFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type ValidateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Validating>, Without<Completed>),
->;
-type ValidatedRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, With<Validating>, Without<Completed>)>;
+impl Context {
+    pub(super) fn scoped(&self, workspace: &str) -> Result<Self, String> {
+        if workspace == "." {
+            return Ok(self.clone());
+        }
+        let path = self.location(workspace).resolve()?;
+        if !path.is_dir() {
+            return Err("CI workspace must be a directory".into());
+        }
+        Ok(Self { root: path })
+    }
+    pub(super) fn paths(text: &str) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for name in text.split('\0') {
+            if !name.is_empty() {
+                paths.push(PathBuf::from(name));
+            }
+        }
+        paths
+    }
+}
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::testing::Fixture;
+    use crate::ci::tests::Fixture;
     use std::os::unix::fs::MetadataExt;
     #[test]
     fn restored_sources_reuse_only_matching_bytes_and_modes_and_keep_receipts_on_failure() {

@@ -12,10 +12,10 @@ use crate::execution::Failure;
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 
-use super::{
-    CommitSlot, DecideStage, Expected, Facts, Failed, File, ForInput, ForLibrary, IoWriter,
-    PathSlot, Run, RunPhase, RunRequests, Scope, StampSlot, Target,
-};
+use super::queries::{RunRequests, Scope};
+use super::requests::{Run, RunPhase};
+use super::state::{CommitSlot, Expected, File, ForInput, ForLibrary, PathSlot, StampSlot, Target};
+use super::{DecideStage, Facts, Failed, IoWriter};
 
 pub(super) struct ReadinessPlugin;
 

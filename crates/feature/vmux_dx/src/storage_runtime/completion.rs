@@ -11,9 +11,10 @@ use crate::execution::Failure;
 use crate::policy::GIB;
 use crate::signals::Signals;
 
+use super::queries::{Facts, FinishRequests, QueuedDepFiles, ReportRequests};
 use super::{
-    Capacity, Complete, DecideSet, Facts, Failed, FinishRequests, Phase, Queued, QueuedDepFiles,
-    ReleaseSet, ReportRequests, RequestKind, Root, Sent, Usage,
+    Capacity, Complete, DecideSet, Failed, Phase, Queued, ReleaseSet, RequestKind, Root, Sent,
+    Usage,
 };
 
 pub(super) struct StorageCompletionPlugin;

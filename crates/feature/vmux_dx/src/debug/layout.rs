@@ -1,0 +1,377 @@
+use super::DecideStep;
+use super::Failed;
+use super::IoWriter;
+use super::queries::BundleRequests;
+use super::queries::Facts;
+use super::queries::Layout;
+use super::queries::Layouts;
+use super::requests::BundlePhase;
+use super::state::BranchSlot;
+use super::state::CommitSlot;
+use super::state::Destination;
+use super::state::Draft;
+use super::state::ManifestSlot;
+use super::state::Version;
+use crate::driver::debug::CaptureOutput;
+use crate::driver::debug::CopyFile;
+use crate::driver::debug::CreateDirectory;
+use crate::driver::debug::ReadFile;
+use crate::driver::debug::ToolOutput;
+use crate::execution::Failure;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use vmux_ecs::JobWake;
+
+pub(super) struct LayoutPlugin;
+
+impl bevy_app::Plugin for LayoutPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                bundle_start,
+                bundle_branch,
+                bundle_plan,
+                bundle_directories,
+                configure_app,
+            )
+                .chain()
+                .in_set(DecideStep::Layout),
+        );
+    }
+}
+
+fn bundle_start(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Start) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            ReadFile(checkout.root.join("Cargo.toml")),
+            ManifestSlot,
+            false,
+        );
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CaptureOutput::new(
+                &settings.0,
+                &checkout.root,
+                "git".into(),
+                ["symbolic-ref", "--quiet", "--short", "HEAD"]
+                    .map(OsString::from)
+                    .into(),
+            ),
+            BranchSlot,
+            true,
+        );
+        *phase = BundlePhase::Branch;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_branch(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Branch) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let Some(ToolOutput(output)) = facts.get::<_, BranchSlot>(entity) else {
+            continue;
+        };
+        let branch = facts.text::<BranchSlot>(entity).unwrap_or_default();
+        if !output.status.success() || branch.trim().is_empty() {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CaptureOutput::new(
+                    &settings.0,
+                    &checkout.root,
+                    "git".into(),
+                    ["rev-parse", "--short=7", "HEAD"]
+                        .map(OsString::from)
+                        .into(),
+                ),
+                CommitSlot,
+                true,
+            );
+        }
+        *phase = BundlePhase::Plan;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_plan(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Plan) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let debug = checkout.directory("debug");
+
+        let Some(manifest) = facts.text::<ManifestSlot>(entity) else {
+            continue;
+        };
+        let manifest: toml::Table = match manifest.parse() {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let Some(version) = manifest
+            .get("workspace")
+            .and_then(|value| value.get("package"))
+            .and_then(|value| value.get("version"))
+            .and_then(toml::Value::as_str)
+        else {
+            io.commands
+                .entity(entity)
+                .insert(Failed(Failure::message("Missing workspace version")));
+            continue;
+        };
+        let branch = facts.text::<BranchSlot>(entity).unwrap_or_default();
+        let commit = facts.text::<CommitSlot>(entity).unwrap_or_default();
+        let source = if !branch.trim().is_empty() {
+            branch.trim()
+        } else if !commit.trim().is_empty() {
+            commit.trim()
+        } else {
+            "unknown"
+        };
+        let title = format!("{} Dev ({source})", product.value("VMUX_HOST_NAME"));
+        let app = debug.join(format!("{} Dev.app", product.value("VMUX_HOST_NAME")));
+        let contents = app.join("Contents");
+        let plist = contents.join("Info.plist");
+        let service = contents
+            .join("Library/LoginItems")
+            .join(product.value("VMUX_HOST_SERVICE_BUNDLE"));
+        let service_contents = service.join("Contents");
+
+        let binary = service_contents
+            .join("MacOS")
+            .join(product.value("VMUX_HOST_SERVICE_NAME"));
+        let draft = io
+            .commands
+            .spawn((
+                Draft,
+                Name::new(title),
+                Version(version.to_owned()),
+                Layout {
+                    app,
+                    service,
+                    binary,
+                    plist,
+                },
+                ChildOf(entity),
+            ))
+            .id();
+        io.commands.entity(entity).insert(Destination(draft));
+        *phase = BundlePhase::Directories;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn bundle_directories(
+    mut requests: BundleRequests,
+    facts: Facts,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::Directories) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let _product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let (layout, _, _) = layouts.get(entity).unwrap();
+        let contents = layout.app.join("Contents");
+        let service_contents = layout.service.join("Contents");
+        let plist = &layout.plist;
+        for directory in [
+            contents.join("MacOS"),
+            contents.join("Resources"),
+            contents.join("Frameworks"),
+            service_contents.join("MacOS"),
+        ] {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CreateDirectory(directory),
+                (),
+                false,
+            );
+        }
+        io.request(
+            &mut sequence,
+            entity,
+            &mut previous,
+            CopyFile(
+                checkout.root.join("packaging/macos/Info.plist"),
+                plist.clone(),
+            ),
+            (),
+            false,
+        );
+        *phase = BundlePhase::AppPlist;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
+fn configure_app(
+    mut requests: BundleRequests,
+    facts: Facts,
+    layouts: Layouts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
+    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+        if !matches!(*phase, BundlePhase::AppPlist) {
+            continue;
+        }
+
+        if facts.pending(entity) {
+            continue;
+        }
+        let previous_phase = *phase;
+        let product = match settings.0.product(&checkout.root) {
+            Ok(product) => product,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let _debug = checkout.directory("debug");
+        let mut previous = None;
+
+        let (layout, name, version) = layouts.get(entity).unwrap();
+        let plist = &layout.plist;
+        let title = serde_json::to_string(name.as_str()).unwrap();
+        let version = &version.0;
+        let mut updates = vec![
+            format!(
+                "Set :CFBundleIdentifier {}.dev",
+                product.value("VMUX_HOST_BUNDLE_ID")
+            ),
+            format!("Set :CFBundleDisplayName {title}"),
+            format!("Set :CFBundleName {title}"),
+            format!(
+                "Merge {}",
+                serde_json::to_string(product.value("VMUX_HOST_USAGE_DESCRIPTIONS")).unwrap()
+            ),
+            format!("Set :CFBundleShortVersionString {version}"),
+            format!("Set :CFBundleVersion {version}"),
+        ];
+        for update in updates.drain(..) {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CaptureOutput::new(
+                    &settings.0,
+                    &checkout.root,
+                    settings
+                        .0
+                        .get("PLIST_BUDDY")
+                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                        .to_owned(),
+                    vec!["-c".into(), update.into(), plist.as_os_str().into()],
+                ),
+                (),
+                false,
+            );
+        }
+        *phase = BundlePhase::Resources;
+
+        if *phase != previous_phase {
+            wake.0.wake_by_ref();
+        }
+    }
+}

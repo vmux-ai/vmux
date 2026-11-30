@@ -1,0 +1,206 @@
+use crate::execution::Failure;
+use bevy_ecs::prelude::*;
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Phase {
+    #[default]
+    Start,
+    Cli,
+    Desktop,
+    ServiceBuild,
+    Helper,
+    Web,
+    Stamp,
+    Scan,
+    Hash,
+    Verify,
+    Copy,
+    Metadata,
+    Staging,
+    KeychainList,
+    KeychainTemporary,
+    KeychainPassword,
+    KeychainCreate,
+    KeychainConfigure,
+    KeychainUnlock,
+    KeychainImport,
+    KeychainPartition,
+    KeychainActivate,
+    KeychainIdentity,
+    KeychainConfirm,
+    Packager,
+    Packaged,
+    Title,
+    Postprocess,
+    InspectBundle,
+    VerifyBundle,
+    Certificate,
+    Extracted,
+    Publication,
+    Cef,
+    ValidateSource,
+    InjectWeb,
+    BundleCef,
+    WebCopy,
+    InspectEmbedded,
+    Embedded,
+    ValidateEmbedded,
+    Locales,
+    Resources,
+    Service,
+    ServiceCopy,
+    ServiceConfig,
+    SignScan,
+    SignInspect,
+    Sign,
+    Signature,
+    NotaryArchive,
+    NotarySubmit,
+    NotaryReceipt,
+    Staple,
+    Assess,
+    NotaryCleanup,
+    Done,
+}
+
+#[derive(Component)]
+pub(super) struct Failed(pub(super) Failure);
+
+#[derive(Component)]
+pub(super) struct RecoveryFailure(pub(super) Failure);
+
+#[derive(Component)]
+pub(super) struct Complete;
+
+#[derive(Component)]
+pub(super) struct Io;
+
+#[derive(Component)]
+pub(super) struct Owner(pub(super) Entity);
+
+#[derive(Component)]
+pub(super) struct AcceptedIo {
+    pub(super) context: Entity,
+    pub(super) attempt: u64,
+}
+
+#[derive(Component)]
+pub(super) struct Submitted;
+
+#[derive(Component)]
+pub(super) struct Received;
+
+#[derive(Component)]
+pub(super) struct Optional;
+
+#[derive(Component)]
+pub(super) struct Source(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct Directory;
+
+#[derive(Component)]
+pub(super) struct Scanned;
+
+#[derive(Component)]
+pub(super) struct File;
+
+#[derive(Component)]
+pub(super) struct Expected(pub(super) String);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct Purpose {
+    pub(super) kind: PurposeKind,
+    pub(super) entity: Option<Entity>,
+}
+
+impl Purpose {
+    pub(super) fn new(kind: PurposeKind) -> Self {
+        Self { kind, entity: None }
+    }
+
+    pub(super) fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+        Self {
+            kind,
+            entity: Some(entity),
+        }
+    }
+
+    pub(super) fn target(&self, kind: PurposeKind) -> Option<&Entity> {
+        if self.kind != kind {
+            return None;
+        }
+        self.entity.as_ref()
+    }
+
+    pub(super) fn is(&self, kind: PurposeKind) -> bool {
+        self.kind == kind && self.entity.is_none()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PurposeKind {
+    Compile,
+    Required,
+    Stamp,
+    Directory,
+    Hash,
+    Copy,
+    CargoCache,
+    CargoProbe,
+    CefManifest,
+    CefBinary,
+    CefArch,
+    CefVersion,
+    CefExport,
+    Embedded,
+    Locales,
+    Helpers,
+    Service,
+    Launch,
+    Plist,
+    Inspect,
+    Signature,
+    Notary,
+    Metadata,
+    AppManifest,
+    Revision,
+    Branch,
+    Staging,
+    Keychains,
+    SigningDirectory,
+    Password,
+    Provision,
+    Identity,
+    Packager,
+    AppPlist,
+    Postprocess,
+    BundleRequired,
+    BundleForbidden,
+    BundleLaunch,
+    CliHash,
+    DesktopHash,
+    VerifyBundle,
+    CertificateDirectory,
+    Certificate,
+    Restore,
+    Delete,
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
+#[require(CargoPhase)]
+pub(super) struct CargoPreparation;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum CargoPhase {
+    #[default]
+    Cache,
+    Version,
+    Compiler,
+    Ready,
+}
+
+#[derive(Component)]
+pub(super) struct Arguments(pub(super) Vec<OsString>);

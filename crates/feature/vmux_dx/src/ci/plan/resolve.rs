@@ -1,0 +1,457 @@
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use serde_json::Value;
+use vmux_ecs::cli::CliInvocation;
+
+use super::super::{Arguments, Completed, Io, Reads, Root, Sequence};
+use super::{Phase, Plan, PlanStep, Plans};
+use crate::Settings;
+use crate::driver::ci::fs::{Bytes, Location, ReadFile};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct ResolvePlugin;
+
+impl bevy_app::Plugin for ResolvePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (start, event, parents, tip, fetched, ancestry, probe, merged)
+                .chain()
+                .in_set(PlanStep::Resolve),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    event_slot_bytes: Reads<'w, 's, Bytes, EventSlot>,
+    ancestor_slot_captured: Reads<'w, 's, Captured, AncestorSlot>,
+    descendant_slot_captured: Reads<'w, 's, Captured, DescendantSlot>,
+    base_tip_slot_captured: Reads<'w, 's, Captured, BaseTipSlot>,
+    parent_slot_captured: Reads<'w, 's, Captured, ParentSlot>,
+    tip_slot_captured: Reads<'w, 's, Captured, TipSlot>,
+    fetch_slot_captured: Reads<'w, 's, Captured, FetchSlot>,
+    merge_slot_captured: Reads<'w, 's, Captured, MergeSlot>,
+    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
+    base_version_slot_captured: Reads<'w, 's, Captured, BaseVersionSlot>,
+    head_version_slot_captured: Reads<'w, 's, Captured, HeadVersionSlot>,
+}
+
+#[derive(Component)]
+struct EventSlot;
+#[derive(Component)]
+struct ParentSlot;
+#[derive(Component)]
+struct TipSlot;
+#[derive(Component)]
+struct FetchSlot;
+#[derive(Component)]
+struct AncestorSlot;
+#[derive(Component)]
+struct DescendantSlot;
+#[derive(Component)]
+struct BaseTipSlot;
+#[derive(Component)]
+struct MergeSlot;
+#[derive(Component)]
+struct TreeSlot;
+#[derive(Component)]
+struct BaseVersionSlot;
+#[derive(Component)]
+struct HeadVersionSlot;
+
+fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.plan") {
+            continue;
+        }
+        let repository = match Arguments::text(&settings.0, "GITHUB_REPOSITORY") {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if repository.split('/').count() != 2
+            || repository.split('/').any(str::is_empty)
+            || !repository
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte))
+        {
+            io.fail(entity, "Invalid CI repository");
+            continue;
+        }
+        let event = match Arguments::text(&settings.0, "GITHUB_EVENT_NAME") {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let checkout = match Arguments::text(&settings.0, "GITHUB_SHA") {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if let Err(error) = Plan::sha(&checkout) {
+            io.fail(entity, error);
+            continue;
+        }
+        let plan = Plan {
+            repository,
+            head: checkout.clone(),
+            checkout,
+            base: String::new(),
+            supplied_base: String::new(),
+            base_branch: String::new(),
+            tip: String::new(),
+            tree: String::new(),
+            release: false,
+            presentation_only: false,
+        };
+        if event == "pull_request" {
+            let path = match Arguments::text(&settings.0, "GITHUB_EVENT_PATH") {
+                Ok(value) => std::path::PathBuf::from(value),
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+            let Some(parent) = path.parent() else {
+                io.fail(entity, "Missing CI event parent");
+                continue;
+            };
+            let Some(name) = path.file_name() else {
+                io.fail(entity, "Missing CI event filename");
+                continue;
+            };
+            io.request(
+                entity,
+                &mut sequence,
+                ReadFile {
+                    location: Location {
+                        root: parent.into(),
+                        relative: name.into(),
+                    },
+                    limit: 1024 * 1024,
+                },
+                EventSlot,
+            );
+            io.commands.entity(entity).insert((plan, Phase::Event));
+        } else {
+            io.commands.entity(entity).insert((plan, Phase::Emit));
+        }
+    }
+}
+fn event(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Event {
+            continue;
+        }
+        let Some(bytes) = results.event_slot_bytes.get(entity) else {
+            continue;
+        };
+        let payload: Value = match serde_json::from_slice(&bytes.0) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
+        if let Err(error) = plan.pull(&payload) {
+            io.fail(entity, error);
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", "-s", "--format=%P", &plan.checkout]),
+            ParentSlot,
+        );
+        *phase = Phase::Parents;
+    }
+}
+fn parents(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Parents {
+            continue;
+        }
+        let Some(result) = results.parent_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let value = match result {
+            Ok(value) => value.to_owned(),
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let parents: Vec<_> = value.split_whitespace().collect();
+        if parents.len() != 2 || parents[1] != plan.head {
+            io.fail(
+                entity,
+                "PR checkout does not match its expected merge parents",
+            );
+            continue;
+        }
+        plan.base = parents[0].into();
+        if plan.base == plan.supplied_base {
+            *phase = Phase::Merge;
+        } else {
+            let endpoint = format!(
+                "repos/{}/branches/{}",
+                plan.repository,
+                encode(&plan.base_branch)
+            );
+            io.request(
+                entity,
+                &mut sequence,
+                context.process(&settings.0, "gh", &["api", &endpoint]),
+                TipSlot,
+            );
+            *phase = Phase::Tip;
+        }
+    }
+}
+fn tip(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Tip {
+            continue;
+        }
+        let Some(result) = results.tip_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let payload: Value = match result
+            .and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let Some(tip) = payload.pointer("/commit/sha").and_then(Value::as_str) else {
+            io.fail(entity, "Missing target branch tip");
+            continue;
+        };
+        if let Err(error) = Plan::sha(tip) {
+            io.fail(entity, error);
+            continue;
+        }
+        plan.tip = tip.into();
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &[
+                    "fetch",
+                    "--no-tags",
+                    "origin",
+                    &plan.supplied_base,
+                    &plan.tip,
+                ],
+            ),
+            FetchSlot,
+        );
+        *phase = Phase::Fetch;
+    }
+}
+fn fetched(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
+        if *phase != Phase::Fetch {
+            continue;
+        }
+        let Some(result) = results.fetch_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        if let Err(error) = result {
+            io.fail(entity, error);
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    &plan.supplied_base,
+                    &plan.base,
+                ],
+            ),
+            AncestorSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &["merge-base", "--is-ancestor", &plan.base, &plan.tip],
+            ),
+            DescendantSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &[
+                    "rev-parse",
+                    &format!("{}^{{tree}}", plan.base),
+                    &format!("{}^{{tree}}", plan.tip),
+                ],
+            ),
+            BaseTipSlot,
+        );
+        *phase = Phase::Ancestry;
+    }
+}
+fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
+        if *phase != Phase::Ancestry {
+            continue;
+        }
+        let Some(first) = results.ancestor_slot_captured.get(entity) else {
+            continue;
+        };
+        let Some(second) = results.descendant_slot_captured.get(entity) else {
+            continue;
+        };
+        let Some(trees) = results
+            .base_tip_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let trees = match trees {
+            Ok(trees) => trees,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let trees = trees.lines().collect::<Vec<_>>();
+        let equivalent = trees.len() == 2
+            && trees.iter().all(|tree| Plan::sha(tree).is_ok())
+            && trees[0] == trees[1];
+        if !first.0.status.success()
+            || (!second.0.status.success() && (second.0.status.code() != Some(1) || !equivalent))
+        {
+            io.fail(entity, "PR checkout base is outside target branch ancestry");
+            continue;
+        }
+        if !second.0.status.success() {
+            plan.base = plan.tip.clone();
+        }
+        *phase = Phase::Merge;
+    }
+}
+fn probe(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
+        if *phase != Phase::Merge
+            || results.merge_slot_captured.pending(entity)
+            || results.merge_slot_captured.get(entity).is_some()
+        {
+            continue;
+        }
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &["merge-tree", "--write-tree", &plan.base, &plan.head],
+            ),
+            MergeSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(
+                &settings.0,
+                &["rev-parse", &format!("{}^{{tree}}", plan.checkout)],
+            ),
+            TreeSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.base)]),
+            BaseVersionSlot,
+        );
+        io.request(
+            entity,
+            &mut sequence,
+            context.git(&settings.0, &["show", &format!("{}:Cargo.toml", plan.head)]),
+            HeadVersionSlot,
+        );
+    }
+}
+fn merged(mut plans: Plans, mut io: Io, results: Results) {
+    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
+        if *phase != Phase::Merge {
+            continue;
+        }
+        let Some(tree) = results.merge_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(actual) = results.tree_slot_captured.get(entity).map(Captured::text) else {
+            continue;
+        };
+        let Some(base) = results
+            .base_version_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let Some(head) = results
+            .head_version_slot_captured
+            .get(entity)
+            .map(Captured::text)
+        else {
+            continue;
+        };
+        let result = match (tree, actual, base, head) {
+            (Ok(tree), Ok(actual), Ok(base), Ok(head)) => {
+                plan.verify_merge(tree, actual, base, head)
+            }
+            (Err(error), _, _, _)
+            | (_, Err(error), _, _)
+            | (_, _, Err(error), _)
+            | (_, _, _, Err(error)) => Err(error),
+        };
+        match result {
+            Ok(()) => *phase = Phase::Presentation,
+            Err(error) => io.fail(entity, error),
+        }
+    }
+}
+
+type StartRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Plan>, Without<Completed>),
+>;
+
+fn encode(value: &str) -> String {
+    let mut output = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            output.push(byte as char);
+        } else {
+            output.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    output
+}

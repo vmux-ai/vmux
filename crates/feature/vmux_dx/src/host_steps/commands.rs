@@ -1,0 +1,201 @@
+use super::NativeReady;
+use super::NativeRunner;
+use crate::ExecutionSet;
+use crate::driver;
+use crate::steps::ConsumerStep;
+use crate::steps::CssStep;
+use crate::steps::DoctorStep;
+use crate::steps::FlattenWebStep;
+use crate::steps::InternalStep;
+use crate::steps::NativeInputsStep;
+use crate::steps::ScopeStep;
+use crate::steps::SimulatorStep;
+use crate::steps::VerifyIosStep;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+
+pub(super) struct CommandsPlugin;
+
+impl bevy_app::Plugin for CommandsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                run_verify_ios,
+                run_css,
+                run_flatten_web,
+                run_simulator,
+                run_doctor,
+                run_ci_scope,
+                run_ci_native,
+                run_sdk_consumer,
+                run_internal,
+            )
+                .in_set(ExecutionSet::RunNative),
+        );
+    }
+}
+
+fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let signed = step.0;
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Verify iOS bundle",
+            move |checkout, env, _, _, _| {
+                driver::native::Native::new(checkout, env).verify_ios(signed)
+            },
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
+    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Build stylesheet",
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).css(),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner) {
+    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Publish web artifact",
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).flatten_web(),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
+    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Prepare simulator",
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).simulator(),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
+    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Inspect tools",
+            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).doctor(),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Select CI scope",
+            move |checkout, _, _, _, _| step.run(checkout),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Classify native CI inputs",
+            move |checkout, _, _, _, _| step.run(checkout),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Validate public SDK",
+            move |checkout, env, _, _, _| step.run(checkout, env),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let task = step.task.clone();
+        let args = step.arguments.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Run external integration",
+            move |checkout, env, _, _, _| {
+                driver::native::Native::new(checkout, env).internal(&task, &args)
+            },
+        ) {
+            break;
+        }
+    }
+}

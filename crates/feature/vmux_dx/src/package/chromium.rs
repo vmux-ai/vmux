@@ -1,0 +1,468 @@
+use super::Bundle;
+use super::CefVersion;
+use super::DecideStep;
+use super::Framework;
+use super::queries::Pending;
+use super::queries::Receipts;
+use super::queries::Replies;
+use super::queries::Requests;
+use super::queries::Writer;
+use super::state::Phase;
+use super::state::Purpose;
+use super::state::PurposeKind;
+use crate::Settings;
+use crate::driver::storage::DirectoryEntries;
+use crate::driver::storage::Inspect;
+use crate::driver::storage::PathMetadata;
+use crate::driver::storage::ReadDirectory;
+use crate::driver::storage::ReadFile;
+use crate::execution::Failure;
+use crate::repository::Checkout;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use std::ffi::OsStr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
+pub(super) struct ChromiumPlugin;
+
+impl bevy_app::Plugin for ChromiumPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                prepare_cef,
+                validate_cef,
+                inject_web,
+                (bundle_cef, collect_cef).chain(),
+                trim_cef,
+            )
+                .chain()
+                .in_set(DecideStep::Chromium),
+        );
+    }
+}
+
+fn prepare_cef(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    frameworks: Query<&Framework>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::Cef | Phase::Embedded)
+            || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            continue;
+        };
+        let framework = if *phase == Phase::Embedded {
+            let Ok(bundle) = bundles.get(entity) else {
+                continue;
+            };
+            bundle
+                .0
+                .join("Contents/Frameworks/Chromium Embedded Framework.framework")
+        } else if let Ok(framework) = frameworks.get(entity) {
+            framework.0.clone()
+        } else if let Some(path) = settings.0.get("CEF_FRAMEWORK_DIR") {
+            PathBuf::from(path)
+        } else if let Some(home) = settings.0.get("HOME") {
+            PathBuf::from(home).join(".local/share/Chromium Embedded Framework.framework")
+        } else {
+            io.fail(entity, Failure::message("Missing HOME"));
+            continue;
+        };
+        if *phase == Phase::Cef {
+            io.commands
+                .entity(entity)
+                .insert(Framework(framework.clone()));
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::CefManifest),
+                ReadFile(checkout.root.join("cef/manifest.toml")),
+            );
+        }
+        let binary = framework.join("Chromium Embedded Framework");
+        io.request(
+            entity,
+            Purpose::new(PurposeKind::CefBinary),
+            Inspect(binary.clone()),
+        );
+        for (purpose, program, argument) in [
+            (Purpose::new(PurposeKind::CefArch), "lipo", "-archs"),
+            (Purpose::new(PurposeKind::CefVersion), "otool", "-L"),
+            (Purpose::new(PurposeKind::CefExport), "nm", "-gU"),
+        ] {
+            io.capture(
+                entity,
+                purpose,
+                checkout,
+                settings,
+                program,
+                vec![argument.into(), binary.clone().into_os_string()],
+            );
+        }
+        *phase = if *phase == Phase::Cef {
+            Phase::ValidateSource
+        } else {
+            Phase::ValidateEmbedded
+        };
+    }
+}
+
+fn validate_cef(
+    mut requests: Requests,
+    receipts: Receipts,
+    versions: Query<&CefVersion>,
+    bundles: Query<&Bundle>,
+    mut io: Writer,
+) {
+    let Receipts {
+        files: manifests,
+        paths: metadata,
+        outputs,
+        pending,
+        ..
+    } = receipts;
+    for (entity, _, mut phase) in &mut requests {
+        if !matches!(*phase, Phase::ValidateSource | Phase::ValidateEmbedded)
+            || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let mut expected = versions.get(entity).ok().map(|version| version.0.clone());
+        if *phase == Phase::ValidateSource {
+            for (receipt, owner, purpose, bytes) in &manifests {
+                if owner.0 != entity || !purpose.is(PurposeKind::CefManifest) {
+                    continue;
+                };
+                if let Some(version) = CefVersion::from_manifest(&bytes.0) {
+                    expected = Some(version.0);
+                }
+                io.commands.entity(receipt).despawn();
+            }
+        }
+        let mut executable = false;
+        for (receipt, owner, purpose, value) in &metadata {
+            if owner.0 != entity || !purpose.is(PurposeKind::CefBinary) {
+                continue;
+            };
+            executable = value.0.as_ref().is_some_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            });
+            io.commands.entity(receipt).despawn();
+        }
+        let mut arm64 = false;
+        let mut version_matches = false;
+        let mut exports = false;
+        for (receipt, owner, purpose, output) in &outputs {
+            if owner.0 != entity {
+                continue;
+            };
+            let Ok(text) = std::str::from_utf8(&output.0.stdout) else {
+                continue;
+            };
+            match purpose.kind {
+                PurposeKind::CefArch => arm64 = text.split_whitespace().any(|arch| arch == "arm64"),
+                PurposeKind::CefVersion => {
+                    version_matches = expected.as_deref().is_some_and(|expected| {
+                        text.split("compatibility version ")
+                            .nth(1)
+                            .and_then(|value| value.split(',').next())
+                            == Some(expected)
+                    })
+                }
+                PurposeKind::CefExport => {
+                    exports = text.lines().any(|line| {
+                        line.split_whitespace().last() == Some("_cef_set_os_crypt_keys")
+                    })
+                }
+                _ => continue,
+            }
+            io.commands.entity(receipt).despawn();
+        }
+        if !executable || !arm64 || !version_matches || !exports {
+            io.fail(
+                entity,
+                Failure::message("CEF binary, architecture, version or exports failed validation"),
+            );
+            continue;
+        }
+        if let Some(expected) = expected {
+            io.commands.entity(entity).insert(CefVersion(expected));
+        }
+        if *phase == Phase::ValidateSource {
+            *phase = Phase::InjectWeb;
+        } else {
+            let Ok(bundle) = bundles.get(entity) else {
+                continue;
+            };
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::Locales),
+                ReadDirectory(
+                    bundle.0.join(
+                        "Contents/Frameworks/Chromium Embedded Framework.framework/Resources",
+                    ),
+                ),
+            );
+            *phase = Phase::Locales;
+        }
+    }
+}
+
+fn inject_web(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::InjectWeb || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        let web = bundle.0.join("Contents/Resources/webview-apps");
+        io.capture(
+            entity,
+            Purpose::new(PurposeKind::Copy),
+            checkout,
+            settings,
+            "rm",
+            vec!["-rf".into(), web.clone().into_os_string()],
+        );
+        *phase = Phase::BundleCef;
+    }
+}
+
+fn bundle_cef(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    frameworks: Query<&Framework>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(
+            *phase,
+            Phase::BundleCef | Phase::WebCopy | Phase::InspectEmbedded
+        ) || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle), Ok(_framework)) = (
+            contexts.get(scope.context),
+            bundles.get(entity),
+            frameworks.get(entity),
+        ) else {
+            continue;
+        };
+        if *phase == Phase::BundleCef {
+            let web = bundle.0.join("Contents/Resources/webview-apps/_shared");
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Copy),
+                checkout,
+                settings,
+                "mkdir",
+                vec!["-p".into(), web.clone().into_os_string()],
+            );
+            *phase = Phase::WebCopy;
+            continue;
+        }
+        if *phase == Phase::WebCopy {
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Copy),
+                checkout,
+                settings,
+                "cp",
+                vec![
+                    "-R".into(),
+                    checkout
+                        .root
+                        .join("crates/util/vmux_ui/dist/.")
+                        .into_os_string(),
+                    bundle
+                        .0
+                        .join("Contents/Resources/webview-apps/_shared")
+                        .into_os_string(),
+                ],
+            );
+            io.request(
+                entity,
+                Purpose::new(PurposeKind::Embedded),
+                Inspect(
+                    bundle
+                        .0
+                        .join("Contents/Frameworks/Chromium Embedded Framework.framework"),
+                ),
+            );
+            *phase = Phase::InspectEmbedded;
+            continue;
+        }
+    }
+}
+
+fn collect_cef(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    frameworks: Query<&Framework>,
+    metadata: Replies<PathMetadata>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if !matches!(
+            *phase,
+            Phase::BundleCef | Phase::WebCopy | Phase::InspectEmbedded
+        ) || pending.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle), Ok(framework)) = (
+            contexts.get(scope.context),
+            bundles.get(entity),
+            frameworks.get(entity),
+        ) else {
+            continue;
+        };
+        let mut inspected = false;
+        let mut embedded = false;
+        for (receipt, owner, purpose, value) in &metadata {
+            if owner.0 == entity && purpose.is(PurposeKind::Embedded) {
+                inspected = true;
+                embedded = value.0.as_ref().is_some_and(|value| value.is_dir());
+                io.commands.entity(receipt).despawn();
+            }
+        }
+        if !inspected {
+            continue;
+        };
+        let verifier = match settings.0.required("VMUX_DX_BIN") {
+            Ok(binary) => binary.to_owned(),
+            Err(error) => {
+                io.fail(entity, Failure::from_error(error));
+                continue;
+            }
+        };
+        io.capture(
+            entity,
+            Purpose::new(PurposeKind::Copy),
+            checkout,
+            settings,
+            verifier,
+            vec![
+                "internal".into(),
+                "verify-web-bundle".into(),
+                "--".into(),
+                bundle
+                    .0
+                    .join("Contents/Resources/webview-apps/_shared")
+                    .into_os_string(),
+            ],
+        );
+        if !embedded {
+            io.capture(
+                entity,
+                Purpose::new(PurposeKind::Copy),
+                checkout,
+                settings,
+                settings
+                    .0
+                    .get("BEVY_CEF_BUNDLE_APP_BIN")
+                    .unwrap_or(OsStr::new("bevy_cef_bundle_app"))
+                    .to_owned(),
+                vec![
+                    "--app".into(),
+                    bundle.0.clone().into_os_string(),
+                    "--bundle-id-base".into(),
+                    settings
+                        .0
+                        .get("VMUX_BUNDLE_ID")
+                        .unwrap_or(OsStr::new("ai.vmux.desktop"))
+                        .to_owned(),
+                    "--bin-name".into(),
+                    "vmux_desktop".into(),
+                    "--cef-framework".into(),
+                    framework.0.clone().into_os_string(),
+                    "--helper-bin".into(),
+                    checkout
+                        .directory("release")
+                        .join("bevy_cef_debug_render_process")
+                        .into_os_string(),
+                    "--no-sign".into(),
+                ],
+            );
+        }
+        *phase = Phase::Embedded;
+    }
+}
+
+fn trim_cef(
+    mut requests: Requests,
+    contexts: Query<(&Checkout, &Settings)>,
+    bundles: Query<&Bundle>,
+    entries: Replies<DirectoryEntries>,
+    pending: Pending,
+    mut io: Writer,
+) {
+    for (entity, scope, mut phase) in &mut requests {
+        if *phase != Phase::Locales || pending.iter().any(|owner| owner.0 == entity) {
+            continue;
+        };
+        let (Ok((checkout, settings)), Ok(bundle)) =
+            (contexts.get(scope.context), bundles.get(entity))
+        else {
+            continue;
+        };
+        for (receipt, owner, purpose, value) in &entries {
+            if owner.0 != entity || !purpose.is(PurposeKind::Locales) {
+                continue;
+            };
+            let mut english = false;
+            for (path, metadata) in &value.0 {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("");
+                english |= name == "en.lproj" && metadata.is_dir();
+                if name.ends_with(".lproj")
+                    && !matches!(name, "en.lproj" | "en_GB.lproj" | "Base.lproj")
+                {
+                    io.capture(
+                        entity,
+                        Purpose::new(PurposeKind::Copy),
+                        checkout,
+                        settings,
+                        "rm",
+                        vec!["-rf".into(), path.clone().into_os_string()],
+                    );
+                }
+            }
+            if !english {
+                io.fail(entity, Failure::message("CEF English locale is missing"));
+            }
+            io.commands.entity(receipt).despawn();
+        }
+        io.request(
+            entity,
+            Purpose::new(PurposeKind::Helpers),
+            ReadDirectory(bundle.0.join("Contents/Frameworks")),
+        );
+        *phase = Phase::Resources;
+    }
+}

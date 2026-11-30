@@ -17,9 +17,9 @@ use crate::repository::Checkout;
 use crate::steps::ProducedArtifacts;
 
 use super::readiness::ReadinessTarget;
+use super::state::{CommitSlot, File, ForInput, ForLibrary, PathSlot};
 use super::{
-    Captured, CommitSlot, Complete, DecideStage, Facts, Failed, File, ForInput, ForLibrary, Io,
-    IoWriter, PathSlot, Request, Root, Sequence,
+    Captured, Complete, DecideStage, Facts, Failed, Io, IoWriter, Request, Root, Sequence,
 };
 
 pub(super) struct PublishPlugin;

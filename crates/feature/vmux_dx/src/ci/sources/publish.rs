@@ -1,0 +1,433 @@
+use std::collections::BTreeSet;
+use std::ffi::OsStr;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliInvocation;
+
+use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::hydrate::Receipt;
+use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
+use crate::Settings;
+use crate::driver::ci::fs::{
+    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print,
+    Publish, ReadFile, RemoveFile, SourceFacts, Written,
+};
+use crate::driver::ci::process::Captured;
+
+pub(super) struct PublishPlugin;
+
+impl bevy_app::Plugin for PublishPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                checkpoint_start,
+                checkpoint_capture,
+                checkpoint_write,
+                checkpoint_finish,
+                validate,
+                validated,
+            )
+                .chain()
+                .in_set(SourceStep::Checkpoint),
+        );
+    }
+}
+
+#[derive(bevy_ecs::system::SystemParam)]
+struct Results<'w, 's> {
+    validation: Reads<'w, 's, DirectoryFact, ValidationSlot>,
+    facts_slot_captured_sources: Reads<'w, 's, CapturedSources, FactsSlot>,
+    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
+    checkpoint_configuration_slot_bytes: Reads<'w, 's, Bytes, CheckpointConfigurationSlot>,
+    checkpoint_receipt_slot_optional_bytes: Reads<'w, 's, OptionalBytes, CheckpointReceiptSlot>,
+    checkpoint_write_slot_written: Reads<'w, 's, Written, CheckpointWriteSlot>,
+    checkpoint_remove_slot_written: Reads<'w, 's, Written, CheckpointRemoveSlot>,
+    listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
+}
+
+#[derive(Component)]
+#[require(CheckpointPhase)]
+struct Checkpoint {
+    scope: Context,
+    configuration: Option<Configuration>,
+}
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
+enum CheckpointPhase {
+    #[default]
+    Configuration,
+    Listed,
+    Facts,
+    Publish,
+    Remove,
+    Done,
+}
+#[derive(Component)]
+struct CheckpointConfigurationSlot;
+#[derive(Component)]
+struct CheckpointReceiptSlot;
+#[derive(Component)]
+struct CheckpointWriteSlot;
+#[derive(Component)]
+struct CheckpointRemoveSlot;
+fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.cache-checkpoint") {
+            continue;
+        }
+        let workspace = if settings.0.present("INPUT_SNAPSHOT") {
+            settings
+                .0
+                .get("INPUT_WORKSPACE")
+                .and_then(OsStr::to_str)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(".")
+        } else {
+            "."
+        };
+        let scope = match context.scoped(workspace) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        if let Some(snapshot) = settings.0.get("INPUT_SNAPSHOT").and_then(OsStr::to_str) {
+            let configuration = Configuration::direct(settings, workspace, snapshot);
+            if !configuration.save {
+                io.emit(
+                    entity,
+                    &mut sequence,
+                    Print(configuration.output().into_bytes()),
+                    PrintSlot,
+                );
+                io.commands.entity(entity).insert((
+                    Checkpoint {
+                        scope,
+                        configuration: Some(configuration),
+                    },
+                    CheckpointPhase::Done,
+                ));
+                continue;
+            }
+            io.request(
+                entity,
+                &mut sequence,
+                scope.git(&settings.0, &["ls-files", "-z"]),
+                ListedSlot,
+            );
+            io.request(
+                entity,
+                &mut sequence,
+                OptionalRead {
+                    location: scope.location(&configuration.receipt),
+                    limit: 8 * 1024 * 1024,
+                },
+                CheckpointReceiptSlot,
+            );
+            io.commands.entity(entity).insert((
+                Checkpoint {
+                    scope,
+                    configuration: Some(configuration),
+                },
+                CheckpointPhase::Listed,
+            ));
+        } else {
+            let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+            if !partition
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            {
+                io.fail(entity, "Invalid checkpoint partition");
+                continue;
+            }
+            io.request(
+                entity,
+                &mut sequence,
+                ReadFile {
+                    location: scope.location(format!(".vmux/source-cache-{partition}.json.inputs")),
+                    limit: 1024 * 1024,
+                },
+                CheckpointConfigurationSlot,
+            );
+            io.commands.entity(entity).insert((
+                Checkpoint {
+                    scope,
+                    configuration: None,
+                },
+                CheckpointPhase::Configuration,
+            ));
+        }
+    }
+}
+fn checkpoint_capture(
+    mut requests: CheckpointCaptureRequests<'_, '_>,
+    mut io: Io,
+    results: Results,
+) {
+    for (entity, settings, mut checkpoint, mut phase, mut sequence) in &mut requests {
+        if *phase == CheckpointPhase::Configuration {
+            let Some(bytes) = results.checkpoint_configuration_slot_bytes.get(entity) else {
+                continue;
+            };
+            let configuration: Configuration = match serde_json::from_slice(&bytes.0) {
+                Ok(value) => value,
+                Err(error) => {
+                    io.fail(entity, error.to_string());
+                    continue;
+                }
+            };
+            if !configuration.save {
+                io.emit(
+                    entity,
+                    &mut sequence,
+                    Print(configuration.output().into_bytes()),
+                    PrintSlot,
+                );
+                checkpoint.configuration = Some(configuration);
+                *phase = CheckpointPhase::Done;
+                continue;
+            }
+            io.request(
+                entity,
+                &mut sequence,
+                checkpoint.scope.git(&settings.0, &["ls-files", "-z"]),
+                ListedSlot,
+            );
+            io.request(
+                entity,
+                &mut sequence,
+                OptionalRead {
+                    location: checkpoint.scope.location(&configuration.receipt),
+                    limit: 8 * 1024 * 1024,
+                },
+                CheckpointReceiptSlot,
+            );
+            checkpoint.configuration = Some(configuration);
+            *phase = CheckpointPhase::Listed;
+        } else if *phase == CheckpointPhase::Listed {
+            let Some(listed) = results.listed_slot_captured.get(entity).map(Captured::text) else {
+                continue;
+            };
+            let paths = match listed {
+                Ok(value) => Context::paths(value),
+                Err(error) => {
+                    io.fail(entity, error);
+                    continue;
+                }
+            };
+            let configuration = checkpoint.configuration.as_ref().unwrap();
+            io.request(
+                entity,
+                &mut sequence,
+                SourceFacts {
+                    root: checkpoint.scope.root.clone(),
+                    paths,
+                    target: Some(configuration.target.clone().into()),
+                },
+                FactsSlot,
+            );
+            *phase = CheckpointPhase::Facts;
+        }
+    }
+}
+fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
+        if *phase != CheckpointPhase::Facts {
+            continue;
+        }
+        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
+            continue;
+        };
+        let Some(receipt) = results.checkpoint_receipt_slot_optional_bytes.get(entity) else {
+            continue;
+        };
+        let Some(receipt) = receipt.0.as_ref() else {
+            io.fail(entity, "Missing source cache restore receipt");
+            continue;
+        };
+        let configuration = checkpoint.configuration.as_ref().unwrap();
+        let receipt = match Receipt::decode(
+            receipt,
+            &checkpoint.scope,
+            &configuration.snapshot,
+            &configuration.target,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
+        };
+        let mut snapshot = Snapshot::capture(facts);
+        snapshot.publication(&receipt, facts);
+        let bytes = match serde_json::to_vec(&snapshot) {
+            Ok(value) => value,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
+        io.request(
+            entity,
+            &mut sequence,
+            Publish {
+                location: checkpoint.scope.location(&configuration.snapshot),
+                bytes,
+                executable: false,
+            },
+            CheckpointWriteSlot,
+        );
+        io.emit(
+            entity,
+            &mut sequence,
+            Print(configuration.output().into_bytes()),
+            PrintSlot,
+        );
+        *phase = CheckpointPhase::Publish;
+    }
+}
+fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io, results: Results) {
+    for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
+        if *phase == CheckpointPhase::Publish
+            && results.checkpoint_write_slot_written.get(entity).is_some()
+            && results.print_slot_written.get(entity).is_some()
+        {
+            let configuration = checkpoint.configuration.as_ref().unwrap();
+            io.request(
+                entity,
+                &mut sequence,
+                RemoveFile(checkpoint.scope.location(&configuration.receipt)),
+                CheckpointRemoveSlot,
+            );
+            *phase = CheckpointPhase::Remove;
+        } else if *phase == CheckpointPhase::Remove
+            && results.checkpoint_remove_slot_written.get(entity).is_some()
+            || *phase == CheckpointPhase::Done && results.print_slot_written.get(entity).is_some()
+        {
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        }
+    }
+}
+#[derive(Component)]
+struct Validating;
+
+#[derive(Component)]
+struct ValidationSlot;
+fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
+    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+        if !invocation.is("dx.ci.cache-validate") {
+            continue;
+        }
+        let mut paths = BTreeSet::from([
+            "target".to_owned(),
+            ".vmux/cargo".into(),
+            ".vmux/ci-cargo".into(),
+            ".vmux/lints".into(),
+        ]);
+        if let Some(target) = settings.0.get("VMUX_CACHE_TARGET").and_then(OsStr::to_str)
+            && !target.is_empty()
+        {
+            paths.insert(target.into());
+        }
+        for path in paths {
+            io.request(
+                entity,
+                &mut sequence,
+                DirectoryProbe(context.location(path)),
+                ValidationSlot,
+            );
+        }
+        io.commands.entity(entity).insert(Validating);
+    }
+}
+fn validated(requests: ValidatedRequests<'_, '_>, mut io: Io, results: Results) {
+    for entity in &requests {
+        if results.validation.pending(entity) {
+            continue;
+        }
+        let mut valid = true;
+        for (owner, _, _, _, data) in &results.validation.captures {
+            if owner.0 != entity {
+                continue;
+            }
+            if data.is_some_and(|fact| fact.0 == Some(false)) {
+                valid = false;
+                break;
+            }
+        }
+        if valid {
+            io.commands.entity(entity).insert(Completed(Ok(0)));
+        } else {
+            io.fail(entity, "CI cache target must be a directory");
+        }
+    }
+}
+
+type CheckpointStartRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Context,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Checkpoint>, Without<Completed>),
+>;
+type CheckpointCaptureRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Settings,
+        &'static mut Checkpoint,
+        &'static mut CheckpointPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type CheckpointWriteRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Checkpoint,
+        &'static mut CheckpointPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type CheckpointFinishRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Checkpoint,
+        &'static mut CheckpointPhase,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Completed>),
+>;
+type ValidateRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        &'static Context,
+        &'static Settings,
+        &'static mut Sequence,
+    ),
+    (With<Root>, Without<Validating>, Without<Completed>),
+>;
+type ValidatedRequests<'w, 's> =
+    Query<'w, 's, Entity, (With<Root>, With<Validating>, Without<Completed>)>;

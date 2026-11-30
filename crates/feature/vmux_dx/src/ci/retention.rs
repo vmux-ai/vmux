@@ -445,7 +445,7 @@ type Candidates<'w, 's> = Query<
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::testing::Fixture;
+    use crate::ci::tests::Fixture;
     use serde_json::json;
 
     #[test]

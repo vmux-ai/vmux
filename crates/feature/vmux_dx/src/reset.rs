@@ -4,32 +4,35 @@ use std::path::PathBuf;
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::{Cwd, Operation, OperationState, Order};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_ecs::{Cwd, Operation, OperationState};
+use vmux_job::JobSet;
 
-use crate::driver::debug::{Flight, Task};
-use crate::driver::reset::{Rename, Scoped};
+use crate::driver::debug::Flight;
+use crate::driver::reset::Rename;
 use crate::driver::storage::{
-    CanonicalPath, Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata,
-    ReadDirectory, Remove, StorageJob, ToolOutput,
+    Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata, ReadDirectory, Remove,
+    StorageJob,
 };
 use crate::execution::Failure;
 use crate::process_observation;
-use crate::repository::Checkout;
 use crate::signals::Signals;
-use crate::{Attempt, Completion, Lease, Settings};
+use crate::{Attempt, Completion, Settings};
+
+mod io;
+mod steps;
 
 pub(crate) struct ResetPlugin;
 
 impl bevy_app::Plugin for ResetPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoPlugin::<Inspect>::default(),
-            IoPlugin::<Canonicalize>::default(),
-            IoPlugin::<ReadDirectory>::default(),
-            IoPlugin::<Capture>::default(),
-            IoPlugin::<Remove>::default(),
-            IoPlugin::<Rename>::default(),
+            io::IoPlugin::<Inspect>::default(),
+            io::IoPlugin::<Canonicalize>::default(),
+            io::IoPlugin::<ReadDirectory>::default(),
+            io::IoPlugin::<Capture>::default(),
+            io::IoPlugin::<Remove>::default(),
+            io::IoPlugin::<Rename>::default(),
+            steps::StepsPlugin,
         ))
         .configure_sets(
             Update,
@@ -38,22 +41,32 @@ impl bevy_app::Plugin for ResetPlugin {
                 .in_set(JobSet::Apply)
                 .after(crate::Stage::Execute),
         )
+        .configure_sets(
+            Update,
+            (DecideStep::Start, DecideStep::Apply, DecideStep::Wake)
+                .chain()
+                .in_set(Stage::Decide),
+        )
         .add_observer(accept)
         .add_systems(PreUpdate, cancel)
         .add_systems(
             Update,
-            (
-                cancel, initialize, resolve, observe, timestamp, stores, sessions, logs, wake,
-            )
-                .chain()
-                .in_set(Stage::Decide),
+            (cancel, initialize).chain().in_set(DecideStep::Start),
         )
+        .add_systems(Update, wake.in_set(DecideStep::Wake))
         .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Stage {
+pub(super) enum DecideStep {
+    Start,
+    Apply,
+    Wake,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Stage {
     Collect,
     Decide,
     Submit,
@@ -69,13 +82,13 @@ pub(crate) struct Requested {
 
 #[derive(Component)]
 #[require(Phase)]
-struct Request {
-    context: Entity,
-    attempt: u64,
+pub(super) struct Request {
+    pub(super) context: Entity,
+    pub(super) attempt: u64,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum Phase {
+pub(super) enum Phase {
     #[default]
     Select,
     Inspect,
@@ -89,76 +102,76 @@ enum Phase {
 }
 
 #[derive(Component)]
-struct Development;
+pub(super) struct Development;
 
 #[derive(Component)]
-struct Suffix(String);
+pub(super) struct Suffix(pub(super) String);
 
 #[derive(Component)]
-struct Observation(Entity);
+pub(super) struct Observation(pub(super) Entity);
 
 #[derive(Component)]
-struct Owner(Entity);
+pub(super) struct Owner(pub(super) Entity);
 
 #[derive(Component)]
-struct Io;
+pub(super) struct Io;
 
 #[derive(Component)]
-struct Submitted;
+pub(super) struct Submitted;
 
 #[derive(Component)]
-struct Received;
+pub(super) struct Received;
 
 #[derive(Component)]
-struct Failed(Failure);
+pub(super) struct Failed(pub(super) Failure);
 
 #[derive(Component)]
-struct Complete;
+pub(super) struct Complete;
 
 #[derive(Component)]
-struct Enumerated;
+pub(super) struct Enumerated;
 
 #[derive(Component)]
-struct Store;
+pub(super) struct Store;
 
 #[derive(Component)]
-struct Session;
+pub(super) struct Session;
 
 #[derive(Component)]
-struct Candidate;
+pub(super) struct Candidate;
 
 #[derive(Component, Clone, Copy)]
-struct Purpose {
+pub(super) struct Purpose {
     kind: PurposeKind,
     entity: Option<Entity>,
 }
 
 impl Purpose {
-    fn new(kind: PurposeKind) -> Self {
+    pub(super) fn new(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
 
-    fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+    pub(super) fn targeted(kind: PurposeKind, entity: Entity) -> Self {
         Self {
             kind,
             entity: Some(entity),
         }
     }
 
-    fn target(&self, kind: PurposeKind) -> Option<&Entity> {
+    pub(super) fn target(&self, kind: PurposeKind) -> Option<&Entity> {
         if self.kind != kind {
             return None;
         }
         self.entity.as_ref()
     }
 
-    fn is(&self, kind: PurposeKind) -> bool {
+    pub(super) fn is(&self, kind: PurposeKind) -> bool {
         self.kind == kind && self.entity.is_none()
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PurposeKind {
+pub(super) enum PurposeKind {
     Root,
     Store,
     Profiles,
@@ -166,7 +179,7 @@ enum PurposeKind {
     Logs,
 }
 
-type Requests<'w, 's> = Query<
+pub(super) type Requests<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static Request, &'static mut Phase),
@@ -175,23 +188,11 @@ type Requests<'w, 's> = Query<
 type Owners<'w, 's> = Query<'w, 's, (&'static Attempt, &'static ChildOf)>;
 type Incoming<'w, 's> =
     Query<'w, 's, (Entity, &'static Request, &'static Phase), (Without<Cwd>, Without<Failed>)>;
-type Replies<'w, 's, T> = Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T)>;
-type Returned<'w, 's, J> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Owner,
-        &'static ChildOf,
-        &'static JobOwner<Task<Scoped<J>>>,
-        &'static JobResult<Task<Scoped<J>>>,
-    ),
-    Without<Received>,
->;
-type Queued<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static Owner, &'static J), (With<Io>, Without<Submitted>)>;
-type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
-type PendingFiles<'w, 's> =
+pub(super) type Replies<'w, 's, T> =
+    Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T)>;
+
+pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
+pub(super) type PendingFiles<'w, 's> =
     Query<'w, 's, (Entity, &'static Owner, &'static Cwd), (With<Candidate>, Without<Submitted>)>;
 type Closing<'w, 's> = Query<
     'w,
@@ -205,33 +206,17 @@ type Closing<'w, 's> = Query<
     Or<(With<Failed>, With<Complete>)>,
 >;
 
-struct IoPlugin<J: StorageJob>(std::marker::PhantomData<fn() -> J>);
-
-impl<J: StorageJob> Default for IoPlugin<J> {
-    fn default() -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
-
-impl<J: StorageJob> bevy_app::Plugin for IoPlugin<J> {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Task<Scoped<J>>>::default())
-            .add_systems(Update, collect::<J>.in_set(Stage::Collect))
-            .add_systems(Update, submit::<J>.in_set(Stage::Submit));
-    }
-}
-
 #[derive(bevy_ecs::system::SystemParam)]
-struct Writer<'w, 's> {
-    commands: Commands<'w, 's>,
+pub(super) struct Writer<'w, 's> {
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl Writer<'_, '_> {
-    fn fail(&mut self, entity: Entity, failure: Failure) {
+    pub(super) fn fail(&mut self, entity: Entity, failure: Failure) {
         self.commands.entity(entity).insert(Failed(failure));
     }
 
-    fn request<J: StorageJob>(&mut self, owner: Entity, purpose: Purpose, job: J) {
+    pub(super) fn request<J: StorageJob>(&mut self, owner: Entity, purpose: Purpose, job: J) {
         self.commands.spawn((
             Io,
             Owner(owner),
@@ -244,31 +229,31 @@ impl Writer<'_, '_> {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct Receipts<'w, 's> {
-    metadata: Replies<'w, 's, PathMetadata>,
-    done: Replies<'w, 's, Done>,
-    entries: Replies<'w, 's, DirectoryEntries>,
-    pending: Pending<'w, 's>,
+pub(super) struct Receipts<'w, 's> {
+    pub(super) metadata: Replies<'w, 's, PathMetadata>,
+    pub(super) done: Replies<'w, 's, Done>,
+    pub(super) entries: Replies<'w, 's, DirectoryEntries>,
+    pub(super) pending: Pending<'w, 's>,
 }
 
-type LayoutPaths<'w, 's> = Query<'w, 's, &'static Cwd>;
+pub(super) type LayoutPaths<'w, 's> = Query<'w, 's, &'static Cwd>;
 
-type LayoutSessions<'w, 's> = Query<'w, 's, &'static Owner, With<Session>>;
+pub(super) type LayoutSessions<'w, 's> = Query<'w, 's, &'static Owner, With<Session>>;
 
-type LayoutSuffixes<'w, 's> = Query<'w, 's, &'static Suffix>;
+pub(super) type LayoutSuffixes<'w, 's> = Query<'w, 's, &'static Suffix>;
 
-type LayoutDevelopment<'w, 's> = Query<'w, 's, (), With<Development>>;
+pub(super) type LayoutDevelopment<'w, 's> = Query<'w, 's, (), With<Development>>;
 
-type LayoutEnumerated<'w, 's> = Query<'w, 's, (), With<Enumerated>>;
+pub(super) type LayoutEnumerated<'w, 's> = Query<'w, 's, (), With<Enumerated>>;
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct Layout<'w, 's> {
-    paths: LayoutPaths<'w, 's>,
-    files: PendingFiles<'w, 's>,
-    sessions: LayoutSessions<'w, 's>,
-    suffixes: LayoutSuffixes<'w, 's>,
-    development: LayoutDevelopment<'w, 's>,
-    enumerated: LayoutEnumerated<'w, 's>,
+pub(super) struct Layout<'w, 's> {
+    pub(super) paths: LayoutPaths<'w, 's>,
+    pub(super) files: PendingFiles<'w, 's>,
+    pub(super) sessions: LayoutSessions<'w, 's>,
+    pub(super) suffixes: LayoutSuffixes<'w, 's>,
+    pub(super) development: LayoutDevelopment<'w, 's>,
+    pub(super) enumerated: LayoutEnumerated<'w, 's>,
 }
 
 type LifetimesRows<'w, 's> = Query<'w, 's, (Entity, &'static Owner)>;
@@ -333,461 +318,6 @@ fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Comm
             commands.entity(entity).insert(Development);
         }
         commands.entity(entity).insert(Cwd(path));
-    }
-}
-
-fn collect<J: StorageJob>(results: Returned<J>, mut commands: Commands) {
-    for (entity, owner, parent, job_owner, result) in &results {
-        if parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
-            commands
-                .entity(entity)
-                .insert(OperationState::Canceled)
-                .remove::<JobResult<Task<Scoped<J>>>>();
-            continue;
-        }
-        match &result.0 {
-            Ok(report) => match &report.result {
-                Ok(value) => {
-                    commands.entity(entity).insert((
-                        value.clone(),
-                        Received,
-                        OperationState::Succeeded,
-                    ));
-                }
-                Err(error) => {
-                    commands.entity(owner.0).insert(Failed(error.clone()));
-                }
-            },
-            Err(error) => {
-                commands
-                    .entity(owner.0)
-                    .insert(Failed(Failure::message(error.clone())));
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Task<Scoped<J>>>>();
-    }
-}
-
-fn submit<J: StorageJob>(
-    pending: Queued<J>,
-    requests: Query<&Request, Without<Failed>>,
-    loans: Query<&Lease>,
-    wake: Res<JobWake>,
-    mut commands: Commands,
-) {
-    for (entity, owner, job) in &pending {
-        let Ok(request) = requests.get(owner.0) else {
-            continue;
-        };
-        let loan = loans.get(request.context).ok().map(|lease| lease.0.clone());
-        let (task, flight) = Task::new(Scoped(job.clone()), loan, Vec::new(), wake.0.clone());
-        commands.entity(entity).insert((
-            Submitted,
-            JobRequest(task),
-            flight,
-            OperationState::Running,
-        ));
-        wake.0.wake_by_ref();
-    }
-}
-
-fn resolve(
-    mut requests: Requests,
-    paths: Query<&Cwd>,
-    metadata: Replies<PathMetadata>,
-    canonical: Replies<CanonicalPath>,
-    pending: Pending,
-    mut io: Writer,
-) {
-    for (entity, _, mut phase) in &mut requests {
-        let Ok(path) = paths.get(entity) else {
-            continue;
-        };
-        for (receipt, owner, purpose, metadata) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::Root) || *phase != Phase::Inspect {
-                continue;
-            }
-            if metadata
-                .0
-                .as_ref()
-                .is_some_and(|value| value.is_dir() || value.is_symlink())
-            {
-                *phase = Phase::Canonical;
-                io.request(
-                    entity,
-                    Purpose::new(PurposeKind::Root),
-                    Canonicalize(path.0.clone()),
-                );
-            } else {
-                io.commands.entity(entity).insert(Complete);
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        for (receipt, owner, purpose, canonical) in &canonical {
-            if owner.0 != entity || !purpose.is(PurposeKind::Root) || *phase != Phase::Canonical {
-                continue;
-            }
-            io.commands.entity(entity).insert(Cwd(canonical.0.clone()));
-            *phase = Phase::Observe;
-            io.commands.entity(receipt).despawn();
-        }
-        if *phase == Phase::Select && !pending.iter().any(|owner| owner.0 == entity) {
-            *phase = Phase::Inspect;
-            io.request(
-                entity,
-                Purpose::new(PurposeKind::Root),
-                Inspect(path.0.clone()),
-            );
-        }
-    }
-}
-
-fn observe(
-    mut requests: Requests,
-    paths: Query<&Cwd>,
-    observations: Query<&Observation>,
-    facts: process_observation::Facts,
-    wake: Res<JobWake>,
-    mut commands: Commands,
-) {
-    for (entity, request, mut phase) in &mut requests {
-        if *phase != Phase::Observe {
-            continue;
-        }
-        if let Ok(observation) = observations.get(entity) {
-            if let Some(error) = facts.error(observation.0) {
-                commands.entity(entity).insert(Failed(error.clone()));
-            } else if facts.ready(observation.0) {
-                let Ok(path) = paths.get(entity) else {
-                    continue;
-                };
-                if facts.uses(observation.0, &path.0) {
-                    commands.entity(entity).insert(Failed(Failure::message(
-                        "Layout files are in use; quit that build before resetting",
-                    )));
-                } else {
-                    *phase = Phase::Timestamp;
-                }
-            }
-            continue;
-        }
-        let observation = commands
-            .spawn((
-                process_observation::Request {
-                    context: request.context,
-                    attempt: request.attempt,
-                },
-                Owner(entity),
-                ChildOf(entity),
-            ))
-            .id();
-        commands.entity(entity).insert(Observation(observation));
-        wake.0.wake_by_ref();
-    }
-}
-
-fn timestamp(
-    mut requests: Requests,
-    contexts: Query<(&Checkout, &Settings)>,
-    results: Replies<ToolOutput>,
-    suffixes: Query<&Suffix>,
-    pending: Pending,
-    mut io: Writer,
-) {
-    for (entity, request, mut phase) in &mut requests {
-        if *phase != Phase::Timestamp {
-            continue;
-        }
-        for (receipt, owner, _, output) in &results {
-            if owner.0 != entity {
-                continue;
-            }
-            if !output.0.status.success() {
-                io.fail(entity, Failure::status(output.0.status));
-            } else {
-                match std::str::from_utf8(&output.0.stdout) {
-                    Ok(value) if !value.trim().is_empty() && !value.contains('/') => {
-                        io.commands
-                            .entity(entity)
-                            .insert(Suffix(value.trim().to_owned()));
-                        *phase = Phase::Stores;
-                    }
-                    _ => {
-                        io.fail(entity, Failure::message("Invalid layout backup timestamp"));
-                    }
-                }
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        if suffixes.contains(entity)
-            || pending.iter().any(|owner| owner.0 == entity)
-            || *phase != Phase::Timestamp
-        {
-            continue;
-        }
-        let Ok((checkout, settings)) = contexts.get(request.context) else {
-            continue;
-        };
-        io.request(
-            entity,
-            Purpose::new(PurposeKind::Root),
-            Capture {
-                environment: settings.0.clone(),
-                directory: checkout.root.clone(),
-                program: "date".into(),
-                arguments: vec!["+%Y%m%d-%H%M%S".into()],
-            },
-        );
-    }
-}
-
-fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Writer) {
-    for (entity, _, mut phase) in &mut requests {
-        if *phase != Phase::Stores {
-            continue;
-        }
-        let Ok(path) = layout.paths.get(entity) else {
-            continue;
-        };
-        if !layout.enumerated.contains(entity) {
-            io.commands.entity(entity).insert(Enumerated);
-            for (order, name) in ["store.ron", "store.version"].into_iter().enumerate() {
-                let file = io
-                    .commands
-                    .spawn((
-                        Store,
-                        Candidate,
-                        Owner(entity),
-                        Cwd(path.0.join(name)),
-                        Name::new(name),
-                        Order(order as u32),
-                        ChildOf(entity),
-                    ))
-                    .id();
-                io.request(
-                    entity,
-                    Purpose::targeted(PurposeKind::Store, file),
-                    Inspect(path.0.join(name)),
-                );
-            }
-            continue;
-        }
-        for (receipt, owner, purpose, metadata) in &receipts.metadata {
-            if owner.0 != entity {
-                continue;
-            }
-            let Some(file) = purpose.target(PurposeKind::Store) else {
-                continue;
-            };
-            let Ok(path) = layout.paths.get(*file) else {
-                continue;
-            };
-            if metadata
-                .0
-                .as_ref()
-                .is_some_and(|value| value.is_file() || value.is_symlink())
-            {
-                io.commands.entity(*file).insert(Submitted);
-                if layout.development.contains(entity) {
-                    io.request(
-                        entity,
-                        Purpose::targeted(PurposeKind::Store, *file),
-                        Remove {
-                            path: path.0.clone(),
-                            directory: false,
-                            lock: None,
-                        },
-                    );
-                } else if let Ok(suffix) = layout.suffixes.get(entity) {
-                    let name = path.0.file_name().unwrap().to_string_lossy();
-                    io.request(
-                        entity,
-                        Purpose::targeted(PurposeKind::Store, *file),
-                        Rename {
-                            source: path.0.clone(),
-                            destination: path
-                                .0
-                                .with_file_name(format!("{name}.cleanup-{}", suffix.0)),
-                        },
-                    );
-                }
-            } else {
-                io.commands.entity(*file).despawn();
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        for (receipt, owner, purpose, _) in &receipts.done {
-            if owner.0 != entity {
-                continue;
-            }
-            if let Some(file) = purpose.target(PurposeKind::Store) {
-                io.commands.entity(*file).despawn();
-                io.commands.entity(receipt).despawn();
-            }
-        }
-        if !receipts.pending.iter().any(|owner| owner.0 == entity)
-            && !layout.files.iter().any(|(_, owner, _)| owner.0 == entity)
-        {
-            *phase = Phase::Sessions;
-            io.commands.entity(entity).remove::<Enumerated>();
-        }
-    }
-}
-
-fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Writer) {
-    for (entity, _, mut phase) in &mut requests {
-        if *phase != Phase::Sessions {
-            continue;
-        }
-        let Ok(path) = layout.paths.get(entity) else {
-            continue;
-        };
-        if !layout.enumerated.contains(entity) {
-            io.commands.entity(entity).insert(Enumerated);
-            io.request(
-                entity,
-                Purpose::new(PurposeKind::Profiles),
-                Inspect(path.0.join("profiles")),
-            );
-            continue;
-        }
-        let mut scheduled = false;
-        for (receipt, owner, purpose, metadata) in &receipts.metadata {
-            if owner.0 != entity {
-                continue;
-            }
-            if purpose.is(PurposeKind::Profiles)
-                && metadata.0.as_ref().is_some_and(|value| value.is_dir())
-            {
-                io.request(
-                    entity,
-                    Purpose::new(PurposeKind::Profiles),
-                    ReadDirectory(path.0.join("profiles")),
-                );
-                scheduled = true;
-            } else if let Some(file) = purpose.target(PurposeKind::Session) {
-                let Ok(path) = layout.paths.get(*file) else {
-                    continue;
-                };
-                if metadata
-                    .0
-                    .as_ref()
-                    .is_some_and(|value| value.is_file() || value.is_symlink())
-                {
-                    io.request(
-                        entity,
-                        Purpose::targeted(PurposeKind::Session, *file),
-                        Remove {
-                            path: path.0.clone(),
-                            directory: false,
-                            lock: None,
-                        },
-                    );
-                    scheduled = true;
-                } else {
-                    io.commands.entity(*file).despawn();
-                }
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        for (receipt, owner, purpose, entries) in &receipts.entries {
-            if owner.0 != entity || !purpose.is(PurposeKind::Profiles) {
-                continue;
-            }
-            for (path, metadata) in &entries.0 {
-                if !metadata.is_dir() {
-                    continue;
-                }
-                let path = path.join("session.ron");
-                let file = io
-                    .commands
-                    .spawn((Session, Owner(entity), Cwd(path.clone()), ChildOf(entity)))
-                    .id();
-                io.request(
-                    entity,
-                    Purpose::targeted(PurposeKind::Session, file),
-                    Inspect(path),
-                );
-                scheduled = true;
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        for (receipt, owner, purpose, _) in &receipts.done {
-            if owner.0 != entity {
-                continue;
-            }
-            if let Some(file) = purpose.target(PurposeKind::Session) {
-                io.commands.entity(*file).despawn();
-                io.commands.entity(receipt).despawn();
-            }
-        }
-        if !scheduled
-            && !receipts.pending.iter().any(|owner| owner.0 == entity)
-            && !layout.sessions.iter().any(|owner| owner.0 == entity)
-        {
-            *phase = Phase::Logs;
-        }
-    }
-}
-
-fn logs(
-    mut requests: Requests,
-    paths: Query<&Cwd>,
-    metadata: Replies<PathMetadata>,
-    done: Replies<Done>,
-    development: Query<(), With<Development>>,
-    pending: Pending,
-    mut io: Writer,
-) {
-    for (entity, _, mut phase) in &mut requests {
-        if *phase != Phase::Logs {
-            continue;
-        }
-        if !development.contains(entity) {
-            *phase = Phase::Done;
-            continue;
-        }
-        let Ok(path) = paths.get(entity) else {
-            continue;
-        };
-        let mut received = false;
-        for (receipt, owner, purpose, metadata) in &metadata {
-            if owner.0 != entity || !purpose.is(PurposeKind::Logs) {
-                continue;
-            }
-            received = true;
-            match &metadata.0 {
-                Some(value) if value.is_dir() || value.is_symlink() => {
-                    io.request(
-                        entity,
-                        Purpose::new(PurposeKind::Logs),
-                        Remove {
-                            path: path.0.join("logs"),
-                            directory: value.is_dir(),
-                            lock: None,
-                        },
-                    );
-                }
-                _ => *phase = Phase::Done,
-            }
-            io.commands.entity(receipt).despawn();
-        }
-        for (receipt, owner, purpose, _) in &done {
-            if owner.0 == entity && purpose.is(PurposeKind::Logs) {
-                received = true;
-                *phase = Phase::Done;
-                io.commands.entity(receipt).despawn();
-            }
-        }
-        if !received && !pending.iter().any(|owner| owner.0 == entity) {
-            io.request(
-                entity,
-                Purpose::new(PurposeKind::Logs),
-                Inspect(path.0.join("logs")),
-            );
-        }
     }
 }
 
@@ -910,6 +440,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
     use vmux_ecs::cli::CliResult;
+
+    use crate::repository::Checkout;
 
     struct Fixture {
         _directory: tempfile::TempDir,
