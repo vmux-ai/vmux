@@ -1,10 +1,13 @@
 [package]
 name = "vmux_account"
-description = "Local-first account and profile ownership"
+description = "Account identity, secure credentials, and profile sync for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["account", "sync", "bevy", "ecs", "vmux"]
+categories = ["authentication", "gui"]
 [features]
 default = []
 local = ["dep:rusqlite"]
@@ -13,23 +16,23 @@ cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "dep:vmux_feature", "vm
 profile-sync = ["cloud", "local"]
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", optional = true }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["records"] }
-vmux_job = { path = "../../util/vmux_job" }
-vmux_profile = { path = "../../util/vmux_profile" }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["records"] }
+vmux_job = { version = "=0.0.35", path = "../../util/vmux_job" }
+vmux_profile = { version = "=0.0.35", path = "../../util/vmux_profile" }
 ring = "0.17"
 zeroize = "1"
 url = { workspace = true }
 quinn = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-vmux_transport = { path = "../../util/vmux_transport", optional = true }
-vmux_api = { path = "../../util/vmux_api", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../util/vmux_transport", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api", optional = true }
 rusqlite = { workspace = true, optional = true }
 
 [dev-dependencies]

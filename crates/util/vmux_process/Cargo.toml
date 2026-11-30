@@ -1,10 +1,13 @@
 [package]
 name = "vmux_process"
-description = "Shared terminal process runtime"
+description = "Shared terminal process runtime for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["terminal", "pty", "process", "vmux"]
+categories = ["command-line-utilities", "os"]
 [features]
 default = []
 
@@ -15,11 +18,11 @@ portable-pty = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
-vmux_api = { path = "../vmux_api" }
-vmux_ecs = { path = "../vmux_ecs", features = ["headless-host"] }
-vmux_job = { path = "../vmux_job" }
-vmux_profile = { path = "../vmux_profile" }
-vmux_transport = { path = "../vmux_transport" }
+vmux_api = { version = "=0.0.35", path = "../vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["headless-host"] }
+vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile" }
+vmux_transport = { version = "=0.0.35", path = "../vmux_transport" }
 vte = "0.15"
 url = { workspace = true }
 

@@ -1,11 +1,13 @@
 [package]
 name = "vmux_extension"
-description = "Browser extension catalog, installation, permissions, and protocol support"
+description = "Browser extension catalog, installation, and host bridge for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-build = "../../build_cfg.rs"
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["extensions", "browser", "cef", "bevy", "vmux"]
+categories = ["web-programming", "gui"]
 [lib]
 path = "src/lib.rs"
 
@@ -21,17 +23,17 @@ host = [
 ]
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
 base64 = { version = "0.22", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-vmux_api = { path = "../../util/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api" }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["store"] }
-vmux_job = { path = "../../util/vmux_job", optional = true }
-vmux_layout = { path = "../vmux_layout", features = ["host"], optional = true }
-vmux_path = { path = "../../util/vmux_path", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["store"] }
+vmux_job = { version = "=0.0.35", path = "../../util/vmux_job", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
+vmux_path = { version = "=0.0.35", path = "../../util/vmux_path", optional = true }
 sha2 = { version = "0.10", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
@@ -46,10 +48,10 @@ tempfile = { version = "3", optional = true }
 tungstenite = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
-vmux_browser = { path = "../../util/vmux_browser", optional = true }
-vmux_flex = { path = "../../util/vmux_flex", optional = true }
-vmux_history = { path = "../vmux_history", optional = true }
-vmux_tool = { path = "../vmux_tool", optional = true }
+vmux_browser = { version = "=0.0.35", path = "../../util/vmux_browser", optional = true }
+vmux_flex = { version = "=0.0.35", path = "../../util/vmux_flex", optional = true }
+vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [[bin]]

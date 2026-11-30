@@ -11,17 +11,17 @@
 
 [package]
 edition = "2024"
-name = "bevy_cef_core"
-version = "0.5.2"
-authors = ["notelm"]
+name = "vmux_cef_core"
+version.workspace = true
+authors = ["notelm", "Vmux Contributors"]
 build = "build.rs"
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Core library for bevy_cef"
-readme = "README.md"
+description = "Core CEF runtime integration for Vmux and Bevy"
+homepage = "https://vmux.ai"
 keywords = [
     "bevy",
     "cef",
@@ -33,8 +33,8 @@ categories = [
     "web-programming",
     "graphics",
 ]
-license = "Apache-2.0 OR MIT"
-repository = "https://github.com/not-elm/bevy_cef"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/vmux-ai/vmux"
 
 [features]
 browser-process = [
@@ -109,10 +109,7 @@ version = "1"
 
 [dependencies.serde]
 version = "1"
-features = [
-    "derive",
-    "derive",
-]
+features = ["derive"]
 
 [dependencies.serde_json]
 version = "1"

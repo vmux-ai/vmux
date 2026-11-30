@@ -392,7 +392,7 @@ jobs:
         if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.records == 'true'
         run: cargo clippy --locked -p vmux_ecs --no-default-features --features records --all-targets -- -D warnings
 
-      - name: No crate on the headless path links bevy_cef
+      - name: No crate on the headless path links vmux_cef
         if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.render_free == 'true'
         run: |
           set -euo pipefail
@@ -403,7 +403,7 @@ jobs:
           query_cef() {
             local status
             set +e
-            cargo tree --locked "$@" -i bevy_cef >"$out" 2>"$err"
+            cargo tree --locked "$@" -i vmux_cef >"$out" 2>"$err"
             status=$?
             set -e
             if [ "$status" -ne 0 ] && ! grep -q 'did not match any packages' "$err"; then
@@ -416,18 +416,18 @@ jobs:
 
           query_cef -p vmux_desktop
           if [ ! -s "$out" ]; then
-            echo "::error::positive control failed: bevy_cef not found in vmux_desktop, so this job is asserting nothing"
+            echo "::error::positive control failed: vmux_cef not found in vmux_desktop, so this job is asserting nothing"
             exit 1
           fi
-          echo "control ok: vmux_desktop links bevy_cef"
+          echo "control ok: vmux_desktop links vmux_cef"
 
           query_cef -p vmux_session --no-default-features
           if [ -s "$out" ]; then
-            echo "::error::render-free vmux_session links bevy_cef:"
+            echo "::error::render-free vmux_session links vmux_cef:"
             cat "$out"
             exit 1
           fi
-          echo "ok: render-free vmux_session does not link bevy_cef"
+          echo "ok: render-free vmux_session does not link vmux_cef"
 
       - name: The server links no client-only crate
         if: needs.changes.outputs.code == 'true' && !needs.changes.outputs.reuse_lint && needs.changes.outputs.headless == 'true'
@@ -865,7 +865,7 @@ jobs:
             echo "ok: vmux_mobile does not link $forbidden (control: $control_package links $control_crate)"
           done <<'FORBIDDEN'
           dioxus-web vmux_mobile dioxus
-          bevy_cef vmux_desktop bevy_cef
+          vmux_cef vmux_desktop vmux_cef
           FORBIDDEN
 
       - name: Save validated compiler artifacts

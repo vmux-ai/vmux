@@ -1,11 +1,13 @@
 [package]
 name = "vmux_knowledge"
-build = "../../build_cfg.rs"
-description = "Local-first Markdown knowledge base"
+description = "Notes, preferences, and knowledge base feature for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["notes", "knowledge", "markdown", "bevy", "vmux"]
+categories = ["gui", "text-processing"]
 [features]
 default = ["host"]
 host = [
@@ -23,26 +25,26 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["contracts"] }
-vmux_markdown = { path = "../../util/vmux_markdown" }
-vmux_api = { path = "../../util/vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["contracts"] }
+vmux_markdown = { version = "=0.0.35", path = "../../util/vmux_markdown" }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 moonshine-save = { workspace = true, optional = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
-vmux_git = { path = "../vmux_git", optional = true }
-vmux_layout = { path = "../vmux_layout", features = ["host"], optional = true }
-vmux_page = { path = "../../util/vmux_page", optional = true }
-vmux_path = { path = "../../util/vmux_path" }
-vmux_tool = { path = "../vmux_tool", optional = true }
+vmux_git = { version = "=0.0.35", path = "../vmux_git", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
+vmux_page = { version = "=0.0.35", path = "../../util/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../util/vmux_path" }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -220,7 +220,7 @@ jobs:
             echo "ok: vmux_mobile does not link $forbidden (control: $control_package links $control_crate)"
           done <<'FORBIDDEN'
           dioxus-web vmux_mobile dioxus
-          bevy_cef vmux_desktop bevy_cef
+          vmux_cef vmux_desktop vmux_cef
           FORBIDDEN
 
       - uses: ./.github/actions/report-compiler-cache

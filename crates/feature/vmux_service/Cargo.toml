@@ -1,11 +1,13 @@
 [package]
 name = "vmux_service"
+description = "Background service daemon hosting persistent sessions and processes for Vmux"
 version.workspace = true
 edition.workspace = true
-description = "Background service hosting persistent processes"
-publish = false
-build = "../../build_cfg_git.rs"
-
+license = "AGPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["daemon", "service", "ipc", "bevy", "vmux"]
+categories = ["network-programming", "asynchronous"]
 [features]
 default = []
 
@@ -14,12 +16,12 @@ name = "vmux_service"
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs", "http"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs", "http"] }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-vmux_transport = { path = "../../util/vmux_transport" }
-vmux_api = { path = "../../util/vmux_api", features = ["bevy"] }
+vmux_transport = { version = "=0.0.35", path = "../../util/vmux_transport" }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api", features = ["bevy"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 base64 = "0.22"
@@ -39,13 +41,13 @@ chrono = { workspace = true }
 crossbeam-channel = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 ring = { workspace = true }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["headless-host"] }
-vmux_job = { path = "../../util/vmux_job" }
-vmux_path = { path = "../../util/vmux_path" }
-vmux_profile = { path = "../../util/vmux_profile" }
-vmux_process = { path = "../../util/vmux_process" }
-vmux_runner = { path = "../../util/vmux_runner", features = ["host"] }
-vmux_spawn = { path = "../../util/vmux_spawn" }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["headless-host"] }
+vmux_job = { version = "=0.0.35", path = "../../util/vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../../util/vmux_path" }
+vmux_profile = { version = "=0.0.35", path = "../../util/vmux_profile" }
+vmux_process = { version = "=0.0.35", path = "../../util/vmux_process" }
+vmux_runner = { version = "=0.0.35", path = "../../util/vmux_runner", features = ["host"] }
+vmux_spawn = { version = "=0.0.35", path = "../../util/vmux_spawn" }
 tempfile = "3.27.0"
 uuid = { workspace = true }
 url = { workspace = true }

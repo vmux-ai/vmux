@@ -3,6 +3,13 @@ name: Publish SDK Crates
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: Which crates to publish (sdk = 27 MIT/Apache-2.0 SDK crates; all = all 66 workspace crates)
+        type: choice
+        default: sdk
+        options:
+          - sdk
+          - all
       dry_run:
         description: Run manifest, license, and package validation without uploading to crates.io
         type: boolean
@@ -25,8 +32,9 @@ env:
 
 jobs:
   publish:
-    name: Publish Vmux SDK Crates
+    name: Publish Vmux Crates
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust toolchain
@@ -39,11 +47,12 @@ jobs:
         run: |
           cargo test --locked -p vmux_dx --test conventions sdk_publish::
           cargo run --locked -p vmux_cli -- dx test sdk --publish
-      - name: Publish 27 SDK crates in topological order
+      - name: Publish crates in topological order
         if: ${{ !inputs.dry_run }}
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
+          PUBLISH_SCOPE: ${{ inputs.scope }}
         run: |
           set -euo pipefail
           if [ "$CONFIRM_PUBLISH" != "PUBLISH" ]; then
@@ -55,7 +64,7 @@ jobs:
             exit 1
           fi
           VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vmux_sdk") | .version')
-          CRATES=(
+          SDK_CRATES=(
             vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
             vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
             vmux_transport
@@ -65,12 +74,49 @@ jobs:
             vmux_window
             vmux_sdk
           )
+          ALL_CRATES=(
+            vmux_cef_core
+            vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
+            vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
+            vmux_vm vmux_cef
+            vmux_transport vmux_ecs
+            vmux_job vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui
+            vmux_page vmux_window vmux_sdk
+            vmux_process vmux_feature vmux_project
+            vmux_account vmux_container vmux_git vmux_history vmux_service vmux_tool
+            vmux_remote vmux_command vmux_mcp vmux_input vmux_session vmux_layout
+            vmux_gallery vmux_knowledge vmux_setting vmux_simulator vmux_vault
+            vmux_shortcut vmux_space vmux_bookmark vmux_editor vmux_start vmux_team
+            vmux_terminal vmux_acp vmux_browser vmux_extension vmux_app
+            vmux_desktop vmux_mobile vmux_tui_core vmux_dx vmux_cli
+          )
+          if [ "$PUBLISH_SCOPE" = "all" ]; then
+            CRATES=("${ALL_CRATES[@]}")
+          else
+            CRATES=("${SDK_CRATES[@]}")
+          fi
           for crate in "${CRATES[@]}"; do
             if curl -fsSL "https://crates.io/api/v1/crates/${crate}/${VERSION}" >/dev/null 2>&1; then
               echo "Skipping ${crate} ${VERSION} (already published)"
               continue
             fi
-            echo "Publishing ${crate} ${VERSION}..."
-            cargo publish --locked --no-verify -p "${crate}"
-            sleep 15
+            attempt=1
+            while true; do
+              echo "Publishing ${crate} ${VERSION} (attempt ${attempt})..."
+              out=$(mktemp)
+              if cargo publish --locked --no-verify --exclude-lockfile -p "${crate}" 2>&1 | tee "$out"; then
+                rm -f "$out"
+                sleep 15
+                break
+              fi
+              if grep -qiE "429|Too Many Requests|rate limit" "$out" && [ "$attempt" -lt 30 ]; then
+                rm -f "$out"
+                attempt=$((attempt + 1))
+                echo "Rate-limited by crates.io; waiting 60s before retry..."
+                sleep 60
+                continue
+              fi
+              rm -f "$out"
+              exit 1
+            done
           done

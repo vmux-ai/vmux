@@ -1,11 +1,13 @@
 [package]
 name = "vmux_history"
-build = "../../build_cfg.rs"
-description = "Minimal Bevy + CEF + Dioxus POC (history host message bridge)"
+description = "Browsing and session history tracking feature for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["history", "browser", "bevy", "ecs", "vmux"]
+categories = ["gui"]
 [features]
 default = ["host"]
 host = [
@@ -23,16 +25,16 @@ debug = []
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 moonshine-save = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-vmux_api = { path = "../../util/vmux_api", features = ["bevy"] }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["contracts"] }
-vmux_page = { path = "../../util/vmux_page", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api", features = ["bevy"] }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["contracts"] }
+vmux_page = { version = "=0.0.35", path = "../../util/vmux_page", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
@@ -45,7 +47,7 @@ bevy = { workspace = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true }
-vmux_ui = { path = "../../util/vmux_ui", default-features = false }
+vmux_ui = { version = "=0.0.35", path = "../../util/vmux_ui", default-features = false }
 
 [lints]
 workspace = true

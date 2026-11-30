@@ -1,15 +1,18 @@
 [package]
 name = "vmux_browser"
-description = "Browser and page-open orchestration for vmux"
+description = "Browser and Chromium CEF page orchestration for Vmux"
 version.workspace = true
 edition.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "cef", "browser", "vmux"]
+categories = ["gui", "web-programming"]
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { path = "../../feature/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../../feature/vmux_feature", default-features = false, features = ["ecs"] }
 async-channel = "2"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
@@ -22,24 +25,24 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vmux_command = { path = "../../feature/vmux_command" }
-vmux_ecs = { path = "../vmux_ecs", features = ["host"] }
-vmux_project = { path = "../../feature/vmux_project", features = ["filesystem"] }
-vmux_editor = { path = "../../feature/vmux_editor" }
-vmux_flex = { path = "../vmux_flex" }
-vmux_git = { path = "../../feature/vmux_git" }
-vmux_history = { path = "../../feature/vmux_history" }
-vmux_input = { path = "../../feature/vmux_input" }
-vmux_layout = { path = "../../feature/vmux_layout", features = ["host"] }
-vmux_tool = { path = "../../feature/vmux_tool" }
-vmux_page = { path = "../vmux_page" }
-vmux_path = { path = "../vmux_path" }
-vmux_setting = { path = "../../feature/vmux_setting" }
-vmux_space = { path = "../../feature/vmux_space" }
-vmux_start = { path = "../../feature/vmux_start" }
-vmux_terminal = { path = "../../feature/vmux_terminal" }
-vmux_ui = { path = "../vmux_ui", default-features = false }
-vmux_api = { path = "../vmux_api" }
+vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"] }
+vmux_project = { version = "=0.0.35", path = "../../feature/vmux_project", features = ["filesystem"] }
+vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
+vmux_flex = { version = "=0.0.35", path = "../vmux_flex" }
+vmux_git = { version = "=0.0.35", path = "../../feature/vmux_git" }
+vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history" }
+vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
+vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
+vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }
+vmux_page = { version = "=0.0.35", path = "../vmux_page" }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
+vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space" }
+vmux_start = { version = "=0.0.35", path = "../../feature/vmux_start" }
+vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal" }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
+vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = [
