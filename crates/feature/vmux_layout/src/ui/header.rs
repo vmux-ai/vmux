@@ -47,17 +47,35 @@ pub(crate) fn HeaderView() -> Element {
     if !state.header_visible() {
         return rsx! {};
     }
+    let peeking = state.header_peek && !state.header_open;
+    let (top, left, right, height, pad_left) = if peeking {
+        (
+            0.0,
+            0.0,
+            0.0,
+            crate::event::HEADER_HEIGHT_PX,
+            crate::event::TRAFFIC_LIGHTS_PAD_PX,
+        )
+    } else {
+        (
+            state.header_top(),
+            state.header_left(),
+            state.header_right(),
+            state.header_height,
+            state.tab_row_pad_left(),
+        )
+    };
     let header_vars = format!(
-        "--vmux-header-top:{}px;--vmux-header-left:{}px;--vmux-header-right:{}px;--vmux-header-height:{}px;--vmux-tab-row-pad-left:{}px;",
-        state.header_top(),
-        state.header_left(),
-        state.header_right(),
-        state.header_height,
-        state.tab_row_pad_left(),
+        "--vmux-header-top:{top}px;--vmux-header-left:{left}px;--vmux-header-right:{right}px;--vmux-header-height:{height}px;--vmux-tab-row-pad-left:{pad_left}px;",
     );
+    let container_class = if peeking {
+        "pointer-events-auto fixed top-[var(--vmux-header-top)] left-[var(--vmux-header-left)] right-[var(--vmux-header-right)] z-30 h-[var(--vmux-header-height)] overflow-hidden bg-background/95 shadow-lg backdrop-blur-md"
+    } else {
+        "pointer-events-auto fixed top-[var(--vmux-header-top)] left-[var(--vmux-header-left)] right-[var(--vmux-header-right)] h-[var(--vmux-header-height)] overflow-hidden"
+    };
     rsx! {
         div {
-            class: "pointer-events-auto fixed top-[var(--vmux-header-top)] left-[var(--vmux-header-left)] right-[var(--vmux-header-right)] h-[var(--vmux-header-height)] overflow-hidden",
+            class: "{container_class}",
             style: "{header_vars}",
             div { class: "h-[76px]", HeaderContent {} }
         }
@@ -76,8 +94,10 @@ fn HeaderContent() -> Element {
             ui.remote.clone(),
         )
     });
-    let url_bar_hidden =
-        layout.use_selector(|ui| ui.layout.is_some_and(|geometry| geometry.url_bar_hidden))();
+    let url_bar_hidden = layout.use_selector(|ui| {
+        ui.layout
+            .is_some_and(|geometry| geometry.url_bar_hidden && !geometry.header_peek)
+    })();
     let (stacks_state, tab_strip, header, extensions, remote) = header();
     let active_loading = layout.use_selector(|state| {
         state

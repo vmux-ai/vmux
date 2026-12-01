@@ -66,7 +66,7 @@ pub(super) fn SideSheetView() -> Element {
     let Some(state) = geometry() else {
         return rsx! {};
     };
-    if !state.side_sheet_open {
+    if !state.side_sheet_visible() {
         return rsx! {};
     }
 
@@ -123,18 +123,34 @@ fn SideSheetContent() -> Element {
         };
         reveal.follow(target);
     });
-    let host_sheet_width = state.side_sheet_width;
-    let sheet_left = state.window_pad_left;
+    let peeking = state.side_sheet_peek && !state.side_sheet_open;
+    let host_sheet_width = if peeking {
+        state.side_sheet_content_width
+    } else {
+        state.side_sheet_width
+    };
+    let sheet_left = if peeking { 0.0 } else { state.window_pad_left };
+    let sheet_top = if peeking { 0.0 } else { state.window_pad_top };
+    let sheet_bottom = if peeking {
+        0.0
+    } else {
+        state.window_pad_bottom
+    };
     let mut sheet_resizing = use_signal(|| false);
     let side_sheet_vars = format!(
         "--vmux-side-sheet-width:{}px;--vmux-side-sheet-left:{}px;--vmux-side-sheet-top:{}px;--vmux-side-sheet-bottom:{}px;--vmux-side-sheet-pad-top:{}px;--vmux-side-sheet-content-width:{}px;",
         host_sheet_width,
-        state.window_pad_left,
-        state.window_pad_top,
-        state.window_pad_bottom,
+        sheet_left,
+        sheet_top,
+        sheet_bottom,
         crate::event::LayoutGeometry::SPACES_ROW_HEIGHT_PX,
         state.side_sheet_content_width.max(host_sheet_width),
     );
+    let aside_class = if peeking {
+        "pointer-events-auto fixed left-[var(--vmux-side-sheet-left)] top-[var(--vmux-side-sheet-top)] bottom-[var(--vmux-side-sheet-bottom)] z-30 min-h-0 overflow-visible bg-background/95 shadow-lg backdrop-blur-md w-[var(--vmux-side-sheet-width)]"
+    } else {
+        "pointer-events-auto fixed left-[var(--vmux-side-sheet-left)] top-[var(--vmux-side-sheet-top)] bottom-[var(--vmux-side-sheet-bottom)] min-h-0 overflow-visible w-[var(--vmux-side-sheet-width)]"
+    };
     let active_pane = side_sheet.active_pane;
     let drag_state = use_signal(|| None::<BookmarkDragState>);
     use_context_provider(|| drag_state);
@@ -144,7 +160,7 @@ fn SideSheetContent() -> Element {
     rsx! {
         aside {
             id: "vmux-side-sheet",
-            class: "pointer-events-auto fixed left-[var(--vmux-side-sheet-left)] top-[var(--vmux-side-sheet-top)] bottom-[var(--vmux-side-sheet-bottom)] min-h-0 overflow-visible w-[var(--vmux-side-sheet-width)]",
+            class: "{aside_class}",
             style: "{side_sheet_vars}",
             WindowDragRegion {
                 id: "side-sheet-titlebar",
@@ -152,7 +168,9 @@ fn SideSheetContent() -> Element {
                 class: "pointer-events-none absolute top-0 h-7",
                 style: "left:80px;right:4px;",
             }
-            SideSheetGrab { resizing: sheet_resizing }
+            if !peeking {
+                SideSheetGrab { resizing: sheet_resizing }
+            }
             div { class: "h-full min-h-0 w-full overflow-hidden",
             div { class: "@container flex h-full min-h-0 w-[var(--vmux-side-sheet-content-width)] flex-col pt-[var(--vmux-side-sheet-pad-top)]",
                 div {

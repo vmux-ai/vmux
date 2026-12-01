@@ -30,15 +30,22 @@ struct WindowButtonsEffect {
 fn project_visibility(
     headers: Query<(Entity, Has<crate::Open>), With<crate::Header>>,
     hierarchy: crate::window::WindowHierarchy,
-    windows: Query<(Entity, Ref<Window>, Option<&WindowButtonsApplied>)>,
+    windows: Query<(
+        Entity,
+        Ref<Window>,
+        Option<&crate::zen_peek::ZenPeek>,
+        Option<&WindowButtonsApplied>,
+    )>,
     mut effects: MessageWriter<WindowButtonsEffect>,
 ) {
-    for (entity, window, applied) in &windows {
-        let mut visible = false;
-        for (header, open) in &headers {
-            if open && hierarchy.get(header) == Some(entity) {
-                visible = true;
-                break;
+    for (entity, window, peek, applied) in &windows {
+        let mut visible = peek.is_some_and(|p| p.header);
+        if !visible {
+            for (header, open) in &headers {
+                if open && hierarchy.get(header) == Some(entity) {
+                    visible = true;
+                    break;
+                }
             }
         }
         if !window.is_added() && applied.is_some_and(|applied| applied.visible == visible) {

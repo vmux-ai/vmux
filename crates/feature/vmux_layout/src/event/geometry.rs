@@ -27,6 +27,10 @@ pub struct LayoutGeometry {
     pub header_open: bool,
     #[serde(default)]
     pub side_sheet_open: bool,
+    #[serde(default)]
+    pub header_peek: bool,
+    #[serde(default)]
+    pub side_sheet_peek: bool,
     #[serde(default = "LayoutGeometry::default_header_height")]
     pub header_height: f32,
     #[serde(default = "LayoutGeometry::default_side_sheet_width")]
@@ -97,7 +101,11 @@ impl LayoutGeometry {
     }
 
     pub fn header_visible(&self) -> bool {
-        self.header_open
+        self.header_open || self.header_peek
+    }
+
+    pub fn side_sheet_visible(&self) -> bool {
+        self.side_sheet_open || self.side_sheet_peek
     }
 
     pub fn tab_row_pad_left(&self) -> f32 {

@@ -9,6 +9,7 @@ use crate::side_sheet::{SideSheet, SideSheetPosition};
 use crate::state::LayoutUiState;
 use crate::toggle::{LayoutHidden, UrlBarHidden};
 use crate::window::VmuxWindow;
+use crate::zen_peek::ZenPeek;
 use crate::{Header, Open};
 
 use super::{LayoutGeometryRevision, LayoutProjection, LayoutStateSourceSet};
@@ -102,7 +103,12 @@ fn push(
     header_q: Query<(Entity, Has<Open>, Option<&ComputedNode>), With<Header>>,
     side_sheet_q: Query<(Entity, &SideSheetPosition, Has<Open>, &Node), With<SideSheet>>,
     window_q: Query<(&HostWindow, &Node), With<VmuxWindow>>,
-    windows: Query<(&Window, Has<LayoutHidden>, Has<UrlBarHidden>)>,
+    windows: Query<(
+        &Window,
+        Has<LayoutHidden>,
+        Has<UrlBarHidden>,
+        Option<&ZenPeek>,
+    )>,
     settings: Option<Res<LayoutSettings>>,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
@@ -122,11 +128,18 @@ fn push(
     let header_open = header_q.iter().any(|(entity, is_open, _)| {
         is_open && projection.layout.hierarchy.get(entity) == Some(host_window)
     });
-    let (window_width_px, zen, url_bar_hidden) = windows
+    let (window_width_px, zen, url_bar_hidden, peek) = windows
         .get(host_window)
         .ok()
-        .map(|(window, zen, url)| (window.resolution.physical_width() as f32, zen, url))
-        .unwrap_or((0.0, false, false));
+        .map(|(window, zen, url, peek)| {
+            (
+                window.resolution.physical_width() as f32,
+                zen,
+                url,
+                peek.copied().unwrap_or_default(),
+            )
+        })
+        .unwrap_or((0.0, false, false, ZenPeek::default()));
     let header_offsets = header_q.iter().find_map(|(entity, _, computed)| {
         if projection.layout.hierarchy.get(entity) == Some(host_window) {
             LayoutFixedOffsets::from_node(computed?, window_width_px)
@@ -161,6 +174,8 @@ fn push(
         url_bar_hidden,
         header_open,
         side_sheet_open,
+        header_peek: zen && peek.header,
+        side_sheet_peek: zen && peek.side_sheet,
         header_height: header_offsets
             .map(|offsets| offsets.height)
             .unwrap_or(HEADER_HEIGHT_PX),
