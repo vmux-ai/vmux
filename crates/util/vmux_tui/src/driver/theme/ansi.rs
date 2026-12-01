@@ -236,6 +236,34 @@ impl Theme {
         }
     }
 
+    pub fn short_title(raw: &str, max_width: usize) -> String {
+        let mut s = raw.trim();
+        if s.ends_with(')') && !s.contains('(') {
+            s = s.trim_end_matches(')').trim();
+        }
+        if let Some((_, rhs)) = s.split_once(':')
+            && !s.contains("://")
+            && (rhs.starts_with('/') || rhs.starts_with('~'))
+        {
+            s = rhs.trim();
+        }
+        let candidate = if !s.contains("://") && s.contains('/') {
+            let trimmed = s.trim_end_matches('/');
+            if trimmed == "~" {
+                "~"
+            } else {
+                trimmed
+                    .rsplit('/')
+                    .find(|seg| !seg.is_empty())
+                    .unwrap_or(trimmed)
+            }
+        } else {
+            s
+        };
+        let label = if candidate.is_empty() { s } else { candidate };
+        Self::truncate_ellipsis(label, max_width)
+    }
+
     pub fn truncate_start_ellipsis(text: &str, max_width: usize) -> String {
         if Self::display_width(text) <= max_width {
             return text.to_owned();

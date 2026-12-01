@@ -25,8 +25,8 @@ pub use archive::{
 pub use component::{
     Active, Bookmark, BookmarkOrder, Collapsed, CollectionView, Cwd, Description,
     EffectiveStartupUrl, EntityTarget, Folder, HostShell, JsonArguments, KeyboardOwner,
-    PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, Url, Uuid, Visit, VisitCount,
-    VisitedUrl, WindowFullscreen, WindowFullscreenSet,
+    PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
+    VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
 pub use component::{PendingPrompt, PendingPromptAttachments, ProcessAnchor};

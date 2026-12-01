@@ -75,7 +75,8 @@ impl Plugin for WindowLayoutPlugin {
 
 #[derive(SystemParam)]
 pub struct FocusedWindow<'w, 's> {
-    windows: Query<'w, 's, (Entity, Ref<'static, Active>), With<Window>>,
+    windows:
+        Query<'w, 's, (Entity, Ref<'static, Active>), (With<Window>, Without<vmux_ecs::TuiWindow>)>,
 }
 
 impl FocusedWindow<'_, '_> {
@@ -215,7 +216,10 @@ pub struct WindowGeometry {
 }
 
 fn focused(
-    windows: Query<(Entity, &Window, Has<PrimaryWindow>, Has<Active>)>,
+    windows: Query<
+        (Entity, &Window, Has<PrimaryWindow>, Has<Active>),
+        Without<vmux_ecs::TuiWindow>,
+    >,
     mut commands: Commands,
 ) {
     let next = windows

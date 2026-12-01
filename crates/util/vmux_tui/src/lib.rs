@@ -2,11 +2,16 @@ pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
+#[cfg(feature = "runtime")]
+pub use driver::window_host::TuiWindowHost;
 #[cfg(feature = "framework")]
 pub use framework::{
     TuiFrame, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode, TuiKeyEvent,
     TuiMouseEvent, TuiRect, TuiResizeEvent, TuiScreen,
 };
+pub use grid::{TuiCell, TuiGrid};
+#[cfg(feature = "runtime")]
+pub use vmux_api::protocol::AgentTuiWindowOpen;
 
 #[cfg(feature = "framework")]
 pub mod prelude {
@@ -14,6 +19,7 @@ pub mod prelude {
         TuiFrame, TuiFrameSet, TuiFrameworkPlugin, TuiHostConfig, TuiKeyCode, TuiKeyEvent,
         TuiMouseEvent, TuiRect, TuiResizeEvent, TuiScreen,
     };
+    pub use crate::grid::{TuiCell, TuiGrid};
     pub use crate::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 }
 
@@ -22,6 +28,7 @@ mod cli;
 mod driver;
 #[cfg(feature = "framework")]
 mod framework;
+mod grid;
 #[cfg(feature = "runtime")]
 mod navigator;
 #[cfg(feature = "runtime")]

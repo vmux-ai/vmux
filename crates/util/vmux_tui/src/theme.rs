@@ -295,4 +295,21 @@ mod tests {
         assert_eq!(Theme::fit_title("terminal", 0), "");
         assert_eq!(Theme::fit_title("a/b", 0), "");
     }
+
+    #[test]
+    fn short_title_strips_long_paths_and_stray_parens() {
+        assert_eq!(
+            Theme::short_title(".../vmux-ai/vmux-cloud)", 22),
+            "vmux-cloud"
+        );
+        assert_eq!(
+            Theme::short_title(
+                "~/.vmux/worktrees/vmux-ai/vmux/tui-desktop-zen/target/debug/vmux",
+                22
+            ),
+            "vmux"
+        );
+        assert_eq!(Theme::short_title("user@host:~/dev/app", 22), "app");
+        assert_eq!(Theme::short_title("Editor", 22), "Editor");
+    }
 }

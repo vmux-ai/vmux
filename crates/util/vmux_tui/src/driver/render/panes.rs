@@ -89,7 +89,7 @@ impl RenderedFrame {
         let paint_bg = theme.color;
         let title_plain = format!(
             " {} ",
-            Theme::fit_title(&pane.title, inner_w.saturating_sub(4))
+            Theme::short_title(&pane.title, inner_w.saturating_sub(4))
         );
         let title = Theme::truncate_ellipsis(&title_plain, inner_w.saturating_sub(2));
         let title_styled = if pane.focused {

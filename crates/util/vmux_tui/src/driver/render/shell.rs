@@ -92,7 +92,7 @@ impl RenderedFrame {
             } else {
                 session.page.url.as_str()
             };
-            let fitted_title = Theme::fit_title(title, inner.saturating_sub(3));
+            let fitted_title = Theme::short_title(title, inner.saturating_sub(3));
             rows.push(format!("  {}", theme.bold(&fitted_title)));
             if !session.page.url.is_empty() {
                 let fitted_url = Theme::fit_title(&session.page.url, inner.saturating_sub(3));
@@ -132,7 +132,7 @@ impl RenderedFrame {
                 hits.sidebar_pane_rows
                     .push((row_y, Entity::from_bits(pane.id)));
                 let active = pane.is_active && stack.is_active;
-                let fitted_title = Theme::fit_title(&stack.title, inner.saturating_sub(4));
+                let fitted_title = Theme::short_title(&stack.title, inner.saturating_sub(4));
                 if active {
                     let label = format!("{} {}", theme.primary("▍"), theme.bold(&fitted_title));
                     rows.push(theme.surface_row(&label, inner));
@@ -249,7 +249,7 @@ impl RenderedFrame {
         let mut parts = Vec::new();
         if let Some(strip) = &ui.tab_strip {
             for (index, row) in strip.tabs.iter().enumerate() {
-                let short = Theme::fit_title(&row.display_title, 22);
+                let short = Theme::short_title(&row.display_title, 22);
                 let label = format!(" {} {short} ", index + 1);
                 let w = Theme::display_width(&label) as u16;
                 hits.tab_ranges

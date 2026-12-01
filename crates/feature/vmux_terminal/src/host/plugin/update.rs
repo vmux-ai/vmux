@@ -172,6 +172,7 @@ fn send_service_requests(
                 &TerminalBundle::default_shell(&settings),
             );
         }
+        env.push(("VMUX_PROCESS_ID".into(), process_id.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
             process_id: *process_id,
             command: launch.command.clone(),
