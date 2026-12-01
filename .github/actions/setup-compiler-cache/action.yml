@@ -1,5 +1,5 @@
 name: Setup compiler cache
-description: Install pinned sccache and select GitHub or optional keyless GCS storage
+description: Install pinned sccache and select GitHub or optional Cloudflare R2 storage
 runs:
   using: composite
   steps:
@@ -7,49 +7,80 @@ runs:
       id: backend
       shell: bash
       env:
-        CACHE_ENABLED: ${{ env.VMUX_CI_GCS_ENABLED }}
+        CACHE_ENABLED: ${{ env.VMUX_CI_R2_ENABLED }}
         CACHE_BUCKET: ${{ env.CI_CACHE_BUCKET }}
-        CACHE_PROVIDER: ${{ env.CI_CACHE_WIF_PROVIDER }}
-        CACHE_READER: ${{ env.CI_CACHE_READER_ACCOUNT }}
-        CACHE_WRITER: ${{ env.CI_CACHE_WRITER_ACCOUNT }}
+        CACHE_ENDPOINT: ${{ env.CI_CACHE_ENDPOINT }}
+        CACHE_READ_KEY: ${{ env.CI_CACHE_READ_ACCESS_KEY_ID }}
+        CACHE_READ_SECRET: ${{ env.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+        CACHE_WRITE_KEY: ${{ env.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+        CACHE_WRITE_SECRET: ${{ env.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
         CACHE_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (endsWith(github.workflow_ref, '/.github/workflows/ci.yml@refs/heads/main') || endsWith(github.workflow_ref, '/.github/workflows/compiler-cache.yml@refs/heads/main')) && 'READ_WRITE' || 'READ_ONLY' }}
-        SCCACHE_GCS_RW_MODE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (endsWith(github.workflow_ref, '/.github/workflows/ci.yml@refs/heads/main') || endsWith(github.workflow_ref, '/.github/workflows/compiler-cache.yml@refs/heads/main')) && 'READ_WRITE' || 'READ_ONLY' }}
+        TRUSTED_WRITER: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (endsWith(github.workflow_ref, '/.github/workflows/ci.yml@refs/heads/main') || endsWith(github.workflow_ref, '/.github/workflows/compiler-cache.yml@refs/heads/main')) }}
       run: |
-        gcs=false
-        gha=true
-        version=vmux-compiler-v1
-        bucket=""
-        if [ "$CACHE_ENABLED" = '1' ] && [ "$CACHE_FORK" != 'true' ] &&
-           [ -n "$CACHE_BUCKET" ] && [ -n "$CACHE_PROVIDER" ] &&
-           [ -n "$CACHE_READER" ] && [ -n "$CACHE_WRITER" ]; then
-          gcs=true
-          gha=false
-          version=""
-          bucket="$CACHE_BUCKET"
+        r2=false
+        rw_mode="READ_ONLY"
+        gha_rw_mode="READ_ONLY"
+        if [ "$TRUSTED_WRITER" = 'true' ]; then
+          gha_rw_mode="READ_WRITE"
         fi
-        echo "gcs=$gcs" >> "$GITHUB_OUTPUT"
+        if [ "$CACHE_ENABLED" = '1' ] && [ "$CACHE_FORK" != 'true' ] &&
+           [ -n "$CACHE_BUCKET" ] && [ -n "$CACHE_ENDPOINT" ]; then
+          if [ "$TRUSTED_WRITER" = 'true' ] && [ -n "$CACHE_WRITE_KEY" ] && [ -n "$CACHE_WRITE_SECRET" ]; then
+            r2=true
+            rw_mode="READ_WRITE"
+          elif [ -n "$CACHE_READ_KEY" ] && [ -n "$CACHE_READ_SECRET" ]; then
+            r2=true
+            rw_mode="READ_ONLY"
+          fi
+        fi
+        echo "r2=$r2" >> "$GITHUB_OUTPUT"
+        echo "rw_mode=$rw_mode" >> "$GITHUB_OUTPUT"
         {
           echo 'RUSTC_WRAPPER=sccache'
           echo 'CARGO_INCREMENTAL=0'
           echo 'SCCACHE_IDLE_TIMEOUT=0'
-          echo "SCCACHE_GHA_VERSION=$version"
-          echo "SCCACHE_GHA_ENABLED=$gha"
-          echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE"
-          echo "SCCACHE_GCS_BUCKET=$bucket"
-          echo "SCCACHE_GCS_RW_MODE=$SCCACHE_GCS_RW_MODE"
-          echo 'SCCACHE_GCS_KEY_PREFIX=vmux-client/v1/'
         } >> "$GITHUB_ENV"
-    - uses: google-github-actions/auth@v3
-      if: steps.backend.outputs.gcs == 'true'
-      with:
-        workload_identity_provider: ${{ env.CI_CACHE_WIF_PROVIDER }}
-        service_account: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (endsWith(github.workflow_ref, '/.github/workflows/ci.yml@refs/heads/main') || endsWith(github.workflow_ref, '/.github/workflows/compiler-cache.yml@refs/heads/main')) && env.CI_CACHE_WRITER_ACCOUNT || env.CI_CACHE_READER_ACCOUNT }}
+        if [ "$r2" = 'true' ]; then
+          {
+            echo 'SCCACHE_GHA_ENABLED=false'
+            echo "SCCACHE_BUCKET=$CACHE_BUCKET"
+            echo "SCCACHE_ENDPOINT=$CACHE_ENDPOINT"
+            echo 'SCCACHE_REGION=auto'
+            echo 'SCCACHE_S3_USE_SSL=true'
+            echo 'SCCACHE_S3_KEY_PREFIX=vmux-client/v1/'
+            echo "SCCACHE_S3_RW_MODE=$rw_mode"
+          } >> "$GITHUB_ENV"
+        else
+          {
+            echo 'SCCACHE_GHA_VERSION=vmux-compiler-v1'
+            echo 'SCCACHE_GHA_ENABLED=true'
+            echo "SCCACHE_GHA_RW_MODE=$gha_rw_mode"
+          } >> "$GITHUB_ENV"
+        fi
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v${{ env.SCCACHE_VERSION }}
     - name: Start compiler cache
       shell: bash
+      env:
+        CACHE_R2: ${{ steps.backend.outputs.r2 }}
+        CACHE_RW_MODE: ${{ steps.backend.outputs.rw_mode }}
+        CACHE_READ_KEY: ${{ env.CI_CACHE_READ_ACCESS_KEY_ID }}
+        CACHE_READ_SECRET: ${{ env.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+        CACHE_WRITE_KEY: ${{ env.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+        CACHE_WRITE_SECRET: ${{ env.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
       run: |
-        sccache --start-server
+        if [ "$CACHE_R2" = 'true' ]; then
+          if [ "$CACHE_RW_MODE" = 'READ_WRITE' ]; then
+            AWS_ACCESS_KEY_ID="$CACHE_WRITE_KEY" \
+            AWS_SECRET_ACCESS_KEY="$CACHE_WRITE_SECRET" \
+            sccache --start-server
+          else
+            AWS_ACCESS_KEY_ID="$CACHE_READ_KEY" \
+            AWS_SECRET_ACCESS_KEY="$CACHE_READ_SECRET" \
+            sccache --start-server
+          fi
+        else
+          sccache --start-server
+        fi
         echo 'VMUX_CI_COMPILER_CACHE_READY=1' >> "$GITHUB_ENV"

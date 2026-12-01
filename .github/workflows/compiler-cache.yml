@@ -27,7 +27,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: ecs-compiler-cache-${{ github.ref }}
@@ -38,17 +37,21 @@ env:
   VMUX_CI_PREBUILT_DX: "0"
   VMUX_CI_FAST_RUST: "1"
   VMUX_CI_VALIDATION: "1"
-  VMUX_CI_GCS_ENABLED: "1"
+  VMUX_CI_R2_ENABLED: "1"
   CI_CACHE_BUCKET: ${{ vars.CI_CACHE_BUCKET }}
-  CI_CACHE_WIF_PROVIDER: ${{ vars.CI_CACHE_WIF_PROVIDER }}
-  CI_CACHE_READER_ACCOUNT: ${{ vars.CI_CACHE_READER_ACCOUNT }}
-  CI_CACHE_WRITER_ACCOUNT: ${{ vars.CI_CACHE_WRITER_ACCOUNT }}
+  CI_CACHE_ENDPOINT: ${{ vars.CI_CACHE_ENDPOINT }}
 
 jobs:
   compiler-cache:
     name: Warm ECS compiler cache (${{ matrix.os }})
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
+    environment: compiler-cache-writer
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +105,12 @@ jobs:
     name: Warm Linux Rust test cache
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: compiler-cache-writer
+    env:
+      CI_CACHE_READ_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_READ_ACCESS_KEY_ID }}
+      CI_CACHE_READ_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_READ_SECRET_ACCESS_KEY }}
+      CI_CACHE_WRITE_ACCESS_KEY_ID: ${{ secrets.CI_CACHE_WRITE_ACCESS_KEY_ID }}
+      CI_CACHE_WRITE_SECRET_ACCESS_KEY: ${{ secrets.CI_CACHE_WRITE_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
