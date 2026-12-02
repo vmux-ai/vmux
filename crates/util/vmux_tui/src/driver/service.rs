@@ -22,6 +22,8 @@ use vmux_transport::service::{
     ServiceProtocolDriver,
 };
 
+use crate::theme::ThemePreset;
+
 type ProtocolList = Vec<Arc<dyn ServiceProtocolDriver>>;
 
 #[derive(Default)]
@@ -44,8 +46,6 @@ impl RemoteOperationStore for EmbeddedOperations {
         Box::pin(async {})
     }
 }
-
-use crate::theme::ThemePreset;
 
 pub(crate) struct ServiceDriver {
     cmd_tx: Mutex<Option<std_mpsc::Sender<ClientMessage>>>,

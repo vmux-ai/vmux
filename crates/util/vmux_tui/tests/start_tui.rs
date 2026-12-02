@@ -63,11 +63,11 @@ fn spawn_start_app(workspace: &std::path::Path) -> (App, Entity) {
 fn frame_text(app: &mut App) -> String {
     let world = app.world_mut();
     let mut query = world.query_filtered::<&CellGrid, With<TuiSession>>();
-    let grid = query.iter(world).next().expect("CellGrid missing");
-    (0..grid.rows())
-        .map(|row| grid.row_text(row))
-        .collect::<Vec<_>>()
-        .join("\n")
+    query
+        .iter(world)
+        .next()
+        .expect("CellGrid missing")
+        .plain_text()
 }
 
 fn type_text(app: &mut App, text: &str) {
