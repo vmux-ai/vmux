@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::task::Waker;
 
-use bevy_app::{App, AppExit, Plugin, PreUpdate, Update};
+use bevy_app::{App, AppExit, Last, Plugin, PostUpdate, PreStartup, PreUpdate, Startup, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::{ScheduleLabel, SingleThreadedExecutor};
 use vmux_api::RoutePattern;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
@@ -68,6 +69,18 @@ impl Plugin for TuiSurfacePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
+        }
+        for label in [
+            PreStartup.intern(),
+            Startup.intern(),
+            PreUpdate.intern(),
+            Update.intern(),
+            PostUpdate.intern(),
+            Last.intern(),
+        ] {
+            app.edit_schedule(label, |schedule| {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            });
         }
         app.init_non_send::<TuiDomStore>()
             .add_observer(deliver_host_emit)
