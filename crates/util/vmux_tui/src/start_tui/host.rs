@@ -1,0 +1,337 @@
+use std::path::Path;
+
+use bevy::prelude::*;
+use vmux_api::protocol::{ClientMessage, SharedMessage};
+use vmux_ecs::service::{ServiceConnected, ServiceMessageIngressSet, ServiceRequest};
+use vmux_ecs::{UiEvent, UiStateWriter};
+use vmux_tui_dom::TuiAnimationActive;
+
+use crate::driver::start_fs::WorkspaceProbe;
+use crate::driver::start_protocol::StartProtocol;
+
+use super::contract::{
+    RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,
+    StartExitRequest, StartFileQueryRequest, StartInitRequest, StartNewSessionRequest, StartPhase,
+    StartResumeSessionRequest, StartSelectAgentRequest, StartSelectModeRequest,
+    StartSelectModelRequest, StartSubmitPromptRequest, StartTuiUiState,
+};
+use super::ingest::ingest;
+use super::state::StartSession;
+
+pub(super) fn register(app: &mut App) {
+    app.add_observer(on_init)
+        .add_observer(on_submit_prompt)
+        .add_observer(on_select_agent)
+        .add_observer(on_select_model)
+        .add_observer(on_select_mode)
+        .add_observer(on_resume_session)
+        .add_observer(on_cancel_turn)
+        .add_observer(on_approve_tool)
+        .add_observer(on_file_query)
+        .add_observer(on_new_session)
+        .add_observer(on_clear_transcript)
+        .add_observer(on_exit)
+        .add_systems(Update, ingest.after(ServiceMessageIngressSet))
+        .add_systems(Update, project.after(ingest));
+}
+
+fn on_init(
+    trigger: On<UiEvent<StartInitRequest>>,
+    mut requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    let input = trigger.event();
+    let mut session = StartSession::from_init(&input.payload);
+    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+        requests.write(ServiceRequest(catalog));
+    }
+    if let Some(resume_id) = input.payload.resume.clone() {
+        if let Some(spawn) = StartProtocol::spawn_message(&mut session, Some(resume_id)) {
+            requests.write(ServiceRequest(spawn));
+        }
+    } else if !session.pending_prompts.is_empty()
+        && !session.resume_latest
+        && let Some(spawn) = StartProtocol::spawn_message(&mut session, None)
+    {
+        requests.write(ServiceRequest(spawn));
+    }
+    commands.entity(input.page).insert(session);
+}
+
+fn on_submit_prompt(
+    trigger: On<UiEvent<StartSubmitPromptRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    let text = input.payload.text.trim();
+    if text.is_empty() {
+        return;
+    }
+    session.record_prompt(text);
+    session.error_message = None;
+    session.dirty = true;
+    if let Some(sid) = session.active_session_id.clone()
+        && session.phase == StartPhase::Active
+    {
+        session.run_status = RunStatusKind::Streaming;
+        let preferred_mode =
+            (!session.selected_mode.is_empty()).then(|| session.selected_mode.clone());
+        requests.write(ServiceRequest(ClientMessage::Shared(
+            SharedMessage::AgentInput {
+                sid,
+                text: text.to_string(),
+                context: None,
+                attachments: Vec::new(),
+                preferred_mode,
+            },
+        )));
+    } else {
+        session.pending_prompts.push(text.to_string());
+        let resume_id = session.active_acp_session_id.clone();
+        if session.active_session_id.is_none()
+            && let Some(spawn) = StartProtocol::spawn_message(&mut session, resume_id)
+        {
+            requests.write(ServiceRequest(spawn));
+        }
+    }
+}
+
+fn on_select_agent(
+    trigger: On<UiEvent<StartSelectAgentRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    if !session
+        .agents
+        .iter()
+        .any(|agent| agent.id == input.payload.agent_id)
+    {
+        return;
+    }
+    if let Some(sid) = session.active_session_id.take() {
+        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+    }
+    session.selected_agent_id = input.payload.agent_id.clone();
+    session.active_acp_session_id = None;
+    session.phase = StartPhase::Welcome;
+    session.run_status = RunStatusKind::Idle;
+    session.models.clear();
+    session.modes.clear();
+    session.recent_sessions.clear();
+    session.messages.clear();
+    session.streaming_delta.clear();
+    session.pending_approval = None;
+    session.error_message = None;
+    session.dirty = true;
+    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+        requests.write(ServiceRequest(catalog));
+    }
+}
+
+fn on_select_model(
+    trigger: On<UiEvent<StartSelectModelRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    session.selected_model = input.payload.value.clone();
+    session.requested_model = Some(input.payload.value.clone());
+    session.dirty = true;
+    if let Some(sid) = session.active_session_id.clone() {
+        let request_id = session.next_id();
+        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
+            sid,
+            request_id,
+            config_id: session.model_config_id.clone(),
+            value: input.payload.value.clone(),
+        }));
+    }
+}
+
+fn on_select_mode(
+    trigger: On<UiEvent<StartSelectModeRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    session.selected_mode = input.payload.value.clone();
+    session.requested_mode = Some(input.payload.value.clone());
+    session.dirty = true;
+    if let Some(sid) = session.active_session_id.clone() {
+        let request_id = session.next_id();
+        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
+            sid,
+            request_id,
+            config_id: session.mode_config_id.clone(),
+            value: input.payload.value.clone(),
+        }));
+    }
+}
+
+fn on_resume_session(
+    trigger: On<UiEvent<StartResumeSessionRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    if let Some(sid) = session.active_session_id.take() {
+        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+    }
+    session.messages.clear();
+    session.streaming_delta.clear();
+    session.pending_approval = None;
+    if let Some(spawn) =
+        StartProtocol::spawn_message(&mut session, Some(input.payload.acp_session_id.clone()))
+    {
+        requests.write(ServiceRequest(spawn));
+    }
+}
+
+fn on_cancel_turn(
+    trigger: On<UiEvent<StartCancelTurnRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let Ok(mut session) = sessions.get_mut(trigger.event().page) else {
+        return;
+    };
+    if let Some(sid) = session.active_session_id.clone() {
+        requests.write(ServiceRequest(ClientMessage::Shared(
+            SharedMessage::AgentCancel { sid },
+        )));
+        session.run_status = RunStatusKind::Interrupted;
+        session.pending_prompts.clear();
+        session.dirty = true;
+    }
+}
+
+fn on_approve_tool(
+    trigger: On<UiEvent<StartApproveToolRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    let Some(sid) = session.active_session_id.clone() else {
+        return;
+    };
+    requests.write(ServiceRequest(ClientMessage::Shared(
+        SharedMessage::AgentApprove {
+            sid,
+            call_id: input.payload.call_id.clone(),
+            decision: input.payload.decision,
+        },
+    )));
+    session.pending_approval = None;
+    session.dirty = true;
+}
+
+fn on_file_query(
+    trigger: On<UiEvent<StartFileQueryRequest>>,
+    mut sessions: Query<&mut StartSession>,
+) {
+    let input = trigger.event();
+    let Ok(mut session) = sessions.get_mut(input.page) else {
+        return;
+    };
+    session.file_suggestions =
+        WorkspaceProbe::list_files(Path::new(&session.workspace), &input.payload.query, 8);
+    session.dirty = true;
+}
+
+fn on_new_session(
+    trigger: On<UiEvent<StartNewSessionRequest>>,
+    mut sessions: Query<&mut StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+) {
+    let Ok(mut session) = sessions.get_mut(trigger.event().page) else {
+        return;
+    };
+    if let Some(sid) = session.active_session_id.take() {
+        requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+    }
+    session.active_acp_session_id = None;
+    session.session_title.clear();
+    session.phase = StartPhase::Welcome;
+    session.run_status = RunStatusKind::Idle;
+    session.messages.clear();
+    session.streaming_delta.clear();
+    session.pending_approval = None;
+    session.pending_prompts.clear();
+    session.error_message = None;
+    session.dirty = true;
+    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+        requests.write(ServiceRequest(catalog));
+    }
+}
+
+fn on_clear_transcript(
+    trigger: On<UiEvent<StartClearTranscriptRequest>>,
+    mut sessions: Query<&mut StartSession>,
+) {
+    let Ok(mut session) = sessions.get_mut(trigger.event().page) else {
+        return;
+    };
+    session.messages.clear();
+    session.streaming_delta.clear();
+    session.dirty = true;
+}
+
+fn on_exit(
+    trigger: On<UiEvent<StartExitRequest>>,
+    sessions: Query<&StartSession>,
+    mut requests: MessageWriter<ServiceRequest>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    if let Ok(session) = sessions.get(trigger.event().page)
+        && let Some(sid) = session.active_session_id.clone()
+    {
+        requests.write(ServiceRequest(ClientMessage::DetachAgentSession { sid }));
+    }
+    exits.write(AppExit::Success);
+}
+
+fn project(
+    mut sessions: Query<(Entity, &mut StartSession)>,
+    connected: Query<(), With<ServiceConnected>>,
+    mut ui_states: UiStateWriter<StartTuiUiState>,
+    animation: Option<ResMut<TuiAnimationActive>>,
+) {
+    let service_connected = !connected.is_empty();
+    let mut any_animating = false;
+    for (entity, mut session) in &mut sessions {
+        if session.phase == StartPhase::Starting || session.run_status == RunStatusKind::Streaming {
+            any_animating = true;
+        }
+        if !session.dirty {
+            continue;
+        }
+        session.dirty = false;
+        let snapshot = StartProtocol::project(&session, service_connected);
+        ui_states.sync(entity, snapshot);
+    }
+    if let Some(mut active) = animation
+        && active.0 != any_animating
+    {
+        active.0 = any_animating;
+    }
+}

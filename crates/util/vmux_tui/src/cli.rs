@@ -29,6 +29,7 @@ fn handle(
         let result = match invocation.command.as_str() {
             "dx.tui" => execute_tui_cli(invocation),
             "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
+            "dx.start" | "dx.tui.start" => TuiPageHostRunner::run_start(invocation),
             "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
             _ => continue,
         };

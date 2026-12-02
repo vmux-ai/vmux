@@ -28,6 +28,11 @@ use vmux_git::state::{GitPanel, GitUiState};
 use vmux_git::{GIT_PAGE_URL, GitTuiPlugin, GitUrl};
 use vmux_tui_dom::{TerminalOptions, TuiPage, TuiPageRegistration, TuiPlugin, TuiRunner};
 
+use crate::service::ServiceBridgePlugin;
+use crate::start_tui::{
+    SESSIONS_PAGE_URL, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
+};
+
 const GIT_PERMISSIONS: &[&str] = &[
     PageReady::PERMISSION,
     GitUiState::PERMISSION,
@@ -105,17 +110,40 @@ impl TuiPageHostRunner {
             Ok(url) => url,
             Err(error) => return CliResult(Err(error)),
         };
-        Self::run_url(&url, !invocation.flag("no-mouse"))
+        Self::run_url(&url, !invocation.flag("no-mouse"), None)
+    }
+
+    pub(crate) fn run_start(invocation: &CliInvocation) -> CliResult {
+        let workspace = match Self::resolve_workspace(invocation) {
+            Ok(path) => path,
+            Err(error) => return CliResult(Err(error)),
+        };
+        let prompt_parts = invocation.values("prompt");
+        let initial_prompt = if prompt_parts.is_empty() {
+            None
+        } else {
+            Some(prompt_parts.join(" "))
+        };
+        let init = StartInitRequest {
+            workspace,
+            agent: invocation.value("agent").map(str::to_string),
+            model: invocation.value("model").map(str::to_string),
+            mode: invocation.value("mode").map(str::to_string),
+            resume: invocation.value("resume").map(str::to_string),
+            resume_latest: invocation.flag("continue"),
+            initial_prompt,
+        };
+        Self::run_url(START_PAGE_URL, !invocation.flag("no-mouse"), Some(init))
     }
 
     pub(crate) fn run_open(invocation: &CliInvocation) -> CliResult {
         let Some(url) = invocation.value("url") else {
             return CliResult(Err("vmux tui open requires a URL".into()));
         };
-        Self::run_url(url, !invocation.flag("no-mouse"))
+        Self::run_url(url, !invocation.flag("no-mouse"), None)
     }
 
-    fn resolve_git_url(invocation: &CliInvocation) -> Result<String, String> {
+    fn resolve_workspace(invocation: &CliInvocation) -> Result<String, String> {
         let raw_path = match invocation.value_os("path") {
             Some(path) => {
                 let candidate = PathBuf::from(path);
@@ -130,6 +158,12 @@ impl TuiPageHostRunner {
             None => env::current_dir().map_err(|error| error.to_string())?,
         };
         let path = raw_path.canonicalize().unwrap_or(raw_path);
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    fn resolve_git_url(invocation: &CliInvocation) -> Result<String, String> {
+        let workspace = Self::resolve_workspace(invocation)?;
+        let path = PathBuf::from(&workspace);
         let commit = invocation.value("commit");
         let panel = match invocation.value("view") {
             Some(route) => {
@@ -142,13 +176,17 @@ impl TuiPageHostRunner {
             .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))
     }
 
-    fn run_url(url: &str, mouse_enabled: bool) -> CliResult {
+    fn run_url(url: &str, mouse_enabled: bool, start_init: Option<StartInitRequest>) -> CliResult {
         let options = TerminalOptions {
             mouse_enabled,
             ..TerminalOptions::default()
         };
         let mut app = App::new();
-        app.add_plugins((TuiPlugin::interactive(options), GitTuiPlugin));
+        app.add_plugins((
+            TuiPlugin::interactive(options),
+            GitTuiPlugin,
+            StartTuiPlugin,
+        ));
 
         let registrations: Vec<TuiPageRegistration> = {
             let world = app.world_mut();
@@ -163,14 +201,33 @@ impl TuiPageHostRunner {
             )));
         };
 
-        let mut surface = UiSurface::new(GIT_PAGE_URL, "Git", GIT_PERMISSIONS).owning_subtree();
+        let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
+        if is_start {
+            app.add_plugins(ServiceBridgePlugin::default());
+        }
+
+        let (base_url, title, permissions) = if is_start {
+            (START_PAGE_URL, "Start", START_PERMISSIONS)
+        } else {
+            (GIT_PAGE_URL, "Git", GIT_PERMISSIONS)
+        };
+        let mut surface = UiSurface::new(base_url, title, permissions).owning_subtree();
         surface.metadata.url = url.to_string();
         let page = app
             .world_mut()
             .spawn((surface, PagePresented, TuiPage::new(registration.component)))
             .id();
 
-        if let Some(repo_path) = GitUrl::parse(url) {
+        if is_start {
+            let init = start_init.unwrap_or_else(|| StartInitRequest {
+                workspace: env::current_dir()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| ".".to_string()),
+                ..StartInitRequest::default()
+            });
+            app.world_mut()
+                .write_message(UiReceiveRaw::from_event(page, url, (1, 1, 1), &init));
+        } else if let Some(repo_path) = GitUrl::parse(url) {
             let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
             if let Some(commit) = GitUrl::commit(url) {
                 request = request.with_commit(Some(commit));

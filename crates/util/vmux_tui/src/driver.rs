@@ -14,6 +14,10 @@ pub(crate) mod render;
 pub(crate) mod service;
 #[cfg(feature = "runtime")]
 pub(crate) mod settings;
+#[cfg(feature = "runtime")]
+pub(crate) mod start_fs;
+#[cfg(feature = "runtime")]
+pub(crate) mod start_protocol;
 #[cfg(feature = "framework")]
 pub(crate) mod terminal;
 pub(crate) mod theme;
