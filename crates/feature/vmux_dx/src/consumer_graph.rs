@@ -1,12 +1,11 @@
 use crate::Result;
 use std::collections::HashSet;
 
-pub(crate) struct Graph;
+pub(crate) struct Graph<'a>(&'a str);
 
-impl Graph {
-    pub(crate) fn check(tree: &str) -> Result<()> {
-        Self::packages(
-            tree,
+impl<'a> Graph<'a> {
+    pub(crate) fn check(tree: &'a str) -> Result<()> {
+        Self(tree).packages(
             &[
                 "vmux_app",
                 "vmux_ecs",
@@ -20,6 +19,8 @@ impl Graph {
                 "bevy",
                 "bevy_cef",
                 "bevy_cef_core",
+                "vmux_cef",
+                "vmux_cef_core",
                 "bevy_winit",
                 "vmux_profile",
                 "vmux_editor",
@@ -30,14 +31,15 @@ impl Graph {
         )
     }
 
-    pub(crate) fn host(tree: &str) -> Result<()> {
-        Self::packages(
-            tree,
+    pub(crate) fn host(tree: &'a str) -> Result<()> {
+        Self(tree).packages(
             &["vmux_app", "vmux_profile"],
             &[
                 "bevy",
                 "bevy_cef",
                 "bevy_cef_core",
+                "vmux_cef",
+                "vmux_cef_core",
                 "bevy_winit",
                 "vmux_ecs",
                 "vmux_editor",
@@ -50,9 +52,9 @@ impl Graph {
         )
     }
 
-    fn packages(tree: &str, required: &[&str], forbidden: &[&str]) -> Result<()> {
+    fn packages(&self, required: &[&str], forbidden: &[&str]) -> Result<()> {
         let mut packages = HashSet::new();
-        for line in tree.lines() {
+        for line in self.0.lines() {
             if let Some(package) = line.split_whitespace().next() {
                 packages.insert(package);
             }

@@ -124,7 +124,7 @@ uuid = { workspace = true, optional = true }
 vmux_api = { path = "../crates/util/vmux_api", optional = true }
 vmux_app = { path = "../crates/util/vmux_app", features = ["contracts", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
 vmux_ecs = { path = "../crates/util/vmux_ecs", features = ["store", "watch"] }
-vmux_tui = { path = "../crates/util/vmux_tui", features = ["framework"] }
+vmux_tui = { package = "vmux_tui_core", path = "../crates/util/vmux_tui", features = ["framework"] }
 
 [[example]]
 name = "selection"

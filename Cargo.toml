@@ -47,8 +47,8 @@ bevy_winit = { version = "0.19.0", default-features = false, features = [
     "wayland",
 ] }
 bevy_world_serialization = "0.19.1"
-bevy_cef = "0.5.2"
-bevy_cef_core = "0.5.2"
+bevy_cef = { package = "vmux_cef", version = "=0.0.35", path = "patches/bevy_cef-0.5.2" }
+bevy_cef_core = { package = "vmux_cef_core", version = "=0.0.35", path = "patches/bevy_cef_core-0.5.2" }
 moonshine-save = "0.7.0"
 tokio = { version = "1", features = [
     "rt-multi-thread",
@@ -111,11 +111,11 @@ incremental = true
 opt-level = 3
 debug = false
 
-[profile.dev.package.bevy_cef]
+[profile.dev.package.vmux_cef]
 opt-level = 3
 codegen-units = 1
 
-[profile.dev.package.bevy_cef_core]
+[profile.dev.package.vmux_cef_core]
 opt-level = 3
 
 [profile.dev.package.vmux_service]
@@ -158,7 +158,5 @@ opt-level = "z"
 codegen-units = 1
 
 [patch.crates-io]
-bevy_cef = { path = "patches/bevy_cef-0.5.2" }
-bevy_cef_core = { path = "patches/bevy_cef_core-0.5.2" }
 bevy_window = { path = "patches/bevy_window-0.19.0" }
 bevy_world_serialization = { path = "patches/bevy_world_serialization-0.19.1" }

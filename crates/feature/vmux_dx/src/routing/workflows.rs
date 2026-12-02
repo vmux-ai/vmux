@@ -171,7 +171,7 @@ fn plan_test(mut operations: Planning, mut plans: Plans) {
             "test".into(),
             "--workspace".into(),
             "--exclude".into(),
-            "bevy_cef_core".into(),
+            "vmux_cef_core".into(),
         ];
         if profile != "dev" {
             args.push("--release".into());

@@ -1,11 +1,13 @@
 [package]
 name = "vmux_desktop"
-build = "../../build_cfg_git.rs"
+description = "AI-native desktop workspace combining browser, terminal, editor, and agents"
 version.workspace = true
 edition.workspace = true
-description.workspace = true
-publish = false
-
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["desktop", "browser", "terminal", "ai", "vmux"]
+categories = ["gui", "development-tools"]
 [features]
 default = ["full"]
 conformance = ["bevy_cef/debug", "vmux_app/conformance"]
@@ -90,32 +92,32 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 tray-icon = { version = "0.24", optional = true }
 url = { workspace = true }
-vmux_acp = { path = "../../feature/vmux_acp" }
-vmux_app = { path = "../../util/vmux_app", features = ["desktop"] }
-vmux_browser = { path = "../../util/vmux_browser" }
-vmux_command = { path = "../../feature/vmux_command" }
-vmux_ecs = { path = "../../util/vmux_ecs", features = ["host"] }
-vmux_editor = { path = "../../feature/vmux_editor" }
-vmux_flex = { path = "../../util/vmux_flex" }
-vmux_git = { path = "../../feature/vmux_git" }
-vmux_history = { path = "../../feature/vmux_history" }
-vmux_input = { path = "../../feature/vmux_input" }
-vmux_knowledge = { path = "../../feature/vmux_knowledge" }
-vmux_layout = { path = "../../feature/vmux_layout", features = ["host"] }
-vmux_menu = { path = "../../util/vmux_menu", features = ["native"] }
-vmux_page = { path = "../../util/vmux_page" }
-vmux_profile = { path = "../../util/vmux_profile" }
-vmux_runner = { path = "../../util/vmux_runner", features = ["winit"] }
-vmux_service = { path = "../../feature/vmux_service" }
-vmux_setting = { path = "../../feature/vmux_setting" }
-vmux_start = { path = "../../feature/vmux_start" }
-vmux_space = { path = "../../feature/vmux_space" }
-vmux_simulator = { path = "../../feature/vmux_simulator" }
-vmux_team = { path = "../../feature/vmux_team" }
-vmux_terminal = { path = "../../feature/vmux_terminal" }
-vmux_tool = { path = "../../feature/vmux_tool" }
-vmux_ui = { path = "../../util/vmux_ui", default-features = false }
-vmux_api = { path = "../../util/vmux_api" }
+vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
+vmux_app = { version = "=0.0.35", path = "../../util/vmux_app", features = ["desktop"] }
+vmux_browser = { version = "=0.0.35", path = "../../util/vmux_browser" }
+vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
+vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["host"] }
+vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
+vmux_flex = { version = "=0.0.35", path = "../../util/vmux_flex" }
+vmux_git = { version = "=0.0.35", path = "../../feature/vmux_git" }
+vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history" }
+vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
+vmux_knowledge = { version = "=0.0.35", path = "../../feature/vmux_knowledge" }
+vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
+vmux_menu = { version = "=0.0.35", path = "../../util/vmux_menu", features = ["native"] }
+vmux_page = { version = "=0.0.35", path = "../../util/vmux_page" }
+vmux_profile = { version = "=0.0.35", path = "../../util/vmux_profile" }
+vmux_runner = { version = "=0.0.35", path = "../../util/vmux_runner", features = ["winit"] }
+vmux_service = { version = "=0.0.35", path = "../../feature/vmux_service" }
+vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
+vmux_start = { version = "=0.0.35", path = "../../feature/vmux_start" }
+vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space" }
+vmux_simulator = { version = "=0.0.35", path = "../../feature/vmux_simulator" }
+vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
+vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal" }
+vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }
+vmux_ui = { version = "=0.0.35", path = "../../util/vmux_ui", default-features = false }
+vmux_api = { version = "=0.0.35", path = "../../util/vmux_api" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 color_quant = { version = "2", optional = true }
@@ -243,7 +245,7 @@ bevy_utils = { version = "0.19.0", features = ["debug"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rkyv = { workspace = true }
 tempfile = "3"
-vmux_job = { path = "../../util/vmux_job" }
+vmux_job = { version = "=0.0.35", path = "../../util/vmux_job" }
 
 [package.metadata.packager]
 product-name = "Vmux"

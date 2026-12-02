@@ -510,6 +510,8 @@ impl Inventory {
                             | "bevy_window"
                             | "bevy_cef"
                             | "bevy_cef_core"
+                            | "vmux_cef"
+                            | "vmux_cef_core"
                     )
                 )
             }) {

@@ -13,6 +13,9 @@ pub(crate) mod fs;
 pub(crate) mod native;
 #[cfg(feature = "development")]
 pub(crate) mod package;
+#[allow(dead_code)]
+#[cfg(feature = "development")]
+pub(crate) mod product;
 #[cfg(feature = "development")]
 pub(crate) mod publication;
 #[cfg(feature = "development")]

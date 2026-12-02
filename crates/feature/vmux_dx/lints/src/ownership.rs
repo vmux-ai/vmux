@@ -606,8 +606,7 @@ impl<'tcx> Ownership<'tcx> {
         let local_crate = cx.tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE);
         let cargo_crate = std::env::var("CARGO_CRATE_NAME").unwrap_or_default();
         if cx.tcx.sess.opts.test
-            || !package.starts_with("vmux_")
-            || package == "vmux_macro"
+            || Self::is_exempt_package(&package)
             || local_crate.as_str().starts_with("build_script_")
             || cargo_crate.starts_with("build_script_")
         {
@@ -693,6 +692,11 @@ impl<'tcx> Ownership<'tcx> {
                 );
             }
         }
+    }
+
+    fn is_exempt_package(package: &str) -> bool {
+        !package.starts_with("vmux_")
+            || matches!(package, "vmux_macro" | "vmux_cef" | "vmux_cef_core")
     }
 
     fn is_dedicated_io_crate(package: &str) -> bool {

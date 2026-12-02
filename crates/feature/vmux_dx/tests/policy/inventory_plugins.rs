@@ -322,7 +322,7 @@ impl Inventory {
                 let is_bevy_framework = root.is_some_and(|root| {
                     matches!(
                         root.split("::").next(),
-                        Some("bevy" | "bevy_app" | "bevy_ecs" | "bevy_cef" | "bevy_cef_core")
+                        Some("bevy" | "bevy_app" | "bevy_ecs" | "bevy_cef" | "bevy_cef_core" | "vmux_cef" | "vmux_cef_core")
                     )
                 });
                 !is_framework && !is_bevy_framework
@@ -465,7 +465,15 @@ impl Inventory {
                     && (self.framework_default_plugin(owner)
                         || matches!(
                             owner.namespace.split("::").next(),
-                            Some("bevy" | "bevy_app" | "bevy_ecs" | "bevy_cef" | "bevy_cef_core")
+                            Some(
+                                "bevy"
+                                    | "bevy_app"
+                                    | "bevy_ecs"
+                                    | "bevy_cef"
+                                    | "bevy_cef_core"
+                                    | "vmux_cef"
+                                    | "vmux_cef_core"
+                            )
                         )
                         || self.plugin_default_path(namespace, owner_ref, visiting))
                 {
@@ -495,7 +503,15 @@ impl Inventory {
             .is_some_and(|path| {
                 matches!(
                     path.split("::").next(),
-                    Some("bevy" | "bevy_app" | "bevy_ecs" | "bevy_cef" | "bevy_cef_core")
+                    Some(
+                        "bevy"
+                            | "bevy_app"
+                            | "bevy_ecs"
+                            | "bevy_cef"
+                            | "bevy_cef_core"
+                            | "vmux_cef"
+                            | "vmux_cef_core"
+                    )
                 )
             })
     }

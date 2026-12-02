@@ -11,9 +11,9 @@
 
 [package]
 edition = "2024"
-name = "bevy_cef"
-version = "0.5.2"
-authors = ["notelm"]
+name = "vmux_cef"
+version.workspace = true
+authors = ["notelm", "Vmux Contributors"]
 build = false
 exclude = ["assets/"]
 autolib = false
@@ -21,8 +21,8 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Bevy CEF integration for web rendering"
-readme = "README.md"
+description = "Bevy CEF integration for Vmux web rendering"
+homepage = "https://vmux.ai"
 keywords = [
     "bevy",
     "cef",
@@ -34,8 +34,8 @@ categories = [
     "web-programming",
     "graphics",
 ]
-license = "Apache-2.0 OR MIT"
-repository = "https://github.com/not-elm/bevy_cef"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/vmux-ai/vmux"
 
 [features]
 debug = ["bevy_cef_core/debug"]
@@ -62,7 +62,9 @@ features = [
 default-features = false
 
 [dependencies.bevy_cef_core]
-version = "0.5.2"
+package = "vmux_cef_core"
+version = "=0.0.35"
+path = "../bevy_cef_core-0.5.2"
 
 [dependencies.cef]
 version = "152.1.0"
@@ -81,6 +83,7 @@ features = ["derive"]
 version = "1"
 
 [dependencies.vmux_api]
+version = "=0.0.35"
 path = "../../crates/util/vmux_api"
 features = ["bevy"]
 

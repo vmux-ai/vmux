@@ -904,55 +904,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_cef"
-version = "0.5.2"
-dependencies = [
- "async-channel",
- "bevy",
- "bevy_cef_core",
- "cef",
- "libloading 0.9.0",
- "objc",
- "raw-window-handle 0.6.2",
- "rkyv",
- "serde",
- "serde_json",
- "vmux_api",
- "zeroize",
-]
-
-[[package]]
-name = "bevy_cef_core"
-version = "0.5.2"
-dependencies = [
- "async-channel",
- "bevy",
- "bevy_winit",
- "cef",
- "cef-dll-sys",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-av-foundation",
- "objc2-av-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "raw-window-handle 0.6.2",
- "serde",
- "serde_json",
- "smallvec",
- "uuid",
- "winit",
-]
-
-[[package]]
 name = "bevy_cef_debug_render_process"
 version = "0.5.2"
 dependencies = [
- "bevy_cef_core",
  "cef",
  "cef-dll-sys",
+ "vmux_cef_core",
 ]
 
 [[package]]
@@ -10168,7 +10125,6 @@ dependencies = [
  "base64 0.22.1",
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "bevy_reflect",
  "chrono",
@@ -10195,6 +10151,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_editor",
@@ -10330,8 +10287,6 @@ version = "0.0.35"
 dependencies = [
  "async-channel",
  "bevy",
- "bevy_cef",
- "bevy_cef_core",
  "image",
  "libc",
  "objc2 0.6.4",
@@ -10345,6 +10300,8 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_editor",
@@ -10365,6 +10322,49 @@ dependencies = [
  "vmux_ui",
  "wry",
  "zip",
+]
+
+[[package]]
+name = "vmux_cef"
+version = "0.0.35"
+dependencies = [
+ "async-channel",
+ "bevy",
+ "cef",
+ "libloading 0.9.0",
+ "objc",
+ "raw-window-handle 0.6.2",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "vmux_api",
+ "vmux_cef_core",
+ "zeroize",
+]
+
+[[package]]
+name = "vmux_cef_core"
+version = "0.0.35"
+dependencies = [
+ "async-channel",
+ "bevy",
+ "bevy_winit",
+ "cef",
+ "cef-dll-sys",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-av-foundation",
+ "objc2-av-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "raw-window-handle 0.6.2",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "uuid",
+ "winit",
 ]
 
 [[package]]
@@ -10401,7 +10401,7 @@ dependencies = [
  "vmux_path",
  "vmux_tool",
  "vmux_transport",
- "vmux_tui",
+ "vmux_tui_core",
 ]
 
 [[package]]
@@ -10421,7 +10421,6 @@ dependencies = [
  "async-io",
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "bevy_input",
  "dioxus",
@@ -10434,6 +10433,7 @@ dependencies = [
  "tracing",
  "url",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -10450,7 +10450,6 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "bevy_tasks",
  "dioxus",
@@ -10462,6 +10461,7 @@ dependencies = [
  "tempfile",
  "url",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
@@ -10477,8 +10477,6 @@ version = "0.0.35"
 dependencies = [
  "async-io",
  "bevy",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_utils",
  "block2 0.6.2",
  "cargo-packager-updater",
@@ -10521,6 +10519,8 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_browser",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_editor",
@@ -10574,7 +10574,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
- "vmux_tui",
+ "vmux_tui_core",
  "yaml-rust",
 ]
 
@@ -10584,8 +10584,6 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_asset",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_ecs",
  "bevy_reflect",
  "rkyv",
@@ -10597,6 +10595,8 @@ dependencies = [
  "tracing",
  "uuid",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_channel",
  "vmux_flex",
  "vmux_macro",
@@ -10617,7 +10617,6 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "bevy_reflect",
  "chardetng",
@@ -10652,6 +10651,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -10699,7 +10699,7 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_ecs",
- "vmux_tui",
+ "vmux_tui_core",
 ]
 
 [[package]]
@@ -10709,7 +10709,6 @@ dependencies = [
  "base64 0.22.1",
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "crossbeam-channel",
  "libc",
@@ -10725,6 +10724,7 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_browser",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -10743,7 +10743,6 @@ dependencies = [
  "async-io",
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "chrono",
  "dioxus",
@@ -10762,6 +10761,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_job",
  "vmux_macro",
@@ -10786,7 +10786,6 @@ name = "vmux_gallery"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "fluent-syntax",
@@ -10794,6 +10793,7 @@ dependencies = [
  "ron 0.12.1",
  "serde",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_layout",
@@ -10807,8 +10807,6 @@ name = "vmux_git"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_ecs",
  "dioxus",
  "dioxus-ssr",
@@ -10824,6 +10822,8 @@ dependencies = [
  "two-face",
  "url",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
@@ -10840,8 +10840,6 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_ecs",
  "bevy_reflect",
  "dioxus",
@@ -10850,6 +10848,8 @@ dependencies = [
  "ron 0.12.1",
  "serde",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
@@ -10882,8 +10882,6 @@ name = "vmux_input"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
- "bevy_cef_core",
  "block2 0.6.2",
  "crossbeam-channel",
  "objc2 0.6.4",
@@ -10894,6 +10892,8 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -10942,8 +10942,6 @@ dependencies = [
  "bevy",
  "bevy_app",
  "bevy_asset",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_ecs",
  "bevy_math",
  "bevy_reflect",
@@ -10966,6 +10964,8 @@ dependencies = [
  "tokio",
  "uuid",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11216,13 +11216,13 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "serde_json",
  "tempfile",
  "uuid",
  "vmux_account",
  "vmux_api",
+ "vmux_cef",
  "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
@@ -11329,7 +11329,6 @@ dependencies = [
  "bevy",
  "bevy_app",
  "bevy_asset",
- "bevy_cef",
  "bevy_ecs",
  "bevy_reflect",
  "chrono",
@@ -11354,6 +11353,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
@@ -11374,7 +11374,6 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "dioxus-ssr",
@@ -11386,6 +11385,7 @@ dependencies = [
  "tracing",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11403,12 +11403,12 @@ name = "vmux_shortcut"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "rkyv",
  "serde",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11425,7 +11425,6 @@ name = "vmux_simulator"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "image",
@@ -11439,6 +11438,7 @@ dependencies = [
  "tracing",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_input",
@@ -11453,8 +11453,6 @@ name = "vmux_space"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
- "bevy_cef_core",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_world_serialization",
@@ -11469,6 +11467,8 @@ dependencies = [
  "tracing",
  "uuid",
  "vmux_api",
+ "vmux_cef",
+ "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11499,7 +11499,6 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "moonshine-save",
@@ -11509,6 +11508,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11559,7 +11559,6 @@ version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "rkyv",
@@ -11569,6 +11568,7 @@ dependencies = [
  "uuid",
  "vmux_account",
  "vmux_api",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11585,7 +11585,6 @@ name = "vmux_terminal"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "dioxus",
  "libc",
@@ -11600,6 +11599,7 @@ dependencies = [
  "unicode-width",
  "url",
  "vmux_api",
+ "vmux_cef",
  "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
@@ -11649,7 +11649,6 @@ dependencies = [
  "async-lock",
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "bevy_tasks",
  "dioxus",
@@ -11669,6 +11668,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
@@ -11704,12 +11704,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tui"
+name = "vmux_tui_core"
 version = "0.0.35"
 dependencies = [
  "bevy",
  "bevy_app",
- "bevy_cef",
  "bevy_ecs",
  "libc",
  "serde",
@@ -11718,6 +11717,7 @@ dependencies = [
  "tokio",
  "vmux_api",
  "vmux_app",
+ "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_flex",
@@ -11761,7 +11761,6 @@ name = "vmux_vault"
 version = "0.0.35"
 dependencies = [
  "bevy",
- "bevy_cef",
  "bevy_ecs",
  "chrono",
  "dioxus",
@@ -11776,6 +11775,7 @@ dependencies = [
  "toml",
  "url",
  "vmux_api",
+ "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
  "vmux_layout",

@@ -19,6 +19,8 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
 
+#[cfg(feature = "development")]
+use driver::product;
 use environment::Environment;
 #[cfg(feature = "development")]
 use execution::Failure;
@@ -66,10 +68,6 @@ mod package;
 mod policy;
 #[cfg(feature = "development")]
 mod process_observation;
-#[path = "../../../build_product.rs"]
-#[allow(dead_code)]
-#[cfg(feature = "development")]
-mod product;
 #[cfg(feature = "development")]
 mod publication;
 #[cfg(feature = "development")]
