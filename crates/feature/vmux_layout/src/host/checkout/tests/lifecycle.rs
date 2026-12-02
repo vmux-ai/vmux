@@ -2,7 +2,6 @@ use std::os::fd::AsRawFd;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 
 use super::super::*;

@@ -32,7 +32,7 @@ impl SimulatorFrameProxy {
     pub(super) fn fetch(&self, request: SimulatorFrameRequest, reply: AssetReply) {
         let previous = self
             .current_job
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 Some(current.wrapping_add(1).max(1))
             })
             .unwrap_or_default();

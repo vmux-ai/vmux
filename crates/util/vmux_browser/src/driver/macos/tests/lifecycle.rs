@@ -2,9 +2,7 @@ use super::super::lifecycle::{OpenPageDropdown, PageLifecyclePlugin, PageLifecyc
 use super::super::mailbox::{PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver};
 use crate::driver::native_focus::HostedSurfaceGeneration;
 use crate::present::PaneFrame;
-use bevy::prelude::{
-    App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
-};
+use bevy::prelude::{App, Commands, IntoScheduleConfigs, Local, On, Res, ResMut, Resource, Update};
 use bevy_cef::prelude::UiInput;
 use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_ecs::page::PageReady;
