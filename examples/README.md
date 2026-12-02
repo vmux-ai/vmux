@@ -8,7 +8,7 @@ Examples are organized into three top-level Rust folders:
 
 - [`apps/`](apps/) — full Desktop, Web, TUI, Mobile, and Service/Daemon client apps.
 - [`features/`](features/) — 16 standalone CEF-free desktop apps isolating individual product feature crates.
-- [`primitives/`](primitives/) — 18 focused ECS, concurrency, layout, menu, and manifest primitive references (the 6 ECS primitives launch interactive Tailwind desktop visualizers via `--features window`).
+- [`primitives/`](primitives/) — 18 focused ECS, concurrency, layout, menu, and manifest primitive references (all 18 launch interactive Tailwind desktop visualizers via `vmux example <name>` or `--features window`).
 
 ## Apps
 
@@ -85,27 +85,27 @@ Small focused examples isolating individual ECS, concurrency, layout, menu, and 
 | Operation Policies | [`primitives/operation_policy.rs`](primitives/operation_policy.rs) | Per-target FIFO serialization (`SerializePerTarget`) and superseding (`SupersedePrevious`) via `OperationPlugin`. | `cargo run -p vmux_examples --features window --example operation_policy` |
 | AutoSave Store | [`primitives/autosave_store.rs`](primitives/autosave_store.rs) | Macro-tracked store dirty detection and debounced persistence with `AutoSavePlugin` and `#[vmux_ecs::store(track; ...)]`. | `cargo run -p vmux_examples --features window --example autosave_store` |
 
-### Async, Concurrency & Time
+### Async, Concurrency & Time (`--features window` interactive visualizers)
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Async Channels | [`primitives/async_channel.rs`](primitives/async_channel.rs) | Streaming messages, spawned entities, and entity-bound channels from a background thread via `AsyncChannelPlugin`. | `cargo run -p vmux_examples --example async_channel` |
-| Async Task | [`primitives/async_task.rs`](primitives/async_task.rs) | Entity-owned `AsyncTask<T>` completion and `TaskToken` cancellation with `TaskPlugin<T>`. | `cargo run -p vmux_examples --example async_task` |
-| IO Task | [`primitives/io_task.rs`](primitives/io_task.rs) | Typed async IO outcomes (`Ok` component insertion and `TaskError<T>`) with `IoTaskPlugin`. | `cargo run -p vmux_examples --example io_task` |
-| Blocking Jobs | [`primitives/jobs.rs`](primitives/jobs.rs) | Blocking thread-pool `JobPlugin<J>` integrated with `Operation` completion. | `cargo run -p vmux_examples --example jobs` |
-| Deadlines & Clock | [`primitives/deadline.rs`](primitives/deadline.rs) | Deterministic `Clock::fake`, `DeadlinePlugin`, `Debounce`, and `ExpiresAt`. | `cargo run -p vmux_examples --example deadline` |
-| File Watch | [`primitives/watch.rs`](primitives/watch.rs) | Watching a directory and receiving `FileWatchEvent` messages through `FileWatchPlugin`. | `cargo run -p vmux_examples --example watch` |
+| Async Channels | [`primitives/async_channel.rs`](primitives/async_channel.rs) | Streaming messages, spawned entities, and entity-bound channels from a background thread via `AsyncChannelPlugin`. | `cargo run -p vmux_examples --features window --example async_channel` |
+| Async Task | [`primitives/async_task.rs`](primitives/async_task.rs) | Entity-owned `AsyncTask<T>` completion and `TaskToken` cancellation with `TaskPlugin<T>`. | `cargo run -p vmux_examples --features window --example async_task` |
+| IO Task | [`primitives/io_task.rs`](primitives/io_task.rs) | Typed async IO outcomes (`Ok` component insertion and `TaskError<T>`) with `IoTaskPlugin`. | `cargo run -p vmux_examples --features window --example io_task` |
+| Blocking Jobs | [`primitives/jobs.rs`](primitives/jobs.rs) | Blocking thread-pool `JobPlugin<J>` integrated with `Operation` completion. | `cargo run -p vmux_examples --features window --example jobs` |
+| Deadlines & Clock | [`primitives/deadline.rs`](primitives/deadline.rs) | Deterministic `Clock::fake`, `DeadlinePlugin`, `Debounce`, and `ExpiresAt`. | `cargo run -p vmux_examples --features window --example deadline` |
+| File Watch | [`primitives/watch.rs`](primitives/watch.rs) | Watching a directory and receiving `FileWatchEvent` messages through `FileWatchPlugin`. | `cargo run -p vmux_examples --features window --example watch` |
 
-### Layout, Menus & Manifests
+### Layout, Menus & Manifests (`--features window` interactive visualizers)
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Panes | [`primitives/panes.rs`](primitives/panes.rs) | Headless pane tree splits, scoped selection, and directional neighbor queries via `VmuxPlugin::builder().layout(true)`. | `cargo run -p vmux_examples --example panes` |
-| Flex Geometry | [`primitives/flex.rs`](primitives/flex.rs) | Renderer-independent flexbox layout calculation via `VmuxPlugin::builder().flex(true)`. | `cargo run -p vmux_examples --example flex` |
-| Workspace Overlays | [`primitives/workspace_overlays.rs`](primitives/workspace_overlays.rs) | Renderer-free workspace tabs, docked/overlay resizable side panels, and arbitrarily positioned modals via `LayoutPlugin` (`OverlayPlugin` + `SidePanelPlugin` + `WorkspacePlugin`). | `cargo run -p vmux_examples --example workspace_overlays` |
-| Declarative Menu | [`primitives/declarative_menu.rs`](primitives/declarative_menu.rs) | Defining typed application menus with `#[vmux_app::menu::menu]` and dispatching actions via `MenuActionPlugin`. | `cargo run -p vmux_examples --example declarative_menu` |
-| External Feature | [`primitives/external_feature.rs`](primitives/external_feature.rs) | Registering RON feature manifests and validating dependencies/permissions via `FeaturePlugin` and `CompositionPlugin`. | `cargo run -p vmux_examples --example external_feature` |
-| Web Host Package | [`primitives/manifest_web_host.rs`](primitives/manifest_web_host.rs) | Validating a pinned web application envelope and observing `HostedApplicationReady` via `WebHostPlugin`. | `cargo run -p vmux_examples --example manifest_web_host` |
+| Panes | [`primitives/panes.rs`](primitives/panes.rs) | Pane tree splits, scoped selection, and directional neighbor queries via `LayoutPlugin` and `PaneHierarchy`. | `cargo run -p vmux_examples --features window --example panes` |
+| Flex Geometry | [`primitives/flex.rs`](primitives/flex.rs) | Renderer-independent flexbox layout calculation via `FlexPlugin` and `ComputedNode`. | `cargo run -p vmux_examples --features window --example flex` |
+| Workspace Overlays | [`primitives/workspace_overlays.rs`](primitives/workspace_overlays.rs) | Renderer-free workspace tabs, docked/overlay resizable side panels, and arbitrarily positioned modals via `LayoutPlugin` (`OverlayPlugin` + `SidePanelPlugin` + `WorkspacePlugin`). | `cargo run -p vmux_examples --features window --example workspace_overlays` |
+| Declarative Menu | [`primitives/declarative_menu.rs`](primitives/declarative_menu.rs) | Defining typed application menus with `#[vmux_app::menu::menu]` and dispatching actions via `MenuActionPlugin`. | `cargo run -p vmux_examples --features window --example declarative_menu` |
+| External Feature | [`primitives/external_feature.rs`](primitives/external_feature.rs) | Registering RON feature manifests and validating dependencies/permissions via `FeaturePlugin` and `CompositionPlugin`. | `cargo run -p vmux_examples --features window --example external_feature` |
+| Web Host Package | [`primitives/manifest_web_host.rs`](primitives/manifest_web_host.rs) | Validating a pinned web application envelope and observing `HostedApplicationReady` via `WebHostPlugin`. | `cargo run -p vmux_examples --features window --example manifest_web_host` |
 
 ### Containers
 

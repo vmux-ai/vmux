@@ -1,20 +1,6 @@
 pub const STYLESHEET: &str = include_str!(concat!(env!("OUT_DIR"), "/tailwind.css"));
 
-pub const EXAMPLES: &[&str] = &[
-    "tui",
-    "async_channel",
-    "async_task",
-    "io_task",
-    "jobs",
-    "deadline",
-    "watch",
-    "panes",
-    "flex",
-    "workspace_overlays",
-    "declarative_menu",
-    "external_feature",
-    "manifest_web_host",
-];
+pub const EXAMPLES: &[&str] = &["tui"];
 
 pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "desktop_counter"),
@@ -27,6 +13,18 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "vocabulary"),
     ("window", "operation_policy"),
     ("window", "autosave_store"),
+    ("window", "async_channel"),
+    ("window", "async_task"),
+    ("window", "io_task"),
+    ("window", "jobs"),
+    ("window", "deadline"),
+    ("window", "watch"),
+    ("window", "panes"),
+    ("window", "flex"),
+    ("window", "workspace_overlays"),
+    ("window", "declarative_menu"),
+    ("window", "external_feature"),
+    ("window", "manifest_web_host"),
     ("web", "web"),
     ("mobile", "mobile"),
     ("service", "service"),

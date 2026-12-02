@@ -1,52 +1,171 @@
-use std::time::{Duration, Instant};
-
-use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use dioxus::prelude::*;
 use vmux_app::ecs::{Operation, OperationCompleted, OperationState};
-use vmux_app::job::{Job, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_app::job::{Job, JobPlugin, JobRequest, JobResult, JobSet, JobsPlugin};
+use vmux_app::prelude::*;
 
+// Solves blocking CPU/IO work without stalling frame updates by offloading JobRequest<J>
+// to JobsPlugin and driving OperationState completion.
 fn main() {
-    // Offload blocking work via JobPlugin and transition its Operation to Succeeded.
-    let mut app = App::new();
-    app.add_plugins((
-        VmuxPlugin::builder().jobs(true).build(),
-        JobPlugin::<WordCount>::default(),
-    ))
-    .add_systems(Update, apply_results.in_set(JobSet::Apply));
-
-    let op = app
-        .world_mut()
-        .spawn((
-            Operation::bundle("text.word_count").unwrap(),
-            JobRequest(WordCount("vmux framework runs blocking jobs in ecs".into())),
+    let mut config = WindowHostConfig::new("ECS Primitive: JobPlugin")
+        .size(740, 520)
+        .page(&JOBS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            JobsPlugin,
+            JobPlugin::<WordCount>::default(),
+            JobsExamplePlugin,
         ))
-        .id();
+        .run();
+}
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        app.update();
-        if app.world().get::<OperationState>(op) == Some(&OperationState::Succeeded) {
-            println!("operation state: {:?}", OperationState::Succeeded);
-            break;
+static JOBS_PAGE: Page = Page::pane("app://primitive-jobs/", JobsView)
+    .titled("Blocking Jobs")
+    .with_permissions(&[JobsUiState::PERMISSION, SubmitJobEvent::PERMISSION]);
+
+struct JobsExamplePlugin;
+
+impl Plugin for JobsExamplePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiPlugin::<JobsUiState, SubmitJobEvent>::default())
+            .insert_resource(NextJobId(1))
+            .add_systems(Startup, seed_job)
+            .add_observer(on_submit_job)
+            .add_systems(
+                Update,
+                (apply_results.in_set(JobSet::Apply), publish_state).chain(),
+            );
+    }
+}
+
+#[component]
+fn JobsView() -> Element {
+    let binding = use_ui_state::<JobsUiState>();
+    let state = binding.state.read().clone();
+    let mut draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
+            div { class: "space-y-1",
+                h1 { class: "text-xl font-semibold tracking-tight", "JobPlugin<WordCount>" }
+                p { class: "text-xs text-zinc-400",
+                    "Runs blocking WordCount jobs on the JobsPlugin thread pool and transitions each Operation entity to Succeeded in JobSet::Apply."
+                }
+            }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{draft}",
+                    placeholder: "Enter text to count words on a worker thread",
+                    oninput: move |event| draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-xs font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let text = draft();
+                        if !text.trim().is_empty() {
+                            let _ = send_ui_event(&SubmitJobEvent { text });
+                            draft.set(String::new());
+                        }
+                    },
+                    "Run Job"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SubmitJobEvent {
+                            text: "the quick brown fox jumps over the lazy dog".into(),
+                        });
+                    },
+                    "Sample"
+                }
+            }
+            div { class: "space-y-2",
+                for job in state.jobs {
+                    div { class: "flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3",
+                        div { class: "space-y-0.5 min-w-0 pr-4",
+                            div { class: "flex items-center gap-2",
+                                span { class: "text-xs font-mono text-zinc-400", "#{job.id}" }
+                                span { class: "text-sm text-zinc-100 truncate", "\"{job.text}\"" }
+                            }
+                            div { class: "text-xs font-mono text-zinc-500", "kind: text.word_count" }
+                        }
+                        div { class: "flex items-center gap-2 shrink-0",
+                            if let Some(words) = job.words {
+                                span { class: "rounded-full bg-zinc-800 border border-zinc-700 px-2.5 py-0.5 text-xs font-mono text-zinc-200",
+                                    "{words} words"
+                                }
+                            }
+                            span {
+                                class: match job.state.as_str() {
+                                    "Succeeded" => "rounded-full bg-emerald-600/25 border border-emerald-500/40 px-2.5 py-0.5 text-xs font-medium text-emerald-300",
+                                    "Failed" => "rounded-full bg-red-600/25 border border-red-500/40 px-2.5 py-0.5 text-xs font-medium text-red-300",
+                                    _ => "rounded-full bg-blue-600/25 border border-blue-500/40 px-2.5 py-0.5 text-xs font-medium text-blue-300",
+                                },
+                                "{job.state}"
+                            }
+                        }
+                    }
+                }
+            }
         }
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+    }
+}
+
+fn spawn_word_count(commands: &mut Commands, next_id: &mut NextJobId, text: String) {
+    let id = next_id.0;
+    next_id.0 += 1;
+    commands.spawn((
+        TrackedJob {
+            id,
+            text: text.clone(),
+            words: None,
+        },
+        Operation::bundle("text.word_count").unwrap(),
+        JobRequest(WordCount(text)),
+    ));
+}
+
+fn seed_job(mut next_id: ResMut<NextJobId>, mut commands: Commands) {
+    spawn_word_count(
+        &mut commands,
+        &mut next_id,
+        "vmux framework runs blocking jobs in ecs".into(),
+    );
+}
+
+fn on_submit_job(
+    trigger: On<UiEvent<SubmitJobEvent>>,
+    mut next_id: ResMut<NextJobId>,
+    mut commands: Commands,
+) {
+    let text = trigger.event().text.trim();
+    if !text.is_empty() {
+        spawn_word_count(&mut commands, &mut next_id, text.to_string());
     }
 }
 
 // Consumes finished JobResult components and triggers OperationCompleted.
 fn apply_results(
-    results: Query<(Entity, &JobResult<WordCount>, &OperationState)>,
+    mut results: Query<(
+        Entity,
+        &mut TrackedJob,
+        &JobResult<WordCount>,
+        &OperationState,
+    )>,
     mut commands: Commands,
 ) {
-    for (entity, result, state) in &results {
+    for (entity, mut job, result, state) in &mut results {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
         match &result.0 {
             Ok(count) => {
-                println!("word count job finished: {count}");
+                job.words = Some(*count as u32);
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Ok(()),
@@ -62,6 +181,24 @@ fn apply_results(
     }
 }
 
+fn publish_state(
+    jobs: Query<(&TrackedJob, &OperationState)>,
+    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
+    mut writer: UiStateWriter<JobsUiState>,
+) {
+    let mut rows: Vec<JobRow> = jobs
+        .iter()
+        .map(|(job, state)| JobRow {
+            id: job.id,
+            text: job.text.clone(),
+            words: job.words,
+            state: format!("{state:?}"),
+        })
+        .collect();
+    rows.sort_by_key(|row| row.id);
+    writer.sync_all(pages, &JobsUiState { jobs: rows });
+}
+
 #[derive(Clone)]
 struct WordCount(String);
 
@@ -71,4 +208,32 @@ impl Job for WordCount {
     fn run(self) -> Self::Output {
         self.0.split_whitespace().count()
     }
+}
+
+#[derive(Component)]
+struct TrackedJob {
+    id: u32,
+    text: String,
+    words: Option<u32>,
+}
+
+#[derive(Resource)]
+struct NextJobId(u32);
+
+#[contract(Default, Eq)]
+struct JobRow {
+    id: u32,
+    text: String,
+    words: Option<u32>,
+    state: String,
+}
+
+#[ui_state(Default, Eq)]
+struct JobsUiState {
+    jobs: Vec<JobRow>,
+}
+
+#[ui_event(Eq)]
+struct SubmitJobEvent {
+    text: String,
 }

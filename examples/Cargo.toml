@@ -195,50 +195,62 @@ required-features = ["window"]
 [[example]]
 name = "async_channel"
 path = "primitives/async_channel.rs"
+required-features = ["window"]
 
 [[example]]
 name = "async_task"
 path = "primitives/async_task.rs"
+required-features = ["window"]
 
 [[example]]
 name = "io_task"
 path = "primitives/io_task.rs"
+required-features = ["window"]
 
 [[example]]
 name = "jobs"
 path = "primitives/jobs.rs"
+required-features = ["window"]
 
 [[example]]
 name = "deadline"
 path = "primitives/deadline.rs"
+required-features = ["window"]
 
 [[example]]
 name = "watch"
 path = "primitives/watch.rs"
+required-features = ["window"]
 
 [[example]]
 name = "panes"
 path = "primitives/panes.rs"
+required-features = ["window"]
 
 [[example]]
 name = "flex"
 path = "primitives/flex.rs"
+required-features = ["window"]
 
 [[example]]
 name = "workspace_overlays"
 path = "primitives/workspace_overlays.rs"
+required-features = ["window"]
 
 [[example]]
 name = "declarative_menu"
 path = "primitives/declarative_menu.rs"
+required-features = ["window"]
 
 [[example]]
 name = "external_feature"
 path = "primitives/external_feature.rs"
+required-features = ["window"]
 
 [[example]]
 name = "manifest_web_host"
 path = "primitives/manifest_web_host.rs"
+required-features = ["window"]
 
 [[example]]
 name = "feature_project"

@@ -1,45 +1,286 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bevy_app::App;
+use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
-use vmux_app::ecs::{AsyncTask, TaskPlugin, TaskResult, TaskToken};
+use dioxus::prelude::*;
+use vmux_app::ecs::{AsyncTask, TaskPlugin, TaskResult, TaskToken, TaskWake, TaskWaker};
+use vmux_app::prelude::*;
 
+// Solves entity-owned async work on Bevy's IoTaskPool with race-free TaskToken cancellation
+// that automatically discards stale results.
 fn main() {
-    // Poll async Bevy tasks on entities while discarding canceled task results.
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-
-    let mut app = App::new();
-    app.add_plugins(TaskPlugin::<String>::default());
-
-    let active = app
-        .world_mut()
-        .spawn(AsyncTask::new(
-            IoTaskPool::get().spawn(async { "computed payload".to_string() }),
-        ))
-        .id();
-
-    // Cancel the second task via its TaskToken before it completes.
-    let canceled = app
-        .world_mut()
-        .spawn(AsyncTask::new(
-            IoTaskPool::get().spawn(async { "stale payload".to_string() }),
-        ))
-        .id();
-    app.world().get::<TaskToken>(canceled).unwrap().cancel();
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        app.update();
-        if let Some(mut result) = app.world_mut().get_mut::<TaskResult<String>>(active) {
-            let value = result.take().unwrap().unwrap();
-            println!("active result: {value}");
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+    let mut config = WindowHostConfig::new("ECS Primitive: TaskPlugin")
+        .size(720, 520)
+        .page(&TASK_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
     }
-    println!(
-        "canceled discarded={}",
-        app.world().get::<TaskResult<String>>(canceled).is_none()
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            TaskPlugin::<String>::default(),
+            AsyncTaskExamplePlugin,
+        ))
+        .run();
+}
+
+static TASK_PAGE: Page = Page::pane("app://primitive-async-task/", AsyncTaskView)
+    .titled("Async Task")
+    .with_permissions(&[
+        AsyncTaskUiState::PERMISSION,
+        SpawnTaskEvent::PERMISSION,
+        CancelTaskEvent::PERMISSION,
+        ClearFinishedEvent::PERMISSION,
+    ]);
+
+struct AsyncTaskExamplePlugin;
+
+impl Plugin for AsyncTaskExamplePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiPlugin::<
+            AsyncTaskUiState,
+            (SpawnTaskEvent, CancelTaskEvent, ClearFinishedEvent),
+        >::default())
+            .insert_resource(NextTaskId(1))
+            .add_systems(Startup, seed_tasks)
+            .add_observer(on_spawn_task)
+            .add_observer(on_cancel_task)
+            .add_observer(on_clear_finished)
+            .add_systems(Update, (collect_results, publish_state).chain());
+    }
+}
+
+#[component]
+fn AsyncTaskView() -> Element {
+    let binding = use_ui_state::<AsyncTaskUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
+            div { class: "space-y-1",
+                h1 { class: "text-xl font-semibold tracking-tight", "TaskPlugin<String>" }
+                p { class: "text-xs text-zinc-400",
+                    "Spawns entity-owned AsyncTask<String> futures on IoTaskPool. Canceling via TaskToken discards the result before it can apply."
+                }
+            }
+            div { class: "flex flex-wrap gap-2",
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3.5 py-2 text-xs font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SpawnTaskEvent { delay_ms: 300 });
+                    },
+                    "+ Fast Task (300ms)"
+                }
+                button {
+                    class: "rounded-lg bg-amber-600 hover:bg-amber-500 px-3.5 py-2 text-xs font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SpawnTaskEvent { delay_ms: 2500 });
+                    },
+                    "+ Slow Task (2.5s)"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-xs font-medium text-zinc-200 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&ClearFinishedEvent {});
+                    },
+                    "Clear Finished"
+                }
+            }
+            div { class: "space-y-2",
+                if state.tasks.is_empty() {
+                    div { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-sm text-zinc-400",
+                        "No tasks spawned yet."
+                    }
+                }
+                for task in state.tasks {
+                    TaskRowCard { task }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TaskRowCard(task: TaskRow) -> Element {
+    let badge_class = match task.status.as_str() {
+        "Running" => {
+            "rounded-full bg-blue-600/25 border border-blue-500/40 px-2.5 py-0.5 text-xs font-medium text-blue-300"
+        }
+        "Completed" => {
+            "rounded-full bg-emerald-600/25 border border-emerald-500/40 px-2.5 py-0.5 text-xs font-medium text-emerald-300"
+        }
+        _ => {
+            "rounded-full bg-red-600/25 border border-red-500/40 px-2.5 py-0.5 text-xs font-medium text-red-300"
+        }
+    };
+    let can_cancel = task.status == "Running";
+    let id = task.id;
+    rsx! {
+        div { class: "flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3",
+            div { class: "space-y-0.5",
+                div { class: "flex items-center gap-2",
+                    span { class: "text-sm font-mono text-zinc-100", "Task #{task.id}" }
+                    span { class: "text-xs text-zinc-500", "({task.delay_ms}ms)" }
+                    span { class: badge_class, "{task.status}" }
+                }
+                if !task.output.is_empty() {
+                    div { class: "text-xs font-mono text-zinc-400", "{task.output}" }
+                }
+            }
+            if can_cancel {
+                button {
+                    class: "rounded-lg border border-red-700/60 bg-red-950/60 hover:bg-red-900/70 px-3 py-1 text-xs font-medium text-red-200 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&CancelTaskEvent { id });
+                    },
+                    "Cancel Token"
+                }
+            }
+        }
+    }
+}
+
+fn spawn_tracked_task(
+    commands: &mut Commands,
+    next_id: &mut NextTaskId,
+    wake: Option<&TaskWake>,
+    delay_ms: u64,
+) -> Entity {
+    let id = next_id.0;
+    next_id.0 += 1;
+    let task = AsyncTask::new(IoTaskPool::get().spawn(async move {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        format!("computed payload #{id}")
+    }));
+    let mut entity = commands.spawn((
+        TrackedTask {
+            id,
+            delay_ms,
+            outcome: None,
+        },
+        task,
+    ));
+    if let Some(wake) = wake {
+        entity.insert(TaskWaker::new(wake.0.clone()));
+    }
+    entity.id()
+}
+
+fn seed_tasks(
+    mut next_id: ResMut<NextTaskId>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
+) {
+    spawn_tracked_task(&mut commands, &mut next_id, wake.as_deref(), 250);
+    spawn_tracked_task(&mut commands, &mut next_id, wake.as_deref(), 2500);
+}
+
+fn on_spawn_task(
+    trigger: On<UiEvent<SpawnTaskEvent>>,
+    mut next_id: ResMut<NextTaskId>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
+) {
+    spawn_tracked_task(
+        &mut commands,
+        &mut next_id,
+        wake.as_deref(),
+        trigger.event().delay_ms,
     );
 }
+
+fn on_cancel_task(trigger: On<UiEvent<CancelTaskEvent>>, tasks: Query<(&TrackedTask, &TaskToken)>) {
+    let wanted = trigger.event().id;
+    if let Some((_, token)) = tasks.iter().find(|(task, _)| task.id == wanted) {
+        token.cancel();
+    }
+}
+
+fn on_clear_finished(
+    _trigger: On<UiEvent<ClearFinishedEvent>>,
+    tasks: Query<(Entity, &TrackedTask, &TaskToken), Without<AsyncTask<String>>>,
+    mut commands: Commands,
+) {
+    for (entity, task, token) in &tasks {
+        if task.outcome.is_some() || token.is_canceled() {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+// Consumes completed TaskResult<String> components once and removes them.
+fn collect_results(
+    mut tasks: Query<(Entity, &mut TrackedTask, &mut TaskResult<String>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut tracked, mut result) in &mut tasks {
+        if let Some(Ok(payload)) = result.take() {
+            tracked.outcome = Some(payload);
+        }
+        commands.entity(entity).remove::<TaskResult<String>>();
+    }
+}
+
+fn publish_state(
+    tasks: Query<(&TrackedTask, &TaskToken)>,
+    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
+    mut writer: UiStateWriter<AsyncTaskUiState>,
+) {
+    let mut rows: Vec<TaskRow> = tasks
+        .iter()
+        .map(|(task, token)| {
+            let (status, output) = if let Some(payload) = &task.outcome {
+                ("Completed".into(), payload.clone())
+            } else if token.is_canceled() {
+                ("Canceled".into(), "result discarded via TaskToken".into())
+            } else {
+                ("Running".into(), "waiting on IoTaskPool...".into())
+            };
+            TaskRow {
+                id: task.id,
+                delay_ms: task.delay_ms,
+                status,
+                output,
+            }
+        })
+        .collect();
+    rows.sort_by_key(|row| row.id);
+    writer.sync_all(pages, &AsyncTaskUiState { tasks: rows });
+}
+
+#[derive(Component)]
+struct TrackedTask {
+    id: u32,
+    delay_ms: u64,
+    outcome: Option<String>,
+}
+
+#[derive(Resource)]
+struct NextTaskId(u32);
+
+#[contract(Default, Eq)]
+struct TaskRow {
+    id: u32,
+    delay_ms: u64,
+    status: String,
+    output: String,
+}
+
+#[ui_state(Default, Eq)]
+struct AsyncTaskUiState {
+    tasks: Vec<TaskRow>,
+}
+
+#[ui_event(Eq)]
+struct SpawnTaskEvent {
+    delay_ms: u64,
+}
+
+#[ui_event(Eq)]
+struct CancelTaskEvent {
+    id: u32,
+}
+
+#[ui_event(Eq)]
+struct ClearFinishedEvent {}
