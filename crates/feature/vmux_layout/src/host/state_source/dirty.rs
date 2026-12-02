@@ -23,6 +23,7 @@ use crate::stack::{FocusedStack, Stack};
 use crate::tab::Tab;
 use crate::toggle::{LayoutHidden, UrlBarHidden};
 use crate::window::{FocusedWindow, VmuxWindow};
+use crate::zen_peek::ZenPeek;
 use crate::{Header, Loading, NavigationState, Open};
 
 use super::{LayoutGeometryRevision, LayoutStateSourceSet, StateRevision};
@@ -68,6 +69,7 @@ type LayoutGeometryChanged = Or<(
     Changed<HostWindow>,
     Changed<LayoutHidden>,
     Changed<UrlBarHidden>,
+    Changed<ZenPeek>,
 )>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +125,7 @@ type LayoutMarkerChanged = Or<(
     Or<(
         Changed<LayoutHidden>,
         Changed<UrlBarHidden>,
+        Changed<ZenPeek>,
         Changed<Retiring>,
     )>,
 )>;
@@ -211,6 +214,7 @@ struct PageStateRemovals<'w, 's> {
     smart_folder: RemovedComponents<'w, 's, SmartBookmarkFolder>,
     layout_hidden: RemovedComponents<'w, 's, LayoutHidden>,
     url_bar_hidden: RemovedComponents<'w, 's, UrlBarHidden>,
+    zen_peek: RemovedComponents<'w, 's, ZenPeek>,
     retiring: RemovedComponents<'w, 's, Retiring>,
 }
 
@@ -226,6 +230,7 @@ impl PageStateRemovals<'_, '_> {
         let host_window = self.host_window.read().count() > 0;
         let layout_hidden = self.layout_hidden.read().count() > 0;
         let url_bar_hidden = self.url_bar_hidden.read().count() > 0;
+        let zen_peek = self.zen_peek.read().count() > 0;
         let geometry = header
             || open
             || side_sheet
@@ -235,7 +240,8 @@ impl PageStateRemovals<'_, '_> {
             || node
             || host_window
             || layout_hidden
-            || url_bar_hidden;
+            || url_bar_hidden
+            || zen_peek;
         let mut state = geometry;
         state |= self.current.read().count() > 0;
         state |= self.browser.read().count() > 0;

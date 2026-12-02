@@ -12,8 +12,9 @@ use vmux_flex::prelude::*;
 #[cfg(test)]
 pub(crate) use vmux_layout::state_source::{LayoutFixedOffsets, LayoutWindowPadding};
 use vmux_layout::{
-    Header, Open, bookmark::BookmarkContextMenuActive, overlay::LayoutOverlayActive,
-    side_sheet::SideSheet,
+    Header, Open, bookmark::BookmarkContextMenuActive, event::HEADER_HEIGHT_PX,
+    event::SideSheetResizeEvent, overlay::LayoutOverlayActive, settings::LayoutSettings,
+    side_sheet::SideSheet, toggle::LayoutHidden, zen_peek::ZenPeek,
 };
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
@@ -73,6 +74,8 @@ pub(crate) struct CefPointerRegions<'w, 's> {
         ),
         Or<(With<Header>, With<SideSheet>)>,
     >,
+    peeks: Query<'w, 's, (&'static Window, &'static ZenPeek), With<LayoutHidden>>,
+    settings: Option<Res<'w, LayoutSettings>>,
     windows: vmux_layout::window::WindowHierarchy<'w, 's>,
 }
 
@@ -86,6 +89,23 @@ impl CefPointerRegions<'_, '_> {
                 .contains(cursor)
             {
                 return true;
+            }
+        }
+        if let Ok((win, peek)) = self.peeks.get(window) {
+            let scale = win.resolution.scale_factor();
+            if scale.is_finite() && scale > 0.0 {
+                let logical = cursor / scale;
+                if peek.header && logical.y <= HEADER_HEIGHT_PX {
+                    return true;
+                }
+                let sheet_w = self
+                    .settings
+                    .as_deref()
+                    .map(|s| SideSheetResizeEvent::live(s.side_sheet.width).clamped())
+                    .unwrap_or(vmux_layout::event::SIDE_SHEET_WIDTH_PX);
+                if peek.side_sheet && logical.x <= sheet_w {
+                    return true;
+                }
             }
         }
         false

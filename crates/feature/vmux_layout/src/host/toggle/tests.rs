@@ -221,11 +221,11 @@ fn toggle_changes_only_the_focused_window() {
     assert!(app.world().entity(second_sheet).contains::<Open>());
     app.update();
     app.update();
-    assert!(app.world().entity(first_header).contains::<Open>());
+    assert!(!app.world().entity(first_header).contains::<Open>());
     assert!(!app.world().entity(first_sheet).contains::<Open>());
     assert_eq!(
         app.world().get::<Node>(first_header).unwrap().height,
-        Val::Px(36.0)
+        Val::Px(0.0)
     );
     assert_eq!(
         app.world().get::<Node>(first_root).unwrap().column_gap,

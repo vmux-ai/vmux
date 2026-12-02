@@ -25,21 +25,24 @@ impl Plugin for TogglePlugin {
         if !app.is_plugin_added::<vmux_command::CommandRuntimePlugin>() {
             app.add_plugins(vmux_command::CommandRuntimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<LayoutAnimation>::default())
-            .add_message::<ToggleLayoutRequest>()
-            .add_message::<ToggleUrlBarRequest>()
-            .add_systems(
-                Update,
-                (
-                    handle_visibility_requests.in_set(LayoutRequestSet::Handle),
-                    animate,
-                )
-                    .chain(),
+        app.add_plugins((
+            DeadlinePlugin::<LayoutAnimation>::default(),
+            crate::zen_peek::ZenPeekPlugin,
+        ))
+        .add_message::<ToggleLayoutRequest>()
+        .add_message::<ToggleUrlBarRequest>()
+        .add_systems(
+            Update,
+            (
+                handle_visibility_requests.in_set(LayoutRequestSet::Handle),
+                animate,
             )
-            .add_systems(
-                PostUpdate,
-                sync_window_padding.before(LayoutSystems::Layout),
-            );
+                .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            sync_window_padding.before(LayoutSystems::Layout),
+        );
     }
 }
 
@@ -139,7 +142,9 @@ impl LayoutTransition {
             pad_top_start,
             pad_left_start,
             gap_start,
-            header_end: if hide_url {
+            header_end: if hide && (!url_only || hide_url) {
+                0.0
+            } else if hide_url {
                 36.0
             } else {
                 CEF_RESERVED_HEIGHT_PX
@@ -291,7 +296,7 @@ fn handle_visibility_requests(
             })
             .unwrap_or_default();
         let previous = url_only.then(|| existing.get(window).ok()).flatten();
-        commands.entity(window).insert(LayoutTransition::start(
+        let transition = LayoutTransition::start(
             url_only,
             hide,
             hide_url,
@@ -301,10 +306,14 @@ fn handle_visibility_requests(
             (pad_top_start, pad_left_start, gap_start),
             previous,
             &settings,
-        ));
-        for (entity, _) in &header_q {
-            if hierarchy.get(entity) == Some(window) {
-                commands.entity(entity).insert(Open);
+        );
+        let open_header = transition.header_end > 0.0;
+        commands.entity(window).insert(transition);
+        if open_header {
+            for (entity, _) in &header_q {
+                if hierarchy.get(entity) == Some(window) {
+                    commands.entity(entity).insert(Open);
+                }
             }
         }
         if !url_only && !hide {
@@ -382,15 +391,20 @@ fn animate(
             }
         }
         if transition.complete() {
-            if transition.hide {
-                {
-                    let mut side_sheets = layout.p1();
-                    for (entity, position, _) in &mut side_sheets {
-                        if *position == SideSheetPosition::Left
-                            && hierarchy.get(entity) == Some(window)
-                        {
-                            commands.entity(entity).remove::<Open>();
-                        }
+            if header_end <= 0.0 {
+                let mut headers = layout.p0();
+                for (entity, _) in &mut headers {
+                    if hierarchy.get(entity) == Some(window) {
+                        commands.entity(entity).remove::<Open>();
+                    }
+                }
+            }
+            if transition.hide && side_sheet_end <= 0.0 {
+                let mut side_sheets = layout.p1();
+                for (entity, position, _) in &mut side_sheets {
+                    if *position == SideSheetPosition::Left && hierarchy.get(entity) == Some(window)
+                    {
+                        commands.entity(entity).remove::<Open>();
                     }
                 }
             }
