@@ -4,8 +4,6 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
-use crate::driver::start_protocol::StartProtocol;
-
 use super::contract::{
     PendingApproval, RecentSessionEntry, RunStatusKind, StartPhase, TranscriptEntry, TranscriptKind,
 };
@@ -63,7 +61,7 @@ fn apply_service_message(
                 return;
             }
             let mut outbound = Vec::new();
-            StartProtocol::apply_configs(session, configs, &mut outbound);
+            session.apply_configs(configs, &mut outbound);
             for message in outbound {
                 requests.write(ServiceRequest(message));
             }
@@ -81,7 +79,7 @@ fn apply_service_message(
             session.messages.push(TranscriptEntry {
                 kind: TranscriptKind::Diff,
                 title: path.clone(),
-                body: StartProtocol::diff_preview(old_text.as_deref(), new_text),
+                body: TranscriptEntry::diff_preview(old_text.as_deref(), new_text),
                 is_error: false,
             });
             session.dirty = true;
@@ -126,7 +124,7 @@ fn apply_catalog(
     if session.resume_latest && session.active_session_id.is_none() {
         session.resume_latest = false;
         let latest = session.recent_sessions.first().map(|item| item.id.clone());
-        if let Some(spawn) = StartProtocol::spawn_message(session, latest) {
+        if let Some(spawn) = session.spawn_message(latest) {
             requests.write(ServiceRequest(spawn));
         }
     }
@@ -211,7 +209,7 @@ fn apply_shared_event(session: &mut StartSession, event: &SharedEvent) {
             session.pending_approval = Some(PendingApproval {
                 call_id: call_id.clone(),
                 tool_name: name.clone(),
-                args_preview: StartProtocol::args_preview(args),
+                args_preview: PendingApproval::args_preview(args),
             });
             session.dirty = true;
         }
@@ -233,7 +231,7 @@ fn apply_shared_event(session: &mut StartSession, event: &SharedEvent) {
                 return;
             }
             session.phase = StartPhase::Active;
-            session.messages = StartProtocol::flatten_messages(messages);
+            session.messages = TranscriptEntry::flatten_messages(messages);
             session.streaming_delta.clear();
             session.dirty = true;
         }

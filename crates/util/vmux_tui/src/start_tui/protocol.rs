@@ -1,35 +1,31 @@
 use uuid::Uuid;
 use vmux_api::ProcessId;
+use vmux_api::json::JsonValue;
 use vmux_api::protocol::{AcpSessionConfig, ClientMessage};
 use vmux_api::session::{AssistantBlock, Message};
 
-use crate::start_tui::contract::{
-    AgentOption, ConfigOption, StartPhase, StartTuiUiState, TranscriptEntry, TranscriptKind,
-    WorkspaceSummary,
+use super::contract::{
+    AgentOption, ConfigOption, PendingApproval, StartPhase, StartTuiUiState, TranscriptEntry,
+    TranscriptKind, WorkspaceSummary,
 };
-use crate::start_tui::state::StartSession;
+use super::state::StartSession;
 
-pub(crate) struct StartProtocol;
-
-impl StartProtocol {
-    pub(crate) fn spawn_message(
-        session: &mut StartSession,
-        resume_id: Option<String>,
-    ) -> Option<ClientMessage> {
-        let agent = session.selected_agent()?.clone();
+impl StartSession {
+    pub(crate) fn spawn_message(&mut self, resume_id: Option<String>) -> Option<ClientMessage> {
+        let agent = self.selected_agent()?.clone();
         let sid = format!("tui-{}", Uuid::new_v4());
-        session.active_session_id = Some(sid.clone());
-        session.active_acp_session_id = resume_id.clone();
-        session.phase = StartPhase::Starting;
-        session.error_message = None;
-        session.dirty = true;
+        self.active_session_id = Some(sid.clone());
+        self.active_acp_session_id = resume_id.clone();
+        self.phase = StartPhase::Starting;
+        self.error_message = None;
+        self.dirty = true;
         Some(ClientMessage::SpawnAcpAgent {
             sid,
             agent_id: agent.id,
             command: agent.command,
             args: agent.args,
             env: agent.env,
-            cwd: session.workspace.clone(),
+            cwd: self.workspace.clone(),
             anchor: ProcessId::new(),
             mcp_command: None,
             mcp_args: Vec::new(),
@@ -37,9 +33,9 @@ impl StartProtocol {
         })
     }
 
-    pub(crate) fn catalog_message(session: &mut StartSession) -> Option<ClientMessage> {
-        let agent = session.selected_agent()?.clone();
-        let request_id = session.next_id();
+    pub(crate) fn catalog_message(&mut self) -> Option<ClientMessage> {
+        let agent = self.selected_agent()?.clone();
+        let request_id = self.next_id();
         Some(ClientMessage::ListAcpSessions {
             request_id,
             agent_id: agent.id,
@@ -47,17 +43,17 @@ impl StartProtocol {
             command: agent.command,
             args: agent.args,
             env: agent.env,
-            cwd: session.workspace.clone(),
+            cwd: self.workspace.clone(),
         })
     }
 
     pub(crate) fn apply_configs(
-        session: &mut StartSession,
+        &mut self,
         configs: &[AcpSessionConfig],
         out: &mut Vec<ClientMessage>,
     ) {
-        session.models.clear();
-        session.modes.clear();
+        self.models.clear();
+        self.modes.clear();
         for config in configs {
             let category = config
                 .category
@@ -75,42 +71,44 @@ impl StartProtocol {
                 })
                 .collect();
             if category == "model" || name.contains("model") {
-                session.models = options;
-                session.selected_model = config.current_value.clone();
-                session.model_config_id = config.config_id.clone();
-                if let Some(wanted) = session.requested_model.take()
-                    && let Some(sid) = session.active_session_id.clone()
-                {
-                    let request_id = session.next_id();
-                    out.push(ClientMessage::AcpSetSessionConfig {
-                        sid,
-                        request_id,
-                        config_id: config.config_id.clone(),
-                        value: wanted,
-                    });
-                }
+                self.models = options;
+                self.selected_model = config.current_value.clone();
+                self.model_config_id = config.config_id.clone();
+                let wanted = self.requested_model.take();
+                self.push_config_request(config.config_id.clone(), wanted, out);
             } else if category == "mode" || name.contains("mode") {
-                session.modes = options;
-                session.selected_mode = config.current_value.clone();
-                session.mode_config_id = config.config_id.clone();
-                if let Some(wanted) = session.requested_mode.take()
-                    && let Some(sid) = session.active_session_id.clone()
-                {
-                    let request_id = session.next_id();
-                    out.push(ClientMessage::AcpSetSessionConfig {
-                        sid,
-                        request_id,
-                        config_id: config.config_id.clone(),
-                        value: wanted,
-                    });
-                }
+                self.modes = options;
+                self.selected_mode = config.current_value.clone();
+                self.mode_config_id = config.config_id.clone();
+                let wanted = self.requested_mode.take();
+                self.push_config_request(config.config_id.clone(), wanted, out);
             }
         }
-        session.dirty = true;
+        self.dirty = true;
     }
 
-    pub(crate) fn project(session: &StartSession, service_connected: bool) -> StartTuiUiState {
-        StartTuiUiState {
+    fn push_config_request(
+        &mut self,
+        config_id: Option<String>,
+        wanted: Option<String>,
+        out: &mut Vec<ClientMessage>,
+    ) {
+        let (Some(value), Some(sid)) = (wanted, self.active_session_id.clone()) else {
+            return;
+        };
+        let request_id = self.next_id();
+        out.push(ClientMessage::AcpSetSessionConfig {
+            sid,
+            request_id,
+            config_id,
+            value,
+        });
+    }
+}
+
+impl StartTuiUiState {
+    pub(crate) fn project(session: &StartSession, service_connected: bool) -> Self {
+        Self {
             phase: session.phase,
             workspace: WorkspaceSummary {
                 path: session.workspace.clone(),
@@ -147,17 +145,27 @@ impl StartProtocol {
             service_connected,
         }
     }
+}
 
-    pub(crate) fn flatten_messages(messages: &[Message]) -> Vec<TranscriptEntry> {
+impl PendingApproval {
+    pub(crate) fn args_preview(args: &JsonValue) -> String {
+        let raw = serde_json::to_string_pretty(args).unwrap_or_else(|_| format!("{args:?}"));
+        raw.lines().take(12).collect::<Vec<_>>().join("\n")
+    }
+}
+
+impl TranscriptEntry {
+    pub(crate) fn flatten_messages(messages: &[Message]) -> Vec<Self> {
         let mut entries = Vec::new();
         for message in messages {
             match message {
-                Message::User { text, .. } => entries.push(TranscriptEntry {
-                    kind: TranscriptKind::User,
-                    title: String::new(),
-                    body: text.clone(),
-                    is_error: false,
-                }),
+                Message::User { text, .. } => {
+                    entries.push(Self::plain(
+                        TranscriptKind::User,
+                        String::new(),
+                        text.clone(),
+                    ));
+                }
                 Message::Assistant { blocks } => {
                     for block in blocks {
                         Self::push_block(&mut entries, block);
@@ -167,7 +175,7 @@ impl StartProtocol {
                     call_id,
                     content,
                     is_error,
-                } => entries.push(TranscriptEntry {
+                } => entries.push(Self {
                     kind: TranscriptKind::ToolResult,
                     title: call_id.clone(),
                     body: content.clone(),
@@ -176,11 +184,6 @@ impl StartProtocol {
             }
         }
         entries
-    }
-
-    pub(crate) fn args_preview(args: &vmux_api::json::JsonValue) -> String {
-        let raw = serde_json::to_string_pretty(args).unwrap_or_else(|_| format!("{args:?}"));
-        raw.lines().take(12).collect::<Vec<_>>().join("\n")
     }
 
     pub(crate) fn diff_preview(old_text: Option<&str>, new_text: &str) -> String {
@@ -196,56 +199,52 @@ impl StartProtocol {
         lines.join("\n")
     }
 
-    fn push_block(entries: &mut Vec<TranscriptEntry>, block: &AssistantBlock) {
-        match block {
-            AssistantBlock::Text(text) => entries.push(TranscriptEntry {
-                kind: TranscriptKind::Assistant,
-                title: String::new(),
-                body: text.clone(),
-                is_error: false,
-            }),
-            AssistantBlock::Thinking(text) => entries.push(TranscriptEntry {
-                kind: TranscriptKind::Thinking,
-                title: "Thinking".to_string(),
-                body: text.clone(),
-                is_error: false,
-            }),
-            AssistantBlock::ToolUse { name, args, .. } => entries.push(TranscriptEntry {
-                kind: TranscriptKind::ToolUse,
-                title: name.clone(),
-                body: args.clone(),
-                is_error: false,
-            }),
-            AssistantBlock::Subagent(subagent) => entries.push(TranscriptEntry {
-                kind: TranscriptKind::ToolUse,
-                title: subagent.title.clone(),
-                body: subagent.activity.clone(),
-                is_error: false,
-            }),
+    fn push_block(entries: &mut Vec<Self>, block: &AssistantBlock) {
+        let entry = match block {
+            AssistantBlock::Text(text) => {
+                Self::plain(TranscriptKind::Assistant, String::new(), text.clone())
+            }
+            AssistantBlock::Thinking(text) => Self::plain(
+                TranscriptKind::Thinking,
+                "Thinking".to_string(),
+                text.clone(),
+            ),
+            AssistantBlock::ToolUse { name, args, .. } => {
+                Self::plain(TranscriptKind::ToolUse, name.clone(), args.clone())
+            }
+            AssistantBlock::Subagent(subagent) => Self::plain(
+                TranscriptKind::ToolUse,
+                subagent.title.clone(),
+                subagent.activity.clone(),
+            ),
             AssistantBlock::Diff {
                 path,
                 old_text,
                 new_text,
                 ..
-            } => entries.push(TranscriptEntry {
-                kind: TranscriptKind::Diff,
-                title: path.clone(),
-                body: Self::diff_preview(old_text.as_deref(), new_text),
-                is_error: false,
-            }),
+            } => Self::plain(
+                TranscriptKind::Diff,
+                path.clone(),
+                Self::diff_preview(old_text.as_deref(), new_text),
+            ),
             AssistantBlock::Plan { steps } => {
                 let body = steps
                     .iter()
                     .map(|step| format!("[{}] {}", step.status, step.content))
                     .collect::<Vec<_>>()
                     .join("\n");
-                entries.push(TranscriptEntry {
-                    kind: TranscriptKind::Plan,
-                    title: "Plan".to_string(),
-                    body,
-                    is_error: false,
-                });
+                Self::plain(TranscriptKind::Plan, "Plan".to_string(), body)
             }
+        };
+        entries.push(entry);
+    }
+
+    fn plain(kind: TranscriptKind, title: String, body: String) -> Self {
+        Self {
+            kind,
+            title,
+            body,
+            is_error: false,
         }
     }
 }

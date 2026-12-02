@@ -7,7 +7,6 @@ use vmux_ecs::{UiEvent, UiStateWriter};
 use vmux_tui_dom::TuiAnimationActive;
 
 use crate::driver::start_fs::WorkspaceProbe;
-use crate::driver::start_protocol::StartProtocol;
 
 use super::contract::{
     RunStatusKind, StartApproveToolRequest, StartCancelTurnRequest, StartClearTranscriptRequest,
@@ -41,16 +40,16 @@ fn on_init(
 ) {
     let input = trigger.event();
     let mut session = StartSession::from_init(&input.payload);
-    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+    if let Some(catalog) = session.catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
     if let Some(resume_id) = input.payload.resume.clone() {
-        if let Some(spawn) = StartProtocol::spawn_message(&mut session, Some(resume_id)) {
+        if let Some(spawn) = session.spawn_message(Some(resume_id)) {
             requests.write(ServiceRequest(spawn));
         }
     } else if !session.pending_prompts.is_empty()
         && !session.resume_latest
-        && let Some(spawn) = StartProtocol::spawn_message(&mut session, None)
+        && let Some(spawn) = session.spawn_message(None)
     {
         requests.write(ServiceRequest(spawn));
     }
@@ -92,7 +91,7 @@ fn on_submit_prompt(
         session.pending_prompts.push(text.to_string());
         let resume_id = session.active_acp_session_id.clone();
         if session.active_session_id.is_none()
-            && let Some(spawn) = StartProtocol::spawn_message(&mut session, resume_id)
+            && let Some(spawn) = session.spawn_message(resume_id)
         {
             requests.write(ServiceRequest(spawn));
         }
@@ -130,7 +129,7 @@ fn on_select_agent(
     session.pending_approval = None;
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+    if let Some(catalog) = session.catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
 }
@@ -196,9 +195,7 @@ fn on_resume_session(
     session.messages.clear();
     session.streaming_delta.clear();
     session.pending_approval = None;
-    if let Some(spawn) =
-        StartProtocol::spawn_message(&mut session, Some(input.payload.acp_session_id.clone()))
-    {
+    if let Some(spawn) = session.spawn_message(Some(input.payload.acp_session_id.clone())) {
         requests.write(ServiceRequest(spawn));
     }
 }
@@ -278,7 +275,7 @@ fn on_new_session(
     session.pending_prompts.clear();
     session.error_message = None;
     session.dirty = true;
-    if let Some(catalog) = StartProtocol::catalog_message(&mut session) {
+    if let Some(catalog) = session.catalog_message() {
         requests.write(ServiceRequest(catalog));
     }
 }
@@ -325,7 +322,7 @@ fn project(
             continue;
         }
         session.dirty = false;
-        let snapshot = StartProtocol::project(&session, service_connected);
+        let snapshot = StartTuiUiState::project(&session, service_connected);
         ui_states.sync(entity, snapshot);
     }
     if let Some(mut active) = animation

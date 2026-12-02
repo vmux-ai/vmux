@@ -1,7 +1,4 @@
 #[cfg(feature = "framework")]
-pub(crate) mod frame;
-pub(crate) mod grid;
-#[cfg(feature = "framework")]
 pub(crate) mod input;
 pub(crate) mod io;
 #[cfg(feature = "runtime")]
@@ -16,8 +13,6 @@ pub(crate) mod service;
 pub(crate) mod settings;
 #[cfg(feature = "runtime")]
 pub(crate) mod start_fs;
-#[cfg(feature = "runtime")]
-pub(crate) mod start_protocol;
 #[cfg(feature = "framework")]
 pub(crate) mod terminal;
 pub(crate) mod theme;
