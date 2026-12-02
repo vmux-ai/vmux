@@ -1,20 +1,35 @@
+#[cfg(all(ui, feature = "desktop"))]
 pub use root::Page;
+#[cfg(all(ui, feature = "desktop"))]
 pub use shared::{DiffView, GitFooter};
 
+#[cfg(all(ui, feature = "desktop"))]
 mod branches;
+#[cfg(all(ui, feature = "desktop"))]
 mod changes;
+#[cfg(all(ui, feature = "desktop"))]
 mod dashboard;
+#[cfg(all(ui, feature = "desktop"))]
 mod diff;
+#[cfg(all(ui, feature = "desktop"))]
 mod empty;
+#[cfg(all(ui, feature = "desktop"))]
 mod history;
+#[cfg(all(ui, feature = "desktop"))]
 mod model;
+#[cfg(all(ui, feature = "desktop"))]
 mod operation;
+#[cfg(all(ui, feature = "desktop"))]
 mod root;
+#[cfg(all(ui, feature = "desktop"))]
 mod shared;
+#[cfg(all(ui, feature = "desktop"))]
 mod shortcuts;
-mod state;
+pub(crate) mod state;
+#[cfg(all(ui, feature = "desktop"))]
 mod status;
 
+#[cfg(all(ui, feature = "desktop"))]
 #[vmux_page::page(
     component = Page,
     document_url = "git://git/",

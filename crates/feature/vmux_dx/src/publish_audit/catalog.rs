@@ -86,6 +86,7 @@ pub const ALL_CRATES: &[CrateSpec] = &[
     CrateSpec::product("vmux_project", "crates/feature/vmux_project"),
     CrateSpec::product("vmux_account", "crates/feature/vmux_account"),
     CrateSpec::product("vmux_container", "crates/feature/vmux_container"),
+    CrateSpec::product("vmux_tui_dom", "crates/util/vmux_tui_dom"),
     CrateSpec::product("vmux_git", "crates/feature/vmux_git"),
     CrateSpec::product("vmux_history", "crates/feature/vmux_history"),
     CrateSpec::product("vmux_service", "crates/feature/vmux_service"),

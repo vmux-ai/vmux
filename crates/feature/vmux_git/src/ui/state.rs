@@ -2,27 +2,28 @@ use dioxus::prelude::*;
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::scroll::{ScrollIntoView, ScrollRetention};
 
-use crate::event::GitRepositoryRequest;
-use crate::event::{GitDiffRow, GitDiffViewport};
+use crate::event::{GitDiffRow, GitDiffViewport, GitRepositoryRequest};
 use crate::state::{
     GitDiffAppend, GitPageControllerState, GitPageSnapshot, GitProjects, GitUiState,
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct GitPageState {
+pub(crate) struct GitPageState {
     root: Signal<GitUiState>,
-    pub(super) snapshot: Memo<GitPageSnapshot>,
-    pub(super) controller: Memo<GitPageControllerState>,
-    pub(super) projects: Memo<GitProjects>,
-    pub(super) diff: GitDiffState,
-    pub(super) location: Signal<vmux_api::page_location::PageLocationUiState>,
-    pub(super) active_branch_file: Signal<String>,
+    pub(crate) snapshot: Memo<GitPageSnapshot>,
+    pub(crate) controller: Memo<GitPageControllerState>,
+    pub(crate) projects: Memo<GitProjects>,
+    pub(crate) diff: GitDiffState,
+    #[cfg_attr(not(all(ui, feature = "desktop")), allow(dead_code))]
+    pub(crate) location: Signal<vmux_api::page_location::PageLocationUiState>,
+    #[cfg_attr(not(all(ui, feature = "desktop")), allow(dead_code))]
+    pub(crate) active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
     handled_selection_reveal: Signal<u64>,
 }
 
 impl GitPageState {
-    pub(super) fn use_state() -> Self {
+    pub(crate) fn use_state() -> Self {
         let binding = UiStateBinding::<GitUiState>::use_context();
         let root = binding.state;
         let state = Self {
@@ -41,7 +42,7 @@ impl GitPageState {
         state
     }
 
-    pub(super) fn request_repository(mut self, mut request: GitRepositoryRequest) {
+    pub(crate) fn request_repository(mut self, mut request: GitRepositoryRequest) {
         let retained = self.root.peek().snapshot.repository_request_id;
         let request_id = (*self.repository_request_sequence.peek())
             .max(retained)
@@ -79,23 +80,23 @@ impl GitPageState {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct GitDiffState {
-    pub(super) viewport: Signal<Option<GitDiffViewport>>,
-    pub(super) rows: Signal<Vec<GitDiffRow>>,
-    pub(super) rows_from: Signal<Option<u32>>,
-    pub(super) loading: Signal<bool>,
+pub(crate) struct GitDiffState {
+    pub(crate) viewport: Signal<Option<GitDiffViewport>>,
+    pub(crate) rows: Signal<Vec<GitDiffRow>>,
+    pub(crate) rows_from: Signal<Option<u32>>,
+    pub(crate) loading: Signal<bool>,
     update_cursor: Signal<DiffUpdateCursor>,
 }
 
 #[derive(Clone, Copy, Default)]
-struct DiffUpdateCursor {
+pub(crate) struct DiffUpdateCursor {
     consumed: usize,
     generation: u64,
     revision: u64,
 }
 
 impl DiffUpdateCursor {
-    fn start(self, updates: &[GitDiffAppend]) -> usize {
+    pub(crate) fn start(self, updates: &[GitDiffAppend]) -> usize {
         if self.consumed == 0 || self.consumed > updates.len() {
             return 0;
         }
@@ -106,7 +107,7 @@ impl DiffUpdateCursor {
         0
     }
 
-    fn capture(&mut self, updates: &[GitDiffAppend]) {
+    pub(crate) fn capture(&mut self, updates: &[GitDiffAppend]) {
         let Some(last) = updates.last() else {
             *self = Self::default();
             return;
@@ -128,60 +129,43 @@ impl GitDiffState {
         }
     }
 
-    fn synchronize(self, snapshot: &GitPageSnapshot) {
-        let mut loading = self.loading;
-        if *loading.peek() != snapshot.diff_loading {
-            loading.set(snapshot.diff_loading);
+    fn synchronize(mut self, snapshot: &GitPageSnapshot) {
+        if *self.loading.peek() != snapshot.diff_loading {
+            self.loading.set(snapshot.diff_loading);
         }
-        let replace = {
-            let viewport = self.viewport.peek();
-            let rows = self.rows.peek();
-            Self::replaces(viewport.as_ref(), &rows, snapshot)
-        };
-        if !replace {
+        if !Self::replaces(self.viewport.peek().as_ref(), &self.rows.peek(), snapshot) {
             return;
         }
-        let preserve_scroll = self
+        let preserve = self
             .viewport
             .peek()
             .as_ref()
             .zip(snapshot.diff_viewport.as_ref())
-            .is_some_and(|(current, incoming)| {
-                current.generation == incoming.generation
-                    && current.first_line == incoming.first_line
+            .is_some_and(|(cur, inc)| {
+                cur.generation == inc.generation && cur.first_line == inc.first_line
             });
-        if preserve_scroll {
+        if preserve {
             ScrollRetention::preserve_next_render();
         }
-        let mut viewport = self.viewport;
-        viewport.set(snapshot.diff_viewport.clone());
-        let mut rows = self.rows;
-        rows.set(snapshot.diff_rows.clone());
-        let mut rows_from = self.rows_from;
-        rows_from.set(None);
-        let mut update_cursor = self.update_cursor;
-        update_cursor.set(DiffUpdateCursor::default());
+        self.viewport.set(snapshot.diff_viewport.clone());
+        self.rows.set(snapshot.diff_rows.clone());
+        self.rows_from.set(None);
+        self.update_cursor.set(DiffUpdateCursor::default());
     }
 
-    fn replaces(
+    pub(crate) fn replaces(
         current: Option<&GitDiffViewport>,
         current_rows: &[GitDiffRow],
         snapshot: &GitPageSnapshot,
     ) -> bool {
-        let incoming = snapshot.diff_viewport.as_ref();
-        match (current, incoming) {
+        match (current, snapshot.diff_viewport.as_ref()) {
             (None, None) => false,
             (None, Some(_)) | (Some(_), None) => true,
-            (Some(current), Some(incoming)) => {
-                if incoming.generation != current.generation
-                    || incoming.first_line != current.first_line
-                {
-                    return true;
-                }
-                if incoming.revision < current.revision {
-                    return false;
-                }
-                incoming != current || snapshot.diff_rows != current_rows
+            (Some(cur), Some(inc)) => {
+                inc.generation != cur.generation
+                    || inc.first_line != cur.first_line
+                    || (inc.revision >= cur.revision
+                        && (inc != cur || snapshot.diff_rows != current_rows))
             }
         }
     }
@@ -191,44 +175,39 @@ impl GitDiffState {
         if start >= updates.len() {
             return;
         }
-        let mut viewport = self.viewport.write();
-        let mut rows = self.rows.write();
-        let rows_from = Self::append_all_to(&mut viewport, &mut rows, &updates[start..]);
-        let mut update_cursor = self.update_cursor;
-        update_cursor.write().capture(updates);
-        let Some(rows_from) = rows_from else {
-            return;
+        let rows_from = {
+            let mut viewport = self.viewport.write();
+            let mut rows = self.rows.write();
+            Self::append_all_to(&mut viewport, &mut rows, &updates[start..])
         };
-        self.rows_from.set(Some(rows_from));
-        ScrollRetention::preserve_next_render();
-        drop(rows);
-        drop(viewport);
-        let mut loading = self.loading;
-        loading.set(false);
+        self.update_cursor.write().capture(updates);
+        if let Some(rows_from) = rows_from {
+            self.rows_from.set(Some(rows_from));
+            ScrollRetention::preserve_next_render();
+            self.loading.set(false);
+        }
     }
 
-    fn append_all_to(
+    pub(crate) fn append_all_to(
         viewport: &mut Option<GitDiffViewport>,
         rows: &mut Vec<GitDiffRow>,
         updates: &[GitDiffAppend],
     ) -> Option<u32> {
         let mut rows_from = None;
         for update in updates {
-            if let Some(changed_from) = Self::append_to(viewport, rows, update) {
-                rows_from =
-                    Some(rows_from.map_or(changed_from, |current: u32| current.min(changed_from)));
+            if let Some(changed) = Self::append_to(viewport, rows, update) {
+                rows_from = Some(rows_from.map_or(changed, |cur: u32| cur.min(changed)));
             }
         }
         rows_from
     }
 
-    fn append_to(
+    pub(crate) fn append_to(
         viewport: &mut Option<GitDiffViewport>,
         rows: &mut Vec<GitDiffRow>,
         update: &GitDiffAppend,
     ) -> Option<u32> {
-        let current = viewport.as_mut()?;
-        if !current.append(&update.viewport) {
+        if !viewport.as_mut()?.append(&update.viewport) {
             return None;
         }
         let retained = rows.partition_point(|row| row.end() <= update.rows_from);

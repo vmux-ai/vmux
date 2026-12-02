@@ -1,5 +1,6 @@
 use super::*;
-use crate::event::{DiffKind, DiffLine};
+use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport};
+use crate::state::{GitDiffAppend, GitPageControllerState, GitPageSnapshot, GitUiState};
 use std::{
     cell::RefCell,
     future::Future,
