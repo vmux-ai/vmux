@@ -94,7 +94,6 @@ jobs:
               - '.env.*'
               - 'crates/app/vmux_cli/**'
               - 'crates/feature/vmux_dx/**'
-              - 'crates/build_product.rs'
               - 'crates/util/vmux_profile/**'
               - 'crates/**/Cargo.toml'
               - 'crates/**/build.rs'

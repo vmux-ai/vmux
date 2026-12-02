@@ -737,17 +737,7 @@ impl Inventory {
             || path == "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs"
                 && matches!(entry.kind, Kind::Function)
                 && entry.name == "main"
-            || matches!(
-                path,
-                "crates/build_cfg.rs"
-                    | "crates/build_cfg_git.rs"
-                    | "crates/build_git_env.rs"
-                    | "crates/build_platform_cfg.rs"
-                    | "crates/build_product.rs"
-                    | "crates/build_cfg_product.rs"
-                    | "scripts/ui_build.rs"
-                    | "scripts/ui_stylesheet.rs"
-            )
+            || matches!(path, "scripts/ui_build.rs" | "scripts/ui_stylesheet.rs")
             || path.ends_with("/build.rs")
     }
 

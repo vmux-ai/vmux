@@ -50,14 +50,7 @@ impl Source {
                 paths.push(build);
             }
         }
-        for name in [
-            "rust-toolchain.toml",
-            "rust-toolchain",
-            "tool-versions.env",
-            "crates/build_cfg_git.rs",
-            "crates/build_git_env.rs",
-            "crates/build_platform_cfg.rs",
-        ] {
+        for name in ["rust-toolchain.toml", "rust-toolchain", "tool-versions.env"] {
             let path = root.join(name);
             if path.is_file() {
                 paths.push(path);

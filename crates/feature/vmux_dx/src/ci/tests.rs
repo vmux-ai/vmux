@@ -315,14 +315,7 @@ impl IdentityFixture {
     fn new() -> Self {
         let fixture = Fixture::new();
         fixture.write("Cargo.toml", "[package]\nname = \"identity-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n");
-        fixture.write(
-            "build_git_env.rs",
-            include_str!("../../../../build_git_env.rs"),
-        );
-        fixture.write(
-            "build.rs",
-            "mod build_git_env;\nfn main() { build_git_env::emit(); }\n",
-        );
+        fixture.write("build.rs", include_str!("../../../vmux_layout/build.rs"));
         let fixture = Self { fixture };
         fixture.source("initial");
         fixture.fixture.commit();
