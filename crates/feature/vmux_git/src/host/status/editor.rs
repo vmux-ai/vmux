@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     FileGitBranch, FileGitBranchesRequest, GitCommitDraftRequest, GitCommitRequest,
@@ -17,7 +17,7 @@ pub(super) struct FileEditorPlugin;
 
 impl Plugin for FileEditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(FileGitBranchesRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<FileGitBranchesRequest>())
             .add_observer(load_branches)
             .add_observer(edit_commit)
             .add_observer(submit_commit)
@@ -43,11 +43,11 @@ struct FileBranchesTask {
 struct PendingFileBranches;
 
 fn load_branches(
-    trigger: On<UiInput<FileGitBranchesRequest>>,
+    trigger: On<UiEvent<FileGitBranchesRequest>>,
     files: Query<&FileGit>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(file) = files.get(webview) else {
         return;
     };
@@ -60,10 +60,10 @@ fn load_branches(
 fn start_branch_tasks(
     mut files: Query<(Entity, &mut FileGit), With<PendingFileBranches>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (webview, mut file) in &mut files {
         if file.state.branches_loading || file.state.repo_root.is_empty() {
             commands.entity(webview).remove::<PendingFileBranches>();
@@ -120,8 +120,8 @@ fn poll_branch_tasks(
     }
 }
 
-fn edit_commit(trigger: On<UiInput<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
-    let Ok(mut file) = files.get_mut(trigger.event().webview) else {
+fn edit_commit(trigger: On<UiEvent<GitCommitDraftRequest>>, mut files: Query<&mut FileGit>) {
+    let Ok(mut file) = files.get_mut(trigger.event().page) else {
         return;
     };
     file.state
@@ -130,11 +130,11 @@ fn edit_commit(trigger: On<UiInput<GitCommitDraftRequest>>, mut files: Query<&mu
 }
 
 fn submit_commit(
-    trigger: On<UiInput<GitCommitSubmitRequest>>,
+    trigger: On<UiEvent<GitCommitSubmitRequest>>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(mut file) = files.get_mut(webview) else {
         return;
     };
@@ -147,8 +147,8 @@ fn submit_commit(
         return;
     }
     file.state.commit_pending.clone_from(&message);
-    commands.trigger(UiInput {
-        webview,
+    commands.trigger(UiEvent {
+        page: webview,
         payload: GitCommitRequest { path, message },
     });
 }

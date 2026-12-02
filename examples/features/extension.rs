@@ -76,7 +76,7 @@ fn seed_catalog(mut commands: Commands) {
 }
 
 fn handle_toggle(
-    trigger: On<UiIpcInput<ToggleExtensionEvent>>,
+    trigger: On<UiEvent<ToggleExtensionEvent>>,
     roots: Query<Entity, With<Root>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -100,7 +100,7 @@ fn handle_toggle(
 }
 
 fn handle_pin(
-    trigger: On<UiIpcInput<PinExtensionEvent>>,
+    trigger: On<UiEvent<PinExtensionEvent>>,
     roots: Query<Entity, With<Root>>,
     catalog: Catalog,
     mut commands: Commands,

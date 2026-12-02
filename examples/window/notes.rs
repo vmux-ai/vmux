@@ -72,7 +72,7 @@ fn seed_notes(mut bootstrap: ResMut<NotesBootstrap>, mut commands: Commands) {
 }
 
 fn add_note(
-    trigger: On<UiIpcInput<AddNoteRequest>>,
+    trigger: On<UiEvent<AddNoteRequest>>,
     existing: Query<(), With<Note>>,
     mut commands: Commands,
 ) {

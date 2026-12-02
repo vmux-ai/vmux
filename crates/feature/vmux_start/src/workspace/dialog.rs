@@ -253,7 +253,7 @@ fn initialize_git(
     trigger: On<InitializeGitRequested>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
     runtime: Res<vmux_git::GitRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -266,7 +266,7 @@ fn initialize_git(
     }
     let path = event.path.clone();
     let init_path = path.clone();
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime.spawn_operation(wake, move || {
         vmux_git::worktree::CheckoutInfo::initialize(&init_path)
             .map(|_| ())

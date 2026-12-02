@@ -84,7 +84,7 @@ fn attach_queues(
 }
 
 fn handle_create(
-    trigger: On<UiIpcInput<CreateSessionEvent>>,
+    trigger: On<UiEvent<CreateSessionEvent>>,
     mut create: MessageWriter<CreateRequest>,
 ) {
     let name = trigger.event().name.trim();
@@ -100,7 +100,7 @@ fn handle_create(
 }
 
 fn handle_stage(
-    trigger: On<UiIpcInput<AdvanceStageEvent>>,
+    trigger: On<UiEvent<AdvanceStageEvent>>,
     mut stage_changes: MessageWriter<StageChangeRequest>,
 ) {
     let event = trigger.event();
@@ -111,7 +111,7 @@ fn handle_stage(
 }
 
 fn handle_enqueue(
-    trigger: On<UiIpcInput<EnqueuePromptEvent>>,
+    trigger: On<UiEvent<EnqueuePromptEvent>>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     mut queue: QueuedPrompts,
 ) {
@@ -127,7 +127,7 @@ fn handle_enqueue(
 }
 
 fn handle_pop(
-    trigger: On<UiIpcInput<PopPromptEvent>>,
+    trigger: On<UiEvent<PopPromptEvent>>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     mut queue: QueuedPrompts,
 ) {

@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::winit::WinitUserEvent;
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Operation, OperationPlugin};
 
 use crate::event::{
@@ -62,8 +63,8 @@ impl Plugin for JobPlugin {
             .add_systems(
                 Update,
                 (
-                    bevy::ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::RetireFlush),
-                    bevy::ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
+                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::RetireFlush),
+                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
                 ),
             )
             .add_plugins((
@@ -138,7 +139,7 @@ struct GitJobTask<T: Send + Sync + 'static> {
 impl<T: Send + Sync + 'static> GitJobTask<T> {
     fn spawn(
         runtime: &GitRuntime,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<Self> {
         runtime.spawn(wake, run).map(|task| Self { task })

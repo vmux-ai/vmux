@@ -8,7 +8,7 @@ use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
-    UiEmitEvent, UiEmitReceipt, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcInput,
+    UiEmitEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
 };
 
@@ -117,20 +117,20 @@ mod tests {
     #[derive(Resource, Default)]
     struct ReadyCount(usize);
 
-    fn on_increment(trigger: On<UiIpcInput<IncrementEvent>>, mut received: ResMut<Received>) {
+    fn on_increment(trigger: On<UiEvent<IncrementEvent>>, mut received: ResMut<Received>) {
         received.0.push(trigger.event().delta);
     }
 
-    fn on_increment_log(trigger: On<UiIpcInput<IncrementEvent>>, mut log: ResMut<OrderedLog>) {
+    fn on_increment_log(trigger: On<UiEvent<IncrementEvent>>, mut log: ResMut<OrderedLog>) {
         log.0.push(format!("inc:{}", trigger.event().delta));
     }
 
-    fn on_label_log(trigger: On<UiIpcInput<LabelEvent>>, mut log: ResMut<OrderedLog>) {
+    fn on_label_log(trigger: On<UiEvent<LabelEvent>>, mut log: ResMut<OrderedLog>) {
         log.0.push(format!("label:{}", trigger.event().text));
     }
 
     fn on_increment_block_page(
-        trigger: On<UiIpcInput<IncrementEvent>>,
+        trigger: On<UiEvent<IncrementEvent>>,
         mut received: ResMut<Received>,
         mut commands: Commands,
     ) {

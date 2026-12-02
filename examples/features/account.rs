@@ -62,7 +62,7 @@ fn spawn_account_root(state: Res<AccountDemoState>, mut commands: Commands) {
 }
 
 fn handle_create(
-    trigger: On<UiIpcInput<CreateProfileEvent>>,
+    trigger: On<UiEvent<CreateProfileEvent>>,
     roots: Query<Entity, With<Root>>,
     mut requests: MessageWriter<CreateRequest>,
 ) {
@@ -81,7 +81,7 @@ fn handle_create(
 }
 
 fn handle_rename(
-    trigger: On<UiIpcInput<RenameProfileEvent>>,
+    trigger: On<UiEvent<RenameProfileEvent>>,
     roots: Query<Entity, With<Root>>,
     mut requests: MessageWriter<RenameRequest>,
 ) {

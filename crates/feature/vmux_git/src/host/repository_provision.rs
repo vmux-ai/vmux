@@ -7,8 +7,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::JobWake;
 
 use super::repository::GitCommand;
 use super::runtime::{GitRuntime, GitTask};
@@ -267,10 +268,10 @@ fn queue(
 fn start(
     pending: Query<(Entity, &PendingRepositoryProvision)>,
     runtime: Res<GitRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some((entity, pending)) = pending.iter().next() else {
         return;
     };

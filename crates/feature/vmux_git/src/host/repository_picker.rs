@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
+use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
 use crate::event::GitRepositoryPickerRequest;
 use crate::state::{GitRepositoryPicked, GitUiState};
@@ -12,7 +12,7 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(GitRepositoryPickerRequest,)>::default())
+        app.add_plugins(UiPlugin::events::<GitRepositoryPickerRequest>())
             .add_observer(request)
             .add_systems(Update, poll_repository_pickers);
     }
@@ -39,17 +39,17 @@ impl PendingGitRepositoryPicker {
 }
 
 fn request(
-    trigger: On<UiInput<GitRepositoryPickerRequest>>,
+    trigger: On<UiEvent<GitRepositoryPickerRequest>>,
     pending: Query<&PendingGitRepositoryPicker>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if pending.iter().any(|picker| picker.webview == webview) {
         return;
     }
     let path = PathBuf::from(&trigger.event().payload.path);
-    let proxy = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
         let initial = PendingGitRepositoryPicker::initial_directory(&path);
         let selected = rfd::AsyncFileDialog::new()
@@ -58,8 +58,8 @@ fn request(
             .pick_folder()
             .await
             .map(|folder| folder.path().to_path_buf());
-        if let Some(proxy) = proxy {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        if let Some(wake) = wake {
+            wake.wake_by_ref();
         }
         selected
     });

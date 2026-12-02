@@ -120,7 +120,7 @@ fn request_initial_refresh(mut repo: ResMut<GitDemoRepo>, mut commands: Commands
 }
 
 fn handle_refresh(
-    _trigger: On<UiIpcInput<RefreshGitEvent>>,
+    _trigger: On<UiEvent<RefreshGitEvent>>,
     mut repo: ResMut<GitDemoRepo>,
     mut commands: Commands,
 ) {

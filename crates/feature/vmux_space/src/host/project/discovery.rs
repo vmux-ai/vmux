@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
 use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::Cwd;
 #[cfg(test)]
@@ -102,10 +101,10 @@ fn start_repository_scans(
     >,
     settings: Option<Res<AppSettings>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, cwd, fact) in &projects {
         if cwd.0.as_os_str().is_empty()
             || cwd
@@ -299,10 +298,10 @@ fn remember(
 fn start_repo_root_resolutions(
     pending: Query<(Entity, &PendingRepoRoot), Without<RepoRootTask>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let dir = pending.dir.clone();
         let Some(task) = runtime.spawn(wake.clone(), move || RepoRoots::read(&dir)) else {

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
 #[derive(Clone, PartialEq, Eq)]

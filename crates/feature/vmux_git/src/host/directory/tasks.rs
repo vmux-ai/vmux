@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use bevy_cef::prelude::UiInput;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::UiEvent;
 
 use crate::event::GitRepositoryRequest;
 
@@ -18,7 +18,7 @@ impl Plugin for DirectoryTasksPlugin {
             Update,
             (
                 cleanup_inactive,
-                bevy::ecs::schedule::ApplyDeferred,
+                bevy_ecs::schedule::ApplyDeferred,
                 start_loads,
                 poll_loads,
                 start_previews,
@@ -137,10 +137,10 @@ fn load(
 fn start_loads(
     pending: Query<(Entity, &PendingDirectoryLoad), Without<DirectoryLoadTask>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let request = pending.clone();
         let revision = request.revision;
@@ -199,8 +199,8 @@ fn poll_loads(
             continue;
         };
         let repo_root = repo_root.to_string_lossy().into_owned();
-        commands.trigger(UiInput {
-            webview: entity,
+        commands.trigger(UiEvent {
+            page: entity,
             payload: GitRepositoryRequest::at(repo_root),
         });
     }
@@ -209,10 +209,10 @@ fn poll_loads(
 fn start_previews(
     pending: Query<(Entity, &PendingDirectoryPreview), Without<DirectoryPreviewTask>>,
     runtime: Res<GitRuntime>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let path = pending.path.clone();
         let revision = pending.revision;

@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{FileUiStateUpdates, FileUiStateWrite};
 use vmux_path::PathIdentity;
 
@@ -31,7 +31,7 @@ impl Plugin for StatusSchedulerPlugin {
                     start_refreshes,
                     poll_refreshes,
                     cancel_stale_tasks,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                     poll_tasks,
                 )
                     .chain()
@@ -50,7 +50,7 @@ impl Plugin for StatusSchedulerPlugin {
 pub(in crate::host) struct GitStatusRefresh {
     pub(super) revision: u64,
     pub(super) due: Instant,
-    pub(super) wake: Option<EventLoopProxy<WinitUserEvent>>,
+    pub(super) wake: Option<std::task::Waker>,
     pub(super) discover_repository: bool,
 }
 
@@ -213,13 +213,13 @@ struct ChangedDiffSources<'w, 's> {
 fn file_added(
     trigger: On<Add, FileGit>,
     mut files: FileGitStates,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let Some(refresh) = files.schedule(
         trigger.entity,
         Duration::ZERO,
-        wake.as_deref().map(|wake| (**wake).clone()),
+        wake.as_deref().map(|wake| wake.0.clone()),
         true,
     ) else {
         return;
@@ -230,10 +230,10 @@ fn file_added(
 fn refresh_changed_sources(
     sources: ChangedDiffSources,
     mut files: FileGitStates,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, source) in &sources.values {
         if source.is_added() {
             continue;
@@ -378,7 +378,7 @@ fn cancel_stale_tasks(
 fn dispatch_requests(
     pending: Query<(Entity, &PendingGitStatus)>,
     tasks: Query<&GitStatusTask>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     runtime: Res<GitRuntime>,
     mut commands: Commands,
 ) {
@@ -402,7 +402,7 @@ fn dispatch_requests(
             prepare_watch: request.prepare_watch,
         });
     }
-    let wake = wake.as_deref().map(|wake| (**wake).clone());
+    let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (key, requests) in batches {
         let identities = requests
             .iter()

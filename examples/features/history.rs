@@ -60,7 +60,7 @@ fn seed_visits(mut requests: MessageWriter<RecordVisitRequest>) {
 }
 
 fn handle_record_visit(
-    trigger: On<UiIpcInput<RecordVisitEvent>>,
+    trigger: On<UiEvent<RecordVisitEvent>>,
     mut requests: MessageWriter<RecordVisitRequest>,
 ) {
     let event = trigger.event();
@@ -79,7 +79,7 @@ fn handle_record_visit(
     });
 }
 
-fn handle_filter(trigger: On<UiIpcInput<FilterHistoryEvent>>, mut filter: ResMut<HistoryFilter>) {
+fn handle_filter(trigger: On<UiEvent<FilterHistoryEvent>>, mut filter: ResMut<HistoryFilter>) {
     filter.0 = trigger.event().query.clone();
 }
 

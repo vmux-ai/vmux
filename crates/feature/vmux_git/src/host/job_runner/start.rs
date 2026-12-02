@@ -1,6 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 use crate::event::GitOperationError;
 
@@ -71,7 +71,7 @@ pub(super) struct PendingGitJobs<'w, 's, J: Component> {
     presented: Query<'w, 's, (), With<vmux_ecs::PagePresented>>,
     transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
     keyboard_owners: Query<'w, 's, (), With<vmux_ecs::KeyboardOwner>>,
-    wake: Option<Res<'w, EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
     runtime: Res<'w, GitRuntime>,
 }
 
@@ -101,7 +101,7 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
 
     pub(super) fn spawn<T: Send + Sync + 'static>(
         &self,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitJobTask<T>> {
         GitJobTask::spawn(&self.runtime, wake, run)
@@ -109,7 +109,7 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
 
     fn spawn_operation<T: Send + Sync + 'static>(
         &self,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: Option<std::task::Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitJobTask<T>> {
         self.runtime
@@ -117,14 +117,8 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
             .map(|task| GitJobTask { task })
     }
 
-    fn ready(
-        &self,
-    ) -> Vec<(
-        Entity,
-        J,
-        Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
-    )> {
-        let wake = self.wake.as_deref().map(|wake| (**wake).clone());
+    fn ready(&self) -> Vec<(Entity, J, Option<std::task::Waker>)> {
+        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {
@@ -143,13 +137,8 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
 
     pub(super) fn ready_with_repository(
         &self,
-    ) -> Vec<(
-        Entity,
-        J,
-        GitRepository,
-        Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
-    )> {
-        let wake = self.wake.as_deref().map(|wake| (**wake).clone());
+    ) -> Vec<(Entity, J, GitRepository, Option<std::task::Waker>)> {
+        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {

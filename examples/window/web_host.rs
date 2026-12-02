@@ -70,7 +70,7 @@ impl Plugin for NativePingPlugin {
     }
 }
 
-fn forward_ui_ping(trigger: On<UiIpcInput<PingRequest>>, mut requests: MessageWriter<PingRequest>) {
+fn forward_ui_ping(trigger: On<UiEvent<PingRequest>>, mut requests: MessageWriter<PingRequest>) {
     requests.write(PingRequest {
         count: trigger.event().count,
     });

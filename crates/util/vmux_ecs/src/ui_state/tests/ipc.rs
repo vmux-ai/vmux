@@ -87,7 +87,7 @@ struct BumpEvent {
 #[derive(Resource, Default)]
 struct Bumped(Vec<i32>);
 
-fn on_bump(trigger: On<crate::ui::UiIpcInput<BumpEvent>>, mut bumped: ResMut<Bumped>) {
+fn on_bump(trigger: On<crate::ui::UiEvent<BumpEvent>>, mut bumped: ResMut<Bumped>) {
     bumped.0.push(trigger.event().delta);
 }
 

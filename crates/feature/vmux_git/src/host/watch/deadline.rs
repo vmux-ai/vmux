@@ -4,11 +4,36 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_ecs::prelude::*;
 
 use super::info::RepoInfoCache;
 use super::targets::GitWatchTarget;
+
+#[derive(Clone, Default)]
+pub(super) struct SharedWake(Arc<Mutex<Option<std::task::Waker>>>);
+
+impl SharedWake {
+    pub(super) fn new(waker: Option<std::task::Waker>) -> Self {
+        Self(Arc::new(Mutex::new(waker)))
+    }
+
+    pub(super) fn set(&self, waker: std::task::Waker) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(waker);
+        }
+    }
+
+    pub(super) fn wake(&self) {
+        let waker = self.0.lock().ok().and_then(|slot| slot.clone());
+        if let Some(waker) = waker {
+            waker.wake_by_ref();
+        }
+    }
+
+    pub(super) fn current(&self) -> Option<std::task::Waker> {
+        self.0.lock().ok().and_then(|slot| slot.clone())
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum GitWatchDeadlineOwner {
@@ -24,7 +49,8 @@ pub(super) struct GitWatchDeadline {
 #[derive(Default)]
 struct GitWatchDeadlineState {
     deadlines: HashMap<GitWatchDeadlineOwner, Instant>,
-    proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+    proxy: Option<std::task::Waker>,
+    shared: Option<SharedWake>,
     worker_started: bool,
 }
 
@@ -33,20 +59,29 @@ impl GitWatchDeadline {
         &self,
         owner: GitWatchDeadlineOwner,
         deadline: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
+        proxy: Option<&vmux_ecs::JobWake>,
     ) {
-        self.schedule_proxy(owner, deadline, proxy.map(|proxy| &**proxy));
+        if let Some(proxy) = proxy {
+            self.schedule_inner(owner, deadline, Some(&proxy.0), None);
+        }
     }
 
-    pub(super) fn schedule_proxy(
+    pub(super) fn schedule_shared(
         &self,
         owner: GitWatchDeadlineOwner,
         deadline: Instant,
-        proxy: Option<&bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: &SharedWake,
     ) {
-        let Some(proxy) = proxy else {
-            return;
-        };
+        self.schedule_inner(owner, deadline, None, Some(wake));
+    }
+
+    fn schedule_inner(
+        &self,
+        owner: GitWatchDeadlineOwner,
+        deadline: Instant,
+        proxy: Option<&std::task::Waker>,
+        shared: Option<&SharedWake>,
+    ) {
         let start_worker = {
             let (state, wake) = &*self.state;
             let Ok(mut state) = state.lock() else {
@@ -60,7 +95,14 @@ impl GitWatchDeadline {
                 return;
             }
             state.deadlines.insert(owner, deadline);
-            state.proxy = Some(proxy.clone());
+            if let Some(shared) = shared {
+                state.shared = Some(shared.clone());
+                if let Some(current) = shared.current() {
+                    state.proxy = Some(current);
+                }
+            } else if let Some(proxy) = proxy {
+                state.proxy = Some(proxy.clone());
+            }
             let start_worker = !state.worker_started;
             state.worker_started = true;
             wake.notify_one();
@@ -70,7 +112,7 @@ impl GitWatchDeadline {
             let state = Arc::clone(&self.state);
             let _ = std::thread::Builder::new()
                 .name("vmux-git-watch-deadline".to_string())
-                .spawn(move || Self::run(state));
+                .spawn(move || GitWatchDeadlineState::run(state));
         }
     }
 
@@ -83,8 +125,10 @@ impl GitWatchDeadline {
             wake.notify_one();
         }
     }
+}
 
-    fn run(state: Arc<(Mutex<GitWatchDeadlineState>, Condvar)>) {
+impl GitWatchDeadlineState {
+    fn run(state: Arc<(Mutex<Self>, Condvar)>) {
         let (lock, wake) = &*state;
         let Ok(mut current) = lock.lock() else {
             return;
@@ -111,10 +155,11 @@ impl GitWatchDeadline {
             }
             let now = Instant::now();
             current.deadlines.retain(|_, deadline| *deadline > now);
+            let shared = current.shared.clone();
             let proxy = current.proxy.clone();
             drop(current);
-            if let Some(proxy) = proxy {
-                let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            if let Some(waker) = shared.and_then(|shared| shared.current()).or(proxy) {
+                waker.wake_by_ref();
             }
             let Ok(next) = lock.lock() else {
                 return;
@@ -182,7 +227,7 @@ pub(super) struct GitWatchEvents {
 }
 
 impl GitWatchEvents {
-    pub(super) fn start(proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> Self {
+    pub(super) fn start(wake: SharedWake) -> Self {
         let (input_tx, input_rx) =
             mpsc::sync_channel::<Vec<PathBuf>>(RepoInfoCache::WATCH_INPUT_CAPACITY);
         let (output_tx, output_rx) =
@@ -223,9 +268,7 @@ impl GitWatchEvents {
                         if output_tx.send(batch).is_err() {
                             break;
                         }
-                        if let Some(proxy) = proxy.as_ref() {
-                            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-                        }
+                        wake.wake();
                     }
                     if disconnected {
                         break;
@@ -233,7 +276,7 @@ impl GitWatchEvents {
                 }
             });
         if let Err(error) = worker {
-            bevy::log::warn!("git watch debounce init failed: {error}");
+            tracing::warn!("git watch debounce init failed: {error}");
         }
         Self {
             sender: GitWatchSender {

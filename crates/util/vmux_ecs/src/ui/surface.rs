@@ -7,7 +7,7 @@ use bevy_reflect::Reflect;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{HostEvent, UiEvent, UiEventPermissions};
+use vmux_api::{HostEvent, UiEvent as UiEventContract, UiEventPermissions};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
@@ -168,7 +168,7 @@ impl UiReceiveRaw {
         value: &E,
     ) -> Self
     where
-        E: UiEvent
+        E: UiEventContract
             + for<'a> rkyv::Serialize<
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >,
@@ -199,13 +199,13 @@ impl UiReceiveRaw {
 }
 
 #[derive(Debug, EntityEvent)]
-pub struct UiIpcInput<M: Send + Sync + 'static> {
+pub struct UiEvent<M: Send + Sync + 'static> {
     #[event_target]
     pub page: Entity,
     pub payload: M,
 }
 
-impl<M: Send + Sync + 'static> Deref for UiIpcInput<M> {
+impl<M: Send + Sync + 'static> Deref for UiEvent<M> {
     type Target = M;
 
     fn deref(&self) -> &Self::Target {
@@ -213,7 +213,7 @@ impl<M: Send + Sync + 'static> Deref for UiIpcInput<M> {
     }
 }
 
-impl<M: Send + Sync + 'static> DerefMut for UiIpcInput<M> {
+impl<M: Send + Sync + 'static> DerefMut for UiEvent<M> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.payload
     }

@@ -63,7 +63,7 @@ fn spawn_root(workspace: Res<DemoWorkspace>, mut commands: Commands) {
 }
 
 fn handle_register(
-    trigger: On<UiIpcInput<RegisterProjectEvent>>,
+    trigger: On<UiEvent<RegisterProjectEvent>>,
     mut workspace: ResMut<DemoWorkspace>,
     mut commands: Commands,
 ) {
@@ -88,7 +88,7 @@ fn handle_register(
 }
 
 fn handle_rename(
-    trigger: On<UiIpcInput<RenameProjectEvent>>,
+    trigger: On<UiEvent<RenameProjectEvent>>,
     workspace: Res<DemoWorkspace>,
     projects: Query<(&ProjectId, &Revision), With<Project>>,
     mut commands: Commands,

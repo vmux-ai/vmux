@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::PagePresented;
 use vmux_path::PathIdentity;
 
@@ -204,7 +204,7 @@ fn sync_leases(
     entities: Query<(), ()>,
     active_owners: Query<(), ActiveOwner>,
     deadline: Option<Res<GitWatchDeadline>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    proxy: Option<Res<vmux_ecs::JobWake>>,
 ) {
     let repo_info = repo_info.bypass_change_detection();
     let now = Instant::now();
@@ -268,7 +268,7 @@ fn sync_leases(
 
 fn schedule_deadline(
     deadline: Option<&GitWatchDeadline>,
-    proxy: Option<&EventLoopProxyWrapper>,
+    proxy: Option<&vmux_ecs::JobWake>,
     repo_info: &RepoInfoCache,
 ) {
     let Some(deadline) = deadline else {

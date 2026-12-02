@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 use crate::event::GitCatalog;
 use crate::host::repository::DiffSource;

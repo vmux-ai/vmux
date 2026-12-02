@@ -36,12 +36,42 @@ fn record_paths(
 }
 
 #[test]
+fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
+    let (wake_tx, wake_rx) = mpsc::channel();
+    let mut app = App::new();
+    app.add_plugins(WatchPlugin);
+    app.update();
+
+    app.insert_resource(vmux_ecs::JobWake(Waker::from(Arc::new(TestWake(wake_tx)))));
+    app.update();
+
+    let cache_has_wake = app
+        .world_mut()
+        .query::<&RepoInfoCache>()
+        .iter(app.world())
+        .next()
+        .is_some_and(|cache| cache.wake.is_some());
+    assert!(cache_has_wake);
+
+    app.world()
+        .non_send::<GitWatch>()
+        .tx
+        .as_ref()
+        .expect("watch sender")
+        .send(vec![PathBuf::from("/tmp/example/file.rs")]);
+    assert!(
+        wake_rx.recv_timeout(Duration::from_secs(3)).is_ok(),
+        "late-inserted JobWake must wake on debounced watch batch"
+    );
+}
+
+#[test]
 fn failed_watch_batches_preserve_previously_registered_files() {
     let retained = tempfile::tempdir().unwrap();
     let added = tempfile::tempdir().unwrap();
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WatchPlugin))
+    app.add_plugins(WatchPlugin)
         .insert_resource(ChannelWake(Waker::from(Arc::new(TestWake(wake_tx)))))
         .init_resource::<RecordedWatchPaths>()
         .add_systems(Update, record_paths.after(FileWatchSet::Reconcile));

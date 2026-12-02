@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::FileDirEntry;
 
 use crate::state::GitDirectoryState;

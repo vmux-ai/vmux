@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
@@ -21,7 +22,7 @@ pub(super) struct WorkingTreeChangesPlugin;
 
 impl Plugin for WorkingTreeChangesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiPlugin::events::<(
             GitStageRequest,
             GitUnstageRequest,
             GitDiscardRequest,
@@ -31,80 +32,80 @@ impl Plugin for WorkingTreeChangesPlugin {
             GitPushRequest,
             GitStageAllRequest,
             GitHunkRequest,
-        )>::default())
-            .add_observer(stage_request)
-            .add_observer(unstage_request)
-            .add_observer(discard_request)
-            .add_observer(commit_request)
-            .add_observer(fetch_request)
-            .add_observer(pull_request)
-            .add_observer(push_request)
-            .add_observer(stage_all_request)
-            .add_observer(hunk_request);
+        )>())
+        .add_observer(stage_request)
+        .add_observer(unstage_request)
+        .add_observer(discard_request)
+        .add_observer(commit_request)
+        .add_observer(fetch_request)
+        .add_observer(pull_request)
+        .add_observer(push_request)
+        .add_observer(stage_all_request)
+        .add_observer(hunk_request);
     }
 }
 
 fn stage_request(
-    trigger: On<UiInput<GitStageRequest>>,
+    trigger: On<UiEvent<GitStageRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
-        authority.stage_file(trigger.event().webview, &request.path, &request.path_bytes)
+        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
     else {
         return;
     };
     commands.spawn((
-        GitJob::new(trigger.event().webview),
+        GitJob::new(trigger.event().page),
         GitRepository::at(repo_root),
         StageJob { path },
     ));
 }
 
 fn unstage_request(
-    trigger: On<UiInput<GitUnstageRequest>>,
+    trigger: On<UiEvent<GitUnstageRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
-        authority.stage_file(trigger.event().webview, &request.path, &request.path_bytes)
+        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
     else {
         return;
     };
     commands.spawn((
-        GitJob::new(trigger.event().webview),
+        GitJob::new(trigger.event().page),
         GitRepository::at(repo_root),
         UnstageJob { path },
     ));
 }
 
 fn discard_request(
-    trigger: On<UiInput<GitDiscardRequest>>,
+    trigger: On<UiEvent<GitDiscardRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let Some((repo_root, path)) =
-        authority.discard_file(trigger.event().webview, &request.path, &request.path_bytes)
+        authority.discard_file(trigger.event().page, &request.path, &request.path_bytes)
     else {
         return;
     };
     commands.spawn((
-        GitJob::new(trigger.event().webview),
+        GitJob::new(trigger.event().page),
         GitRepository::at(repo_root),
         DiscardJob { path },
     ));
 }
 
 fn commit_request(
-    trigger: On<UiInput<GitCommitRequest>>,
+    trigger: On<UiEvent<GitCommitRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
     };
@@ -125,12 +126,12 @@ fn commit_request(
 }
 
 fn fetch_request(
-    trigger: On<UiInput<GitFetchRequest>>,
+    trigger: On<UiEvent<GitFetchRequest>>,
     mut pages: Query<&mut GitState>,
     files: Query<&FileGit>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = if let Ok(mut state) = pages.get_mut(entity) {
         let Some(repository) = state.repository() else {
             return;
@@ -152,11 +153,11 @@ fn fetch_request(
 }
 
 fn pull_request(
-    trigger: On<UiInput<GitPullRequest>>,
+    trigger: On<UiEvent<GitPullRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
     };
@@ -168,11 +169,11 @@ fn pull_request(
 }
 
 fn push_request(
-    trigger: On<UiInput<GitPushRequest>>,
+    trigger: On<UiEvent<GitPushRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
     };
@@ -190,11 +191,11 @@ fn push_request(
 }
 
 fn stage_all_request(
-    trigger: On<UiInput<GitStageAllRequest>>,
+    trigger: On<UiEvent<GitStageAllRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Some(path) = authority.root(entity) else {
         return;
     };
@@ -212,21 +213,21 @@ fn stage_all_request(
 }
 
 fn hunk_request(
-    trigger: On<UiInput<GitHunkRequest>>,
+    trigger: On<UiEvent<GitHunkRequest>>,
     authority: MutationAuthority,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let target = if request.accept {
-        authority.stage_file(trigger.event().webview, &request.path, &request.path_bytes)
+        authority.stage_file(trigger.event().page, &request.path, &request.path_bytes)
     } else {
-        authority.discard_file(trigger.event().webview, &request.path, &request.path_bytes)
+        authority.discard_file(trigger.event().page, &request.path, &request.path_bytes)
     };
     let Some((repo_root, path)) = target else {
         return;
     };
     commands.spawn((
-        GitJob::new(trigger.event().webview),
+        GitJob::new(trigger.event().page),
         GitRepository::at(repo_root),
         HunkJob {
             path,

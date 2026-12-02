@@ -1,5 +1,6 @@
-use bevy::prelude::Resource;
-use bevy::winit::{EventLoopProxy, WinitUserEvent};
+use std::task::Waker;
+
+use bevy_ecs::prelude::Resource;
 #[cfg(test)]
 use vmux_job::blocking::BlockingCancellation;
 use vmux_job::blocking::BlockingPool;
@@ -44,31 +45,29 @@ impl GitRuntime {
     const BACKGROUND_QUEUE_CAPACITY: usize = 256;
     const OPERATION_WORKER_COUNT: usize = 1;
     const OPERATION_QUEUE_CAPACITY: usize = 8;
+
     pub fn spawn<T: Send + 'static>(
         &self,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.interactive
-            .spawn(vmux_runner::WinitWake::optional_waker(wake), run)
+        self.interactive.spawn(wake, run)
     }
 
     pub fn spawn_operation<T: Send + 'static>(
         &self,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.operations
-            .spawn(vmux_runner::WinitWake::optional_waker(wake), run)
+        self.operations.spawn(wake, run)
     }
 
     pub fn spawn_background<T: Send + 'static>(
         &self,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.background
-            .spawn(vmux_runner::WinitWake::optional_waker(wake), run)
+        self.background.spawn(wake, run)
     }
 }
 

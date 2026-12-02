@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 use crate::state::{
     GitBranchCollection, GitOperationEligibility, GitPageControllerState, GitPanel,

@@ -72,14 +72,14 @@ fn seed_session(mut state: ResMut<AcpDemoState>, mut commands: Commands) {
     state.session = Some(session);
 }
 
-fn on_grant_tool(trigger: On<UiIpcInput<GrantToolEvent>>, mut state: ResMut<AcpDemoState>) {
+fn on_grant_tool(trigger: On<UiEvent<GrantToolEvent>>, mut state: ResMut<AcpDemoState>) {
     let tool = trigger.event().tool.trim();
     if !tool.is_empty() {
         state.pending_grant = Some(tool.to_string());
     }
 }
 
-fn on_check_tool(trigger: On<UiIpcInput<CheckToolEvent>>, mut state: ResMut<AcpDemoState>) {
+fn on_check_tool(trigger: On<UiEvent<CheckToolEvent>>, mut state: ResMut<AcpDemoState>) {
     let tool = trigger.event().tool.trim();
     if !tool.is_empty() {
         state.checked_tool = tool.to_string();

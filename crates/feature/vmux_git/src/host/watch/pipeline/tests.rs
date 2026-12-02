@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::{App, Update};
 use vmux_ecs::PagePresented;
 
 use crate::host::job::RepositoryJob;
@@ -18,7 +18,7 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, JobPlugin))
+    app.add_plugins(JobPlugin)
         .add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
     let page = app
@@ -127,8 +127,7 @@ fn page_cleanup_preserves_editor_file_subscriptions() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(Update, sync_page_subscriptions);
+    app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
     let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
     app.world_mut()
@@ -153,8 +152,7 @@ fn file_cleanup_releases_editor_subscription() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(Update, sync_page_subscriptions);
+    app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
     let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
     app.world_mut()
@@ -174,8 +172,7 @@ fn file_replacement_keeps_editor_subscription() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(Update, sync_page_subscriptions);
+    app.add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
     let editor = app.world_mut().spawn(FileGit::new(&file, 1)).id();
     app.world_mut()

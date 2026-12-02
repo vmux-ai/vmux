@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_path::PathIdentity;
 

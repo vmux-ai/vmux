@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use vmux_ecs::UiEvent;
 
 use crate::event::{
     GitBranchSelectRequest, GitPanelSelectRequest, GitRepositoryRequest, GitRepositorySnapshot,
@@ -50,7 +51,7 @@ impl CommitSelectionFixture {
         let path = "/tmp/commit-selection";
         let request = GitRepositoryRequest::at(path);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ControllerPlugin));
+        app.add_plugins(ControllerPlugin);
         let page = app
             .world_mut()
             .spawn((
@@ -110,8 +111,8 @@ impl CommitSelectionFixture {
     }
 
     fn select_panel(&mut self, panel: GitPanel) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.page,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.page,
             payload: GitPanelSelectRequest { panel },
         });
         self.app.update();
@@ -312,8 +313,8 @@ fn selecting_a_local_branch_only_changes_the_viewed_reference() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GitBranchSelectRequest {
             reference: "feature".to_string(),
         },
@@ -380,7 +381,7 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
 #[test]
 fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, ControllerPlugin));
+    app.add_plugins(ControllerPlugin);
     let repository = GitRepositorySnapshot {
         path: "/tmp/repo".to_string(),
         repo_root: "/tmp/repo".to_string(),

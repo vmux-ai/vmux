@@ -4,7 +4,8 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::{App, PostUpdate, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::PagePresented;
 use vmux_path::PathIdentity;
 
@@ -47,7 +48,7 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     let path = PathIdentity::resolve(repository.path()).into_path_buf();
     let loaded = RepoInfo::read(&path).unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, WatchPlugin));
+    app.add_plugins(WatchPlugin);
     app.update();
     app.insert_non_send(GitWatch::test());
     let owner = app.world_mut().spawn(vmux_ecs::KeyboardOwner).id();
@@ -168,8 +169,7 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
     let first_info = RepoInfo::read(&first_path).unwrap();
     let second_info = RepoInfo::read(&second_path).unwrap();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .add_systems(PostUpdate, sync_leases);
+    app.add_systems(PostUpdate, sync_leases);
     app.insert_non_send(GitWatch::test());
     let owner = app.world_mut().spawn(PagePresented).id();
     let mut cache = RepoInfoCache {
@@ -309,8 +309,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     let path = PathIdentity::resolve(repo.path()).into_path_buf();
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .init_resource::<GitRuntime>()
+    app.init_resource::<GitRuntime>()
         .add_systems(Update, (start_loads, poll_loads).chain());
     let cache = app.world_mut().spawn(cache).id();
     let wait_for = |app: &mut App, expected| {
@@ -358,8 +357,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     let path = PathIdentity::resolve(repo.path()).into_path_buf();
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .init_resource::<GitRuntime>()
+    app.init_resource::<GitRuntime>()
         .add_systems(Update, (start_loads, poll_loads).chain())
         .add_systems(PostUpdate, sync_leases);
     app.insert_non_send(GitWatch::test());
@@ -422,8 +420,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
         ..RepoInfoCache::new(None)
     };
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(runtime)
+    app.insert_resource(runtime)
         .add_systems(Update, (start_loads, poll_loads).chain());
     let cache = app.world_mut().spawn(cache).id();
     app.world_mut()

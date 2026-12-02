@@ -10,7 +10,9 @@ pub use bevy_app::{
 };
 
 #[cfg(feature = "contracts")]
-pub use vmux_api::{BinEvent, HostEvent, UiEvent, UiEventPermissions, UiStateFrame, UiStatePatch};
+pub use vmux_api::{
+    BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
+};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
@@ -19,7 +21,7 @@ pub use vmux_ecs::{
 };
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
-    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration, UiIpcInput,
+    UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin,
     UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite,
     UiStateWriter, UiSurface,

@@ -99,7 +99,7 @@ fn seed_bookmarks(mut state: ResMut<BookmarkDemoState>, mut commands: Commands) 
 }
 
 fn on_add_bookmark(
-    trigger: On<UiIpcInput<AddBookmarkEvent>>,
+    trigger: On<UiEvent<AddBookmarkEvent>>,
     mut state: ResMut<BookmarkDemoState>,
     mut commands: Commands,
 ) {
@@ -140,7 +140,7 @@ type BookmarkRowsQuery<'w, 's> = Query<
 >;
 
 fn on_toggle_pin(
-    trigger: On<UiIpcInput<TogglePinEvent>>,
+    trigger: On<UiEvent<TogglePinEvent>>,
     entries: BookmarkPinLookup,
     mut state: ResMut<BookmarkDemoState>,
     mut commands: Commands,
@@ -161,7 +161,7 @@ fn on_toggle_pin(
 }
 
 fn on_remove_bookmark(
-    trigger: On<UiIpcInput<RemoveBookmarkEvent>>,
+    trigger: On<UiEvent<RemoveBookmarkEvent>>,
     entries: BookmarkEntityLookup,
     mut state: ResMut<BookmarkDemoState>,
     mut commands: Commands,

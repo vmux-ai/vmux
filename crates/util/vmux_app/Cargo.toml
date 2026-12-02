@@ -136,7 +136,7 @@ project-filesystem = ["project", "vmux_project/filesystem"]
 lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "project", "lsp", "dep:vmux_editor"]
 git-core = ["ecs", "dep:vmux_git"]
-git = ["git-core", "layout-runtime", "vmux_git/host"]
+git = ["git-core", "layout-runtime", "vmux_git/desktop"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
 acp = [
     "command",

@@ -3,10 +3,13 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, In, Query, With};
 use rkyv::bytecheck::CheckBytes;
-use vmux_api::{BinEvent, PageReady, UiEvent, UiEventPermissions, UiEventRegistrar, UiEventSet};
+use vmux_api::{
+    BinEvent, PageReady, UiEvent as UiEventContract, UiEventPermissions, UiEventRegistrar,
+    UiEventSet,
+};
 
 use super::{
-    UiEventDispatchers, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcInput,
+    UiEvent, UiEventDispatchers, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiReceiveRaw,
 };
 
@@ -23,6 +26,10 @@ impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
+        #[cfg(all(host, feature = "cef"))]
+        if !app.is_plugin_added::<crate::cef_bridge::CefUiBridgePlugin>() {
+            app.add_plugins(crate::cef_bridge::CefUiBridgePlugin);
+        }
         let mut registrar = EventAppRegistrar(app);
         E::register_all(&mut registrar);
     }
@@ -37,7 +44,7 @@ struct EventAppRegistrar<'a>(&'a mut App);
 impl UiEventRegistrar for EventAppRegistrar<'_> {
     fn register<E>(&mut self)
     where
-        E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+        E: UiEventContract + rkyv::Archive + Send + Sync + 'static,
         E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
     {
@@ -65,7 +72,7 @@ fn deliver<E>(
     permissions: Query<&UiEventPermissions>,
     mut commands: Commands,
 ) where
-    E: UiEvent + rkyv::Archive + Send + Sync + 'static,
+    E: UiEventContract + rkyv::Archive + Send + Sync + 'static,
     E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
         + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
 {
@@ -84,7 +91,7 @@ fn deliver<E>(
     let Ok(payload) = rkyv::from_bytes::<E, rkyv::rancor::Error>(&event.payload) else {
         return;
     };
-    commands.trigger(UiIpcInput {
+    commands.trigger(UiEvent {
         page: event.page,
         payload,
     });

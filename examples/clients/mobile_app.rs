@@ -78,7 +78,7 @@ fn spawn_mobile_screen(mut writer: UiStateWriter<MobileShellUiState>, mut comman
 }
 
 fn handle_tab_select(
-    trigger: On<UiIpcInput<SelectMobileTab>>,
+    trigger: On<UiEvent<SelectMobileTab>>,
     mut screens: Query<&mut MobileModel>,
     mut writer: UiStateWriter<MobileShellUiState>,
 ) {

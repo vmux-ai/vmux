@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bevy::prelude::*;
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 
 use crate::event::{
