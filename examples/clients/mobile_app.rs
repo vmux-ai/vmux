@@ -2,39 +2,12 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::prelude::*;
 
-#[contract(Copy, Default, Eq)]
-enum MobileTab {
-    #[default]
-    Home,
-    Sessions,
-    Settings,
+fn main() {
+    // Run a single-frame headless mobile shell projection using ECS + Dioxus SSR.
+    App::new().add_plugins(MobileClientPlugin).run();
 }
 
-#[ui_state(Default, Eq)]
-struct MobileShellUiState {
-    active_tab: MobileTab,
-    connected_host: String,
-    session_count: u32,
-}
-
-#[ui_event(Eq)]
-struct SelectMobileTab {
-    tab: MobileTab,
-}
-
-#[derive(Component)]
-struct MobileScreen;
-
-#[derive(Component)]
-struct MobileModel {
-    active_tab: MobileTab,
-    connected_host: String,
-    session_count: u32,
-}
-
-#[derive(Resource, Default)]
-struct LastRenderedHtml(String);
-
+// Registers the mobile shell UI contract and renders the initial SSR frame.
 struct MobileClientPlugin;
 
 impl Plugin for MobileClientPlugin {
@@ -50,6 +23,38 @@ impl Plugin for MobileClientPlugin {
     }
 }
 
+#[component]
+fn MobileShellView(state: MobileShellUiState) -> Element {
+    let heading = match state.active_tab {
+        MobileTab::Home => "Home",
+        MobileTab::Sessions => "Sessions",
+        MobileTab::Settings => "Settings",
+    };
+    rsx! {
+        section { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans flex flex-col justify-between",
+            header { class: "flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3",
+                h1 { class: "text-lg font-semibold tracking-tight", "{heading}" }
+                span { class: "text-xs font-mono text-zinc-400", "{state.connected_host}" }
+            }
+            main { class: "flex-1 p-4",
+                div { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-sm text-zinc-200",
+                    match state.active_tab {
+                        MobileTab::Home => rsx! { p { "Connected to {state.connected_host} ({state.session_count} live sessions)" } },
+                        MobileTab::Sessions => rsx! { p { "Showing {state.session_count} active remote sessions" } },
+                        MobileTab::Settings => rsx! { p { "Paired host: {state.connected_host}" } },
+                    }
+                }
+            }
+            nav { class: "grid grid-cols-3 border-t border-zinc-800 bg-zinc-900 py-3 text-center text-xs font-medium text-zinc-300",
+                span { "Home" }
+                span { "Sessions" }
+                span { "Settings" }
+            }
+        }
+    }
+}
+
+// Spawns the mobile surface entity and seeds its initial UI snapshot.
 fn spawn_mobile_screen(mut writer: UiStateWriter<MobileShellUiState>, mut commands: Commands) {
     let screen = commands
         .spawn((
@@ -97,6 +102,7 @@ fn handle_tab_select(
     );
 }
 
+// Renders the current ECS model to HTML for inspection or native mobile webview embedding.
 fn render_mobile_ui(
     screens: Query<&MobileModel, With<MobileScreen>>,
     mut rendered: ResMut<LastRenderedHtml>,
@@ -115,35 +121,35 @@ fn render_mobile_ui(
     println!("{}", rendered.0);
 }
 
-#[component]
-fn MobileShellView(state: MobileShellUiState) -> Element {
-    let heading = match state.active_tab {
-        MobileTab::Home => "Home",
-        MobileTab::Sessions => "Sessions",
-        MobileTab::Settings => "Settings",
-    };
-    rsx! {
-        section { class: "mobile-shell",
-            header {
-                h1 { "{heading}" }
-                span { "{state.connected_host}" }
-            }
-            main {
-                match state.active_tab {
-                    MobileTab::Home => rsx! { p { "Connected to {state.connected_host} ({state.session_count} live sessions)" } },
-                    MobileTab::Sessions => rsx! { p { "Showing {state.session_count} active remote sessions" } },
-                    MobileTab::Settings => rsx! { p { "Paired host: {state.connected_host}" } },
-                }
-            }
-            nav {
-                span { "Home" }
-                span { "Sessions" }
-                span { "Settings" }
-            }
-        }
-    }
+#[contract(Copy, Default, Eq)]
+enum MobileTab {
+    #[default]
+    Home,
+    Sessions,
+    Settings,
 }
 
-fn main() {
-    App::new().add_plugins(MobileClientPlugin).run();
+#[ui_state(Default, Eq)]
+struct MobileShellUiState {
+    active_tab: MobileTab,
+    connected_host: String,
+    session_count: u32,
 }
+
+#[ui_event(Eq)]
+struct SelectMobileTab {
+    tab: MobileTab,
+}
+
+#[derive(Component)]
+struct MobileScreen;
+
+#[derive(Component)]
+struct MobileModel {
+    active_tab: MobileTab,
+    connected_host: String,
+    session_count: u32,
+}
+
+#[derive(Resource, Default)]
+struct LastRenderedHtml(String);

@@ -3,40 +3,33 @@ use dioxus::prelude::*;
 use vmux_app::gallery::Story;
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct StoryRowView {
-    index: usize,
-    name: String,
-    category: String,
-    selected: bool,
+fn main() {
+    // Launch a searchable browser over the static vmux_gallery story catalog.
+    let mut config = WindowHostConfig::new("Vmux Gallery Catalog")
+        .size(900, 580)
+        .page(&GALLERY_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            GalleryDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct GalleryDemoUiState {
-    filter: String,
-    total_stories: usize,
-    stories: Vec<StoryRowView>,
-    selected_name: String,
-    selected_category: String,
-    metadata_ron: String,
-}
+static GALLERY_PAGE: Page = Page::pane("app://feature-gallery/", GalleryPageView)
+    .titled("Gallery")
+    .with_permissions(&[
+        GalleryDemoUiState::PERMISSION,
+        FilterStoriesEvent::PERMISSION,
+        SelectStoryEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct FilterStoriesEvent {
-    query: String,
-}
-
-#[ui_event(Eq)]
-struct SelectStoryEvent {
-    index: usize,
-}
-
-#[derive(Resource, Default)]
-struct GalleryDemoState {
-    filter: String,
-    selected: usize,
-}
-
+// Tracks the current search query and selected story index for the Gallery view.
 struct GalleryDemoPlugin;
 
 impl Plugin for GalleryDemoPlugin {
@@ -49,6 +42,51 @@ impl Plugin for GalleryDemoPlugin {
             .add_observer(on_filter)
             .add_observer(on_select)
             .add_systems(Update, publish_gallery);
+    }
+}
+
+#[component]
+fn GalleryPageView() -> Element {
+    let binding = use_ui_state::<GalleryDemoUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Component Gallery Catalog (vmux_gallery)" }
+            p { class: "text-sm text-zinc-400", "Stories: {state.stories.len()} / {state.total_stories} | Selected: {state.selected_name} ({state.selected_category})" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{state.filter}",
+                    placeholder: "Filter stories by name or category...",
+                    oninput: move |event| {
+                        let _ = send_ui_event(&FilterStoriesEvent { query: event.value() });
+                    },
+                }
+            }
+            div { class: "grid grid-cols-[240px_1fr] gap-4",
+                ul { class: "flex flex-col gap-1.5 max-h-[420px] overflow-auto pr-1",
+                    for story in state.stories.iter() {
+                        li { key: "{story.index}",
+                            button {
+                                class: if story.selected {
+                                    "w-full text-left px-3 py-2 rounded-lg border border-blue-500 bg-blue-950 text-sm text-zinc-100 cursor-pointer"
+                                } else {
+                                    "w-full text-left px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-sm text-zinc-200 cursor-pointer"
+                                },
+                                onclick: {
+                                    let index = story.index;
+                                    move |_| {
+                                        let _ = send_ui_event(&SelectStoryEvent { index });
+                                    }
+                                },
+                                "{story.name}"
+                            }
+                        }
+                    }
+                }
+                pre { class: "m-0 rounded-lg border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs text-zinc-200 whitespace-pre-wrap max-h-[420px] overflow-auto", "{state.metadata_ron}" }
+            }
+        }
     }
 }
 
@@ -98,69 +136,36 @@ fn publish_gallery(
     );
 }
 
-#[component]
-fn GalleryPageView() -> Element {
-    let binding = use_ui_state::<GalleryDemoUiState>();
-    let state = binding.state.read().clone();
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Component Gallery Catalog (vmux_gallery)" }
-            p { class: "meta", "Stories: {state.stories.len()} / {state.total_stories} | Selected: {state.selected_name} ({state.selected_category})" }
-            div { class: "row",
-                input {
-                    value: "{state.filter}",
-                    placeholder: "Filter stories by name or category...",
-                    oninput: move |event| {
-                        let _ = send_ui_event(&FilterStoriesEvent { query: event.value() });
-                    },
-                }
-            }
-            div { class: "grid",
-                ul {
-                    for story in state.stories.iter() {
-                        li { key: "{story.index}",
-                            button {
-                                class: if story.selected { "story active" } else { "story" },
-                                onclick: {
-                                    let index = story.index;
-                                    move |_| {
-                                        let _ = send_ui_event(&SelectStoryEvent { index });
-                                    }
-                                },
-                                "{story.name}"
-                            }
-                        }
-                    }
-                }
-                pre { class: "ron", "{state.metadata_ron}" }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct StoryRowView {
+    index: usize,
+    name: String,
+    category: String,
+    selected: bool,
 }
 
-static GALLERY_PAGE: Page = Page::pane("app://feature-gallery/", GalleryPageView)
-    .titled("Gallery")
-    .with_permissions(&[
-        GalleryDemoUiState::PERMISSION,
-        FilterStoriesEvent::PERMISSION,
-        SelectStoryEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct GalleryDemoUiState {
+    filter: String,
+    total_stories: usize,
+    stories: Vec<StoryRowView>,
+    selected_name: String,
+    selected_category: String,
+    metadata_ron: String,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.grid{display:grid;grid-template-columns:240px 1fr;gap:16px}ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}.story{width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid #1f2937;background:#181b22;color:#f3f4f6;cursor:pointer}.story.active{border-color:#3b82f6;background:#1e3a8a}.ron{margin:0;background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;white-space:pre-wrap;max-height:420px;overflow:auto}.meta{color:#94a3b8;font-size:13px}";
+#[ui_event(Eq)]
+struct FilterStoriesEvent {
+    query: String,
+}
 
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Gallery Catalog")
-        .size(900, 580)
-        .page(&GALLERY_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
+#[ui_event(Eq)]
+struct SelectStoryEvent {
+    index: usize,
+}
 
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            GalleryDemoPlugin,
-        ))
-        .run();
+#[derive(Resource, Default)]
+struct GalleryDemoState {
+    filter: String,
+    selected: usize,
 }

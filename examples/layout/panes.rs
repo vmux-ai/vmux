@@ -6,6 +6,7 @@ use vmux_app::ecs::LastActivatedAt;
 use vmux_app::layout::{Hierarchy, Pane, PaneId, PaneSplit, PaneSplitDirection, SelectRequest};
 
 fn main() {
+    // Build a two-pane row split, select the right pane, and query its left neighbor.
     let mut app = App::new();
     app.add_plugins(VmuxPlugin::builder().layout(true).build());
 
@@ -33,6 +34,7 @@ fn main() {
         .write_message(SelectRequest { root, pane: right });
     app.update();
 
+    // Inspect pane adjacency through the Hierarchy SystemParam.
     let mut state = SystemState::<Hierarchy>::new(app.world_mut());
     let hierarchy = state.get(app.world()).unwrap();
     let left_neighbor = hierarchy.neighbor_in(root, right, PaneSplitDirection::Row, false);

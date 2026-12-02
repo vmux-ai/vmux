@@ -10,38 +10,43 @@ use vmux_app::account::{
 use vmux_app::ecs::{ProfileId, Ready, Uuid as RecordId};
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct ProfileRow {
-    id: String,
-    directory: String,
-    name: String,
+fn main() {
+    // Open a temporary local SQLite account store and launch the Accounts UI.
+    let temp = tempfile::tempdir().unwrap();
+    let data_dir = temp.path().to_path_buf();
+
+    let mut config = WindowHostConfig::new("Vmux Accounts")
+        .size(720, 480)
+        .page(&ACCOUNTS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(AccountDemoState {
+            _temp: temp,
+            data_dir,
+            status: String::from("Opening local SQLite store"),
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            AccountPlugin,
+            LocalPlugin,
+            AccountDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct AccountsUiState {
-    ready: bool,
-    status: String,
-    profiles: Vec<ProfileRow>,
-}
+static ACCOUNTS_PAGE: Page = Page::pane("app://feature-account/", AccountsPageView)
+    .titled("Accounts")
+    .with_permissions(&[
+        AccountsUiState::PERMISSION,
+        CreateProfileEvent::PERMISSION,
+        RenameProfileEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct CreateProfileEvent {
-    name: String,
-}
-
-#[ui_event(Eq)]
-struct RenameProfileEvent {
-    id: String,
-    name: String,
-}
-
-#[derive(Resource)]
-struct AccountDemoState {
-    _temp: tempfile::TempDir,
-    data_dir: PathBuf,
-    status: String,
-}
-
+// Connects UI profile events to vmux_account messages and projects SQLite state back.
 struct AccountDemoPlugin;
 
 impl Plugin for AccountDemoPlugin {
@@ -57,6 +62,56 @@ impl Plugin for AccountDemoPlugin {
     }
 }
 
+#[component]
+fn AccountsPageView() -> Element {
+    let binding = use_ui_state::<AccountsUiState>();
+    let state = binding.state.read().clone();
+    let mut draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Accounts & Profiles (vmux_account)" }
+            p { class: "text-sm text-zinc-400", "SQLite ready: {state.ready} — {state.status}" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{draft}",
+                    placeholder: "New profile name (e.g. Work)",
+                    oninput: move |event| draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let name = draft();
+                        if !name.trim().is_empty() {
+                            let _ = send_ui_event(&CreateProfileEvent { name });
+                            draft.set(String::new());
+                        }
+                    },
+                    "Create Profile"
+                }
+            }
+            ul { class: "divide-y divide-zinc-800",
+                for row in state.profiles {
+                    li { class: "flex items-center justify-between py-2.5",
+                        span { class: "text-sm", "{row.name} (dir: {row.directory})" }
+                        button {
+                            class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-sm font-medium text-white cursor-pointer",
+                            onclick: move |_| {
+                                let _ = send_ui_event(&RenameProfileEvent {
+                                    id: row.id.clone(),
+                                    name: format!("{} ✓", row.name),
+                                });
+                            },
+                            "Rename"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Spawns the Root entity that triggers LocalPlugin to open the SQLite database.
 fn spawn_account_root(state: Res<AccountDemoState>, mut commands: Commands) {
     commands.spawn(Root::at(&state.data_dir, "personal"));
 }
@@ -143,85 +198,34 @@ fn publish_accounts(
     );
 }
 
-#[component]
-fn AccountsPageView() -> Element {
-    let binding = use_ui_state::<AccountsUiState>();
-    let state = binding.state.read().clone();
-    let mut draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Accounts & Profiles (vmux_account)" }
-            p { class: "status", "SQLite ready: {state.ready} — {state.status}" }
-            div { class: "row",
-                input {
-                    value: "{draft}",
-                    placeholder: "New profile name (e.g. Work)",
-                    oninput: move |event| draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let name = draft();
-                        if !name.trim().is_empty() {
-                            let _ = send_ui_event(&CreateProfileEvent { name });
-                            draft.set(String::new());
-                        }
-                    },
-                    "Create Profile"
-                }
-            }
-            ul {
-                for row in state.profiles {
-                    li {
-                        span { "{row.name} (dir: {row.directory})" }
-                        button {
-                            onclick: move |_| {
-                                let _ = send_ui_event(&RenameProfileEvent {
-                                    id: row.id.clone(),
-                                    name: format!("{} ✓", row.name),
-                                });
-                            },
-                            "Rename"
-                        }
-                    }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct ProfileRow {
+    id: String,
+    directory: String,
+    name: String,
 }
 
-static ACCOUNTS_PAGE: Page = Page::pane("app://feature-account/", AccountsPageView)
-    .titled("Accounts")
-    .with_permissions(&[
-        AccountsUiState::PERMISSION,
-        CreateProfileEvent::PERMISSION,
-        RenameProfileEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct AccountsUiState {
+    ready: bool,
+    status: String,
+    profiles: Vec<ProfileRow>,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.status{color:#94a3b8}";
+#[ui_event(Eq)]
+struct CreateProfileEvent {
+    name: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let data_dir = temp.path().to_path_buf();
+#[ui_event(Eq)]
+struct RenameProfileEvent {
+    id: String,
+    name: String,
+}
 
-    let mut config = WindowHostConfig::new("Vmux Accounts")
-        .size(720, 480)
-        .page(&ACCOUNTS_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .insert_resource(AccountDemoState {
-            _temp: temp,
-            data_dir,
-            status: String::from("Opening local SQLite store"),
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            AccountPlugin,
-            LocalPlugin,
-            AccountDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct AccountDemoState {
+    _temp: tempfile::TempDir,
+    data_dir: PathBuf,
+    status: String,
 }

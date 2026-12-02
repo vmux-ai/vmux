@@ -8,34 +8,56 @@ use vmux_app::knowledge::{
 };
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct SearchHitRow {
-    title: String,
-    path: String,
+fn main() {
+    // Seed a temporary markdown vault and launch the knowledge graph search UI.
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().to_path_buf();
+    std::fs::create_dir_all(root.join("notes")).unwrap();
+    std::fs::write(
+        root.join("notes/architecture.md"),
+        "---\ntitle: ECS Architecture\naliases: [Arch]\n---\n\n# Overview\n\nCanonical ECS owns state.\n",
+    )
+    .unwrap();
+    let guide_path = root.join("notes/guide.md");
+    std::fs::write(
+        &guide_path,
+        "# Guide\n\nRead [[Arch#Overview|the architecture]] and [[Missing Page]].\n",
+    )
+    .unwrap();
+    let initial_snapshot = Some(RawSnapshot::capture(&root).unwrap());
+
+    let mut config = WindowHostConfig::new("Vmux Knowledge")
+        .size(760, 520)
+        .page(&KNOWLEDGE_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(KnowledgeDemoVault {
+            _temp: temp,
+            root,
+            guide_path,
+            query: String::new(),
+            initial_snapshot,
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            KnowledgeGraphPlugin,
+            KnowledgeDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct KnowledgeUiState {
-    query: String,
-    backlink_count: usize,
-    broken_links: Vec<String>,
-    hits: Vec<SearchHitRow>,
-}
+static KNOWLEDGE_PAGE: Page = Page::pane("app://feature-knowledge/", KnowledgePageView)
+    .titled("Knowledge")
+    .with_permissions(&[
+        KnowledgeUiState::PERMISSION,
+        SearchKnowledgeEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct SearchKnowledgeEvent {
-    query: String,
-}
-
-#[derive(Resource)]
-struct KnowledgeDemoVault {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-    guide_path: PathBuf,
-    query: String,
-    initial_snapshot: Option<RawSnapshot>,
-}
-
+// Materializes the vault snapshot into KnowledgeGraphPlugin and syncs search hits to the UI.
 struct KnowledgeDemoPlugin;
 
 impl Plugin for KnowledgeDemoPlugin {
@@ -44,6 +66,38 @@ impl Plugin for KnowledgeDemoPlugin {
             .add_systems(Startup, materialize_vault)
             .add_observer(handle_search)
             .add_systems(Update, publish_knowledge);
+    }
+}
+
+#[component]
+fn KnowledgePageView() -> Element {
+    let binding = use_ui_state::<KnowledgeUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Knowledge Graph (vmux_knowledge)" }
+            p { class: "text-sm text-zinc-400", "Backlinks to Architecture: {state.backlink_count}" }
+            input {
+                class: "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                value: "{state.query}",
+                placeholder: "Search notes (default: Canonical ECS)",
+                oninput: move |event| {
+                    let _ = send_ui_event(&SearchKnowledgeEvent { query: event.value() });
+                },
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Search Results" }
+            ul { class: "divide-y divide-zinc-800 text-sm",
+                for hit in state.hits {
+                    li { class: "py-2", "{hit.title} — {hit.path}" }
+                }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Broken Wikilinks" }
+            ul { class: "divide-y divide-zinc-800 text-sm font-mono text-zinc-300",
+                for broken in state.broken_links {
+                    li { class: "py-2", "[[{broken}]]" }
+                }
+            }
+        }
     }
 }
 
@@ -63,6 +117,7 @@ fn handle_search(trigger: On<UiEvent<SearchKnowledgeEvent>>, mut demo: ResMut<Kn
     demo.query = trigger.event().query.clone();
 }
 
+// Queries backlinks, broken links, and full-text hits from the live knowledge index.
 fn publish_knowledge(
     owners: Query<Entity, With<LiveKnowledge>>,
     demo: Res<KnowledgeDemoVault>,
@@ -113,83 +168,30 @@ fn publish_knowledge(
     );
 }
 
-#[component]
-fn KnowledgePageView() -> Element {
-    let binding = use_ui_state::<KnowledgeUiState>();
-    let state = binding.state.read().clone();
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Knowledge Graph (vmux_knowledge)" }
-            p { class: "meta", "Backlinks to Architecture: {state.backlink_count}" }
-            input {
-                value: "{state.query}",
-                placeholder: "Search notes (default: Canonical ECS)",
-                oninput: move |event| {
-                    let _ = send_ui_event(&SearchKnowledgeEvent { query: event.value() });
-                },
-            }
-            h2 { "Search Results" }
-            ul {
-                for hit in state.hits {
-                    li { "{hit.title} — {hit.path}" }
-                }
-            }
-            h2 { "Broken Wikilinks" }
-            ul {
-                for broken in state.broken_links {
-                    li { "[[{broken}]]" }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct SearchHitRow {
+    title: String,
+    path: String,
 }
 
-static KNOWLEDGE_PAGE: Page = Page::pane("app://feature-knowledge/", KnowledgePageView)
-    .titled("Knowledge")
-    .with_permissions(&[
-        KnowledgeUiState::PERMISSION,
-        SearchKnowledgeEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct KnowledgeUiState {
+    query: String,
+    backlink_count: usize,
+    broken_links: Vec<String>,
+    hits: Vec<SearchHitRow>,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}input{width:100%;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;margin:12px 0;box-sizing:border-box}ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1f2937}.meta{color:#94a3b8}";
+#[ui_event(Eq)]
+struct SearchKnowledgeEvent {
+    query: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().to_path_buf();
-    std::fs::create_dir_all(root.join("notes")).unwrap();
-    std::fs::write(
-        root.join("notes/architecture.md"),
-        "---\ntitle: ECS Architecture\naliases: [Arch]\n---\n\n# Overview\n\nCanonical ECS owns state.\n",
-    )
-    .unwrap();
-    let guide_path = root.join("notes/guide.md");
-    std::fs::write(
-        &guide_path,
-        "# Guide\n\nRead [[Arch#Overview|the architecture]] and [[Missing Page]].\n",
-    )
-    .unwrap();
-    let initial_snapshot = Some(RawSnapshot::capture(&root).unwrap());
-
-    let mut config = WindowHostConfig::new("Vmux Knowledge")
-        .size(760, 520)
-        .page(&KNOWLEDGE_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .insert_resource(KnowledgeDemoVault {
-            _temp: temp,
-            root,
-            guide_path,
-            query: String::new(),
-            initial_snapshot,
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            KnowledgeGraphPlugin,
-            KnowledgeDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct KnowledgeDemoVault {
+    _temp: tempfile::TempDir,
+    root: PathBuf,
+    guide_path: PathBuf,
+    query: String,
+    initial_snapshot: Option<RawSnapshot>,
 }

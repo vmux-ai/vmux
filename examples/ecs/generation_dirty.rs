@@ -4,25 +4,8 @@ use vmux_app::ecs::{
     Dirty, DirtyPlugin, DirtySet, Generation, GenerationPlugin, Operation, OperationState, Stale,
 };
 
-#[derive(Clone, Copy)]
-struct DocEpoch;
-
-#[derive(Clone, Copy)]
-struct OutlineView;
-
-#[derive(Component)]
-struct Title(&'static str);
-
-#[derive(Component, Default)]
-struct Outline(String);
-
-fn project_outline(mut query: Query<(&Title, &mut Outline), With<Dirty<OutlineView>>>) {
-    for (title, mut outline) in &mut query {
-        outline.0 = title.0.to_uppercase();
-    }
-}
-
 fn main() {
+    // Combine Generation epochs (to mark stale operations) with Dirty markers (to re-project).
     let mut app = App::new();
     app.add_plugins((
         GenerationPlugin::<DocEpoch>::default(),
@@ -64,6 +47,7 @@ fn main() {
         app.world().get::<Stale<DocEpoch>>(index_op).is_some(),
     );
 
+    // Advancing the document generation marks the in-flight v1 operation as Stale.
     app.world_mut()
         .get_mut::<Generation<DocEpoch>>(doc)
         .unwrap()
@@ -79,3 +63,22 @@ fn main() {
         app.world().get::<Stale<DocEpoch>>(index_op).is_some(),
     );
 }
+
+// Recomputes Outline only for entities currently marked Dirty<OutlineView>.
+fn project_outline(mut query: Query<(&Title, &mut Outline), With<Dirty<OutlineView>>>) {
+    for (title, mut outline) in &mut query {
+        outline.0 = title.0.to_uppercase();
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DocEpoch;
+
+#[derive(Clone, Copy)]
+struct OutlineView;
+
+#[derive(Component)]
+struct Title(&'static str);
+
+#[derive(Component, Default)]
+struct Outline(String);

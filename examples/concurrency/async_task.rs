@@ -5,6 +5,7 @@ use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
 use vmux_app::ecs::{AsyncTask, TaskPlugin, TaskResult, TaskToken};
 
 fn main() {
+    // Poll async Bevy tasks on entities while discarding canceled task results.
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
 
     let mut app = App::new();
@@ -17,6 +18,7 @@ fn main() {
         ))
         .id();
 
+    // Cancel the second task via its TaskToken before it completes.
     let canceled = app
         .world_mut()
         .spawn(AsyncTask::new(

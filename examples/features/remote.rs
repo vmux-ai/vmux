@@ -11,37 +11,33 @@ use vmux_app::feature::{
 use vmux_app::prelude::*;
 use vmux_app::remote::RemoteDomainPlugin;
 
-#[ui_state(Default, Eq)]
-struct RemoteDemoUiState {
-    live_enabled: bool,
-    source: String,
-    revision: u64,
-    retained_revision: String,
-    dev_override: String,
-    status: String,
+fn main() {
+    // Launch a live feature-flag evaluator for `remote.live` cloud snapshots and dev overrides.
+    let mut config = WindowHostConfig::new("Vmux Remote Admission")
+        .size(760, 440)
+        .page(&REMOTE_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            RemoteDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_event(Eq)]
-struct PushCloudFlagEvent {
-    enabled: bool,
-}
+static REMOTE_PAGE: Page = Page::pane("app://feature-remote/", RemotePageView)
+    .titled("Remote")
+    .with_permissions(&[
+        RemoteDemoUiState::PERMISSION,
+        PushCloudFlagEvent::PERMISSION,
+        SetDevOverrideEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct SetDevOverrideEvent {
-    mode: String,
-}
-
-#[derive(Resource)]
-struct RemoteDemoState {
-    provider: Option<Entity>,
-    revision: u64,
-    dev_override: String,
-    status: String,
-}
-
-#[derive(Resource, Default)]
-struct PendingSnapshot(Option<bool>);
-
+// Wires RemoteDomainPlugin with synthetic cloud snapshots and local development overrides.
 struct RemoteDemoPlugin;
 
 impl Plugin for RemoteDemoPlugin {
@@ -62,6 +58,61 @@ impl Plugin for RemoteDemoPlugin {
         .add_observer(on_push_cloud_flag)
         .add_observer(on_set_dev_override)
         .add_systems(Update, (flush_snapshot, publish_remote).chain());
+    }
+}
+
+#[component]
+fn RemotePageView() -> Element {
+    let binding = use_ui_state::<RemoteDemoUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Remote Admission (vmux_remote)" }
+            p { class: "text-sm text-zinc-400", "{state.status}" }
+            div { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-1.5",
+                p { class: "text-sm", "remote.live decision: ", strong { class: "text-zinc-50", "{state.live_enabled}" } }
+                p { class: "text-xs text-zinc-400", "Source: {state.source} | Cloud rev: {state.revision} | Retained rev: {state.retained_revision} | Override: {state.dev_override}" }
+            }
+            div { class: "flex flex-wrap gap-2",
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3.5 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&PushCloudFlagEvent { enabled: true });
+                    },
+                    "Cloud: Enable remote.live"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&PushCloudFlagEvent { enabled: false });
+                    },
+                    "Cloud: Kill-switch OFF"
+                }
+            }
+            div { class: "flex flex-wrap gap-2",
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3.5 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("on") });
+                    },
+                    "Dev Override: ON"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("off") });
+                    },
+                    "Dev Override: OFF"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("none") });
+                    },
+                    "Clear Override"
+                }
+            }
+        }
     }
 }
 
@@ -89,6 +140,7 @@ fn on_push_cloud_flag(
     pending.0 = Some(trigger.event().enabled);
 }
 
+// Feeds a new cloud flag document into the feature-flag evaluation pipeline.
 fn flush_snapshot(
     mut pending: ResMut<PendingSnapshot>,
     mut state: ResMut<RemoteDemoState>,
@@ -186,79 +238,33 @@ fn publish_remote(
     );
 }
 
-#[component]
-fn RemotePageView() -> Element {
-    let binding = use_ui_state::<RemoteDemoUiState>();
-    let state = binding.state.read().clone();
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Remote Admission (vmux_remote)" }
-            p { class: "meta", "{state.status}" }
-            div { class: "card",
-                p { "remote.live decision: ", strong { "{state.live_enabled}" } }
-                p { class: "meta", "Source: {state.source} | Cloud rev: {state.revision} | Retained rev: {state.retained_revision} | Override: {state.dev_override}" }
-            }
-            div { class: "row",
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&PushCloudFlagEvent { enabled: true });
-                    },
-                    "Cloud: Enable remote.live"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&PushCloudFlagEvent { enabled: false });
-                    },
-                    "Cloud: Kill-switch OFF"
-                }
-            }
-            div { class: "row",
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("on") });
-                    },
-                    "Dev Override: ON"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("off") });
-                    },
-                    "Dev Override: OFF"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&SetDevOverrideEvent { mode: String::from("none") });
-                    },
-                    "Clear Override"
-                }
-            }
-        }
-    }
+#[ui_state(Default, Eq)]
+struct RemoteDemoUiState {
+    live_enabled: bool,
+    source: String,
+    revision: u64,
+    retained_revision: String,
+    dev_override: String,
+    status: String,
 }
 
-static REMOTE_PAGE: Page = Page::pane("app://feature-remote/", RemotePageView)
-    .titled("Remote")
-    .with_permissions(&[
-        RemoteDemoUiState::PERMISSION,
-        PushCloudFlagEvent::PERMISSION,
-        SetDevOverrideEvent::PERMISSION,
-    ]);
-
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.card{background:#181b22;border:1px solid #1f2937;border-radius:10px;padding:16px;margin:12px 0}.row{display:flex;gap:8px;margin:12px 0}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.meta{color:#94a3b8;font-size:13px}";
-
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Remote Admission")
-        .size(760, 440)
-        .page(&REMOTE_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            RemoteDemoPlugin,
-        ))
-        .run();
+#[ui_event(Eq)]
+struct PushCloudFlagEvent {
+    enabled: bool,
 }
+
+#[ui_event(Eq)]
+struct SetDevOverrideEvent {
+    mode: String,
+}
+
+#[derive(Resource)]
+struct RemoteDemoState {
+    provider: Option<Entity>,
+    revision: u64,
+    dev_override: String,
+    status: String,
+}
+
+#[derive(Resource, Default)]
+struct PendingSnapshot(Option<bool>);

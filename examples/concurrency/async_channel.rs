@@ -5,12 +5,35 @@ use vmux_app::ecs::channel::{
     AsyncChannel, AsyncChannelPlugin, ChannelClosed, ChannelReceived, MessageSender, SpawnSender,
 };
 
-#[derive(Message, Clone, Debug)]
-struct LogLine(String);
+fn main() {
+    // Demonstrate message, spawn, and per-entity stream channels bridged from a background thread.
+    let mut app = App::new();
+    app.add_plugins(ExampleChannelPlugin);
+    app.update();
 
-#[derive(Component, Clone, Debug)]
-struct IncomingJob(u32);
+    let logs = app.world().resource::<MessageSender<LogLine>>().clone();
+    let spawns = app.world().resource::<SpawnSender<IncomingJob>>().clone();
+    let (stream_tx, stream_rx) = AsyncChannel::<String>::unbounded();
+    let worker = app.world_mut().spawn(stream_rx).id();
+    app.update();
 
+    // Send values across all three channel styles, then drop the stream sender to trigger close.
+    let producer = std::thread::spawn(move || {
+        logs.send(LogLine("worker started".into())).unwrap();
+        spawns.send(IncomingJob(7)).unwrap();
+        stream_tx.send("chunk-1".into()).unwrap();
+        stream_tx.send("chunk-2".into()).unwrap();
+    });
+    producer.join().unwrap();
+
+    app.update();
+    println!(
+        "stream_closed={}",
+        app.world().get::<ChannelClosed<String>>(worker).is_some(),
+    );
+}
+
+// Registers the three AsyncChannelPlugin flavors and their ECS consumers.
 struct ExampleChannelPlugin;
 
 impl Plugin for ExampleChannelPlugin {
@@ -45,28 +68,8 @@ fn print_chunks(mut trigger: On<ChannelReceived<String>>) {
     }
 }
 
-fn main() {
-    let mut app = App::new();
-    app.add_plugins(ExampleChannelPlugin);
-    app.update();
+#[derive(Message, Clone, Debug)]
+struct LogLine(String);
 
-    let logs = app.world().resource::<MessageSender<LogLine>>().clone();
-    let spawns = app.world().resource::<SpawnSender<IncomingJob>>().clone();
-    let (stream_tx, stream_rx) = AsyncChannel::<String>::unbounded();
-    let worker = app.world_mut().spawn(stream_rx).id();
-    app.update();
-
-    let producer = std::thread::spawn(move || {
-        logs.send(LogLine("worker started".into())).unwrap();
-        spawns.send(IncomingJob(7)).unwrap();
-        stream_tx.send("chunk-1".into()).unwrap();
-        stream_tx.send("chunk-2".into()).unwrap();
-    });
-    producer.join().unwrap();
-
-    app.update();
-    println!(
-        "stream_closed={}",
-        app.world().get::<ChannelClosed<String>>(worker).is_some(),
-    );
-}
+#[derive(Component, Clone, Debug)]
+struct IncomingJob(u32);

@@ -9,40 +9,50 @@ use vmux_app::project::{
     Project, ProjectId, ProjectRoute, ProjectSaved, Root, SaveProjectRequest, WriteCompleted,
 };
 
-#[contract(Default, Eq)]
-struct ProjectRow {
-    url: String,
-    name: String,
-    revision: u64,
+fn main() {
+    // Create a temp project root with a sample git repo and launch the Projects UI.
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let repo_dir = root.join("demo-repo");
+    std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
+    let initial_route = ProjectRoute::from_path(&root, &repo_dir).unwrap_or_default();
+
+    let mut config = WindowHostConfig::new("Vmux Projects")
+        .size(720, 480)
+        .page(&PROJECTS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    let workspace = DemoWorkspace {
+        _temp: temp,
+        root,
+        repo_dir,
+        status: format!("Ready (sample route: {initial_route})"),
+        next_index: 0,
+    };
+
+    App::new()
+        .insert_resource(workspace)
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            ProjectPlugin,
+            FilesystemPlugin,
+            ProjectDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct ProjectsUiState {
-    ready: bool,
-    status: String,
-    projects: Vec<ProjectRow>,
-}
+static PROJECTS_PAGE: Page = Page::pane("app://feature-project/", ProjectsPageView)
+    .titled("Projects")
+    .with_permissions(&[
+        ProjectsUiState::PERMISSION,
+        RegisterProjectEvent::PERMISSION,
+        RenameProjectEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct RegisterProjectEvent {
-    name: String,
-}
-
-#[ui_event(Eq)]
-struct RenameProjectEvent {
-    url: String,
-    name: String,
-}
-
-#[derive(Resource)]
-struct DemoWorkspace {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-    repo_dir: PathBuf,
-    status: String,
-    next_index: u64,
-}
-
+// Spawns a filesystem project Root and bridges UI register/rename events to SaveProjectRequest.
 struct ProjectDemoPlugin;
 
 impl Plugin for ProjectDemoPlugin {
@@ -55,6 +65,55 @@ impl Plugin for ProjectDemoPlugin {
             .add_observer(handle_register)
             .add_observer(handle_rename)
             .add_systems(Update, (record_write_status, publish_projects).chain());
+    }
+}
+
+#[component]
+fn ProjectsPageView() -> Element {
+    let binding = use_ui_state::<ProjectsUiState>();
+    let state = binding.state.read().clone();
+    let mut draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Projects (vmux_project)" }
+            p { class: "text-sm text-zinc-400", "Store ready: {state.ready} — {state.status}" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{draft}",
+                    placeholder: "Project name",
+                    oninput: move |event| draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let name = draft();
+                        if !name.trim().is_empty() {
+                            let _ = send_ui_event(&RegisterProjectEvent { name });
+                            draft.set(String::new());
+                        }
+                    },
+                    "Register"
+                }
+            }
+            ul { class: "divide-y divide-zinc-800",
+                for row in state.projects {
+                    li { class: "flex items-center justify-between py-2.5",
+                        span { class: "text-sm", "{row.name} ({row.url}) rev {row.revision}" }
+                        button {
+                            class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white cursor-pointer",
+                            onclick: move |_| {
+                                let _ = send_ui_event(&RenameProjectEvent {
+                                    url: row.url.clone(),
+                                    name: format!("{} ★", row.name),
+                                });
+                            },
+                            "Star"
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -87,6 +146,7 @@ fn handle_register(
     });
 }
 
+// Performs an optimistic-concurrency rename using the project's current revision.
 fn handle_rename(
     trigger: On<UiEvent<RenameProjectEvent>>,
     workspace: Res<DemoWorkspace>,
@@ -154,92 +214,36 @@ fn publish_projects(
     );
 }
 
-#[component]
-fn ProjectsPageView() -> Element {
-    let binding = use_ui_state::<ProjectsUiState>();
-    let state = binding.state.read().clone();
-    let mut draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Projects (vmux_project)" }
-            p { class: "status", "Store ready: {state.ready} — {state.status}" }
-            div { class: "row",
-                input {
-                    value: "{draft}",
-                    placeholder: "Project name",
-                    oninput: move |event| draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let name = draft();
-                        if !name.trim().is_empty() {
-                            let _ = send_ui_event(&RegisterProjectEvent { name });
-                            draft.set(String::new());
-                        }
-                    },
-                    "Register"
-                }
-            }
-            ul {
-                for row in state.projects {
-                    li {
-                        span { "{row.name} ({row.url}) rev {row.revision}" }
-                        button {
-                            onclick: move |_| {
-                                let _ = send_ui_event(&RenameProjectEvent {
-                                    url: row.url.clone(),
-                                    name: format!("{} ★", row.name),
-                                });
-                            },
-                            "Star"
-                        }
-                    }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct ProjectRow {
+    url: String,
+    name: String,
+    revision: u64,
 }
 
-static PROJECTS_PAGE: Page = Page::pane("app://feature-project/", ProjectsPageView)
-    .titled("Projects")
-    .with_permissions(&[
-        ProjectsUiState::PERMISSION,
-        RegisterProjectEvent::PERMISSION,
-        RenameProjectEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct ProjectsUiState {
+    ready: bool,
+    status: String,
+    projects: Vec<ProjectRow>,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.status{color:#94a3b8}";
+#[ui_event(Eq)]
+struct RegisterProjectEvent {
+    name: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    let repo_dir = root.join("demo-repo");
-    std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
-    let initial_route = ProjectRoute::from_path(&root, &repo_dir).unwrap_or_default();
+#[ui_event(Eq)]
+struct RenameProjectEvent {
+    url: String,
+    name: String,
+}
 
-    let mut config = WindowHostConfig::new("Vmux Projects")
-        .size(720, 480)
-        .page(&PROJECTS_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    let workspace = DemoWorkspace {
-        _temp: temp,
-        root,
-        repo_dir,
-        status: format!("Ready (sample route: {initial_route})"),
-        next_index: 0,
-    };
-
-    App::new()
-        .insert_resource(workspace)
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            ProjectPlugin,
-            FilesystemPlugin,
-            ProjectDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct DemoWorkspace {
+    _temp: tempfile::TempDir,
+    root: PathBuf,
+    repo_dir: PathBuf,
+    status: String,
+    next_index: u64,
 }

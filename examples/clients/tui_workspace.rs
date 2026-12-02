@@ -5,42 +5,24 @@ use vmux_app::flex::{FlexDirection, Val};
 use vmux_app::prelude::*;
 use vmux_tui::prelude::*;
 
-#[derive(Component)]
-struct TuiWorkspace {
-    layout_root: Entity,
-    viewport: Entity,
-    flex_row: Entity,
-    active_pane: Option<Entity>,
-    next_id: usize,
-}
-
-#[derive(Component)]
-struct TuiPane {
-    title: String,
-    lines: Vec<String>,
-    flex_node: Entity,
-    rect: TuiRect,
-}
-
-impl TuiPane {
-    fn new(title: impl Into<String>, lines: Vec<String>, flex_node: Entity) -> Self {
-        Self {
-            title: title.into(),
-            lines,
-            flex_node,
-            rect: TuiRect::default(),
-        }
+fn main() {
+    // Launch a terminal workspace driven by ECS flex layout and pane selection.
+    let mut config = TuiHostConfig::new("Vmux TUI Workspace").size(80, 18);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless().color(false);
     }
-
-    fn flex_node() -> Node {
-        Node {
-            flex_grow: 1.0,
-            height: Val::Percent(100.0),
-            ..Default::default()
-        }
-    }
+    App::new()
+        .add_plugins((
+            MinimalPlugins,
+            FlexPlugin,
+            LayoutPlugin,
+            TuiFrameworkPlugin::new(config),
+            WorkspacePlugin,
+        ))
+        .run();
 }
 
+// Wires workspace setup, keyboard/mouse input, selection sync, and TUI rendering.
 struct WorkspacePlugin;
 
 impl Plugin for WorkspacePlugin {
@@ -63,6 +45,7 @@ impl Plugin for WorkspacePlugin {
     }
 }
 
+// Seeds the flex viewport and two initial split panes (Editor and Terminal).
 fn setup_workspace(config: Res<TuiHostConfig>, mut commands: Commands) {
     let body_h = config.rows.saturating_sub(2).max(4);
     let viewport = commands
@@ -166,6 +149,7 @@ fn sync_viewport(
     }
 }
 
+// Handles focus navigation, pane splitting/closing, theme cycling, and quit keys.
 #[allow(clippy::too_many_arguments)]
 fn handle_input(
     mut keys: MessageReader<TuiKeyEvent>,
@@ -285,6 +269,7 @@ fn track_selection(
     }
 }
 
+// Projects computed flex rectangles onto the terminal screen buffer.
 fn render_workspace(
     workspaces: Query<&TuiWorkspace>,
     mut screens: Query<(&TuiScreen, &mut TuiFrame)>,
@@ -352,9 +337,6 @@ fn render_workspace(
     frame.finish();
 }
 
-#[derive(Component)]
-struct SnapshotPrinted;
-
 fn print_headless_snapshot(
     config: Res<TuiHostConfig>,
     screens: Query<(Entity, &TuiScreen, &TuiFrame), Without<SnapshotPrinted>>,
@@ -371,18 +353,41 @@ fn print_headless_snapshot(
     }
 }
 
-fn main() {
-    let mut config = TuiHostConfig::new("Vmux TUI Workspace").size(80, 18);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless().color(false);
-    }
-    App::new()
-        .add_plugins((
-            MinimalPlugins,
-            FlexPlugin,
-            LayoutPlugin,
-            TuiFrameworkPlugin::new(config),
-            WorkspacePlugin,
-        ))
-        .run();
+#[derive(Component)]
+struct TuiWorkspace {
+    layout_root: Entity,
+    viewport: Entity,
+    flex_row: Entity,
+    active_pane: Option<Entity>,
+    next_id: usize,
 }
+
+#[derive(Component)]
+struct TuiPane {
+    title: String,
+    lines: Vec<String>,
+    flex_node: Entity,
+    rect: TuiRect,
+}
+
+impl TuiPane {
+    fn new(title: impl Into<String>, lines: Vec<String>, flex_node: Entity) -> Self {
+        Self {
+            title: title.into(),
+            lines,
+            flex_node,
+            rect: TuiRect::default(),
+        }
+    }
+
+    fn flex_node() -> Node {
+        Node {
+            flex_grow: 1.0,
+            height: Val::Percent(100.0),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Component)]
+struct SnapshotPrinted;

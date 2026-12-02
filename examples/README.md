@@ -41,9 +41,7 @@ Run any example from the repository root (`cargo run -p vmux_examples ...`) or f
 
 ---
 
-## Feature Crates (Interactive Standalone Apps)
-
-Each feature example boots its own interactive CEF-free desktop app with `DefaultPlugins` + `.run()` (no manual `app.update()` loops), exercising individual `crates/feature/*` plugins without `vmux_desktop` or `bevy_cef`. Pass `VMUX_EXAMPLE_HEADLESS=1` for a headless smoke run.
+## Feature Crates
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|

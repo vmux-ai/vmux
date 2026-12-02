@@ -6,10 +6,13 @@ use vmux_app::ecs::{
 };
 
 fn main() {
+    // Show SerializePerTarget queuing and SupersedePrevious cancellation policies.
     let mut app = App::new();
     app.add_plugins(VmuxPlugin::builder().jobs(true).build());
 
     let target = app.world_mut().spawn(Name::new("Document")).id();
+
+    // SerializePerTarget runs only one `doc.save` at a time for the same target.
     let first = app
         .world_mut()
         .spawn((
@@ -45,6 +48,7 @@ fn main() {
         app.world().get::<OperationState>(second).unwrap(),
     );
 
+    // SupersedePrevious cancels an in-flight `doc.sync` when a newer one arrives.
     let older = app
         .world_mut()
         .spawn((

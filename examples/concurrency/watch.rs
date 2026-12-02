@@ -5,19 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet, Watching};
 
-#[derive(Resource, Default)]
-struct SawChange(bool);
-
-fn print_events(mut reader: MessageReader<FileWatchEvent>, mut saw: ResMut<SawChange>) {
-    for event in reader.read() {
-        for path in &event.paths {
-            println!("watched change: {}", path.display());
-            saw.0 = true;
-        }
-    }
-}
-
 fn main() {
+    // Watch a temporary directory with FileWatchPlugin and react to file creation.
     let directory = tempfile::tempdir().unwrap();
     let mut app = App::new();
     app.add_plugins((VmuxPlugin::builder().jobs(true).build(), FileWatchPlugin))
@@ -44,3 +33,15 @@ fn main() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+fn print_events(mut reader: MessageReader<FileWatchEvent>, mut saw: ResMut<SawChange>) {
+    for event in reader.read() {
+        for path in &event.paths {
+            println!("watched change: {}", path.display());
+            saw.0 = true;
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct SawChange(bool);

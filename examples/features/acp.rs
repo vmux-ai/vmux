@@ -7,35 +7,33 @@ use vmux_app::ecs::Cwd;
 use vmux_app::prelude::*;
 use vmux_app::session::{AgentId, Session};
 
-#[ui_state(Default, Eq)]
-struct AcpDemoUiState {
-    agent: String,
-    workspace: String,
-    grant_count: u32,
-    checked_tool: String,
-    checked_allowed: bool,
-    status: String,
+fn main() {
+    // Launch an interactive demo for remembering and checking ACP tool approval grants.
+    let mut config = WindowHostConfig::new("Vmux ACP Tool Approvals")
+        .size(780, 460)
+        .page(&ACP_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            AcpDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_event(Eq)]
-struct GrantToolEvent {
-    tool: String,
-}
+static ACP_PAGE: Page = Page::pane("app://feature-acp/", AcpPageView)
+    .titled("ACP Approvals")
+    .with_permissions(&[
+        AcpDemoUiState::PERMISSION,
+        GrantToolEvent::PERMISSION,
+        CheckToolEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct CheckToolEvent {
-    tool: String,
-}
-
-#[derive(Resource)]
-struct AcpDemoState {
-    session: Option<Entity>,
-    workspace: PathBuf,
-    checked_tool: String,
-    status: String,
-    pending_grant: Option<String>,
-}
-
+// Wires ApprovalPlugin with a seeded session and UI grant/check controls.
 struct AcpDemoPlugin;
 
 impl Plugin for AcpDemoPlugin {
@@ -58,6 +56,48 @@ impl Plugin for AcpDemoPlugin {
             Update,
             (flush_grant, resolve_scope_requests, publish_acp).chain(),
         );
+    }
+}
+
+#[component]
+fn AcpPageView() -> Element {
+    let binding = use_ui_state::<AcpDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut tool_draft = use_signal(|| String::from("shell.exec"));
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux ACP Tool Approvals (vmux_acp)" }
+            div { class: "space-y-1 text-sm text-zinc-400",
+                p { "Agent: {state.agent} | Workspace: {state.workspace}" }
+                p { "{state.status}" }
+            }
+            div { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-1 text-sm",
+                p { "Active Grants: ", strong { class: "text-zinc-50", "{state.grant_count}" } }
+                p { "Tool '", strong { class: "text-zinc-50", "{state.checked_tool}" }, "' allowed: ", strong { class: "text-zinc-50", "{state.checked_allowed}" } }
+            }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{tool_draft}",
+                    placeholder: "Tool name (e.g. shell.exec, write_file)",
+                    oninput: move |event| tool_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&GrantToolEvent { tool: tool_draft() });
+                    },
+                    "Remember Grant"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-4 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&CheckToolEvent { tool: tool_draft() });
+                    },
+                    "Check Allowed"
+                }
+            }
+        }
     }
 }
 
@@ -87,6 +127,7 @@ fn on_check_tool(trigger: On<UiEvent<CheckToolEvent>>, mut state: ResMut<AcpDemo
     }
 }
 
+// Emits Remember once the active grant file and session entity are ready.
 fn flush_grant(
     mut state: ResMut<AcpDemoState>,
     grants: Grants,
@@ -110,6 +151,7 @@ fn flush_grant(
     state.status = format!("Requested approval grant for '{tool}'");
 }
 
+// Answers ScopeRequest queries with the demo repository directory.
 fn resolve_scope_requests(
     state: Res<AcpDemoState>,
     pending: Query<(Entity, &ScopeRequest), Added<ScopeRequest>>,
@@ -152,66 +194,31 @@ fn publish_acp(
     );
 }
 
-#[component]
-fn AcpPageView() -> Element {
-    let binding = use_ui_state::<AcpDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut tool_draft = use_signal(|| String::from("shell.exec"));
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux ACP Tool Approvals (vmux_acp)" }
-            p { class: "meta", "Agent: {state.agent} | Workspace: {state.workspace}" }
-            p { class: "meta", "{state.status}" }
-            div { class: "card",
-                p { "Active Grants: ", strong { "{state.grant_count}" } }
-                p { "Tool '", strong { "{state.checked_tool}" }, "' allowed: ", strong { "{state.checked_allowed}" } }
-            }
-            div { class: "row",
-                input {
-                    value: "{tool_draft}",
-                    placeholder: "Tool name (e.g. shell.exec, write_file)",
-                    oninput: move |event| tool_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&GrantToolEvent { tool: tool_draft() });
-                    },
-                    "Remember Grant"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&CheckToolEvent { tool: tool_draft() });
-                    },
-                    "Check Allowed"
-                }
-            }
-        }
-    }
+#[ui_state(Default, Eq)]
+struct AcpDemoUiState {
+    agent: String,
+    workspace: String,
+    grant_count: u32,
+    checked_tool: String,
+    checked_allowed: bool,
+    status: String,
 }
 
-static ACP_PAGE: Page = Page::pane("app://feature-acp/", AcpPageView)
-    .titled("ACP Approvals")
-    .with_permissions(&[
-        AcpDemoUiState::PERMISSION,
-        GrantToolEvent::PERMISSION,
-        CheckToolEvent::PERMISSION,
-    ]);
+#[ui_event(Eq)]
+struct GrantToolEvent {
+    tool: String,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.card{background:#181b22;border:1px solid #1f2937;border-radius:10px;padding:16px;margin:12px 0}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.meta{color:#94a3b8;font-size:13px}";
+#[ui_event(Eq)]
+struct CheckToolEvent {
+    tool: String,
+}
 
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux ACP Tool Approvals")
-        .size(780, 460)
-        .page(&ACP_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            AcpDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct AcpDemoState {
+    session: Option<Entity>,
+    workspace: PathBuf,
+    checked_tool: String,
+    status: String,
+    pending_grant: Option<String>,
 }

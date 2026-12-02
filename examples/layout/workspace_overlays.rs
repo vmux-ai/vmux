@@ -5,6 +5,7 @@ use vmux_app::VmuxPlugin;
 use vmux_app::prelude::*;
 
 fn main() {
+    // Exercise workspace tabs, docked side panels, and stacked blocking/non-blocking overlays.
     let mut app = App::new();
     app.add_plugins(VmuxPlugin::builder().layout(true).build());
     let root = app
@@ -68,6 +69,7 @@ fn main() {
         ))
         .id();
 
+    // Switch tab, open and resize the side panel, and open both overlays.
     let world = app.world_mut();
     world.write_message(SelectWorkspaceTab {
         root,
@@ -98,6 +100,8 @@ fn main() {
         n.x,
         n.y,
     );
+
+    // Clicking outside dismisses the top non-blocking note while leaving the palette open.
     app.world_mut().write_message(DismissOutsideOverlay {
         point: Vec2::new(10.0, 10.0),
     });

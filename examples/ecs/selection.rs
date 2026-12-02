@@ -2,10 +2,8 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{SelectRequest, Selected, SelectionPlugin};
 
-#[derive(Clone, Copy)]
-struct FileList;
-
 fn main() {
+    // Manage single-item selection scoped to the `FileList` marker type.
     let mut app = App::new();
     app.add_plugins(SelectionPlugin::<FileList>::default());
 
@@ -28,6 +26,7 @@ fn main() {
         app.world().get::<Selected<FileList>>(beta).is_some(),
     );
 
+    // Selecting `beta` automatically clears Selected<FileList> from `alpha`.
     app.world_mut()
         .write_message(SelectRequest::<FileList>::select(beta));
     app.update();
@@ -37,3 +36,6 @@ fn main() {
         app.world().get::<Selected<FileList>>(beta).is_some(),
     );
 }
+
+#[derive(Clone, Copy)]
+struct FileList;

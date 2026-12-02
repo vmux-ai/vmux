@@ -7,36 +7,34 @@ use vmux_app::extension::{
 };
 use vmux_app::prelude::*;
 
-const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const SECOND_ID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+fn main() {
+    // Launch a browser-extension catalog demo powered by ExtensionPlugin.
+    let mut config = WindowHostConfig::new("Vmux Extensions")
+        .size(720, 440)
+        .page(&EXTENSIONS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
 
-#[contract(Default, Eq)]
-struct ExtensionRow {
-    id: String,
-    name: String,
-    version: String,
-    enabled: bool,
-    pinned: bool,
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            ExtensionPlugin,
+            ExtensionDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct ExtensionsUiState {
-    extensions: Vec<ExtensionRow>,
-}
+static EXTENSIONS_PAGE: Page = Page::pane("app://feature-extension/", ExtensionsPageView)
+    .titled("Extensions")
+    .with_permissions(&[
+        ExtensionsUiState::PERMISSION,
+        ToggleExtensionEvent::PERMISSION,
+        PinExtensionEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct ToggleExtensionEvent {
-    id: String,
-    enabled: bool,
-    approve_permissions: bool,
-}
-
-#[ui_event(Eq)]
-struct PinExtensionEvent {
-    id: String,
-    pinned: bool,
-}
-
+// Seeds an in-memory extension index and handles toggle/pin operations from the UI.
 struct ExtensionDemoPlugin;
 
 impl Plugin for ExtensionDemoPlugin {
@@ -49,6 +47,55 @@ impl Plugin for ExtensionDemoPlugin {
             .add_observer(handle_toggle)
             .add_observer(handle_pin)
             .add_systems(Update, (commit_writes, publish_catalog).chain());
+    }
+}
+
+#[component]
+fn ExtensionsPageView() -> Element {
+    let binding = use_ui_state::<ExtensionsUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Extensions (vmux_extension)" }
+            ul { class: "divide-y divide-zinc-800",
+                for ext in state.extensions {
+                    li { class: "flex items-center justify-between py-3",
+                        span { class: "text-sm font-medium", "{ext.name} v{ext.version}" }
+                        div { class: "flex gap-2",
+                            button {
+                                class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white cursor-pointer",
+                                onclick: {
+                                    let id = ext.id.clone();
+                                    let enabled = !ext.enabled;
+                                    move |_| {
+                                        let _ = send_ui_event(&ToggleExtensionEvent {
+                                            id: id.clone(),
+                                            enabled,
+                                            approve_permissions: true,
+                                        });
+                                    }
+                                },
+                                if ext.enabled { "Disable" } else { "Approve & Enable" }
+                            }
+                            button {
+                                class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-100 cursor-pointer",
+                                onclick: {
+                                    let id = ext.id.clone();
+                                    let pinned = !ext.pinned;
+                                    move |_| {
+                                        let _ = send_ui_event(&PinExtensionEvent {
+                                            id: id.clone(),
+                                            pinned,
+                                        });
+                                    }
+                                },
+                                if ext.pinned { "Unpin" } else { "Pin" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -122,6 +169,7 @@ fn handle_pin(
     ));
 }
 
+// Immediately acknowledges catalog write requests in this in-memory demo.
 fn commit_writes(
     mut requests: MessageReader<WriteTaskRequest>,
     mut completed: MessageWriter<WriteCompleted>,
@@ -162,77 +210,32 @@ fn publish_catalog(
     writer.sync_all(pages, &ExtensionsUiState { extensions: rows });
 }
 
-#[component]
-fn ExtensionsPageView() -> Element {
-    let binding = use_ui_state::<ExtensionsUiState>();
-    let state = binding.state.read().clone();
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Extensions (vmux_extension)" }
-            ul {
-                for ext in state.extensions {
-                    li {
-                        span { "{ext.name} v{ext.version}" }
-                        div { class: "actions",
-                            button {
-                                onclick: {
-                                    let id = ext.id.clone();
-                                    let enabled = !ext.enabled;
-                                    move |_| {
-                                        let _ = send_ui_event(&ToggleExtensionEvent {
-                                            id: id.clone(),
-                                            enabled,
-                                            approve_permissions: true,
-                                        });
-                                    }
-                                },
-                                if ext.enabled { "Disable" } else { "Approve & Enable" }
-                            }
-                            button {
-                                onclick: {
-                                    let id = ext.id.clone();
-                                    let pinned = !ext.pinned;
-                                    move |_| {
-                                        let _ = send_ui_event(&PinExtensionEvent {
-                                            id: id.clone(),
-                                            pinned,
-                                        });
-                                    }
-                                },
-                                if ext.pinned { "Unpin" } else { "Pin" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const SECOND_ID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+#[contract(Default, Eq)]
+struct ExtensionRow {
+    id: String,
+    name: String,
+    version: String,
+    enabled: bool,
+    pinned: bool,
 }
 
-static EXTENSIONS_PAGE: Page = Page::pane("app://feature-extension/", ExtensionsPageView)
-    .titled("Extensions")
-    .with_permissions(&[
-        ExtensionsUiState::PERMISSION,
-        ToggleExtensionEvent::PERMISSION,
-        PinExtensionEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct ExtensionsUiState {
+    extensions: Vec<ExtensionRow>,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #1f2937}.actions{display:flex;gap:8px}button{padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}";
+#[ui_event(Eq)]
+struct ToggleExtensionEvent {
+    id: String,
+    enabled: bool,
+    approve_permissions: bool,
+}
 
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Extensions")
-        .size(720, 440)
-        .page(&EXTENSIONS_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            ExtensionPlugin,
-            ExtensionDemoPlugin,
-        ))
-        .run();
+#[ui_event(Eq)]
+struct PinExtensionEvent {
+    id: String,
+    pinned: bool,
 }
