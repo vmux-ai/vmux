@@ -1,6 +1,21 @@
 use bevy::prelude::Component;
 use vmux_setting::state::SettingsSelectOption;
 
+mod activate;
+mod badge;
+mod body;
+mod edit;
+mod fields;
+mod footer;
+mod format;
+mod input;
+mod mouse;
+mod navigation;
+mod render;
+mod rows;
+mod search;
+mod steps;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsMutation {
     Update {

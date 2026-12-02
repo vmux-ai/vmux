@@ -34,6 +34,8 @@ mod frame;
 #[cfg(feature = "framework")]
 mod framework;
 mod grid;
+#[cfg(feature = "framework")]
+mod input;
 #[cfg(feature = "runtime")]
 mod navigator;
 #[cfg(feature = "runtime")]

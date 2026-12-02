@@ -2,6 +2,14 @@ use std::path::PathBuf;
 
 use bevy::prelude::Component;
 
+mod actions;
+mod browse;
+mod columns;
+mod footer;
+mod input;
+mod keys;
+mod render;
+
 pub(crate) type DirRow = (String, PathBuf, bool);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
