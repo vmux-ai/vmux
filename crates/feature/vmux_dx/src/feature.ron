@@ -87,6 +87,13 @@
             (id: "branch", index: Some(1), value_name: Some("BRANCH")),
             (id: "root", long: Some("root"), value_name: Some("PATH")),
         ]),
+        (id: "dx.example", name: "example", about: Some("List or run Vmux framework examples"), arguments: [
+            (id: "name", index: Some(1), value_name: Some("NAME"), help: Some("Example name or unambiguous suffix (omit to list all examples)")),
+            (id: "list", long: Some("list"), short: Some('l'), flag: true, help: Some("List available examples grouped by category")),
+            (id: "headless", long: Some("headless"), flag: true, help: Some("Set VMUX_EXAMPLE_HEADLESS=1 on the example process")),
+            (id: "root", long: Some("root"), value_name: Some("PATH"), help: Some("Workspace root path")),
+            (id: "forward", index: Some(2), trailing: true, value_name: Some("ARGS"), help: Some("Arguments forwarded to the example binary after --")),
+        ]),
         (id: "dx.stop", name: "stop", about: Some("Stop the selected development service"), arguments: [
                 (id: "profile", long: Some("profile"), short: Some('p'), default: Some("dev"), values: ["dev", "local", "release"]),
                 (id: "platform", long: Some("platform"), short: Some('P'), default: Some("desktop"), values: ["desktop", "ios", "android", "web"]),

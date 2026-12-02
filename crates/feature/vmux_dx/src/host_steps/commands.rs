@@ -5,6 +5,7 @@ use crate::driver;
 use crate::steps::ConsumerStep;
 use crate::steps::CssStep;
 use crate::steps::DoctorStep;
+use crate::steps::ExampleStep;
 use crate::steps::FlattenWebStep;
 use crate::steps::InternalStep;
 use crate::steps::NativeInputsStep;
@@ -29,6 +30,7 @@ impl bevy_app::Plugin for CommandsPlugin {
                 run_doctor,
                 run_ci_scope,
                 run_ci_native,
+                run_example,
                 run_sdk_consumer,
                 run_internal,
             )
@@ -155,6 +157,24 @@ fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner)
             settings,
             "Classify native CI inputs",
             move |checkout, _, _, _, _| step.run(checkout),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_example(steps: NativeReady<ExampleStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Run example",
+            move |checkout, env, _, _, _| step.run(checkout, env),
         ) {
             break;
         }

@@ -8,6 +8,7 @@ use crate::debug;
 use crate::steps::CliCompileStep;
 use crate::steps::CliPackageStep;
 use crate::steps::ConsumerStep;
+use crate::steps::ExampleStep;
 use crate::steps::InternalStep;
 use crate::steps::NativeInputsStep;
 use crate::steps::ScopeStep;
@@ -35,6 +36,7 @@ impl bevy_app::Plugin for OperationsPlugin {
                 plan_cache_clean,
                 plan_ci_scope,
                 plan_ci_native,
+                plan_example,
                 plan_checks,
                 plan_sdk,
                 plan_cli_release,
@@ -113,6 +115,34 @@ fn plan_ci_native(mut operations: Planning, mut plans: Plans) {
             &mut tail,
             "Classify native CI inputs",
             NativeInputsStep(forwarded),
+        );
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_example(mut operations: Planning, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        if !(dispatch.is_none() && invocation.is("dx.example")) {
+            continue;
+        }
+        let name = invocation.value("name").map(str::to_owned);
+        let list = invocation.flag("list");
+        let headless = invocation.flag("headless");
+        let forward = invocation
+            .arguments
+            .get("forward")
+            .cloned()
+            .unwrap_or_default();
+        plans.passthrough_step(
+            entity,
+            &mut tail,
+            "Run example",
+            ExampleStep {
+                name,
+                list,
+                headless,
+                forward,
+            },
         );
         plans.commands.entity(entity).insert(Planned);
     }

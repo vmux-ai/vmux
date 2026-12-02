@@ -11,6 +11,9 @@ mod bundle;
 #[cfg(all(unix, feature = "ci-syntax"))]
 #[path = "dx/ci_native.rs"]
 mod ci_native;
+#[cfg(unix)]
+#[path = "dx/example.rs"]
+mod example;
 #[path = "dx/packaging.rs"]
 mod packaging;
 #[path = "dx/workspace.rs"]

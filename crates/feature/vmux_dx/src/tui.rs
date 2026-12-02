@@ -220,6 +220,7 @@ impl HudSession {
             || invocation.is("dx.internal")
             || invocation.is("dx.ci-scope")
             || invocation.is("dx.ci-native")
+            || invocation.is("dx.example")
             || invocation.is("dx.help")
             || invocation.is("dx.update")
             || invocation.is("dx.tui")

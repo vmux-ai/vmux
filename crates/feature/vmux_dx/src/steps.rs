@@ -149,6 +149,33 @@ impl ConsumerStep {
 
 #[derive(Component, Clone)]
 #[require(Step)]
+pub(crate) struct ExampleStep {
+    pub name: Option<String>,
+    pub list: bool,
+    pub headless: bool,
+    pub forward: Vec<OsString>,
+}
+
+impl ExampleStep {
+    pub(crate) fn run(
+        &self,
+        checkout: &crate::repository::Checkout,
+        environment: crate::environment::Environment,
+    ) -> crate::Result<()> {
+        let catalog = crate::example::Catalog::load(&checkout.root)?;
+        if self.list || self.name.is_none() {
+            print!("{catalog}");
+            return Ok(());
+        }
+        let query = self.name.as_deref().unwrap_or_default();
+        let entry = catalog.resolve(query)?;
+        let plan = crate::example::LaunchPlan::from_entry(entry, self.headless, &self.forward);
+        plan.execute(checkout, environment)
+    }
+}
+
+#[derive(Component, Clone)]
+#[require(Step)]
 pub(crate) struct InternalStep {
     pub task: String,
     pub arguments: Vec<OsString>,
