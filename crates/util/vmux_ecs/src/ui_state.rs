@@ -314,7 +314,7 @@ fn replay_activated<S: UiStateContract>(
 }
 
 fn retry_ready<S: UiStateContract>(
-    trigger: On<Add, UiIpcReady>,
+    trigger: On<Add<UiIpcReady>>,
     states: Query<(), With<UiState<S>>>,
     mut dirty: ResMut<UiStateDirty<S>>,
 ) {
@@ -325,7 +325,7 @@ fn retry_ready<S: UiStateContract>(
 }
 
 fn retry_unblocked<S: UiStateContract>(
-    trigger: On<Remove, UiIpcBlocked>,
+    trigger: On<Remove<UiIpcBlocked>>,
     states: Query<(), With<UiState<S>>>,
     mut dirty: ResMut<UiStateDirty<S>>,
 ) {
@@ -336,7 +336,7 @@ fn retry_unblocked<S: UiStateContract>(
 }
 
 fn retry_permission<S: UiStateContract>(
-    trigger: On<Add, UiEventPermissions>,
+    trigger: On<Add<UiEventPermissions>>,
     permissions: Query<&UiEventPermissions>,
     states: Query<(Entity, &crate::PageMetadata), With<UiState<S>>>,
     mut dirty: ResMut<UiStateDirty<S>>,
@@ -356,7 +356,7 @@ fn retry_permission<S: UiStateContract>(
 }
 
 fn cache_removed<S: UiStateContract>(
-    trigger: On<Remove, UiState<S>>,
+    trigger: On<Remove<UiState<S>>>,
     mut states: Query<&mut UiState<S>>,
     mut cache: ResMut<UiStateCache<S>>,
 ) {

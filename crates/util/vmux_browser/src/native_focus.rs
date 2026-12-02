@@ -194,7 +194,7 @@ fn confirm(
 }
 
 fn retire(
-    removed: On<Remove, Window>,
+    removed: On<Remove<Window>>,
     attempts: Query<(Entity, &ChildOf), With<FocusAttempt>>,
     mut commands: Commands,
 ) {
@@ -209,7 +209,7 @@ fn retire(
 }
 
 fn retire_surface<T: Component>(
-    removed: On<Remove, T>,
+    removed: On<Remove<T>>,
     mut windows: Query<&mut HostedFocus>,
     attempts: Query<(Entity, &FocusAttempt)>,
     mut commands: Commands,

@@ -248,7 +248,7 @@ impl FeatureManifestSource for NotesFeature {
             permissions: ["data.write"],
             targets: ["headless"],
             sdk: Some(">=0.0.0, <1.0.0"),
-            bevy: Some("0.19"),
+            bevy: Some("0.20"),
         )),
         pages: [(url: "notes://", title: "Notes", permissions: ["PageReady"])],
         commands: [(id: "notes.create", label: "Create Note", group: "Notes")],

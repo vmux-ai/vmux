@@ -209,7 +209,7 @@ fn evict_retained_pages(
 }
 
 fn cache_removed_page(
-    trigger: On<Remove, GitState>,
+    trigger: On<Remove<GitState>>,
     mut pages: Query<(
         &mut GitState,
         &GitPageControllerState,

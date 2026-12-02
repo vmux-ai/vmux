@@ -6,7 +6,7 @@ Enable capabilities on `vmux_app` via Cargo features, then install only the plug
 
 | Public namespace | `vmux_app` Cargo feature | Available behavior |
 |---|---|---|
-| `vmux_app::bevy` | default (`app`), `ecs` (`ecs`) | Re-exported `bevy_app` and `bevy_ecs` matching the pinned SDK Bevy minor (`0.19`). |
+| `vmux_app::bevy` | default (`app`), `ecs` (`ecs`) | Re-exported `bevy_app` and `bevy_ecs` matching the pinned SDK Bevy minor (`0.20`). |
 | `vmux_app::api` | `contracts` | Shared typed contracts (`UiState`, `UiEvent`, `HostEvent`, `UiEventPermissions`, `UiStateFrame`, `PageReady`). |
 | `vmux_app::ecs` | `ecs`; optionally `ui`, `watch`, `contracts` | Core entity vocabulary, scoped identity, `OperationPlugin` policies, leases, generations, dirty/selection, `ShutdownPlugin`, `TaskPlugin`/`IoTaskPlugin`, `channel`, `time`, renderer-free `ui` + `UiStatePlugin`, and optional `watch`. |
 | `vmux_app::page` | `page`; `page-host`, `page-host-native` | `Page`, `PagePlugin`, `#[page]`, plus CEF-free Wry + Dioxus `PageHostPlugin`, `HostedPage`, `PageRoot`, `PageStylesheet` + `FilePath`, `PageBounds`, `PageAppearance`, and `PageScriptRequest`. |

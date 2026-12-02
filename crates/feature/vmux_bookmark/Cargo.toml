@@ -33,7 +33,7 @@ path = "src/lib.rs"
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
 bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
-bevy_asset = "0.19"
+bevy_asset = "0.20"
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 moonshine-save = { workspace = true }

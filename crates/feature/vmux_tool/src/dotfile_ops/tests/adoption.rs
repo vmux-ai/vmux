@@ -133,7 +133,7 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
     std::fs::write(&source, b"original content").unwrap();
     let before = crate::ToolsManifest::read(&manifest).unwrap();
     fixture.app.add_observer(
-        |trigger: On<Add, Saving>, work: Query<&Work>, mut commands: Commands| {
+        |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
             let owner = work.get(trigger.event_target()).unwrap();
             commands
                 .entity(owner.requester)
@@ -143,7 +143,7 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
     let blocked = manifest.clone();
     fixture
         .app
-        .add_observer(move |_: On<Add, ConfigPublished>| {
+        .add_observer(move |_: On<Add<ConfigPublished>>| {
             std::fs::remove_file(&blocked).unwrap();
             std::fs::create_dir(&blocked).unwrap();
         });

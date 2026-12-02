@@ -16,7 +16,7 @@ Composable pure-Rust Bevy ECS + Dioxus + Wry application framework facade for de
 
 ## Compatibility & Versioning
 
-During `0.0.x` and `0.1.x`, keep all `vmux_*` crates on the same release version. The supported Bevy minor is `0.19`.
+During `0.0.x` and `0.1.x`, keep all `vmux_*` crates on the same release version. The supported Bevy minor is `0.20`.
 
 ## License
 

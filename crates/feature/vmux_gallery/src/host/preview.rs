@@ -83,7 +83,7 @@ impl Preview {
     }
 }
 
-fn initialize(event: On<Add, Preview>, mut previews: Query<(&PageMetadata, &mut Preview)>) {
+fn initialize(event: On<Add<Preview>>, mut previews: Query<(&PageMetadata, &mut Preview)>) {
     let Ok((metadata, mut preview)) = previews.get_mut(event.event_target()) else {
         return;
     };

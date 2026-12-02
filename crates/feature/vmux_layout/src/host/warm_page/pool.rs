@@ -148,7 +148,7 @@ impl PoolWake<'_> {
     }
 }
 
-fn cancel(removed: On<Remove, WarmPagePoolNode>, mut commands: Commands) {
+fn cancel(removed: On<Remove<WarmPagePoolNode>>, mut commands: Commands) {
     commands
         .entity(removed.entity)
         .try_remove::<Deadline<PrewarmDelay>>();

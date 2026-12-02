@@ -826,7 +826,7 @@ fn executable_snapshot_revalidates_the_opened_source_after_inspection() {
         let path = source.clone();
         fixture
             .app
-            .add_observer(move |request: On<Add, CloneExecutable>| {
+            .add_observer(move |request: On<Add<CloneExecutable>>| {
                 let _ = request;
                 match replacement {
                     "fifo" => {

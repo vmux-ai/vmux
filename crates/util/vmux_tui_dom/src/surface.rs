@@ -109,7 +109,7 @@ fn mount_pages(
     }
 }
 
-fn cleanup_removed_page(trigger: On<Remove, TuiPage>, mut store: NonSendMut<TuiDomStore>) {
+fn cleanup_removed_page(trigger: On<Remove<TuiPage>>, mut store: NonSendMut<TuiDomStore>) {
     store.pages.remove(&trigger.event_target());
 }
 

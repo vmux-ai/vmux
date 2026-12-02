@@ -93,7 +93,7 @@ pub(super) struct Publish {
 }
 
 fn attach(
-    event: On<Add, SessionManagerView>,
+    event: On<Add<SessionManagerView>>,
     pages: Query<&PageMetadata>,
     profile: vmux_ecs::profile::CurrentProfile,
     mut commands: Commands,
@@ -131,7 +131,7 @@ fn attach(
 }
 
 fn retire(
-    event: On<Remove, SessionManagerView>,
+    event: On<Remove<SessionManagerView>>,
     members: Query<(Entity, &ChildOf), Or<(With<Membership>, With<Filter>)>>,
     mut commands: Commands,
 ) {

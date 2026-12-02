@@ -382,7 +382,7 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
 struct RefuseWindow(Option<Entity>);
 
 fn refuse(
-    added: On<Add, vmux_ecs::Operation>,
+    added: On<Add<vmux_ecs::Operation>>,
     operations: Query<&vmux_ecs::OperationKind>,
     target: Option<ResMut<RefuseWindow>>,
     mut commands: Commands,

@@ -124,6 +124,9 @@ impl Inventory {
                                 "bevy_reflect::FromType"
                                     | "bevy::reflect::FromType"
                                     | "bevy::prelude::FromType"
+                                    | "bevy_reflect::CreateTypeData"
+                                    | "bevy::reflect::CreateTypeData"
+                                    | "bevy::prelude::CreateTypeData"
                             )
                         })
                 })

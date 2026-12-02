@@ -14,7 +14,7 @@ impl FeatureManifestSource for Notes {
             id: "notes", version: "1.0.0",
             dependencies: [(id: "storage", version: "^1.0")],
             capabilities: ["storage.files"], permissions: ["data.write"],
-            targets: ["headless", "daemon"], sdk: Some(">=0.0.0, <1.0.0"), bevy: Some("0.19"),
+            targets: ["headless", "daemon"], sdk: Some(">=0.0.0, <1.0.0"), bevy: Some("0.20"),
             lifecycle: (startup: ["PreStartup", "Update"], shutdown: ["OnExit"]),
         )),
         pages: [(url: "notes://", title: "Notes", permissions: ["PageReady"])],
@@ -212,8 +212,8 @@ fn composition_refuses_missing_dependencies_versions_capabilities_permissions_an
         (
             true,
             Profile::new("headless").permission("data.write"),
-            Notes::SOURCE.replace("0.19", "0.20"),
-            "requires Bevy 0.20",
+            Notes::SOURCE.replace("0.20", "0.21"),
+            "requires Bevy 0.21",
         ),
     ] {
         let mut consumer = Consumer::new(

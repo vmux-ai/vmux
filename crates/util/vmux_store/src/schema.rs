@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use bevy_ecs::reflect::AppTypeRegistry;
-use bevy_reflect::{FromType, TypeRegistry};
+use bevy_reflect::{CreateTypeData, TypeRegistry};
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::SaveWorld;
 
@@ -72,8 +72,8 @@ impl<D> Clone for StoreDomain<D> {
     }
 }
 
-impl<T, D: 'static> FromType<T> for StoreDomain<D> {
-    fn from_type() -> Self {
+impl<T, D: 'static> CreateTypeData<T> for StoreDomain<D> {
+    fn create_type_data(_: ()) -> Self {
         Self(PhantomData)
     }
 }

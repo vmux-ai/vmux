@@ -481,7 +481,7 @@ fn input(
 }
 
 fn close_on_remove(
-    trigger: On<Remove, ProcessAnchor>,
+    trigger: On<Remove<ProcessAnchor>>,
     sessions: Query<&SessionId, With<Session>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {

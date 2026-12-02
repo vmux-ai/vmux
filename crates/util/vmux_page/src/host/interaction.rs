@@ -124,7 +124,7 @@ fn focus(
 }
 
 fn block(
-    trigger: On<Add, UiIpcBlocked>,
+    trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
     #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
@@ -145,7 +145,7 @@ fn block(
 }
 
 fn restore(
-    trigger: On<Remove, UiIpcBlocked>,
+    trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
     mode: Res<BackendMode>,
     #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,

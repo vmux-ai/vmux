@@ -201,7 +201,7 @@ impl LspDiagnostics {
     }
 }
 
-fn binding_removed<C: Component>(trigger: On<Remove, C>, mut commands: Commands) {
+fn binding_removed<C: Component>(trigger: On<Remove<C>>, mut commands: Commands) {
     commands.entity(trigger.entity).try_remove::<(
         LspOpened,
         LspInitialized,

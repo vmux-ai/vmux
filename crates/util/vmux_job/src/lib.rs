@@ -396,7 +396,7 @@ fn cancel<J: Job>(
 }
 
 fn retire<J: Job>(
-    removed: On<Remove, OperationTarget>,
+    removed: On<Remove<OperationTarget>>,
     mut running: Query<&mut JobRunning<J>>,
     captured: Query<(), With<CapturedJob<J>>>,
     mut commands: Commands,

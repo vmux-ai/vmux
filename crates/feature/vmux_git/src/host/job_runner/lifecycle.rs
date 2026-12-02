@@ -35,7 +35,7 @@ type AcceptedJobs<'w, 's> = Query<
     ),
 >;
 
-fn accept(trigger: On<Add, GitJob>, jobs: AcceptedJobs, mut commands: Commands) {
+fn accept(trigger: On<Add<GitJob>>, jobs: AcceptedJobs, mut commands: Commands) {
     let entity = trigger.event_target();
     let Ok((job, read, repository, identified)) = jobs.get(entity) else {
         return;
@@ -56,7 +56,7 @@ fn accept(trigger: On<Add, GitJob>, jobs: AcceptedJobs, mut commands: Commands) 
 }
 
 fn running(
-    trigger: On<Add, GitJobRunning>,
+    trigger: On<Add<GitJobRunning>>,
     mutations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
@@ -79,7 +79,7 @@ type CancelableJobs<'w, 's> = Query<
     ),
 >;
 
-fn cancel(trigger: On<Remove, GitJob>, jobs: CancelableJobs, mut commands: Commands) {
+fn cancel(trigger: On<Remove<GitJob>>, jobs: CancelableJobs, mut commands: Commands) {
     let entity = trigger.event_target();
     let Ok((state, running, mutation, is_repository)) = jobs.get(entity) else {
         return;

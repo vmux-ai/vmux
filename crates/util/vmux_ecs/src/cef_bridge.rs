@@ -86,13 +86,13 @@ fn forward_inbound(
     }
 }
 
-fn mirror_blocked_added(trigger: On<Add, BinIpcBlocked>, mut commands: Commands) {
+fn mirror_blocked_added(trigger: On<Add<BinIpcBlocked>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .try_insert(UiIpcBlocked);
 }
 
-fn mirror_blocked_removed(trigger: On<Remove, BinIpcBlocked>, mut commands: Commands) {
+fn mirror_blocked_removed(trigger: On<Remove<BinIpcBlocked>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .try_remove::<UiIpcBlocked>();

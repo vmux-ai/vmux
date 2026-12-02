@@ -404,7 +404,7 @@ fn apply_last_used_model(
     }
 }
 
-fn remove_preference(event: On<Remove, AcpSessionConfigState>, mut commands: Commands) {
+fn remove_preference(event: On<Remove<AcpSessionConfigState>>, mut commands: Commands) {
     commands
         .entity(event.entity)
         .try_remove::<AppliedPreference>();

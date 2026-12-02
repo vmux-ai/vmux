@@ -250,14 +250,14 @@ struct AgentWriting;
 #[derive(Component)]
 struct Transfer(crossbeam_channel::Receiver<Transferred>);
 
-fn wake<R: Component>(_: On<Add, R>, wake: Option<Res<vmux_ecs::JobWake>>) {
+fn wake<R: Component>(_: On<Add<R>>, wake: Option<Res<vmux_ecs::JobWake>>) {
     if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }
 
 fn retire(
-    trigger: On<Remove, OperationTarget>,
+    trigger: On<Remove<OperationTarget>>,
     requests: Query<(), Or<(With<Request>, With<RemoveRequest>)>>,
     mut commands: Commands,
 ) {

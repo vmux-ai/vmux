@@ -394,7 +394,7 @@ fn track(
     }
 }
 
-fn remove(trigger: On<Remove, Item>, parents: Query<&ChildOf>, mut catalogs: Query<&mut Catalog>) {
+fn remove(trigger: On<Remove<Item>>, parents: Query<&ChildOf>, mut catalogs: Query<&mut Catalog>) {
     let Ok(parent) = parents.get(trigger.event_target()) else {
         return;
     };

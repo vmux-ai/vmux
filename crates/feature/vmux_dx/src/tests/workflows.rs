@@ -237,7 +237,7 @@ fn discarded_unconsumed_lock_receipts_release_exclusion_after_completion() {
     for disposition in [OperationState::Canceled, OperationState::Failed] {
         let mut fixture = Fixture::new();
         fixture.app.add_observer(
-            move |receipt: On<Add, driver::debug::AcquiredLock>,
+            move |receipt: On<Add<driver::debug::AcquiredLock>>,
                   parents: Query<&ChildOf>,
                   mut roots: Query<&mut OperationState, With<Accepted>>| {
                 let request = parents.get(receipt.entity).unwrap().parent();

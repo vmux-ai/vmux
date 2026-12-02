@@ -99,7 +99,7 @@ impl Plugin for GitHostPlugin {
 }
 
 fn normalize(
-    event: On<Insert, vmux_ecs::PageMetadata>,
+    event: On<Insert<vmux_ecs::PageMetadata>>,
     mut pages: Query<&mut vmux_ecs::PageMetadata>,
 ) {
     let Ok(mut page) = pages.get_mut(event.entity) else {

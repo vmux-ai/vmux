@@ -44,7 +44,7 @@ struct ProjectProjectionSelection {
 #[derive(Component)]
 struct ProjectSelectionReceipt(Option<ProjectProjectionSelection>);
 
-fn retire_receipt(removed: On<Remove, LayoutCef>, mut commands: Commands) {
+fn retire_receipt(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<(ProjectionReceipt<TabBoundaryState>, ProjectSelectionReceipt)>();

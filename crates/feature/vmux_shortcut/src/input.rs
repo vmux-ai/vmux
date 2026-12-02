@@ -155,7 +155,7 @@ fn initialize_prefix(
     }
 }
 
-fn retire_prefix(removed: On<Remove, Keymap>, mut commands: Commands) {
+fn retire_prefix(removed: On<Remove<Keymap>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<PendingPrefix>();

@@ -31,7 +31,7 @@ Enable `vmux_app/manifest` to declare reusable feature plugins with `feature.ron
         permissions: ["data.write"],
         targets: ["headless", "daemon"],
         sdk: Some(">=0.0.0, <1.0.0"),
-        bevy: Some("0.19"),
+        bevy: Some("0.20"),
         lifecycle: (startup: ["Update"], shutdown: ["OnExit"]),
     )),
     pages: [(url: "notes://", title: "Notes", permissions: ["PageReady"])],

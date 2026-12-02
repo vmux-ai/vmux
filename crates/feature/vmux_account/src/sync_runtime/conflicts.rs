@@ -55,7 +55,7 @@ impl Job for Replace {
     }
 }
 
-fn wake<J: Job>(_input: On<Add, JobRequest<J>>, wake: Option<Res<JobWake>>) {
+fn wake<J: Job>(_input: On<Add<JobRequest<J>>>, wake: Option<Res<JobWake>>) {
     if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }

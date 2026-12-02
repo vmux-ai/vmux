@@ -414,7 +414,7 @@ mod tests {
     }
 
     fn observe(
-        trigger: On<Add, ToolStoreTarget>,
+        trigger: On<Add<ToolStoreTarget>>,
         requests: Query<&ToolOperationRequest<ToolInstallRequest>>,
         mut effects: ResMut<Effects>,
     ) {

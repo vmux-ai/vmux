@@ -99,7 +99,7 @@ impl Plugin for CommitPlugin {
     }
 }
 
-fn wake(_: On<Add, Transition>, wake: Option<Res<TimeWake>>) {
+fn wake(_: On<Add<Transition>>, wake: Option<Res<TimeWake>>) {
     if let Some(wake) = wake {
         wake.wake();
     }

@@ -86,7 +86,7 @@ vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 workspace = true
 
 [dev-dependencies]
-bevy_asset = "0.19"
+bevy_asset = "0.20"
 tokio = { workspace = true }
 tempfile = "3"
 dioxus-ssr = "=0.7.9"

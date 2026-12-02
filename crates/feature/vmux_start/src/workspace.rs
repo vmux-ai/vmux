@@ -88,7 +88,7 @@ struct Chosen {
 }
 
 fn project_selection(
-    event: On<Insert, WorkspaceSelectionState>,
+    event: On<Insert<WorkspaceSelectionState>>,
     states: Query<(&WorkspaceSelectionState, Option<&WorkspaceSelectionError>)>,
     mut commands: Commands,
 ) {
@@ -112,7 +112,7 @@ fn project_selection(
     ));
 }
 
-fn clear_selection(event: On<Remove, WorkspaceSelectionState>, mut commands: Commands) {
+fn clear_selection(event: On<Remove<WorkspaceSelectionState>>, mut commands: Commands) {
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
         event.entity,
         &CommandBarWorkspaceSelection::default(),

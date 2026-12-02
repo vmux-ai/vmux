@@ -45,7 +45,7 @@ impl<J: IoJob> bevy_app::Plugin for IoPlugin<J> {
     }
 }
 
-fn queue<J: IoJob>(added: On<Add, J>, mut commands: Commands) {
+fn queue<J: IoJob>(added: On<Add<J>>, mut commands: Commands) {
     commands.entity(added.entity).insert(Queued);
 }
 

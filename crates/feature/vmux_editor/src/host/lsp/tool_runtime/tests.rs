@@ -38,7 +38,7 @@ impl Plugin for NativeFixturePlugin {
 }
 
 fn defer_adopt(
-    trigger: On<Add, ToolOperationRequest<ToolAdoptRequest>>,
+    trigger: On<Add<ToolOperationRequest<ToolAdoptRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -51,7 +51,7 @@ fn defer_adopt(
 }
 
 fn defer_forget(
-    trigger: On<Add, ToolOperationRequest<ToolForgetRequest>>,
+    trigger: On<Add<ToolOperationRequest<ToolForgetRequest>>>,
     requests: Query<&ToolStoreTarget, With<ConfigurationFor>>,
     mut delivery: ResMut<Delivery>,
     mut commands: Commands,
@@ -64,7 +64,7 @@ fn defer_forget(
 }
 
 fn npm_endpoint(
-    trigger: On<Add, JobRequest<Execute>>,
+    trigger: On<Add<JobRequest<Execute>>>,
     requests: Query<&JobRequest<Execute>>,
     endpoint: Res<NpmEndpoint>,
     mut commands: Commands,
@@ -477,7 +477,7 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
 struct Invalidation(Entity);
 
 fn invalidate_after_backup(
-    trigger: On<Add, vmux_job::JobResult<crate::driver::lsp_activation::Backup>>,
+    trigger: On<Add<vmux_job::JobResult<crate::driver::lsp_activation::Backup>>>,
     receipts: Query<&vmux_job::JobResult<crate::driver::lsp_activation::Backup>>,
     mut catalogs: Query<&mut Catalog>,
     invalidation: Option<Res<Invalidation>>,

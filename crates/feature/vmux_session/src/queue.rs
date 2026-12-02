@@ -124,7 +124,7 @@ fn enqueue(
 }
 
 fn remove(
-    event: On<Remove, PromptQueue>,
+    event: On<Remove<PromptQueue>>,
     roots: Query<(Entity, &ChildOf), With<Root>>,
     mut commands: Commands,
 ) {

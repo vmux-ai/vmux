@@ -362,7 +362,7 @@ fn settle(
     }
 }
 
-fn remove(event: On<Remove, Session>, scopes: Query<(Entity, &Scope)>, mut commands: Commands) {
+fn remove(event: On<Remove<Session>>, scopes: Query<(Entity, &Scope)>, mut commands: Commands) {
     for (entity, scope) in &scopes {
         if scope.session == Some(event.entity) {
             commands.entity(entity).despawn();

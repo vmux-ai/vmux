@@ -15,7 +15,7 @@ fn prewarm(mut commands: Commands) {
 }
 
 fn seed_renderer(
-    added: On<Add, vmux_layout::warm_page::WarmPageSpare>,
+    added: On<Add<vmux_layout::warm_page::WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<vmux_ecs::WorkspaceKind>>,
     mut commands: Commands,
 ) {

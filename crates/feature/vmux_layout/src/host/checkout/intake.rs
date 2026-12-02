@@ -128,7 +128,7 @@ fn on_retry_ready(reached: On<DeadlineReached<CheckoutRetry>>, mut commands: Com
 }
 
 fn retire_target(
-    removed: On<Remove, OperationTarget>,
+    removed: On<Remove<OperationTarget>>,
     operations: Query<(), With<Progress>>,
     mut commands: Commands,
 ) {

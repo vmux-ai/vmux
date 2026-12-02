@@ -211,7 +211,7 @@ struct ChangedDiffSources<'w, 's> {
 }
 
 fn file_added(
-    trigger: On<Add, FileGit>,
+    trigger: On<Add<FileGit>>,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,

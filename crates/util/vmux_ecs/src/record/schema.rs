@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::{Relationship, RelationshipTarget};
-use bevy_reflect::{FromType, Reflect, TypeInfo, TypeRegistry, Typed};
+use bevy_reflect::{CreateTypeData, Reflect, TypeInfo, TypeRegistry, Typed};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -68,8 +68,8 @@ pub struct ReflectRelationship {
     pub(super) decode: fn(&mut World, Entity, Entity) -> Result<(), String>,
 }
 
-impl<R: Relationship + Typed> FromType<R> for ReflectRelationship {
-    fn from_type() -> Self {
+impl<R: Relationship + Typed> CreateTypeData<R> for ReflectRelationship {
+    fn create_type_data(_: ()) -> Self {
         let format = Format::of::<R>();
         Self::new::<R>(&format.key, format.version)
     }

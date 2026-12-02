@@ -117,7 +117,7 @@ fn detect_change<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Componen
 }
 
 fn detect_removal<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Component>(
-    trigger: On<Remove, T>,
+    trigger: On<Remove<T>>,
     scope: Query<(), TrackedScope<F>>,
     mut state: ResMut<TrackState<D>>,
 ) {

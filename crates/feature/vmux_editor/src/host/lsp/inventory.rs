@@ -495,7 +495,7 @@ mod tests {
     }
 
     fn files(
-        trigger: On<Add, JobRequest<ReadFile>>,
+        trigger: On<Add<JobRequest<ReadFile>>>,
         requests: Query<(Entity, &JobRequest<ReadFile>)>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,
@@ -534,7 +534,7 @@ mod tests {
     }
 
     fn directories(
-        trigger: On<Add, JobRequest<ReadDirectory>>,
+        trigger: On<Add<JobRequest<ReadDirectory>>>,
         requests: Query<Entity, With<JobRequest<ReadDirectory>>>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,
@@ -560,7 +560,7 @@ mod tests {
     }
 
     fn paths(
-        trigger: On<Add, JobRequest<FindExecutable>>,
+        trigger: On<Add<JobRequest<FindExecutable>>>,
         requests: Query<(Entity, &JobRequest<FindExecutable>)>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,

@@ -321,7 +321,7 @@ mod tests {
     }
 
     fn fake_directories(
-        trigger: On<Add, JobRequest<ReadDirectory>>,
+        trigger: On<Add<JobRequest<ReadDirectory>>>,
         requests: Query<Entity, With<JobRequest<ReadDirectory>>>,
         inputs: Res<FixtureInputs>,
         mut commands: Commands,
@@ -346,7 +346,7 @@ mod tests {
     }
 
     fn fake_files(
-        trigger: On<Add, JobRequest<ReadFile>>,
+        trigger: On<Add<JobRequest<ReadFile>>>,
         requests: Query<&JobRequest<ReadFile>>,
         mut commands: Commands,
     ) {

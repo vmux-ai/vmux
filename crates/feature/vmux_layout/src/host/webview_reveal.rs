@@ -32,7 +32,7 @@ impl PendingWebviewReveal {
 }
 
 fn webview_added(
-    trigger: On<Add, WebviewSource>,
+    trigger: On<Add<WebviewSource>>,
     browsers: Query<(), With<Browser>>,
     mut commands: Commands,
 ) {

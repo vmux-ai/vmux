@@ -496,7 +496,7 @@ mod tests {
         }
     }
 
-    fn refuse_network(trigger: On<Add, JobRequest<Get>>, mut commands: Commands) {
+    fn refuse_network(trigger: On<Add<JobRequest<Get>>>, mut commands: Commands) {
         commands
             .entity(trigger.event_target())
             .remove::<JobRequest<Get>>()

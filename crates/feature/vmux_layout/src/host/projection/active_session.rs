@@ -414,7 +414,7 @@ fn publish(
     }
 }
 
-fn retire(removed: On<Remove, LayoutCef>, mut commands: Commands) {
+fn retire(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<ActiveSessionProjection>();

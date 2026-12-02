@@ -403,7 +403,7 @@ fn finish(
 }
 
 fn retire<T: Component>(
-    removed: On<Remove, T>,
+    removed: On<Remove<T>>,
     mut owners: Query<&mut History>,
     mut commands: Commands,
 ) {
@@ -417,7 +417,7 @@ fn retire<T: Component>(
 }
 
 fn retire_window(
-    removed: On<Remove, Window>,
+    removed: On<Remove<Window>>,
     mut owners: Query<&mut History>,
     attempts: Query<&Placement>,
     mut commands: Commands,

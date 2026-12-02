@@ -438,7 +438,7 @@ fn admit(
     });
 }
 
-fn discard(event: On<Remove, Pending>, mut commands: Commands) {
+fn discard(event: On<Remove<Pending>>, mut commands: Commands) {
     commands.entity(event.entity).remove::<(
         Scope,
         ProfileId,
