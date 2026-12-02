@@ -113,9 +113,9 @@ pub const ALL_CRATES: &[CrateSpec] = &[
     CrateSpec::product("vmux_browser", "crates/util/vmux_browser"),
     CrateSpec::product("vmux_extension", "crates/feature/vmux_extension"),
     CrateSpec::product("vmux_app", "crates/util/vmux_app"),
+    CrateSpec::product("vmux_tui_core", "crates/util/vmux_tui"),
     CrateSpec::product("vmux_desktop", "crates/app/vmux_desktop"),
     CrateSpec::product("vmux_mobile", "crates/app/vmux_mobile"),
-    CrateSpec::product("vmux_tui_core", "crates/util/vmux_tui"),
     CrateSpec::product("vmux_dx", "crates/feature/vmux_dx"),
     CrateSpec::product("vmux_cli", "crates/app/vmux_cli"),
 ];

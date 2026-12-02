@@ -10544,7 +10544,7 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_tool",
- "vmux_tui",
+ "vmux_tui_core",
  "vmux_ui",
 ]
 
