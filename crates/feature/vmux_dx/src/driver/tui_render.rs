@@ -123,19 +123,17 @@ impl TerminalMode {
     ) -> String {
         let theme = self.theme();
         let spinner = theme.primary(Self::spinner(frame));
-        let bar = self.gradient_bar(completed, total, 12, frame);
+        let bar = self.gradient_bar(completed, total, 16, frame);
         let label = theme.bold(step_name);
         let timer = theme.muted(&Self::format_duration(elapsed));
         let hint = match detail {
             Some(text) if !text.is_empty() => format!("  {}", theme.muted(text)),
-            _ => format!(
-                "  {}",
-                theme.muted(Mascot::from_step_name(step_name).quip())
-            ),
+            _ => String::new(),
         };
         let count = if total > 0 {
             let current = (completed + 1).min(total);
-            format!(" {}", theme.muted(&format!("{current}/{total}")))
+            let pct = (completed * 100) / total;
+            format!(" {}", theme.muted(&format!("{current}/{total} {pct:>2}%")))
         } else {
             String::new()
         };
@@ -485,5 +483,19 @@ impl TerminalMode {
 
     pub(crate) fn gib(bytes: u64) -> f64 {
         bytes as f64 / GIB as f64
+    }
+
+    pub(crate) fn compact_path(path: &Path, max_width: usize) -> String {
+        let shortened = std::env::var_os("HOME")
+            .and_then(|home| {
+                let rel = path.strip_prefix(Path::new(&home)).ok()?;
+                if rel.as_os_str().is_empty() {
+                    Some("~".to_owned())
+                } else {
+                    Some(format!("~/{}", rel.display()))
+                }
+            })
+            .unwrap_or_else(|| path.display().to_string());
+        Theme::fit_title(&shortened, max_width)
     }
 }

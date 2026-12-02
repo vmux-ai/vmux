@@ -7,34 +7,36 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
-use crate::policy::GIB;
-use crate::tui_render::{NoticeStyle, TerminalMode};
+use crate::driver::debug::{AcquireTarget, AcquiredLock};
+use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
+use crate::driver::tui::LiveProgress;
+use crate::tui_render::TerminalMode;
 use crate::{Artifact, Completed, Running, Step};
 
 use super::{
-    ArtifactObserved, Hud, HudSession, Notice, NoticeTone, PassthroughStep, ResultOperations,
-    ResultPresented, RunningSteps, SessionCandidates, StepTiming, StoragePhase, StorageReported,
-    TuiSet,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
+    ResultOperations, ResultPresented, RunningSteps, SessionCandidates, StepTiming,
 };
+
+const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
 
 pub(super) struct HudProgressPlugin;
 
 impl bevy_app::Plugin for HudProgressPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                track_sessions,
-                observe_artifacts,
-                present_storage,
-                present_notices,
-                track_steps,
-                animate,
-                present_results,
-            )
-                .chain()
-                .in_set(TuiSet::Present),
-        );
+        app.add_systems(Update, track_sessions.in_set(PresentSet::Session))
+            .add_systems(
+                Update,
+                (
+                    track_locks,
+                    track_bootstrap,
+                    track_steps,
+                    animate,
+                    present_results,
+                )
+                    .chain()
+                    .in_set(PresentSet::Steps),
+            );
     }
 }
 
@@ -48,7 +50,11 @@ fn track_sessions(
         match session {
             None => {
                 let created = HudSession::from_invocation(invocation, dispatch.is_some());
+                let already_shown = created.header_shown;
                 commands.entity(entity).insert(created);
+                if already_shown {
+                    commands.entity(entity).insert(HeaderShown);
+                }
             }
             Some(mut session) => {
                 if session.branch.is_none()
@@ -65,159 +71,146 @@ fn track_sessions(
                 {
                     session.profile = Some(profile.to_owned());
                 }
-                if mode.interactive && accepted && !session.silent && !session.header_shown {
-                    let card = mode.header_card(
-                        &session.command,
-                        session.branch.as_deref(),
-                        session.profile.as_deref(),
-                    );
-                    hud.writer.write_block(&card);
-                    session.header_shown = true;
+                if accepted && session.ensure_header(*mode, &mut hud) {
+                    commands.entity(entity).insert(HeaderShown);
                 }
             }
         }
     }
 }
 
-fn observe_artifacts(
-    mut events: MessageReader<ArtifactObserved>,
-    mut sessions: Query<&mut HudSession>,
+type BootstrapLockWaiters<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static BootstrapAcquire,
+        Option<&'static mut LockWaitTiming>,
+    ),
+    (Without<BootstrapLock>, Without<AcquireTarget>),
+>;
+
+type TargetLockWaiters<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static AcquireTarget,
+        Option<&'static mut LockWaitTiming>,
+    ),
+    (Without<AcquiredLock>, Without<BootstrapAcquire>),
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn track_locks(
+    mut bootstrap_locks: BootstrapLockWaiters,
+    mut target_locks: TargetLockWaiters,
+    mut sessions: Query<(Entity, &mut HudSession)>,
+    mode: Res<TerminalMode>,
+    mut hud: ResMut<Hud>,
+    wake: Res<JobWake>,
+    mut commands: Commands,
 ) {
-    for event in events.read() {
-        if let Ok(mut session) = sessions.get_mut(event.root) {
-            session.artifact = Some(event.path.clone());
-            if event.commit.is_some() {
-                session.commit = event.commit.clone();
+    if !mode.interactive {
+        return;
+    }
+    let mut current: Option<(Entity, PathBuf, Instant)> = None;
+    for (entity, job, timing) in &mut bootstrap_locks {
+        match timing {
+            None => {
+                commands.entity(entity).insert(LockWaitTiming {
+                    started: Instant::now(),
+                    announced: false,
+                });
+                hud.writer.start_ticker(wake.0.clone());
+            }
+            Some(mut timing) => {
+                if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
+                    timing.announced = true;
+                    current = Some((entity, job.target.clone(), timing.started));
+                }
             }
         }
     }
-}
-
-fn present_storage(
-    mut reports: MessageReader<StorageReported>,
-    mut sessions: Query<&mut HudSession>,
-    preflight_steps: Query<&ChildOf, With<crate::steps::StoragePreflightStep>>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-) {
-    for report in reports.read() {
-        let free_label = format!("{:.1} GiB free", report.free_bytes as f64 / GIB as f64);
-        let has_preflight = preflight_steps
-            .iter()
-            .any(|parent| parent.parent() == report.root);
-        let mut defer_check = false;
-        let mut duplicate = false;
-        let mut silent = false;
-        if let Ok(mut session) = sessions.get_mut(report.root) {
-            session.free_bytes = Some(report.free_bytes);
-            silent = session.silent;
-            match report.phase {
-                StoragePhase::Check => {
-                    if has_preflight {
-                        session.pending_check_storage =
-                            Some(format!("Build storage: {free_label}\n"));
-                        defer_check = true;
-                    } else {
-                        duplicate = session.preflight_storage_reported;
-                        session.preflight_storage_reported = true;
+    for (entity, job, timing) in &mut target_locks {
+        match timing {
+            None => {
+                commands.entity(entity).insert(LockWaitTiming {
+                    started: Instant::now(),
+                    announced: false,
+                });
+                hud.writer.start_ticker(wake.0.clone());
+            }
+            Some(mut timing) => {
+                if timing.started.elapsed() >= LOCK_WAIT_THRESHOLD {
+                    timing.announced = true;
+                    if current.is_none() {
+                        current = Some((entity, job.target.clone(), timing.started));
                     }
                 }
-                StoragePhase::Preflight => {
-                    session.pending_check_storage = None;
-                    duplicate = session.preflight_storage_reported;
-                    session.preflight_storage_reported = true;
-                }
-                StoragePhase::CleanApplied => {
-                    session.clean_applied = true;
-                }
-                _ => {}
-            }
-            session.last_step_detail = Some(match report.cache_bytes {
-                Some(cache) => format!("{free_label}, {:.1} GiB caches", cache as f64 / GIB as f64),
-                None => free_label.clone(),
-            });
-        }
-        if mode.interactive && !silent {
-            if let Some(warning) = &report.warning {
-                let line = mode.notice_line(NoticeStyle::Warning, warning);
-                hud.writer.write_block(&line);
-            }
-            if matches!(
-                report.phase,
-                StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied
-            ) && let Some(cache) = report.cache_bytes
-            {
-                let theme = mode.theme();
-                let gauge = mode.storage_gauge(report.free_bytes, cache, 16);
-                let text = format!(
-                    "  {gauge}  {} free · {} compile caches\n",
-                    theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
-                    theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
-                );
-                hud.writer.write_block(&text);
-            }
-            continue;
-        }
-        match report.phase {
-            StoragePhase::Check => {
-                if !defer_check && !duplicate {
-                    hud.writer
-                        .write_stdout(&format!("Build storage: {free_label}\n"));
-                }
-            }
-            StoragePhase::Preflight => {
-                if !duplicate {
-                    hud.writer
-                        .write_stdout(&format!("Build storage: {free_label}\n"));
-                }
-            }
-            StoragePhase::Finish => {
-                let profile = report.profile.as_deref().unwrap_or("dev");
-                hud.writer.write_stdout(&format!(
-                    "Build storage: {free_label} after {profile} build\n"
-                ));
-            }
-            StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied => {
-                let cache = report.cache_bytes.unwrap_or(0) as f64 / GIB as f64;
-                hud.writer.write_stdout(&format!(
-                    "Build storage: {free_label}, {cache:.1} GiB of compile caches\n"
-                ));
             }
         }
-        if let Some(warning) = &report.warning {
-            hud.writer.write_stderr(&format!("{warning}\n"));
+    }
+    if let Some((entity, target, started)) = current {
+        for (root, mut session) in &mut sessions {
+            if session.ensure_header(*mode, &mut hud) {
+                commands.entity(root).insert(HeaderShown);
+            }
         }
+        hud.active_lock = Some((entity, target, started));
+        return;
+    }
+    if let Some((prev_entity, target, started)) = hud.active_lock.take()
+        && !bootstrap_locks.contains(prev_entity)
+        && !target_locks.contains(prev_entity)
+    {
+        let compact = TerminalMode::compact_path(&target, 32);
+        let line = mode.step_done_line(
+            "Target cache lock acquired",
+            Some(&compact),
+            started.elapsed(),
+        );
+        hud.writer.write_block(&line);
     }
 }
 
-fn present_notices(
-    mut notices: MessageReader<Notice>,
-    sessions: Query<&HudSession>,
+fn track_bootstrap(
+    compiling: Query<(Entity, Ref<crate::tooling::Compiling>)>,
+    failed: Query<(), With<FailedDiagnostic>>,
+    mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
+    wake: Res<JobWake>,
+    mut commands: Commands,
 ) {
-    for notice in notices.read() {
-        let silent = notice
-            .root
-            .and_then(|root| sessions.get(root).ok())
-            .is_some_and(|session| session.silent);
-        if mode.interactive && !silent {
-            let style = match notice.tone {
-                NoticeTone::Info => NoticeStyle::Info,
-                NoticeTone::Warning => NoticeStyle::Warning,
-                NoticeTone::Stdout => NoticeStyle::Detail,
-            };
-            let line = mode.notice_line(style, &notice.text);
-            hud.writer.write_block(&line);
-            continue;
+    if !mode.interactive {
+        for (_, state) in &compiling {
+            if state.is_added() {
+                hud.writer
+                    .write_stderr("Updating the development CLI for the selected checkout\n");
+            }
         }
-        match notice.tone {
-            NoticeTone::Stdout => {
-                hud.writer.write_stdout(&format!("{}\n", notice.text));
+        return;
+    }
+    if let Some((entity, state)) = compiling.iter().next() {
+        for (root, mut session) in &mut sessions {
+            if session.ensure_header(*mode, &mut hud) {
+                commands.entity(root).insert(HeaderShown);
             }
-            NoticeTone::Info | NoticeTone::Warning => {
-                hud.writer.write_stderr(&format!("{}\n", notice.text));
-            }
+        }
+        if hud.bootstrap_compile.is_none() {
+            LiveProgress::clear();
+            LiveProgress::set_quiet(true);
+        }
+        hud.bootstrap_compile = Some((entity, state.0));
+        hud.writer.start_ticker(wake.0.clone());
+        return;
+    }
+    if let Some((_, started)) = hud.bootstrap_compile.take() {
+        LiveProgress::clear();
+        if failed.is_empty() {
+            let line = mode.step_done_line("Updated development CLI", None, started.elapsed());
+            hud.writer.write_block(&line);
         }
     }
 }
@@ -267,7 +260,9 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
+            LiveProgress::clear();
             if passthrough {
+                LiveProgress::set_quiet(false);
                 hud.writer.stop_ticker();
                 hud.writer.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
@@ -276,6 +271,7 @@ fn track_steps(
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
+                LiveProgress::set_quiet(true);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
                 hud.writer.start_ticker(wake.0.clone());
@@ -298,6 +294,7 @@ fn track_steps(
                 hud.active_step = None;
                 hud.active_passthrough = false;
                 hud.writer.stop_ticker();
+                LiveProgress::clear();
             }
             let detail = session.last_step_detail.take();
             let line = if *state == OperationState::Failed {
@@ -320,7 +317,7 @@ type ActiveSteps<'w, 's> = Query<
 fn animate(
     steps: ActiveSteps,
     counter: StepCounter,
-    bootstraps: Query<&crate::tooling::Compiling>,
+    pending_locks: Query<(), With<LockWaitTiming>>,
     sessions: Query<&HudSession>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
@@ -333,21 +330,41 @@ fn animate(
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
-    if let Some(compiling) = bootstraps.iter().next() {
+    if let Some((compact, elapsed)) = hud
+        .active_lock
+        .as_ref()
+        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()))
+    {
         hud.writer.start_ticker(wake.0.clone());
         let line = mode.active_line(
             hud.frame,
             0,
             0,
+            "Waiting for target cache lock",
+            elapsed,
+            Some(&compact),
+        );
+        hud.writer.draw_transient(&line);
+        return;
+    }
+    if let Some((_, started)) = hud.bootstrap_compile {
+        hud.writer.start_ticker(wake.0.clone());
+        let detail = LiveProgress::current();
+        let line = mode.active_line(
+            hud.frame,
+            0,
+            0,
             "Updating development CLI",
-            compiling.0.elapsed(),
-            None,
+            started.elapsed(),
+            detail.as_deref(),
         );
         hud.writer.draw_transient(&line);
         return;
     }
     let Some((_, name, parent, timing)) = steps.iter().next() else {
-        hud.writer.stop_ticker();
+        if pending_locks.is_empty() {
+            hud.writer.stop_ticker();
+        }
         hud.writer.clear_transient();
         return;
     };
@@ -358,13 +375,17 @@ fn animate(
         return;
     }
     let (done, total) = counter.counts(parent.parent());
+    let live_detail = LiveProgress::current();
+    let detail = live_detail
+        .as_deref()
+        .or(session.last_step_detail.as_deref());
     let line = mode.active_line(
         hud.frame,
         done,
         total,
         name.as_str(),
         timing.started.elapsed(),
-        session.last_step_detail.as_deref(),
+        detail,
     );
     hud.writer.draw_transient(&line);
 }
@@ -377,6 +398,8 @@ fn present_results(
     mut commands: Commands,
 ) {
     for (entity, mut result, session, diagnostic, children) in &mut results {
+        LiveProgress::set_quiet(false);
+        LiveProgress::clear();
         hud.writer.stop_ticker();
         hud.writer.clear_transient();
         commands.entity(entity).insert(ResultPresented);

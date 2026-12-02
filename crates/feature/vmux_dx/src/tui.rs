@@ -14,9 +14,11 @@ use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
+use events::HudEventsPlugin;
 use progress::HudProgressPlugin;
 
 mod cockpit;
+mod events;
 mod progress;
 #[cfg(test)]
 mod tests;
@@ -41,6 +43,7 @@ impl bevy_app::Plugin for TuiPlugin {
         .add_plugins((
             CockpitPlugin,
             CockpitSessionPlugin,
+            HudEventsPlugin,
             HudProgressPlugin,
             JobPlugin::<Task<InspectCockpit>>::default(),
         ))
@@ -65,6 +68,9 @@ impl bevy_app::Plugin for TuiPlugin {
                     .after(TuiSet::Flush)
                     .after(ExecutionSet::Finish)
                     .after(crate::tooling::Stage::Finish),
+                (PresentSet::Session, PresentSet::Events, PresentSet::Steps)
+                    .chain()
+                    .in_set(TuiSet::Present),
             ),
         );
     }
@@ -79,6 +85,13 @@ pub(crate) enum TuiSet {
     Present,
 }
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum PresentSet {
+    Session,
+    Events,
+    Steps,
+}
+
 #[derive(Resource)]
 pub(super) struct Hud {
     pub(super) writer: LiveWriter,
@@ -86,6 +99,8 @@ pub(super) struct Hud {
     last_tick: Instant,
     pub(super) active_step: Option<Entity>,
     active_passthrough: bool,
+    active_lock: Option<(Entity, PathBuf, Instant)>,
+    bootstrap_compile: Option<(Entity, Instant)>,
     saved_theme: ThemePreset,
 }
 
@@ -97,6 +112,8 @@ impl Hud {
             last_tick: Instant::now(),
             active_step: None,
             active_passthrough: false,
+            active_lock: None,
+            bootstrap_compile: None,
             saved_theme: ThemeStore::load(),
         }
     }
@@ -137,14 +154,6 @@ pub(crate) struct Notice {
 }
 
 impl Notice {
-    pub(crate) fn info(text: impl Into<String>) -> Self {
-        Self {
-            root: None,
-            tone: NoticeTone::Info,
-            text: text.into(),
-        }
-    }
-
     pub(crate) fn stdout(root: Option<Entity>, text: impl Into<String>) -> Self {
         Self {
             root,
@@ -183,22 +192,25 @@ pub(crate) struct PassthroughStep;
 pub(crate) struct CleanConfirming;
 
 #[derive(Component)]
+pub(crate) struct HeaderShown;
+
+#[derive(Component)]
 pub(crate) struct FailedDiagnostic(pub String);
 
 #[derive(Component)]
 pub(super) struct HudSession {
     pub(super) command: String,
     pub(super) branch: Option<String>,
-    commit: Option<String>,
+    pub(super) commit: Option<String>,
     pub(super) profile: Option<String>,
     pub(super) artifact: Option<PathBuf>,
     pub(super) free_bytes: Option<u64>,
-    pending_check_storage: Option<String>,
-    preflight_storage_reported: bool,
-    clean_applied: bool,
-    last_step_detail: Option<String>,
+    pub(super) pending_check_storage: Option<String>,
+    pub(super) preflight_storage_reported: bool,
+    pub(super) clean_applied: bool,
+    pub(super) last_step_detail: Option<String>,
     pub(super) started: Instant,
-    header_shown: bool,
+    pub(super) header_shown: bool,
     pub(super) silent: bool,
 }
 
@@ -219,6 +231,7 @@ impl HudSession {
         let command = Self::display_command(&invocation.command);
         let branch = invocation.value("branch").map(str::to_owned);
         let profile = invocation.value("profile").map(str::to_owned);
+        let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
             command,
             branch,
@@ -231,7 +244,7 @@ impl HudSession {
             clean_applied: false,
             last_step_detail: None,
             started: Instant::now(),
-            header_shown: false,
+            header_shown,
             silent,
         }
     }
@@ -242,6 +255,20 @@ impl HudSession {
         self.profile = invocation.value("profile").map(str::to_owned);
         self.silent = Self::is_silent(invocation, false);
         self.started = Instant::now();
+    }
+
+    pub(super) fn ensure_header(&mut self, mode: TerminalMode, hud: &mut Hud) -> bool {
+        if !mode.interactive || self.silent || self.header_shown {
+            return false;
+        }
+        let card = mode.header_card(
+            &self.command,
+            self.branch.as_deref(),
+            self.profile.as_deref(),
+        );
+        hud.writer.write_block(&card);
+        self.header_shown = true;
+        true
     }
 
     pub(super) fn display_command(id: &str) -> String {
@@ -268,6 +295,12 @@ pub(super) struct StepTiming {
     pub(super) started: Instant,
     announced: bool,
     reported_done: bool,
+}
+
+#[derive(Component)]
+pub(super) struct LockWaitTiming {
+    pub(super) started: Instant,
+    pub(super) announced: bool,
 }
 
 #[derive(Component)]

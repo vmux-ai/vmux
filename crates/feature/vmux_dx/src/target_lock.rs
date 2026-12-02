@@ -34,6 +34,10 @@ impl TargetLock {
     }
 
     pub fn acquire(root: &Path, target: &Path) -> Result<Self> {
+        Self::acquire_with(root, target, || Self::waiting(target))
+    }
+
+    pub fn acquire_with(root: &Path, target: &Path, mut on_wait: impl FnMut()) -> Result<Self> {
         Self::check()?;
         let path = Self::path(root, target)?;
         let mut waiting = false;
@@ -43,7 +47,10 @@ impl TargetLock {
                 if crate::driver::fs::DxFsIo::shlock(&path)? {
                     break;
                 }
-                Self::waiting(target, &mut waiting);
+                if !waiting {
+                    on_wait();
+                    waiting = true;
+                }
                 thread::sleep(Duration::from_millis(100));
             }
             None
@@ -54,7 +61,10 @@ impl TargetLock {
                 if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
                     break;
                 }
-                Self::waiting(target, &mut waiting);
+                if !waiting {
+                    on_wait();
+                    waiting = true;
+                }
                 thread::sleep(Duration::from_millis(100));
             }
             Some(file)
@@ -72,10 +82,9 @@ impl TargetLock {
         Ok(())
     }
 
-    fn waiting(target: &Path, waiting: &mut bool) {
-        if !*waiting {
+    fn waiting(target: &Path) {
+        if !crate::driver::tui::Terminal::probe().0 {
             eprintln!("waiting for target cache lock: {}", target.display());
-            *waiting = true;
         }
     }
 
