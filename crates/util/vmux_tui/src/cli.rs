@@ -6,6 +6,7 @@ use bevy::window::PrimaryWindow;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 
 use crate::driver::io::TuiFs;
+use crate::driver::page_host::TuiPageHostRunner;
 use crate::driver::terminal::TerminalDriver;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::theme::{Theme, ThemePreset, ThemeStore};
@@ -24,10 +25,12 @@ fn handle(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if !invocation.is("dx.tui") {
-            continue;
-        }
-        let result = execute_tui_cli(invocation);
+        let result = match invocation.command.as_str() {
+            "dx.tui" => execute_tui_cli(invocation),
+            "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
+            "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
+            _ => continue,
+        };
         commands.entity(entity).insert(result);
     }
 }

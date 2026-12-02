@@ -6,6 +6,8 @@ pub(crate) mod io;
 #[cfg(feature = "runtime")]
 pub(crate) mod navigator;
 #[cfg(feature = "runtime")]
+pub(crate) mod page_host;
+#[cfg(feature = "runtime")]
 pub(crate) mod render;
 #[cfg(feature = "runtime")]
 pub(crate) mod service;
