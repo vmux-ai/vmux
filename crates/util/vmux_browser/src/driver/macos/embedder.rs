@@ -16,10 +16,10 @@ use vmux_page::{
 };
 use vmux_ui::hooks::EventListenerError;
 
-use super::mailbox::{
+use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
+use crate::page_mailbox::{
     PageLifecycleEnvelope, PageLifecycleSender, PageMetadataSender, PageMetadataUpdate,
 };
-use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
 
 static PAGE_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
 pub(super) static PAGE_RENDER_DIRTY: LazyLock<Mutex<HashSet<Entity>>> =

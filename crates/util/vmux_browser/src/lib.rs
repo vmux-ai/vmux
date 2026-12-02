@@ -50,9 +50,17 @@ mod infrastructure;
 mod input;
 mod layout_placement;
 mod native_bridge;
+#[cfg(any(target_os = "macos", test))]
+mod native_focus;
 mod navigation;
 mod page;
+#[cfg(target_os = "macos")]
+mod page_discovery;
 mod page_life;
+#[cfg(target_os = "macos")]
+mod page_lifecycle;
+#[cfg(target_os = "macos")]
+mod page_mailbox;
 mod present;
 mod scroll;
 mod snapshot;
