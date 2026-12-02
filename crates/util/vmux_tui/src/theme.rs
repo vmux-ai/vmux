@@ -1,10 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-pub use crate::driver::theme::ThemeStore;
+pub use crate::driver::theme_store::ThemeStore;
 pub use color::{Palette, Rgb};
 
+mod ansi;
 mod color;
+mod measure;
 mod palettes;
+mod surface;
+mod title;
+mod truncate;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemePreset {

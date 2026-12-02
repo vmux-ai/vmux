@@ -14,7 +14,7 @@ use vmux_setting::event::SettingsRequest;
 use vmux_shortcut::PendingPrefix;
 
 use super::*;
-use crate::driver::input::DecodedKey;
+use crate::input::DecodedKey;
 use crate::theme::ThemePreset;
 
 fn boot_test_app(cols: u16, rows: u16, store_root: PathBuf, config: DesktopConfig) -> App {

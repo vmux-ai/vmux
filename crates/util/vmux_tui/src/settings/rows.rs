@@ -1,0 +1,70 @@
+use vmux_setting::state::{
+    SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId, SettingsUiState,
+};
+
+use super::{SettingsModal, SettingsRow};
+
+impl SettingsModal {
+    pub(super) fn push_field_rows(
+        state: &SettingsUiState,
+        field_id: SettingsRenderFieldId,
+        rows: &mut Vec<SettingsRow>,
+    ) {
+        let Some(field) = state.fields.get(field_id.0 as usize) else {
+            return;
+        };
+        Self::push_field(state, field, rows);
+    }
+
+    pub(super) fn push_array_items(
+        state: &SettingsUiState,
+        items: &[SettingsRenderItemId],
+        rows: &mut Vec<SettingsRow>,
+    ) {
+        for &item_id in items {
+            let Some(item) = state.items.get(item_id.0 as usize) else {
+                continue;
+            };
+            match item {
+                SettingsRenderItem::Value { text } => rows.push(SettingsRow::ReadOnly {
+                    label: String::new(),
+                    value: text.clone(),
+                    hint: None,
+                }),
+                SettingsRenderItem::Object { title, fields } => {
+                    rows.push(SettingsRow::Heading {
+                        label: format!("  {title}"),
+                    });
+                    for &child in fields {
+                        Self::push_field_rows(state, child, rows);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn push_tui_shortcuts(rows: &mut Vec<SettingsRow>) {
+        rows.push(SettingsRow::Heading {
+            label: "TUI Controls".to_owned(),
+        });
+        let entries = [
+            ("Open Settings", "Ctrl+b → ,"),
+            ("File Navigator (lf)", "Ctrl+b → e"),
+            ("Switch Space", "Ctrl+b → s"),
+            ("Split Right", "Ctrl+b → %"),
+            ("Split Down", "Ctrl+b → \""),
+            ("Zoom Pane", "Ctrl+b → z"),
+            ("Toggle Sidebar", "Ctrl+b → b"),
+            ("Move Tab Bar (Top/Bottom)", "Ctrl+b → u"),
+            ("Toggle Pane Gap", "Ctrl+b → g"),
+            ("Next Color Theme", "Ctrl+b → t"),
+            ("Close Pane / Exit", "Ctrl+b → x / q"),
+        ];
+        for (command, chord) in entries {
+            rows.push(SettingsRow::Binding {
+                command: command.to_owned(),
+                chord: chord.to_owned(),
+            });
+        }
+    }
+}

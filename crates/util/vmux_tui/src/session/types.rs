@@ -9,7 +9,7 @@ use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsPlugin};
 
-use crate::driver::input::DecodedKey;
+use crate::input::DecodedKey;
 use crate::navigator::{FileNavigator, NavigatorMode};
 use crate::render::RenderedFrame;
 use crate::settings::SettingsModal;

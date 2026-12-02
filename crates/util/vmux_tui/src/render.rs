@@ -25,6 +25,23 @@ use crate::theme::{BarPosition, Theme, ThemePreset};
 use crate::world::SplitAxis;
 use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
 
+mod bars;
+mod boxed_pane;
+mod dividers;
+mod frame;
+mod layout;
+mod pane_query;
+mod pane_tree;
+mod panes;
+mod projection;
+mod sidebar;
+mod sidebar_panes;
+mod sidebar_projects;
+mod space_switcher;
+mod split_layout;
+mod status_bar;
+mod term_line;
+
 pub(crate) struct TuiRenderPlugin;
 
 impl Plugin for TuiRenderPlugin {

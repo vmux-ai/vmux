@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
 use bevy_ecs::prelude::*;
 
-use crate::driver::input::{MouseEvent, RawKeyParser};
 use crate::driver::terminal::TerminalDriver;
+use crate::input::MouseEvent;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -402,7 +402,7 @@ fn poll_input(
             idx += mouse.consumed;
             continue;
         }
-        if let Some((event, consumed)) = RawKeyParser::parse(&bytes[idx..]) {
+        if let Some((event, consumed)) = TuiKeyEvent::parse_raw(&bytes[idx..]) {
             keys.write(event);
             idx += consumed;
             continue;
