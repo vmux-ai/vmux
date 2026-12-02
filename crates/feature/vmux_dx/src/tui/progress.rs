@@ -9,6 +9,7 @@ use vmux_job::JobWake;
 
 use crate::driver::debug::{AcquireTarget, AcquiredLock};
 use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
+use crate::driver::tui::LiveProgress;
 use crate::tui_render::TerminalMode;
 use crate::{Artifact, Completed, Running, Step};
 
@@ -197,15 +198,20 @@ fn track_bootstrap(
                 commands.entity(root).insert(HeaderShown);
             }
         }
+        if hud.bootstrap_compile.is_none() {
+            LiveProgress::clear();
+            LiveProgress::set_quiet(true);
+        }
         hud.bootstrap_compile = Some((entity, state.0));
         hud.writer.start_ticker(wake.0.clone());
         return;
     }
-    if let Some((_, started)) = hud.bootstrap_compile.take()
-        && failed.is_empty()
-    {
-        let line = mode.step_done_line("Updated development CLI", None, started.elapsed());
-        hud.writer.write_block(&line);
+    if let Some((_, started)) = hud.bootstrap_compile.take() {
+        LiveProgress::clear();
+        if failed.is_empty() {
+            let line = mode.step_done_line("Updated development CLI", None, started.elapsed());
+            hud.writer.write_block(&line);
+        }
     }
 }
 
@@ -254,7 +260,9 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
+            LiveProgress::clear();
             if passthrough {
+                LiveProgress::set_quiet(false);
                 hud.writer.stop_ticker();
                 hud.writer.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
@@ -263,6 +271,7 @@ fn track_steps(
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
+                LiveProgress::set_quiet(true);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
                 hud.writer.start_ticker(wake.0.clone());
@@ -285,6 +294,7 @@ fn track_steps(
                 hud.active_step = None;
                 hud.active_passthrough = false;
                 hud.writer.stop_ticker();
+                LiveProgress::clear();
             }
             let detail = session.last_step_detail.take();
             let line = if *state == OperationState::Failed {
@@ -339,13 +349,14 @@ fn animate(
     }
     if let Some((_, started)) = hud.bootstrap_compile {
         hud.writer.start_ticker(wake.0.clone());
+        let detail = LiveProgress::current();
         let line = mode.active_line(
             hud.frame,
             0,
             0,
             "Updating development CLI",
             started.elapsed(),
-            None,
+            detail.as_deref(),
         );
         hud.writer.draw_transient(&line);
         return;
@@ -364,13 +375,17 @@ fn animate(
         return;
     }
     let (done, total) = counter.counts(parent.parent());
+    let live_detail = LiveProgress::current();
+    let detail = live_detail
+        .as_deref()
+        .or(session.last_step_detail.as_deref());
     let line = mode.active_line(
         hud.frame,
         done,
         total,
         name.as_str(),
         timing.started.elapsed(),
-        session.last_step_detail.as_deref(),
+        detail,
     );
     hud.writer.draw_transient(&line);
 }
@@ -383,6 +398,8 @@ fn present_results(
     mut commands: Commands,
 ) {
     for (entity, mut result, session, diagnostic, children) in &mut results {
+        LiveProgress::set_quiet(false);
+        LiveProgress::clear();
         hud.writer.stop_ticker();
         hud.writer.clear_transient();
         commands.entity(entity).insert(ResultPresented);

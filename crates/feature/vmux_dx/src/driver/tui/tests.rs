@@ -69,3 +69,21 @@ fn mark_current_worktree_matches_longest_enclosing_root() {
     assert!(!items[0].3);
     assert!(items[1].3);
 }
+
+#[test]
+fn live_progress_extracts_cargo_and_tool_status_lines() {
+    assert_eq!(
+        progress::LiveProgress::extract_status(
+            "   \x1b[1;32mCompiling\x1b[0m vmux_desktop v0.0.35 (/Users/example/vmux)"
+        ),
+        Some("Compiling vmux_desktop v0.0.35".into())
+    );
+    assert_eq!(
+        progress::LiveProgress::extract_status("    Finished `dev` profile in 4.2s"),
+        Some("Finished `dev` profile in 4.2s".into())
+    );
+    assert_eq!(
+        progress::LiveProgress::extract_status("warning: unused variable"),
+        None
+    );
+}

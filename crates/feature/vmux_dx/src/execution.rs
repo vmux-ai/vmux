@@ -1,9 +1,15 @@
+#[cfg(any(feature = "development", test))]
+use std::collections::VecDeque;
 use std::fmt;
+#[cfg(any(feature = "development", test))]
+use std::io::{BufRead, BufReader};
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 #[cfg(any(feature = "development", test))]
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
+#[cfg(any(feature = "development", test))]
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -23,15 +29,70 @@ impl Execution {
     pub fn run(&mut self) -> Result<()> {
         Signals::check()?;
         self.command.process_group(0);
+        if !crate::driver::tui::LiveProgress::is_quiet() {
+            let mut child = self.command.spawn()?;
+            let _group = Signals::track(child.id());
+            let status = Self::wait(&mut child);
+            Signals::check()?;
+            let status = status?;
+            if !status.success() {
+                return Err(Failure::status(status).into());
+            }
+            return Ok(());
+        }
+        self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
         let _group = Signals::track(child.id());
+        let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
+        let stdout = child.stdout.take().ok_or("Missing command output")?;
+        let stderr = child.stderr.take().ok_or("Missing command error output")?;
+        let out_tail = Arc::clone(&tail);
+        let out_handle = thread::spawn(move || Self::stream_progress(stdout, out_tail));
+        let err_tail = Arc::clone(&tail);
+        let err_handle = thread::spawn(move || Self::stream_progress(stderr, err_tail));
         let status = Self::wait(&mut child);
+        Signals::terminate_group(child.id());
+        let _ = out_handle.join();
+        let _ = err_handle.join();
         Signals::check()?;
         let status = status?;
         if !status.success() {
+            if let Ok(lines) = tail.lock()
+                && !lines.is_empty()
+            {
+                let mut stderr_out = std::io::stderr().lock();
+                let _ = stderr_out.write_all(b"\r\x1b[2K\x1b[?25h");
+                for line in lines.iter() {
+                    let _ = writeln!(stderr_out, "{line}");
+                }
+                let _ = stderr_out.flush();
+            }
             return Err(Failure::status(status).into());
         }
         Ok(())
+    }
+
+    #[cfg(any(feature = "development", test))]
+    fn stream_progress(stream: impl Read, tail: Arc<Mutex<VecDeque<String>>>) {
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let Ok(count) = reader.read_line(&mut line) else {
+                break;
+            };
+            if count == 0 {
+                break;
+            }
+            let text = line.trim_end_matches(['\r', '\n']);
+            crate::driver::tui::LiveProgress::observe_line(text);
+            if let Ok(mut buf) = tail.lock() {
+                if buf.len() >= 120 {
+                    buf.pop_front();
+                }
+                buf.push_back(text.to_owned());
+            }
+        }
     }
 
     #[cfg(any(feature = "development", test))]
@@ -104,10 +165,23 @@ impl Execution {
         let mut bytes = Vec::new();
         let mut buffer = [0; 8192];
         let mut oversized = false;
+        #[cfg(feature = "development")]
+        let mut pending = String::new();
+        #[cfg(feature = "development")]
+        let quiet = crate::driver::tui::LiveProgress::is_quiet();
         loop {
             let count = stream.read(&mut buffer)?;
             if count == 0 {
                 break;
+            }
+            #[cfg(feature = "development")]
+            if quiet {
+                pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                while let Some(pos) = pending.find('\n') {
+                    let line = pending[..pos].trim_end_matches('\r');
+                    crate::driver::tui::LiveProgress::observe_line(line);
+                    pending.drain(..=pos);
+                }
             }
             if bytes.len() + count > 16 * 1024 * 1024 {
                 oversized = true;
@@ -115,6 +189,10 @@ impl Execution {
             if !oversized {
                 bytes.extend_from_slice(&buffer[..count]);
             }
+        }
+        #[cfg(feature = "development")]
+        if quiet && !pending.is_empty() {
+            crate::driver::tui::LiveProgress::observe_line(pending.trim_end_matches('\r'));
         }
         if oversized {
             return Err(std::io::Error::other("Tool output exceeds 16 MiB"));

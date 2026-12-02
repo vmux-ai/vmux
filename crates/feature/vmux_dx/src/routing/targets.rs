@@ -175,13 +175,13 @@ fn plan_desktop_dev(mut operations: Planning, mut plans: Plans) {
         );
         plans.step(entity, &mut tail, "Prepare CEF helper", HelperStep);
         plans.request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
-        plans.passthrough_request(
+        plans.request(
             entity,
             &mut tail,
             "Build CLI & VM binaries",
             cargo::Run::new(&["build", "-p", "vmux_cli", "-p", "vmux_vm"]),
         );
-        plans.passthrough_request(
+        plans.request(
             entity,
             &mut tail,
             "Build service daemon",
@@ -214,7 +214,7 @@ fn plan_desktop_dev(mut operations: Planning, mut plans: Plans) {
         if cfg!(target_os = "macos") {
             args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
         }
-        plans.passthrough_request(
+        plans.request(
             entity,
             &mut tail,
             "Build desktop app",
@@ -263,7 +263,7 @@ fn plan_desktop_package(mut operations: Planning, mut plans: Plans) {
             "Prepare signing identity",
             debug::IdentityRequest { print: false },
         );
-        plans.passthrough_step(
+        plans.step(
             entity,
             &mut tail,
             "Package app",

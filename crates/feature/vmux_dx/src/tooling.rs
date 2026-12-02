@@ -26,30 +26,30 @@ impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             io::IoPlugin::<Inspect>::default(),
-                io::IoPlugin::<SourceKey>::default(),
-                io::IoPlugin::<CreateDirectory>::default(),
-                io::IoPlugin::<Acquire>::default(),
-                io::IoPlugin::<Capture>::default(),
-                io::IoPlugin::<Handoff>::default(),
-                steps::StepsPlugin,
-            ))
-            .configure_sets(
-                Update,
-                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                    .chain()
-                    .in_set(JobSet::Apply)
-                    .after(crate::Stage::Execute),
-            )
-            .configure_sets(
-                Update,
-                (DecideStep::Guard, DecideStep::Advance)
-                    .chain()
-                    .in_set(Stage::Decide),
-            )
-            .add_observer(accept)
-            .add_systems(PreUpdate, cancel)
-            .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
-            .add_systems(Update, finish.in_set(Stage::Finish));
+            io::IoPlugin::<SourceKey>::default(),
+            io::IoPlugin::<CreateDirectory>::default(),
+            io::IoPlugin::<Acquire>::default(),
+            io::IoPlugin::<Capture>::default(),
+            io::IoPlugin::<Handoff>::default(),
+            steps::StepsPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                .chain()
+                .in_set(JobSet::Apply)
+                .after(crate::Stage::Execute),
+        )
+        .configure_sets(
+            Update,
+            (DecideStep::Guard, DecideStep::Advance)
+                .chain()
+                .in_set(Stage::Decide),
+        )
+        .add_observer(accept)
+        .add_systems(PreUpdate, cancel)
+        .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
+        .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 

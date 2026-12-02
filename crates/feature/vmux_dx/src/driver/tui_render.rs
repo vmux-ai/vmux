@@ -123,19 +123,17 @@ impl TerminalMode {
     ) -> String {
         let theme = self.theme();
         let spinner = theme.primary(Self::spinner(frame));
-        let bar = self.gradient_bar(completed, total, 12, frame);
+        let bar = self.gradient_bar(completed, total, 16, frame);
         let label = theme.bold(step_name);
         let timer = theme.muted(&Self::format_duration(elapsed));
         let hint = match detail {
             Some(text) if !text.is_empty() => format!("  {}", theme.muted(text)),
-            _ => format!(
-                "  {}",
-                theme.muted(Mascot::from_step_name(step_name).quip())
-            ),
+            _ => String::new(),
         };
         let count = if total > 0 {
             let current = (completed + 1).min(total);
-            format!(" {}", theme.muted(&format!("{current}/{total}")))
+            let pct = (completed * 100) / total;
+            format!(" {}", theme.muted(&format!("{current}/{total} {pct:>2}%")))
         } else {
             String::new()
         };
