@@ -47,7 +47,7 @@ impl NewWindowWorkspace {
 }
 
 fn setup(
-    windows: Query<(Entity, &Window, Option<&NewWindowWorkspace>)>,
+    windows: Query<(Entity, &Window, Option<&NewWindowWorkspace>), Without<vmux_ecs::TuiWindow>>,
     roots: Query<&HostWindow, With<VmuxWindow>>,
     spaces: Query<&crate::space::SpaceId, With<crate::space::Space>>,
     source_spaces: Query<

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc as std_mpsc};
 use std::thread;
@@ -6,9 +7,14 @@ use std::time::Duration;
 use bevy::prelude::App;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc as tokio_mpsc;
-use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_api::protocol::{
+    AgentCommandResult, AgentRequest, AgentRequestId, AgentTuiWindowOpen, ClientMessage, ProcessId,
+    ServiceMessage,
+};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessService};
 use vmux_transport::service::{ServiceConnection, ServiceProtocolDriver};
+
+use crate::theme::ThemePreset;
 
 pub(crate) struct ServiceDriver {
     cmd_tx: Mutex<Option<std_mpsc::Sender<ClientMessage>>>,
@@ -40,6 +46,60 @@ impl Drop for ServiceDriver {
 }
 
 impl ServiceDriver {
+    pub(crate) fn request_open_tui_window(
+        cwd: &Path,
+        theme: Option<ThemePreset>,
+    ) -> Result<(), String> {
+        if !vmux_profile::ServicePaths::current().socket().exists() {
+            return Err("Desktop service unavailable".into());
+        }
+        let anchor = std::env::var("VMUX_PROCESS_ID")
+            .ok()
+            .and_then(|v| v.parse::<ProcessId>().ok());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let payload = AgentTuiWindowOpen {
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            theme: theme.map(|preset| preset.id().to_owned()),
+        };
+        let request_id = AgentRequestId::new();
+        runtime.block_on(async move {
+            let conn =
+                tokio::time::timeout(Duration::from_millis(500), ServiceConnection::connect())
+                    .await
+                    .map_err(|_| "Timed out connecting to Desktop service".to_owned())?
+                    .map_err(|error| error.to_string())?;
+            conn.send(&ClientMessage::AgentRequest {
+                request_id,
+                anchor,
+                request: AgentRequest::encode(&payload)?,
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            let reply = tokio::time::timeout(Duration::from_millis(1500), async {
+                while let Ok(Some(message)) = conn.recv().await {
+                    if let ServiceMessage::AgentCommandResult {
+                        request_id: id,
+                        result,
+                    } = message
+                        && id == request_id
+                    {
+                        return Ok(result);
+                    }
+                }
+                Err("Desktop service closed before reply".to_owned())
+            })
+            .await
+            .map_err(|_| "Timed out waiting for Desktop TUI window".to_owned())??;
+            match reply {
+                AgentCommandResult::Ok | AgentCommandResult::Text(_) => Ok(()),
+                AgentCommandResult::Error(message) => Err(message),
+            }
+        })
+    }
+
     pub(crate) fn connect(prefer_daemon: bool) -> Result<Self, String> {
         let runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()

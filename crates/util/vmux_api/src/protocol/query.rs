@@ -5,6 +5,12 @@ use crate::json::JsonValue;
 #[vmux_api::agent(Copy, Eq)]
 pub struct AgentListCommands;
 
+#[vmux_api::agent]
+pub struct AgentTuiWindowOpen {
+    pub cwd: Option<String>,
+    pub theme: Option<String>,
+}
+
 #[vmux_api::agent(Copy, Eq)]
 pub struct AgentReadProcessOutput {
     pub process_id: ProcessId,

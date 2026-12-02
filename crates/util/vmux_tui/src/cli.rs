@@ -7,6 +7,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 
 use crate::driver::io::TuiFs;
 use crate::driver::page_host::TuiPageHostRunner;
+use crate::driver::service::ServiceDriver;
 use crate::driver::terminal::TerminalDriver;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::theme::{Theme, ThemePreset, ThemeStore};
@@ -71,6 +72,12 @@ fn execute_tui_cli(invocation: &CliInvocation) -> CliResult {
         return CliResult(Err(
                 "Interactive TUI requires a terminal (TTY); run explicit subcommands like vmux desktop, vmux build, or vmux cache status".into(),
             ));
+    }
+    if env::var_os("VMUX_PROCESS_ID").is_some()
+        && !invocation.flag("inline")
+        && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
+    {
+        return CliResult::default();
     }
     match run_tui_session(theme, explicit_theme, color, config) {
         Ok(()) => CliResult::default(),

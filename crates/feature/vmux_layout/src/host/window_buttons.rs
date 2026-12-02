@@ -30,12 +30,15 @@ struct WindowButtonsEffect {
 fn project_visibility(
     headers: Query<(Entity, Has<crate::Open>), With<crate::Header>>,
     hierarchy: crate::window::WindowHierarchy,
-    windows: Query<(
-        Entity,
-        Ref<Window>,
-        Option<&crate::zen_peek::ZenPeek>,
-        Option<&WindowButtonsApplied>,
-    )>,
+    windows: Query<
+        (
+            Entity,
+            Ref<Window>,
+            Option<&crate::zen_peek::ZenPeek>,
+            Option<&WindowButtonsApplied>,
+        ),
+        Without<vmux_ecs::TuiWindow>,
+    >,
     mut effects: MessageWriter<WindowButtonsEffect>,
 ) {
     for (entity, window, peek, applied) in &windows {

@@ -274,12 +274,14 @@ fn restart_pty(
 
     let (cols, rows) = grid.map(|g| (g.cols, g.rows)).unwrap_or((80, 24));
     let new_id = ProcessId::new();
+    let mut process_env = env.clone();
+    process_env.push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
     service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
         process_id: new_id,
         command: command.clone(),
         args: args.clone(),
         cwd: cwd.clone(),
-        env: env.clone(),
+        env: process_env,
         cols,
         rows,
     }));

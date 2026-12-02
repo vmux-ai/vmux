@@ -10475,6 +10475,7 @@ dependencies = [
 name = "vmux_desktop"
 version = "0.0.35"
 dependencies = [
+ "ab_glyph",
  "async-io",
  "bevy",
  "bevy_utils",
@@ -10543,6 +10544,7 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_tool",
+ "vmux_tui_core",
  "vmux_ui",
 ]
 

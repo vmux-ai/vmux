@@ -155,7 +155,7 @@ impl Drop for NativeWindowGlass {
 
 fn install_window(
     mut handles: NonSendMut<GlassHandles>,
-    windows: Query<(Entity, &Window), Without<WindowGlassState>>,
+    windows: Query<(Entity, &Window), (Without<WindowGlassState>, Without<vmux_ecs::TuiWindow>)>,
     mut commands: Commands,
 ) {
     let Some(mtm) = MainThreadMarker::new() else {

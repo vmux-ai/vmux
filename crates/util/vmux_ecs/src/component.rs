@@ -33,6 +33,9 @@ pub enum CollectionView {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowFullscreen(pub bool);
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TuiWindow;
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WindowFullscreenSet;
 
