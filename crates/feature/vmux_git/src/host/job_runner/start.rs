@@ -59,31 +59,31 @@ impl Plugin for StartPlugin {
             (
                 (
                     repository_jobs,
-                    start_work::<BranchFilesJob>,
-                    start_work::<DiffJob>,
-                    start_work::<StageJob>,
-                    start_work::<UnstageJob>,
-                    start_work::<DiscardJob>,
-                    start_work::<CommitJob>,
-                    start_work::<FetchJob>,
-                    start_work::<PullJob>,
-                    start_work::<PushJob>,
-                    start_work::<StageAllJob>,
-                    start_work::<HunkJob>,
+                    submit_work::<BranchFilesJob>,
+                    submit_work::<DiffJob>,
+                    submit_work::<StageJob>,
+                    submit_work::<UnstageJob>,
+                    submit_work::<DiscardJob>,
+                    submit_work::<CommitJob>,
+                    submit_work::<FetchJob>,
+                    submit_work::<PullJob>,
+                    submit_work::<PushJob>,
+                    submit_work::<StageAllJob>,
+                    submit_work::<HunkJob>,
                 ),
                 (
-                    start_work::<AmendJob>,
-                    start_work::<CheckoutCommitJob>,
-                    start_work::<CherryPickJob>,
-                    start_work::<CreateBranchJob>,
-                    start_work::<DeleteBranchJob>,
-                    start_work::<FastForwardJob>,
-                    start_work::<MergeJob>,
-                    start_work::<RebaseJob>,
-                    start_work::<RevertJob>,
-                    start_work::<StashDropJob>,
-                    start_work::<StashPopJob>,
-                    start_work::<StashPushJob>,
+                    submit_work::<AmendJob>,
+                    submit_work::<CheckoutCommitJob>,
+                    submit_work::<CherryPickJob>,
+                    submit_work::<CreateBranchJob>,
+                    submit_work::<DeleteBranchJob>,
+                    submit_work::<FastForwardJob>,
+                    submit_work::<MergeJob>,
+                    submit_work::<RebaseJob>,
+                    submit_work::<RevertJob>,
+                    submit_work::<StashDropJob>,
+                    submit_work::<StashPopJob>,
+                    submit_work::<StashPushJob>,
                 ),
             )
                 .chain()
@@ -211,7 +211,7 @@ fn repository_jobs(jobs: PendingGitJobs<RepositoryJob>, mut commands: Commands) 
     }
 }
 
-fn start_work<W: GitWork>(jobs: PendingGitJobs<W>, mut commands: Commands) {
+fn submit_work<W: GitWork>(jobs: PendingGitJobs<W>, mut commands: Commands) {
     let batch: Vec<(Entity, W, Option<GitRepository>)> = if W::requires_repository() {
         jobs.ready_with_repository()
             .into_iter()
