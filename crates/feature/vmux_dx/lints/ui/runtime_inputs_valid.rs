@@ -42,7 +42,7 @@ unsafe impl<T: SystemParam> SystemParam for Wrapper<T> {
     fn init_access(
         _: &Self::State,
         _: &mut bevy_ecs::system::SystemMeta,
-        _: &mut bevy_ecs::query::FilteredAccessSet,
+        _: &mut bevy_ecs::system::SystemAccess,
         _: &mut World,
     ) {
     }

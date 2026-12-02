@@ -375,9 +375,7 @@ mod tests {
             let is_answered = contexts
                 .get(trigger.event_target())
                 .ok()
-                .and_then(|context| {
-                    KeyCombo::from_stroke(&trigger.payload).map(|key| (context, key))
-                })
+                .zip(KeyCombo::from_stroke(&trigger.payload))
                 .and_then(|(context, key)| keymap.in_context(context).scoped(&key))
                 .is_some();
             answered.0.push(is_answered);
