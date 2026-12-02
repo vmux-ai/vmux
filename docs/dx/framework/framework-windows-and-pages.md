@@ -60,7 +60,7 @@ enum AppMenu {
 }
 ```
 
-Install `MenuPlugin` and `MenuActionPlugin::<AppMenu>::default()` (plus `NativeMenuPlugin` when `menu-native` is enabled), then handle `MessageReader<Selected<AppMenu>>`. See [`examples/menu/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/menu/declarative_menu.rs) and [`examples/window/split_workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/window/split_workspace.rs).
+Install `MenuPlugin` and `MenuActionPlugin::<AppMenu>::default()` (plus `NativeMenuPlugin` when `menu-native` is enabled), then handle `MessageReader<Selected<AppMenu>>`. See [`examples/primitives/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/declarative_menu.rs) and [`examples/apps/desktop_workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop_workspace.rs).
 
 ## Hosting an existing web application
 
@@ -83,4 +83,4 @@ Enable `vmux_app/hosting` to host an existing HTTP(S) web app with a versioned R
 )
 ```
 
-Decode with `Package::try_parse` and add `WebHostPlugin::new(Contract::new(verified_sdk_revision), package)`. Web packages remain presentation-only; native behavior comes from statically linked Rust plugins declared in `metadata.dependencies` and exposed via `Contract::event::<Request>()`. See [`examples/window/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/window/web_host.rs) and [`examples/manifest/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/manifest/web_host.rs).
+Decode with `Package::try_parse` and add `WebHostPlugin::new(Contract::new(verified_sdk_revision), package)`. Web packages remain presentation-only; native behavior comes from statically linked Rust plugins declared in `metadata.dependencies` and exposed via `Contract::event::<Request>()`. See [`examples/apps/desktop_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop_web_host.rs) and [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs).

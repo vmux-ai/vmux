@@ -110,7 +110,7 @@ fn setup_workspace(config: Res<TuiHostConfig>, mut commands: Commands) {
         TuiPane::new(
             "Terminal",
             vec![
-                "$ cargo run -p vmux_examples --example client_tui".into(),
+                "$ cargo run -p vmux_examples --example tui".into(),
                 "ECS TUI framework ready".into(),
                 "Press s to split, t for theme, click to focus".into(),
             ],

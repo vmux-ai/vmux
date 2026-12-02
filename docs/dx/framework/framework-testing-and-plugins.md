@@ -50,7 +50,7 @@ Before Startup, composition validation rejects:
 - unsupported target profiles
 - unavailable capabilities or host policy permissions
 
-Permission metadata declares intent—it never grants OS access. Actual per-origin `UiEventPermissions` checks and native adapters remain authoritative. See [`examples/manifest/external_feature.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/manifest/external_feature.rs).
+Permission metadata declares intent—it never grants OS access. Actual per-origin `UiEventPermissions` checks and native adapters remain authoritative. See [`examples/primitives/external_feature.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/external_feature.rs).
 
 ## Product identity and isolated paths
 

@@ -8,6 +8,7 @@ fn catalog_matches_cargo_manifest_and_readme() {
     let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
 
     let mut declared = BTreeSet::new();
+    let mut declared_paths = BTreeSet::new();
     let mut in_example = false;
     for line in manifest.lines() {
         let trimmed = line.trim();
@@ -26,7 +27,36 @@ fn catalog_matches_cargo_manifest_and_readme() {
         {
             declared.insert(name.to_string());
         }
+        if in_example
+            && let Some(path) = trimmed
+                .strip_prefix("path = \"")
+                .and_then(|rest| rest.strip_suffix('"'))
+        {
+            assert!(
+                path.starts_with("apps/")
+                    || path.starts_with("features/")
+                    || path.starts_with("primitives/"),
+                "example path `{path}` must live under apps/, features/, or primitives/"
+            );
+            assert!(
+                root.join(path).is_file(),
+                "declared example path `{path}` does not exist"
+            );
+            declared_paths.insert(path.to_string());
+        }
     }
+
+    let mut disk_paths = BTreeSet::new();
+    for dir in ["apps", "features", "primitives"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext == "rs") {
+                let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+                disk_paths.insert(relative.replace('\\', "/"));
+            }
+        }
+    }
+    assert_eq!(declared_paths, disk_paths);
 
     let mut listed = BTreeSet::new();
     for name in vmux_examples::EXAMPLES {

@@ -9,7 +9,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=TAILWINDCSS");
 
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    for dir in ["clients", "features", "window"] {
+    for dir in ["apps", "features", "primitives"] {
         let path = manifest_dir.join(dir);
         if path.is_dir() {
             watch_dir(&path);

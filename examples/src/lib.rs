@@ -1,7 +1,7 @@
 pub const STYLESHEET: &str = include_str!(concat!(env!("OUT_DIR"), "/tailwind.css"));
 
 pub const EXAMPLES: &[&str] = &[
-    "client_tui",
+    "tui",
     "selection",
     "lease",
     "generation_dirty",
@@ -19,17 +19,17 @@ pub const EXAMPLES: &[&str] = &[
     "workspace_overlays",
     "declarative_menu",
     "external_feature",
-    "web_host",
+    "manifest_web_host",
 ];
 
 pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
-    ("window", "window_counter"),
-    ("window", "window_notes"),
-    ("window", "window_split_workspace"),
-    ("window", "window_web_host"),
-    ("web", "client_web"),
-    ("mobile", "client_mobile"),
-    ("service", "client_service"),
+    ("window", "desktop_counter"),
+    ("window", "desktop_notes"),
+    ("window", "desktop_workspace"),
+    ("window", "desktop_web_host"),
+    ("web", "web"),
+    ("mobile", "mobile"),
+    ("service", "service"),
     ("feature-project", "feature_project"),
     ("feature-account", "feature_account"),
     ("feature-extension", "feature_extension"),

@@ -8,21 +8,21 @@ From a Vmux checkout, run a client example for the target you are building:
 
 ```sh
 # Desktop (macOS native window via vmux_window + vmux_page, zero CEF)
-cargo run -p vmux_examples --features window --example window_counter
-cargo run -p vmux_examples --features window --example window_notes
-cargo run -p vmux_examples --features window --example window_split_workspace
+cargo run -p vmux_examples --features window --example desktop_counter
+cargo run -p vmux_examples --features window --example desktop_notes
+cargo run -p vmux_examples --features window --example desktop_workspace
 
 # Web (ServerPlugins + HttpServerPlugin + Dioxus SSR)
-cargo run -p vmux_examples --features web --example client_web
+cargo run -p vmux_examples --features web --example web
 
 # TUI (MinimalPlugins + LayoutPlugin + FlexPlugin)
-cargo run -p vmux_examples --example client_tui
+cargo run -p vmux_examples --example tui
 
 # Mobile (MinimalPlugins + UiStatePlugin + Dioxus, zero desktop deps)
-cargo run -p vmux_examples --features mobile --example client_mobile
+cargo run -p vmux_examples --features mobile --example mobile
 
 # Service / Daemon (ServerPlugins + HeadlessTokioRunner + graceful shutdown)
-cargo run -p vmux_examples --features service --example client_service
+cargo run -p vmux_examples --features service --example service
 
 # Feature crates (standalone CEF-free desktop apps — see examples/README.md for all 16)
 cargo run -p vmux_examples --features feature-project --example feature_project
@@ -131,7 +131,7 @@ fn main() {
 }
 ```
 
-See the full runnable version in [`examples/window/counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/window/counter.rs).
+See the full runnable version in [`examples/apps/desktop_counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop_counter.rs).
 
 ## 3. Build a headless, TUI, or server app
 
@@ -149,7 +149,7 @@ app.add_plugins((
 app.update();
 ```
 
-For long-running background daemons and HTTP/QUIC web apps, add `ServerPlugins` (which manages `TokioRuntime` and `HeadlessRunnerPlugin` automatically) and call `.run()`—see `examples/clients/web_app.rs` and `examples/clients/service_daemon.rs`.
+For long-running background daemons and HTTP/QUIC web apps, add `ServerPlugins` (which manages `TokioRuntime` and `HeadlessRunnerPlugin` automatically) and call `.run()`—see `examples/apps/web.rs` and `examples/apps/service.rs`.
 
 ## Next steps
 
