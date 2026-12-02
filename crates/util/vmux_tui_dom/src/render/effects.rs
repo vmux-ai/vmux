@@ -1,21 +1,22 @@
-use std::collections::HashMap;
-
-use bevy_ecs::prelude::{Entity, Query};
+use bevy_ecs::prelude::{Entity, Query, Res};
+use bevy_ecs::system::SystemParam;
 use dioxus_core::ElementId;
 use vmux_flex::ComputedNode;
 
 use crate::driver::dom::{TuiDom, TuiEffect};
-use crate::driver::elements::NodeKind;
-use crate::driver::grid::CellRect;
+use crate::elements::NodeKind;
+use crate::grid::CellRect;
 
-pub(crate) struct EffectApplier<'a, 'w, 's> {
-    pub(crate) page: Entity,
-    pub(crate) entities: &'a HashMap<(Entity, ElementId), Entity>,
-    pub(crate) computed: &'a Query<'w, 's, &'static ComputedNode>,
+use super::TuiNodeIndex;
+
+#[derive(SystemParam)]
+pub(super) struct TuiEffectTargets<'w, 's> {
+    index: Res<'w, TuiNodeIndex>,
+    computed: Query<'w, 's, &'static ComputedNode>,
 }
 
-impl EffectApplier<'_, '_, '_> {
-    pub(crate) fn apply(&self, dom: &mut TuiDom, effect: TuiEffect) {
+impl TuiEffectTargets<'_, '_> {
+    pub(super) fn apply(&self, page: Entity, dom: &mut TuiDom, effect: TuiEffect) {
         match effect {
             TuiEffect::Focus(id) => {
                 if let Some(element) = dom.tree().find_by_string_id(&id) {
@@ -34,7 +35,7 @@ impl EffectApplier<'_, '_, '_> {
             TuiEffect::RevealFirst { ids, .. } => {
                 let target = ids.iter().find_map(|id| dom.tree().find_by_string_id(id));
                 if let Some(target) = target {
-                    self.reveal(dom, target);
+                    self.reveal(page, dom, target);
                 }
             }
             TuiEffect::PlaceCaret { id, byte } => {
@@ -58,8 +59,8 @@ impl EffectApplier<'_, '_, '_> {
         }
     }
 
-    fn reveal(&self, dom: &mut TuiDom, target: ElementId) {
-        let Some(target_entity) = self.entities.get(&(self.page, target)).copied() else {
+    fn reveal(&self, page: Entity, dom: &mut TuiDom, target: ElementId) {
+        let Some(target_entity) = self.index.entities.get(&(page, target)).copied() else {
             return;
         };
         let Ok(target_rect) = self
@@ -75,7 +76,8 @@ impl EffectApplier<'_, '_, '_> {
                 break;
             };
             if matches!(node.spec.kind, NodeKind::ScrollView { .. }) {
-                let Some(scroll_entity) = self.entities.get(&(self.page, ancestor)).copied() else {
+                let Some(scroll_entity) = self.index.entities.get(&(page, ancestor)).copied()
+                else {
                     break;
                 };
                 if let Ok(scroll_rect) = self

@@ -11,8 +11,8 @@ use vmux_ecs::{
 };
 
 use crate::driver::dom::{TuiDom, TuiPageComponent};
-use crate::driver::elements::ScrollWheelEvent;
-use crate::driver::grid::CellGrid;
+use crate::elements::ScrollWheelEvent;
+use crate::grid::TuiHitMap;
 use crate::input::{TuiMouseKind, TuiTerminalInput};
 use crate::terminal_plugin::{TuiInputSet, TuiSession};
 
@@ -150,7 +150,7 @@ fn route_input(
     mut inputs: MessageReader<TuiTerminalInput>,
     focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
     all_pages: Query<Entity, With<TuiPage>>,
-    grids: Query<&CellGrid, With<TuiSession>>,
+    hits: Query<&TuiHitMap, With<TuiSession>>,
     mut store: NonSendMut<TuiDomStore>,
     mut exits: MessageWriter<AppExit>,
 ) {
@@ -160,7 +160,7 @@ fn route_input(
     let Some(dom) = store.pages.get_mut(&page) else {
         return;
     };
-    let grid = grids.iter().next();
+    let hit_map = hits.iter().next();
     for event in inputs.read() {
         match event {
             TuiTerminalInput::Key(key) => {
@@ -176,7 +176,7 @@ fn route_input(
                 if mouse.modifiers.shift {
                     continue;
                 }
-                let Some(grid) = grid else {
+                let Some(hit_map) = hit_map else {
                     continue;
                 };
                 match mouse.kind {
@@ -186,7 +186,7 @@ fn route_input(
                         } else {
                             3
                         };
-                        if let Some(hit) = grid.hit_test_scrollable(mouse.col, mouse.row) {
+                        if let Some(hit) = hit_map.hit_test_scrollable(mouse.col, mouse.row) {
                             dom.dispatch_wheel(
                                 hit.element,
                                 ScrollWheelEvent {
@@ -198,7 +198,7 @@ fn route_input(
                         }
                     }
                     _ => {
-                        if let Some(hit) = grid.hit_test(mouse.col, mouse.row) {
+                        if let Some(hit) = hit_map.hit_test(mouse.col, mouse.row) {
                             if matches!(mouse.kind, TuiMouseKind::Down(_)) && hit.focusable {
                                 dom.set_focused(Some(hit.element));
                             }

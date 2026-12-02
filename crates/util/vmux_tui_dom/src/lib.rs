@@ -1,10 +1,9 @@
 pub use driver::dom::{TuiDom, TuiEffect, TuiPageComponent, TuiPageHost};
-pub use driver::elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
-pub use driver::grid::{Cell, CellGrid, CellRect, HitRegion, grapheme_cells, measure_text};
 pub use driver::runner::TuiRunner;
-pub use driver::terminal::{
-    InputParser, TerminalDriver, TerminalError, TerminalOptions, encode_frame_diff,
-};
+pub use driver::terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
+pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
+pub use encoder::encode_frame_diff;
+pub use grid::{Cell, CellGrid, CellRect, HitRegion, TuiHitMap, grapheme_cells, measure_text};
 pub use input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
     TuiTerminalInput,
@@ -23,6 +22,9 @@ pub use terminal_plugin::{
 
 pub mod components;
 pub mod driver;
+pub mod elements;
+pub mod encoder;
+pub mod grid;
 pub mod input;
 pub mod plugin;
 pub mod render;
@@ -35,8 +37,8 @@ pub mod prelude {
         Badge, KeyHint, MatrixRain, Modal, Popover, Rule, ScrollView, Text, TextInput, View,
         VirtualList,
     };
-    pub use crate::driver::elements::{ScrollWheelEvent, TextChangeEvent};
     pub use crate::driver::runner::TuiRunner;
+    pub use crate::elements::{ScrollWheelEvent, TextChangeEvent};
     pub use crate::input::{
         TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
         TuiTerminalInput,

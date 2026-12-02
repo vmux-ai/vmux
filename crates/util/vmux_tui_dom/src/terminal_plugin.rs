@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_flex::{LayoutContext, PrimaryViewport};
 
-use crate::driver::grid::CellGrid;
 use crate::driver::terminal::{TerminalDriver, TerminalOptions};
+use crate::grid::{CellGrid, TuiHitMap};
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;
 
@@ -88,6 +88,7 @@ fn ensure_session(
             scale_factor: 1.0,
         },
         CellGrid::new(cols, rows),
+        TuiHitMap::default(),
     ));
 }
 
@@ -105,7 +106,15 @@ fn drain(
 
 fn apply_resize(
     mut inputs: MessageReader<TuiTerminalInput>,
-    mut sessions: Query<(&mut TuiViewport, &mut LayoutContext, &mut CellGrid), With<TuiSession>>,
+    mut sessions: Query<
+        (
+            &mut TuiViewport,
+            &mut LayoutContext,
+            &mut CellGrid,
+            &mut TuiHitMap,
+        ),
+        With<TuiSession>,
+    >,
 ) {
     let mut latest = None;
     for event in inputs.read() {
@@ -119,11 +128,12 @@ fn apply_resize(
     let Some((cols, rows)) = latest else {
         return;
     };
-    for (mut viewport, mut context, mut grid) in &mut sessions {
+    for (mut viewport, mut context, mut grid, mut hits) in &mut sessions {
         viewport.cols = cols;
         viewport.rows = rows;
         context.physical_size = Vec2::new(f32::from(cols), f32::from(rows));
         grid.resize(cols, rows);
+        hits.clear();
     }
 }
 

@@ -4,7 +4,7 @@ use dioxus_core::{
     AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
 };
 
-use crate::driver::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
+use crate::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
 use crate::style::TuiStyle;
 
 type DomNodeId = ElementId;

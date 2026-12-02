@@ -6,17 +6,18 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
 use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
-use vmux_flex::{ComputedNode, FlexViewport, LayoutSystems, Node};
+use vmux_flex::{FlexViewport, LayoutSystems, Node};
 
 use crate::driver::dom::{TuiDomNode, TuiDomTree};
-use crate::driver::effects::EffectApplier;
-use crate::driver::elements::NodeKind;
-use crate::driver::grid::{CellGrid, measure_text};
-use crate::driver::paint::{PaintContext, paint_subtree};
 use crate::driver::terminal::TerminalDriver;
-use crate::style::CellStyle;
+use crate::elements::NodeKind;
+use crate::encoder::encode_frame_diff;
+use crate::grid::{CellGrid, TuiHitMap, measure_text};
 use crate::surface::{TuiDomStore, TuiPage};
 use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
+
+mod effects;
+mod paint;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TuiRenderSet {
@@ -207,20 +208,14 @@ fn flex_node_for(node: &TuiDomNode) -> Node {
 fn apply_effects(
     pages: Query<Entity, With<TuiPage>>,
     mut store: NonSendMut<TuiDomStore>,
-    index: Res<TuiNodeIndex>,
-    computed: Query<&'static ComputedNode>,
+    targets: effects::TuiEffectTargets,
 ) {
     for page in &pages {
         let Some(dom) = store.pages.get_mut(&page) else {
             continue;
         };
-        let applier = EffectApplier {
-            page,
-            entities: &index.entities,
-            computed: &computed,
-        };
         for effect in dom.drain_effects() {
-            applier.apply(dom, effect);
+            targets.apply(page, dom, effect);
         }
     }
 }
@@ -228,9 +223,8 @@ fn apply_effects(
 fn draw(
     focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
     all_pages: Query<Entity, With<TuiPage>>,
-    mut grids: Query<&mut CellGrid, With<TuiSession>>,
-    computed: Query<&'static ComputedNode>,
-    mut index: ResMut<TuiNodeIndex>,
+    mut sessions: Query<(&mut CellGrid, &mut TuiHitMap), With<TuiSession>>,
+    mut painter: paint::TuiPainter,
     mut store: NonSendMut<TuiDomStore>,
 ) {
     let Some(page) = focused_pages
@@ -240,39 +234,13 @@ fn draw(
     else {
         return;
     };
-    let Some(mut grid) = grids.iter_mut().next() else {
+    let Some((mut grid, mut hits)) = sessions.iter_mut().next() else {
         return;
     };
     let Some(dom) = store.pages.get_mut(&page) else {
         return;
     };
-    let has_animation = dom.tree().has_animation();
-    if !dom.tree().is_dirty() && !has_animation {
-        return;
-    }
-    if has_animation {
-        index.tick = index.tick.wrapping_add(1);
-    }
-    grid.begin_frame();
-    let clip = grid.bounds();
-    let context = PaintContext {
-        page,
-        entities: &index.entities,
-        computed: &computed,
-        focused: dom.focused(),
-        tick: index.tick,
-    };
-    paint_subtree(
-        &context,
-        dom.tree(),
-        ElementId(0),
-        (0, 0),
-        clip,
-        CellStyle::default(),
-        0,
-        &mut grid,
-    );
-    dom.tree_mut().clear_dirty();
+    painter.draw_page(page, dom, &mut grid, &mut hits);
 }
 
 fn flush(
@@ -286,7 +254,10 @@ fn flush(
     let Some(mut grid) = grids.iter_mut().next() else {
         return;
     };
-    if driver.flush_grid(&mut grid).is_err() {
+    let bytes = encode_frame_diff(&grid, driver.color_profile());
+    if driver.write_frame(&bytes).is_err() {
         exits.write(AppExit::error());
+        return;
     }
+    grid.commit();
 }

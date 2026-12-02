@@ -4,15 +4,10 @@ use std::sync::{Arc, Mutex, Once, mpsc};
 use std::task::Waker;
 use std::thread;
 
-pub use encoder::encode_frame_diff;
-pub use parser::InputParser;
+pub use crate::driver::parser::InputParser;
 
-use crate::driver::grid::CellGrid;
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;
-
-pub mod encoder;
-pub mod parser;
 
 #[derive(Debug)]
 pub enum TerminalError {
@@ -185,14 +180,12 @@ impl TerminalDriver {
         events
     }
 
-    pub fn flush_grid(&self, grid: &mut CellGrid) -> io::Result<()> {
-        let bytes = encode_frame_diff(grid, self.options.color_profile);
+    pub fn write_frame(&self, bytes: &[u8]) -> io::Result<()> {
         if !bytes.is_empty() {
             let mut stdout = io::stdout().lock();
-            stdout.write_all(&bytes)?;
+            stdout.write_all(bytes)?;
             stdout.flush()?;
         }
-        grid.commit();
         Ok(())
     }
 }

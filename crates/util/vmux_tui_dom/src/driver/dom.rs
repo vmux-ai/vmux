@@ -9,7 +9,7 @@ use vmux_ui::transport::{HostBinding, HostScope};
 pub use page_host::{TuiEffect, TuiPageHost};
 pub use tree::{TuiDomNode, TuiDomTree};
 
-use crate::driver::elements::{
+use crate::elements::{
     CHANGE_EVENT, KEY_EVENT, MOUSE_EVENT, NodeKind, SUBMIT_EVENT, ScrollWheelEvent,
     TextChangeEvent, WHEEL_EVENT,
 };

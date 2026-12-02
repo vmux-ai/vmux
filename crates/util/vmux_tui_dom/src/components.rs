@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use vmux_flex::{AlignItems, Display, FlexDirection, JustifyContent, PositionType, Val};
 
-use crate::driver::elements::{
+use crate::elements::{
     NodeKind, NodeListeners, NodeSpec, ScrollWheelEvent, TextChangeEvent, build_node,
 };
 use crate::input::{TuiKeyEvent, TuiMouseEvent};
