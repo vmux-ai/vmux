@@ -2,7 +2,7 @@
 
 Runnable, Bevy-style examples for building **Desktop**, **Web**, **TUI**, **Mobile**, and **Service/Daemon** applications on Vmux Framework (`DefaultPlugins`, `MinimalPlugins`, `ServerPlugins`), plus standalone feature apps and low-level ECS primitive references.
 
-Run any example from the repository root (`cargo run -p vmux_examples ...`) or from inside `examples/` (`cargo run ...`). Pass `VMUX_EXAMPLE_HEADLESS=1` to run interactive desktop/client examples as a single-shot smoke test in a terminal or CI.
+Run any example with `vmux example <name>` (list all with `vmux example --list`, pass `--headless` for a single-shot smoke test in a terminal or CI, or forward binary arguments after `--`). Short names like `counter` or `project` resolve automatically and enable required Cargo features. You can also run directly with `cargo run -p vmux_examples ...` from the repository root or `cargo run ...` inside `examples/` (with `VMUX_EXAMPLE_HEADLESS=1` for headless smoke tests).
 
 Examples are organized into three top-level Rust folders:
 

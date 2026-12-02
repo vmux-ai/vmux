@@ -195,7 +195,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         if invocation.is("dx.help") {
             println!(
-                "Vmux development commands: tui, desktop, build, run, serve, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+                "Vmux development commands: tui, desktop, build, run, serve, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
             continue;

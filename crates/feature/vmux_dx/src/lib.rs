@@ -52,6 +52,8 @@ mod consumer_graph;
 mod debug;
 mod driver;
 mod environment;
+#[cfg(feature = "development")]
+mod example;
 mod execution;
 #[cfg(feature = "development")]
 mod host_steps;
