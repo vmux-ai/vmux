@@ -7,7 +7,7 @@ use crate::event::{
 use crate::host::catalog::CatalogPlugin;
 use crate::host::changes::ChangesPlugin;
 use crate::host::controller::ControllerPlugin;
-#[cfg(feature = "host")]
+#[cfg(feature = "desktop")]
 pub use crate::host::desktop::GitPlugin;
 use crate::host::diff::DiffPlugin;
 use crate::host::directory::DirectoryPlugin;
@@ -32,14 +32,14 @@ pub use watch::RepoInfoCache;
 mod catalog;
 mod changes;
 mod controller;
-#[cfg(feature = "host")]
+#[cfg(feature = "desktop")]
 mod desktop;
 mod diff;
 mod directory;
 mod job;
 mod job_runner;
 mod read;
-#[cfg(feature = "host")]
+#[cfg(feature = "desktop")]
 mod repository_picker;
 mod repository_provision;
 mod runtime;
@@ -246,12 +246,12 @@ mod tests {
             .insert_resource(JobWake(Waker::from(Arc::new(CounterWake(Arc::clone(
                 &wakes,
             ))))))
+            .insert_non_send(watch::GitWatch::test())
             .init_resource::<RecordedGitState>()
             .add_observer(record_emit);
         app.finish();
         app.cleanup();
         app.update();
-        app.insert_non_send(watch::GitWatch::test());
 
         let page_url = crate::GitUrl::from_path(repo.path()).expect("git url");
         let mut surface = UiSurface::new(

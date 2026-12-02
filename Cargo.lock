@@ -10806,8 +10806,9 @@ dependencies = [
 name = "vmux_git"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "dioxus",
  "dioxus-ssr",
  "libc",
@@ -10819,6 +10820,7 @@ dependencies = [
  "similar",
  "syntect",
  "tempfile",
+ "tracing",
  "two-face",
  "url",
  "vmux_api",
@@ -10829,7 +10831,6 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
- "vmux_runner",
  "vmux_syntax",
  "vmux_ui",
 ]

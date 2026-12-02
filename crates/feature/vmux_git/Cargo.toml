@@ -9,15 +9,15 @@ repository.workspace = true
 keywords = ["git", "diff", "bevy", "ecs", "vmux"]
 categories = ["development-tools", "gui"]
 [features]
-default = ["host"]
-headless-host = [
+default = ["host", "desktop"]
+host = [
     "vmux_ecs/headless-host",
     "vmux_ecs/ui",
     "dep:bevy_app",
     "dep:tracing",
 ]
-host = [
-    "headless-host",
+desktop = [
+    "host",
     "vmux_feature/page-binding",
     "vmux_ecs/host",
     "dep:bevy_cef",

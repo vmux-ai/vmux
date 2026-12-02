@@ -10,7 +10,9 @@ pub use bevy_app::{
 };
 
 #[cfg(feature = "contracts")]
-pub use vmux_api::{BinEvent, HostEvent, UiEventPermissions, UiStateFrame, UiStatePatch};
+pub use vmux_api::{
+    BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
+};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,

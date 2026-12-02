@@ -12,6 +12,7 @@ use super::GitUpdateSet;
 use super::runtime::GitRuntime;
 use deadline::{
     GitWatchBatch, GitWatchDeadline, GitWatchDeadlineOwner, GitWatchEvents, GitWatchSender,
+    SharedWake,
 };
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
@@ -40,6 +41,7 @@ impl Plugin for WatchPlugin {
             .init_resource::<GitRuntime>()
             .init_resource::<GitWatchDeadline>()
             .add_systems(Startup, (initialize, spawn_repo_info_cache))
+            .add_systems(Update, sync_wake.before(WatchPhaseSet::Events))
             .configure_sets(
                 Update,
                 (WatchPhaseSet::Events, WatchPhaseSet::RepoInfo)
@@ -51,13 +53,16 @@ impl Plugin for WatchPlugin {
 }
 
 fn initialize(world: &mut World) {
-    let proxy = world
-        .get_resource::<vmux_ecs::JobWake>()
-        .map(|wrapper| wrapper.0.clone());
-    let retry_wake = proxy
-        .clone()
-        .map(|proxy| (world.resource::<GitWatchDeadline>().clone(), proxy));
-    let events = GitWatchEvents::start(proxy);
+    if world.contains_non_send::<GitWatch>() {
+        return;
+    }
+    let wake = SharedWake::new(
+        world
+            .get_resource::<vmux_ecs::JobWake>()
+            .map(|wrapper| wrapper.0.clone()),
+    );
+    let retry_deadline = Some(world.resource::<GitWatchDeadline>().clone());
+    let events = GitWatchEvents::start(wake.clone());
     world.insert_non_send(GitWatch {
         tx: Some(events.sender),
         rx: events.receiver,
@@ -67,13 +72,33 @@ fn initialize(world: &mut World) {
         subscription_owners: HashMap::new(),
         repo_info_subscriptions: HashMap::new(),
         repo_info_owners: HashMap::new(),
-        retry_wake,
+        wake,
+        retry_deadline,
     });
 }
 
 fn spawn_repo_info_cache(proxy: Option<Res<vmux_ecs::JobWake>>, mut commands: Commands) {
     let wake = proxy.map(|wrapper| wrapper.0.clone());
     commands.spawn((Name::new("Repository info cache"), RepoInfoCache::new(wake)));
+}
+
+fn sync_wake(
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    watch: Option<NonSend<GitWatch>>,
+    mut caches: Query<&mut RepoInfoCache>,
+) {
+    let Some(wake) = wake else {
+        return;
+    };
+    if !wake.is_changed() {
+        return;
+    }
+    if let Some(watch) = watch {
+        watch.wake.set(wake.0.clone());
+    }
+    for mut cache in &mut caches {
+        cache.wake = Some(wake.0.clone());
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +125,8 @@ pub(super) struct GitWatch {
     subscription_owners: HashMap<GitWatchTarget, HashSet<Entity>>,
     repo_info_subscriptions: HashMap<PathBuf, Vec<GitWatchTarget>>,
     repo_info_owners: HashMap<GitWatchTarget, HashSet<PathBuf>>,
-    retry_wake: Option<(GitWatchDeadline, std::task::Waker)>,
+    wake: SharedWake,
+    retry_deadline: Option<GitWatchDeadline>,
 }
 
 #[derive(Default)]
@@ -246,10 +272,9 @@ impl GitWatch {
     }
 
     fn schedule_retry(&self, retry_at: Instant) {
-        let Some((deadline, proxy)) = self.retry_wake.as_ref() else {
-            return;
-        };
-        deadline.schedule_proxy(GitWatchDeadlineOwner::Subscriptions, retry_at, Some(proxy));
+        if let Some(deadline) = self.retry_deadline.as_ref() {
+            deadline.schedule_shared(GitWatchDeadlineOwner::Subscriptions, retry_at, &self.wake);
+        }
     }
 
     fn retry_subscription(&mut self, entity: Entity, now: Instant) {
@@ -439,7 +464,8 @@ impl GitWatch {
             subscription_owners: HashMap::new(),
             repo_info_subscriptions: HashMap::new(),
             repo_info_owners: HashMap::new(),
-            retry_wake: None,
+            wake: SharedWake::default(),
+            retry_deadline: None,
         }
     }
 

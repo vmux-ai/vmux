@@ -15,7 +15,9 @@ pub use crate::VmuxEcsPlugin;
 #[cfg(feature = "acp")]
 pub use vmux_acp::AcpPlugin;
 #[cfg(feature = "contracts")]
-pub use vmux_api::{BinEvent, HostEvent, UiEventPermissions, UiStateFrame, UiStatePatch};
+pub use vmux_api::{
+    BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
+};
 #[cfg(feature = "browser")]
 pub use vmux_browser::BrowserPlugin;
 #[cfg(feature = "ecs")]

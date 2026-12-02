@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::task::Waker;
 
-use bevy_app::{App, First, Plugin};
+use bevy_app::{App, First, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Res, Resource};
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::JobWake;
@@ -13,7 +13,9 @@ impl Plugin for WinitWakePlugin {
         if app.world().contains_resource::<Installed>() {
             return;
         }
-        app.init_resource::<Installed>().add_systems(First, bind);
+        app.init_resource::<Installed>()
+            .add_systems(PreStartup, bind)
+            .add_systems(First, bind);
     }
 
     fn is_unique(&self) -> bool {

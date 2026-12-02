@@ -241,7 +241,7 @@ impl GitRepositorySnapshot {
         let base_ref = BaseRef::resolve(repo_root)
             .map(|reference| reference.branch().to_string())
             .unwrap_or_default();
-        #[cfg(feature = "headless-host")]
+        #[cfg(feature = "host")]
         let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
             snapshot: Self {
@@ -261,7 +261,7 @@ impl GitRepositorySnapshot {
                 tags: Vec::new(),
                 stashes: Vec::new(),
             },
-            #[cfg(feature = "headless-host")]
+            #[cfg(feature = "host")]
             watch,
         })
     }

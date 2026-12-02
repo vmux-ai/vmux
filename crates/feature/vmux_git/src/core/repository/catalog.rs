@@ -22,7 +22,7 @@ pub(crate) struct BranchFilesPage {
 #[derive(Clone)]
 pub(crate) struct RepositorySummary {
     pub(crate) snapshot: GitRepositorySnapshot,
-    #[cfg(feature = "headless-host")]
+    #[cfg(feature = "host")]
     pub(crate) watch: crate::host::watch::GitWatchSubscription,
 }
 
