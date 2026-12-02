@@ -3,7 +3,10 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, Operation, OperationPlugin, OperationState, OperationTarget};
+use vmux_ecs::{
+    Active, Operation, OperationAdmitted, OperationPlugin, OperationPolicy, OperationSet,
+    OperationState, OperationTarget,
+};
 
 pub use blocking::{
     BlockingCancellation, BlockingPool, BlockingRuntime, BlockingTask, CancellationGroup,
@@ -27,7 +30,9 @@ impl Plugin for JobsPlugin {
         app.init_resource::<BlockingRuntime>()
             .configure_sets(
                 Update,
-                (JobSet::Submit, JobSet::Collect, JobSet::Apply).chain(),
+                (JobSet::Submit, JobSet::Collect, JobSet::Apply)
+                    .chain()
+                    .after(OperationSet::Admit),
             )
             .configure_sets(PostUpdate, JobSet::Cleanup);
     }
@@ -152,6 +157,8 @@ type PendingJobs<'w, 's, J> = Query<
         Option<&'static ChildOf>,
         &'static OperationState,
         Option<&'static JobOwner<J>>,
+        Option<&'static OperationPolicy>,
+        Has<OperationAdmitted>,
     ),
     (
         With<Operation>,
@@ -222,8 +229,11 @@ type CompletedJobs<'w, 's, J> = Query<
 >;
 
 fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
-    for (entity, request, parent, state, owner) in &requests {
+    for (entity, request, parent, state, owner, policy, admitted) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
             continue;
         }
         if let Some(owner) = owner {

@@ -3,6 +3,8 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Operation;
+use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
 use vmux_path::PathIdentity;
 
 use crate::event::{GitCatalog, GitOperationError};
@@ -13,13 +15,19 @@ use super::super::read::SourceIdentity;
 use super::super::repository::{GitCatalogPage, GitCatalogSnapshot, GitRepository};
 use super::super::state::{GitCatalogRevision, GitState};
 use super::start::PendingGitJobs;
-use super::{GitJob, GitJobRunning, JobPhaseSet};
+use super::work::{CatalogPageExec, CatalogSnapshotExec};
+use super::{FailureOutput, GitJob, GitJobRetired, GitJobRunning, JobPhaseSet};
 
 pub(super) struct CatalogRunnerPlugin;
 
 impl Plugin for CatalogRunnerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, evict_snapshots)
+        app.add_plugins(VmuxJobPlugin::<(CatalogPageExec, CatalogSnapshotExec)>::default())
+            .add_systems(PostUpdate, evict_snapshots)
+            .add_systems(
+                Update,
+                (apply_page_results, apply_snapshot_results).in_set(JobPhaseSet::Poll),
+            )
             .add_systems(
                 Update,
                 (materialize_snapshots, deliver_outputs)
@@ -57,7 +65,9 @@ impl CatalogSnapshot {
 struct CatalogReadSource(SourceIdentity);
 
 #[derive(Component)]
-pub(super) struct CatalogSnapshotOutput(Result<Arc<GitCatalogSnapshot>, GitOperationError>);
+pub(super) struct CatalogSnapshotOutput(
+    pub(super) Result<Arc<GitCatalogSnapshot>, GitOperationError>,
+);
 
 #[derive(Component)]
 pub(super) struct CatalogOutput {
@@ -188,7 +198,7 @@ fn start_jobs(
     snapshots: Query<&CatalogSnapshot>,
     mut commands: Commands,
 ) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
+    for (entity, job, repository) in jobs.ready_with_repository() {
         let Some(owner) = jobs.owner(entity) else {
             continue;
         };
@@ -214,39 +224,79 @@ fn start_jobs(
             ));
             continue;
         }
+        let mut entity_commands = commands.entity(entity);
+        if !jobs.has_operation(entity) {
+            entity_commands.insert(Operation::bundle("git.read").expect("valid git read kind"));
+        }
         if job.catalog == GitCatalog::Commits {
-            let Some(task) = jobs.spawn(wake, move || CatalogOutput {
-                catalog: job.catalog,
-                repo_root,
-                offset: job.offset,
-                revision: job.revision,
-                generation: job.generation,
-                result: repository
-                    .catalog_page(job.catalog, &job.current_branch, job.offset, job.limit)
-                    .map_err(|error| GitOperationError { message: error.0 }),
-            }) else {
-                continue;
-            };
-            commands.entity(entity).insert((GitJobRunning, task));
+            entity_commands.insert((
+                GitJobRunning,
+                JobRequest(CatalogPageExec {
+                    job,
+                    repository,
+                    repo_root,
+                }),
+            ));
             continue;
         }
         let source = SourceIdentity::capture(repository.path());
-        let Some(task) = jobs.spawn(wake, move || {
-            let result = repository
-                .catalog_snapshot(job.catalog, &job.current_branch)
-                .map_err(|error| GitOperationError { message: error.0 })
-                .and_then(|snapshot| {
-                    snapshot.ok_or_else(|| GitOperationError {
-                        message: "catalog does not support snapshots".into(),
-                    })
-                });
-            CatalogSnapshotOutput(result.map(Arc::new))
-        }) else {
+        entity_commands.insert((
+            GitJobRunning,
+            CatalogReadSource(source),
+            JobRequest(CatalogSnapshotExec {
+                catalog: job.catalog,
+                current_branch: job.current_branch,
+                repository,
+            }),
+        ));
+    }
+}
+
+fn apply_page_results(
+    mut jobs: Query<(Entity, &mut JobResult<CatalogPageExec>, Has<GitJobRetired>)>,
+    mut commands: Commands,
+) {
+    for (entity, result, retired) in &mut jobs {
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(GitJobRunning, JobResult<CatalogPageExec>)>();
+        if retired {
+            entity_commands.remove::<GitJobRetired>();
             continue;
-        };
-        commands
-            .entity(entity)
-            .insert((GitJobRunning, CatalogReadSource(source), task));
+        }
+        match std::mem::replace(&mut result.into_inner().0, Err(String::new())) {
+            Ok(output) => {
+                entity_commands.insert(output);
+            }
+            Err(message) => {
+                entity_commands.insert(FailureOutput(GitOperationError { message }));
+            }
+        }
+    }
+}
+
+fn apply_snapshot_results(
+    mut jobs: Query<(
+        Entity,
+        &mut JobResult<CatalogSnapshotExec>,
+        Has<GitJobRetired>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, result, retired) in &mut jobs {
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(GitJobRunning, JobResult<CatalogSnapshotExec>)>();
+        if retired {
+            entity_commands.remove::<GitJobRetired>();
+            continue;
+        }
+        match std::mem::replace(&mut result.into_inner().0, Err(String::new())) {
+            Ok(output) => {
+                entity_commands.insert(output);
+            }
+            Err(message) => {
+                entity_commands.insert(FailureOutput(GitOperationError { message }));
+            }
+        }
     }
 }
 

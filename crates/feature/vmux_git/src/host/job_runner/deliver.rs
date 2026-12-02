@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationCompleted};
+use vmux_ecs::OperationCompleted;
 
 use crate::event::{GitDiffNextRequest, GitOperationError};
 use crate::state::{
@@ -22,8 +22,8 @@ use super::super::state::{
 use super::super::status::FileGitStates;
 use super::super::watch::GitWatch;
 use super::{
-    BranchFilesOutput, DiffOutput, FailureOutput, GitJob, JobPhaseSet, OperationOutput,
-    RepositoryOutput,
+    BranchFilesOutput, DiffOutput, FailureOutput, GitJob, GitMutation, JobPhaseSet,
+    OperationOutput, RepositoryOutput,
 };
 
 pub(super) struct DeliverPlugin;
@@ -362,7 +362,7 @@ fn failure_outputs(
     diff_queries: Query<&GitDiffQuery>,
     mut states: GitStates,
     mut files: FileGitStates,
-    operations: Query<(), With<Operation>>,
+    operations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
     for (entity, job, output, repository, catalog, branch_files, diff, authority) in &outputs {
