@@ -2,7 +2,6 @@
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
 use vmux_ecs::{PageOpenDeferred, PageOpenError};
 use vmux_git::worktree::CheckoutInfo;
 

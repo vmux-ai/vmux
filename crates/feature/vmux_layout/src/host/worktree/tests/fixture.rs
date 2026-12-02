@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bevy::prelude::*;
-
 use super::super::*;
 use crate::tab::{Tab, TabWorktree};
 

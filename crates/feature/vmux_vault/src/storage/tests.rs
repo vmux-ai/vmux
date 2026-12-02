@@ -4,7 +4,6 @@ use super::recovery::*;
 use super::repository::*;
 use super::snapshot::*;
 use super::status::*;
-use super::sync::*;
 use super::*;
 use std::process::Command;
 use std::sync::Mutex;

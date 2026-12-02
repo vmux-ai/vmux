@@ -3,7 +3,6 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget};
 
 use super::super::*;

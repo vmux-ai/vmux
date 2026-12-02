@@ -4,7 +4,6 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
 use vmux_git::worktree::CheckoutInfo;
 
 use super::super::observation::ObservedDirectory;
