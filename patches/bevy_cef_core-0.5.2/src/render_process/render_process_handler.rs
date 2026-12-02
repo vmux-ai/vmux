@@ -8,17 +8,14 @@ use cef::{
     Browser, CefString, DictionaryValue, Frame, ImplBinaryValue, ImplBrowser, ImplCommandLine,
     ImplDictionaryValue, ImplFrame, ImplListValue, ImplProcessMessage, ImplRenderProcessHandler,
     ImplV8Context, ImplV8Exception, ImplV8Value, ProcessId, ProcessMessage, V8Context, V8Handler,
-    V8Value, WrapRenderProcessHandler, command_line_get_global, process_message_create,
-    register_extension, sys, v8_value_create_array_buffer_with_copy, v8_value_create_object,
-    v8_value_create_string,
+    V8Propertyattribute, V8Value, WrapRenderProcessHandler, command_line_get_global,
+    process_message_create, sys, v8_value_create_array_buffer_with_copy, v8_value_create_function,
+    v8_value_create_object, v8_value_create_string,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
-
-const CEF_API_EXTENSION_NAME: &str = "v8/bevy-cef-api";
-const CEF_API_EXTENSION_CODE: &str = include_str!("cef_api_extension.js");
 
 const MAX_LISTENERS_PER_CHANNEL: usize = 64;
 const MAX_CHANNELS_PER_BROWSER: usize = 256;
@@ -365,12 +362,6 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
             let config: crate::util::CefEmbeddedPageConfig = config;
             crate::util::try_set_cef_embedded_page_config(config);
         }
-        register_extension(
-            Some(&CEF_API_EXTENSION_NAME.into()),
-            Some(&CEF_API_EXTENSION_CODE.into()),
-            Some(&mut V8Handler::new(CefApiHandler::default())),
-        );
-        register_extensions_from_command_line();
     }
 
     fn on_browser_created(
@@ -413,6 +404,8 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
             && let Some(frame) = frame
             && let Some(browser) = browser
         {
+            bind_cef_api(context);
+            eval_extensions_from_command_line(context);
             BinDocumentIdentity::bind(browser, frame, context);
             inject_initialize_scripts(browser, context, frame);
         }
@@ -680,31 +673,69 @@ fn authorized_host_message(arguments: &cef::ListValue, context: &V8Context) -> O
     (current_bin_ipc_epoch(context) == Some(epoch)).then_some(token)
 }
 
-fn register_extensions_from_command_line() {
-    let Some(cmd_line) = command_line_get_global() else {
+fn bind_cef_api(context: &V8Context) {
+    let Some(global) = context.global() else {
         return;
     };
-    if cmd_line.has_switch(Some(&EXTENSIONS_SWITCH.into())) == 0 {
-        return;
-    }
-    let json = cmd_line
-        .switch_value(Some(&EXTENSIONS_SWITCH.into()))
-        .into_string();
-    if json.is_empty() {
-        return;
-    }
-
-    let Ok(extensions) = serde_json::from_str::<HashMap<String, String>>(&json) else {
-        eprintln!("bevy_cef: failed to parse extensions JSON: {}", json);
+    let Some(mut cef) = v8_value_create_object(None, None) else {
         return;
     };
+    let mut handler = V8Handler::new(CefApiHandler::default());
+    for (js_name, native_name) in [
+        ("emit", "__cef_emit"),
+        ("listen", "__cef_listen"),
+        ("binEmit", "__cef_bin_emit"),
+        ("binListen", "__cef_listen"),
+        ("historySwipe", "__cef_history_swipe"),
+    ] {
+        let Some(mut function) =
+            v8_value_create_function(Some(&CefString::from(native_name)), Some(&mut handler))
+        else {
+            return;
+        };
+        if cef.set_value_bykey(
+            Some(&CefString::from(js_name)),
+            Some(&mut function),
+            V8Propertyattribute::default(),
+        ) == 0
+        {
+            return;
+        }
+    }
+    let _ = global.set_value_bykey(
+        Some(&CefString::from("cef")),
+        Some(&mut cef),
+        V8Propertyattribute::default(),
+    );
+}
 
-    for (name, code) in extensions {
-        let full_name = format!("v8/{}", name);
-        register_extension(
-            Some(&full_name.as_str().into()),
-            Some(&code.as_str().into()),
-            None,
+fn eval_extensions_from_command_line(context: &V8Context) {
+    static EXTENSIONS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+        let Some(cmd_line) = command_line_get_global() else {
+            return BTreeMap::new();
+        };
+        if cmd_line.has_switch(Some(&EXTENSIONS_SWITCH.into())) == 0 {
+            return BTreeMap::new();
+        }
+        let json = cmd_line
+            .switch_value(Some(&EXTENSIONS_SWITCH.into()))
+            .into_string();
+        if json.is_empty() {
+            return BTreeMap::new();
+        }
+        serde_json::from_str::<BTreeMap<String, String>>(&json).unwrap_or_default()
+    });
+
+    for (name, code) in EXTENSIONS.iter().filter(|(_, code)| !code.is_empty()) {
+        let url = format!("cef://localhost/__extensions__/{name}.js");
+        let mut retval: Option<V8Value> = None;
+        let mut exception: Option<cef::V8Exception> = None;
+        let _ = context.eval(
+            Some(&CefString::from(code.as_str())),
+            Some(&CefString::from(url.as_str())),
+            0,
+            Some(&mut retval),
+            Some(&mut exception),
         );
     }
 }

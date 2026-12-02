@@ -93,11 +93,11 @@ default-features = false
 optional = true
 
 [dependencies.cef]
-version = "152.1.0"
+version = "158.0.0"
 default-features = false
 
 [dependencies.cef-dll-sys]
-version = "152.1.0"
+version = "158.0.0"
 features = ["sandbox"]
 
 [dependencies.raw-window-handle]
