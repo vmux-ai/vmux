@@ -1,10 +1,19 @@
 use std::fmt::Write as _;
 
-use crate::driver::grid::CellGrid;
+use crate::grid::CellGrid;
 use crate::style::{CellModifiers, CellStyle, Color, ColorProfile};
 
 pub fn encode_frame_diff(grid: &CellGrid, profile: ColorProfile) -> Vec<u8> {
-    let changes = grid.diff();
+    let mut changes = Vec::new();
+    for row in 0..grid.rows {
+        for col in 0..grid.cols {
+            let idx = usize::from(row) * usize::from(grid.cols) + usize::from(col);
+            let next = &grid.back[idx];
+            if !next.continuation && (grid.full_redraw || grid.front[idx] != *next) {
+                changes.push((col, row, next));
+            }
+        }
+    }
     let cursor = grid.cursor();
     if changes.is_empty() && cursor.is_none() {
         return Vec::new();

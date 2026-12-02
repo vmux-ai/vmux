@@ -384,16 +384,13 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
 
     let mut grid = CellGrid::new(10, 2);
     grid.begin_frame();
-    grid.draw_text(
-        grid.bounds(),
-        grid.bounds(),
-        "hello",
-        CellStyle {
-            fg: Color::Rgb(120, 200, 140),
-            ..CellStyle::default()
-        },
-        TextWrap::None,
-    );
+    let style = CellStyle {
+        fg: Color::Rgb(120, 200, 140),
+        ..CellStyle::default()
+    };
+    for (col, ch) in "hello".chars().enumerate() {
+        grid.set_cell(col as u16, 0, &ch.to_string(), 1, style);
+    }
     let first = encode_frame_diff(&grid, ColorProfile::TrueColor);
     let first_str = String::from_utf8(first).unwrap();
     assert!(first_str.starts_with("\x1b[?2026h"));
