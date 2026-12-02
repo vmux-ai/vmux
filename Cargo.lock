@@ -11723,6 +11723,7 @@ dependencies = [
  "vmux_command",
  "vmux_ecs",
  "vmux_flex",
+ "vmux_git",
  "vmux_history",
  "vmux_input",
  "vmux_layout",
@@ -11734,6 +11735,7 @@ dependencies = [
  "vmux_space",
  "vmux_terminal",
  "vmux_transport",
+ "vmux_tui_dom",
 ]
 
 [[package]]

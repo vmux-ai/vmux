@@ -28,6 +28,7 @@ runtime = [
     "dep:vmux_command",
     "dep:vmux_ecs",
     "dep:vmux_flex",
+    "dep:vmux_git",
     "dep:vmux_history",
     "dep:vmux_input",
     "dep:vmux_layout",
@@ -39,6 +40,7 @@ runtime = [
     "dep:vmux_space",
     "dep:vmux_terminal",
     "dep:vmux_transport",
+    "dep:vmux_tui_dom",
 ]
 
 [dependencies]
@@ -67,6 +69,7 @@ vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "host"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../feature/vmux_git", default-features = false, features = ["tui"], optional = true }
 vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"], optional = true }
 vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history", optional = true }
@@ -78,6 +81,7 @@ vmux_shortcut = { version = "=0.0.35", path = "../../feature/vmux_shortcut", opt
 vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space", optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", optional = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -4,6 +4,16 @@
             (id: "root", long: Some("root"), value_name: Some("PATH")),
             (id: "theme", long: Some("theme"), short: Some('t'), value_name: Some("THEME"), values: ["catppuccin-mocha", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "tokyo-night", "dracula", "rose-pine", "kanagawa", "nord", "gruvbox-dark", "one-dark", "github-dark", "github-light", "solarized-dark", "solarized-light"], help: Some("Select and persist the CLI TUI color theme")),
             (id: "list-themes", long: Some("list-themes"), flag: true, help: Some("List available CLI TUI color themes")),
+            (id: "no-mouse", long: Some("no-mouse"), flag: true, global: true, help: Some("Disable terminal mouse capture")),
+        ], commands: [
+            (id: "dx.tui.git", name: "git", about: Some("Open the Git page in the terminal sharing canonical ECS"), arguments: [
+                (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("Repository or directory path (defaults to current directory)")),
+                (id: "view", long: Some("view"), value_name: Some("VIEW"), values: ["changes", "branch-changes", "branches", "commits", "stashes"], help: Some("Initial Git panel view")),
+                (id: "commit", long: Some("commit"), value_name: Some("SHA"), help: Some("Select a specific commit")),
+            ]),
+            (id: "dx.tui.open", name: "open", about: Some("Open a Vmux page URL in the terminal"), arguments: [
+                (id: "url", index: Some(1), required: true, value_name: Some("URL"), help: Some("Page URL such as git:///path/to/repo")),
+            ]),
         ]),
         (id: "dx.update", name: "update", about: Some("Update the standalone CLI and select its release channel"), arguments: [
             (id: "channel", long: Some("channel"), short: Some('c'), values: ["stable", "preview"]),

@@ -57,3 +57,61 @@ fn tui_lists_and_persists_desktop_themes_and_refuses_non_tty_interactive_launch(
             "Interactive TUI requires a terminal",
         ));
 }
+
+#[test]
+fn tui_git_and_open_subcommands_validate_help_routes_and_non_tty_refusal() {
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "git", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--view"))
+        .stdout(predicate::str::contains("--commit"))
+        .stdout(predicate::str::contains("--no-mouse"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "open", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("<URL>"));
+
+    let unsupported = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "open", "https://example.com"])
+        .output()
+        .unwrap();
+    assert!(!unsupported.status.success());
+    let stderr = String::from_utf8_lossy(&unsupported.stderr);
+    assert!(
+        stderr.contains("unsupported TUI page URL") && stderr.contains("git://"),
+        "unexpected stderr: {stderr}"
+    );
+    assert!(!unsupported.stdout.contains(&0x1b));
+
+    let non_tty_git = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "git", "--view", "commits"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_git.status.success());
+    let git_stderr = String::from_utf8_lossy(&non_tty_git.stderr);
+    assert!(
+        git_stderr.contains("requires an interactive terminal (TTY)"),
+        "unexpected stderr: {git_stderr}"
+    );
+    assert!(!non_tty_git.stdout.contains(&0x1b));
+
+    let non_tty_open = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "open", "git:///tmp/example"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_open.status.success());
+    let open_stderr = String::from_utf8_lossy(&non_tty_open.stderr);
+    assert!(
+        open_stderr.contains("requires an interactive terminal (TTY)"),
+        "unexpected stderr: {open_stderr}"
+    );
+    assert!(!non_tty_open.stdout.contains(&0x1b));
+}
