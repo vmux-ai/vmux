@@ -20,7 +20,6 @@ mod dependencies;
 mod integration;
 mod ios;
 mod keychain;
-mod maintenance;
 mod release;
 
 pub struct Native {
@@ -44,13 +43,13 @@ impl Native {
         self.environment.command(program, &self.checkout.root)
     }
 
-    fn run_command(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
+    pub(crate) fn run_command(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
         let mut command = self.command(program);
         command.args(args);
         Execution::new(command).run()
     }
 
-    fn output(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<Vec<u8>> {
+    pub(crate) fn output(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<Vec<u8>> {
         let name = program.as_ref().to_string_lossy().into_owned();
         let mut command = self.command(program);
         command.args(args);

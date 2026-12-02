@@ -296,7 +296,7 @@ type FingerprintProfiles<'w, 's> = Query<
         &'static ProfileOwner,
         &'static mut Evidence,
     ),
-    Without<crate::driver::ci::Owner>,
+    Without<crate::ci::io::Owner>,
 >;
 type ListRunsRoots<'w, 's> = Query<
     'w,

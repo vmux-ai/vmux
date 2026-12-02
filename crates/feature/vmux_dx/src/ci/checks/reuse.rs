@@ -274,7 +274,7 @@ type JobsProfiles<'w, 's> = Query<
         &'static ProfileOwner,
         &'static mut Evidence,
     ),
-    Without<crate::driver::ci::Owner>,
+    Without<crate::ci::io::Owner>,
 >;
 type ArtifactsRoots<'w, 's> = Query<
     'w,
@@ -291,7 +291,7 @@ type ArtifactsProfiles<'w, 's> = Query<
         &'static mut Evidence,
         Option<&'static MatchedJob>,
     ),
-    Without<crate::driver::ci::Owner>,
+    Without<crate::ci::io::Owner>,
 >;
 type EmitRoots<'w, 's> = Query<
     'w,
