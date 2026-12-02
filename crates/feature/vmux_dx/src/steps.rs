@@ -74,6 +74,13 @@ pub(crate) struct TailwindStep;
 
 #[derive(Component, Clone)]
 #[require(Step)]
+pub(crate) struct AutoTailwindStep {
+    pub platform: String,
+    pub minify: bool,
+}
+
+#[derive(Component, Clone)]
+#[require(Step)]
 pub(crate) struct ResourcesIosStep;
 
 #[derive(Component, Clone)]

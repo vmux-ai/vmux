@@ -10,6 +10,7 @@ use crate::driver::fs::DxFsIo;
 use crate::driver::native::Native;
 use crate::environment::Environment;
 use crate::repository::Checkout;
+use crate::tailwind::TailwindConfig;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -261,7 +262,11 @@ impl LaunchPlan {
 
     pub fn execute(&self, checkout: &Checkout, mut environment: Environment) -> Result<()> {
         self.apply_environment(&mut environment);
-        Native::new(checkout, environment).tool(OsStr::new("cargo"), &self.args)
+        let mut native = Native::new(checkout, environment);
+        if let Some(tailwind) = TailwindConfig::detect(&checkout.root.join("examples"), false) {
+            native.compile_tailwind(&tailwind)?;
+        }
+        native.tool(OsStr::new("cargo"), &self.args)
     }
 }
 

@@ -300,6 +300,9 @@ fn apply(
                     }
                     if let Some(tool_path) = tool_path {
                         settings.0.set(tool_path.key, &tool_path.path);
+                        if tool_path.key == "TAILWINDCSS_BIN" {
+                            settings.0.set("TAILWINDCSS", &tool_path.path);
+                        }
                     }
                     if missing {
                         replies.request_auto_build(parent.parent());

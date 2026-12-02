@@ -16,6 +16,9 @@ mod ci_native;
 mod example;
 #[path = "dx/packaging.rs"]
 mod packaging;
+#[cfg(unix)]
+#[path = "dx/tailwind.rs"]
+mod tailwind;
 #[path = "dx/workspace.rs"]
 mod workspace;
 

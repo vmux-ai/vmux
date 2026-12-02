@@ -21,6 +21,7 @@ mod integration;
 mod ios;
 mod keychain;
 mod release;
+mod tailwind;
 
 pub struct Native {
     checkout: Checkout,
@@ -167,7 +168,10 @@ impl Native {
     }
 
     pub fn css(&self) -> Result<()> {
-        let mut command = self.command(self.get("TAILWINDCSS_BIN", "tailwindcss"));
+        let binary = self
+            .configured_tailwind()
+            .unwrap_or_else(|| OsString::from("tailwindcss"));
+        let mut command = self.command(binary);
         command
             .current_dir(self.checkout.root.join("website"))
             .args([

@@ -282,8 +282,20 @@ fn apply_labels(
     settings
         .0
         .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
-    if let Some(binary) = settings.0.get("TAILWINDCSS_BIN").map(OsStr::to_owned) {
+    if let Some(binary) = settings
+        .0
+        .get("TAILWINDCSS_BIN")
+        .filter(|value| !value.is_empty())
+        .map(OsStr::to_owned)
+    {
         settings.0.set("TAILWINDCSS", binary);
+    } else if let Some(binary) = settings
+        .0
+        .get("TAILWINDCSS")
+        .filter(|value| !value.is_empty())
+        .map(OsStr::to_owned)
+    {
+        settings.0.set("TAILWINDCSS_BIN", binary);
     }
     commands
         .entity(entity)
