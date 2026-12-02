@@ -9,7 +9,7 @@ use super::contract::{
     TranscriptEntry, TranscriptKind,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ConfiguredAgent {
     pub id: String,
     pub name: String,
