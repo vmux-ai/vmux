@@ -48,13 +48,7 @@ fn catalog_matches_cargo_manifest_and_readme() {
 
     let mut disk_paths = BTreeSet::new();
     for dir in ["apps", "features", "primitives"] {
-        for entry in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
-                disk_paths.insert(relative.replace('\\', "/"));
-            }
-        }
+        collect_rs_files(root, &root.join(dir), &mut disk_paths);
     }
     assert_eq!(declared_paths, disk_paths);
 
@@ -76,4 +70,16 @@ fn catalog_matches_cargo_manifest_and_readme() {
         );
     }
     assert_eq!(declared, listed);
+}
+
+fn collect_rs_files(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs_files(root, &path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+            out.insert(relative.replace('\\', "/"));
+        }
+    }
 }

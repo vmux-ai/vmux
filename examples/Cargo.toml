@@ -128,22 +128,22 @@ vmux_tui = { package = "vmux_tui_core", path = "../crates/util/vmux_tui", featur
 
 [[example]]
 name = "desktop_counter"
-path = "apps/desktop_counter.rs"
+path = "apps/desktop/counter.rs"
 required-features = ["window"]
 
 [[example]]
 name = "desktop_notes"
-path = "apps/desktop_notes.rs"
+path = "apps/desktop/notes.rs"
 required-features = ["window"]
 
 [[example]]
 name = "desktop_workspace"
-path = "apps/desktop_workspace.rs"
+path = "apps/desktop/workspace.rs"
 required-features = ["window"]
 
 [[example]]
 name = "desktop_web_host"
-path = "apps/desktop_web_host.rs"
+path = "apps/desktop/web_host.rs"
 required-features = ["window"]
 
 [[example]]
@@ -168,26 +168,32 @@ required-features = ["service"]
 [[example]]
 name = "selection"
 path = "primitives/selection.rs"
+required-features = ["window"]
 
 [[example]]
 name = "lease"
 path = "primitives/lease.rs"
+required-features = ["window"]
 
 [[example]]
 name = "generation_dirty"
 path = "primitives/generation_dirty.rs"
+required-features = ["window"]
 
 [[example]]
 name = "vocabulary"
 path = "primitives/vocabulary.rs"
+required-features = ["window"]
 
 [[example]]
 name = "operation_policy"
 path = "primitives/operation_policy.rs"
+required-features = ["window"]
 
 [[example]]
 name = "autosave_store"
 path = "primitives/autosave_store.rs"
+required-features = ["window"]
 
 [[example]]
 name = "async_channel"

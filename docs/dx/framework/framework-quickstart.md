@@ -131,7 +131,7 @@ fn main() {
 }
 ```
 
-See the full runnable version in [`examples/apps/desktop_counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop_counter.rs).
+See the full runnable version in [`examples/apps/desktop/counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/counter.rs).
 
 ## 3. Build a headless, TUI, or server app
 

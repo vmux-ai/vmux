@@ -8,7 +8,7 @@ Examples are organized into three top-level Rust folders:
 
 - [`apps/`](apps/) — full Desktop, Web, TUI, Mobile, and Service/Daemon client apps.
 - [`features/`](features/) — 16 standalone CEF-free desktop apps isolating individual product feature crates.
-- [`primitives/`](primitives/) — 18 focused ECS, concurrency, layout, menu, and manifest primitive references (the ECS primitives also launch an interactive Tailwind desktop visualizer when run with `--features window`).
+- [`primitives/`](primitives/) — 18 focused ECS, concurrency, layout, menu, and manifest primitive references (the 6 ECS primitives launch interactive Tailwind desktop visualizers via `--features window`).
 
 ## Apps
 
@@ -16,10 +16,10 @@ Examples are organized into three top-level Rust folders:
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Counter App | [`apps/desktop_counter.rs`](apps/desktop_counter.rs) | Minimal desktop app bootstrapping with `DefaultPlugins.set(WindowHostPlugin::new(...))`, `#[ui_state]`, `#[ui_event]`, and a Dioxus `Page`. | `cargo run -p vmux_examples --features window --example desktop_counter` |
-| Notes App | [`apps/desktop_notes.rs`](apps/desktop_notes.rs) | Persistent multi-note desktop app combining `DefaultPlugins`, `IdentityIndexPlugin`, and `AutoSavePlugin`. | `cargo run -p vmux_examples --features window --example desktop_notes` |
-| Split Workspace | [`apps/desktop_workspace.rs`](apps/desktop_workspace.rs) | Multi-pane desktop workspace combining `DefaultPlugins` (`LayoutPlugin` + `FlexPlugin` + `MenuPlugin`) and declarative `#[app_menu]`. | `cargo run -p vmux_examples --features window --example desktop_workspace` |
-| Web Host App | [`apps/desktop_web_host.rs`](apps/desktop_web_host.rs) | `DefaultPlugins` + `WebHostPlugin` + linked Rust native plugin (`PingRequest`). | `cargo run -p vmux_examples --features window --example desktop_web_host` |
+| Counter App | [`apps/desktop/counter.rs`](apps/desktop/counter.rs) | Minimal desktop app bootstrapping with `DefaultPlugins.set(WindowHostPlugin::new(...))`, `#[ui_state]`, `#[ui_event]`, and a Dioxus `Page`. | `cargo run -p vmux_examples --features window --example desktop_counter` |
+| Notes App | [`apps/desktop/notes.rs`](apps/desktop/notes.rs) | Persistent multi-note desktop app combining `DefaultPlugins`, `IdentityIndexPlugin`, and `AutoSavePlugin`. | `cargo run -p vmux_examples --features window --example desktop_notes` |
+| Split Workspace | [`apps/desktop/workspace.rs`](apps/desktop/workspace.rs) | Multi-pane desktop workspace combining `DefaultPlugins` (`LayoutPlugin` + `FlexPlugin` + `MenuPlugin`) and declarative `#[app_menu]`. | `cargo run -p vmux_examples --features window --example desktop_workspace` |
+| Web Host App | [`apps/desktop/web_host.rs`](apps/desktop/web_host.rs) | `DefaultPlugins` + `WebHostPlugin` + linked Rust native plugin (`PingRequest`). | `cargo run -p vmux_examples --features window --example desktop_web_host` |
 
 ### Web (`ServerPlugins` + `HttpServerPlugin` + Dioxus SSR)
 
@@ -72,18 +72,18 @@ Examples are organized into three top-level Rust folders:
 
 ## Primitives
 
-Small focused examples isolating individual ECS, concurrency, layout, menu, and manifest plugins. Run any example directly for deterministic headless output; pass `--features window` on the interactive ECS primitives to inspect and drive live ECS state in a Tailwind desktop visualizer.
+Small focused examples isolating individual ECS, concurrency, layout, menu, and manifest plugins.
 
-### ECS Vocabulary & State
+### ECS Vocabulary & State (`--features window` interactive visualizers)
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Selection | [`primitives/selection.rs`](primitives/selection.rs) | Scoped single-entity selection with `SelectionPlugin` and `SelectRequest` (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example selection` |
-| Leases | [`primitives/lease.rs`](primitives/lease.rs) | FIFO shared/exclusive resource leases with `LeasePlugin` and automatic release on despawn (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example lease` |
-| Generation & Dirty | [`primitives/generation_dirty.rs`](primitives/generation_dirty.rs) | Rejecting stale operations with `GenerationPlugin` and running dirty projections with `DirtyPlugin` (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example generation_dirty` |
-| Vocabulary | [`primitives/vocabulary.rs`](primitives/vocabulary.rs) | Shared `RenamePlugin`, `OrderPlugin`, `TogglesPlugin`, and `StatusPlugin` entity vocabulary (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example vocabulary` |
-| Operation Policies | [`primitives/operation_policy.rs`](primitives/operation_policy.rs) | Per-target FIFO serialization (`SerializePerTarget`) and superseding (`SupersedePrevious`) via `OperationPlugin` (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example operation_policy` |
-| AutoSave Store | [`primitives/autosave_store.rs`](primitives/autosave_store.rs) | Macro-tracked store dirty detection and debounced persistence with `AutoSavePlugin` and `#[vmux_ecs::store(track; ...)]` (interactive visualizer with `--features window`). | `cargo run -p vmux_examples --example autosave_store` |
+| Selection | [`primitives/selection.rs`](primitives/selection.rs) | Scoped single-entity selection with `SelectionPlugin` and `SelectRequest`. | `cargo run -p vmux_examples --features window --example selection` |
+| Leases | [`primitives/lease.rs`](primitives/lease.rs) | FIFO shared/exclusive resource leases with `LeasePlugin` and automatic release on despawn. | `cargo run -p vmux_examples --features window --example lease` |
+| Generation & Dirty | [`primitives/generation_dirty.rs`](primitives/generation_dirty.rs) | Rejecting stale operations with `GenerationPlugin` and running dirty projections with `DirtyPlugin`. | `cargo run -p vmux_examples --features window --example generation_dirty` |
+| Vocabulary | [`primitives/vocabulary.rs`](primitives/vocabulary.rs) | Shared `RenamePlugin`, `OrderPlugin`, `TogglesPlugin`, and `StatusPlugin` entity vocabulary. | `cargo run -p vmux_examples --features window --example vocabulary` |
+| Operation Policies | [`primitives/operation_policy.rs`](primitives/operation_policy.rs) | Per-target FIFO serialization (`SerializePerTarget`) and superseding (`SupersedePrevious`) via `OperationPlugin`. | `cargo run -p vmux_examples --features window --example operation_policy` |
+| AutoSave Store | [`primitives/autosave_store.rs`](primitives/autosave_store.rs) | Macro-tracked store dirty detection and debounced persistence with `AutoSavePlugin` and `#[vmux_ecs::store(track; ...)]`. | `cargo run -p vmux_examples --features window --example autosave_store` |
 
 ### Async, Concurrency & Time
 
