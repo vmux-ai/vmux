@@ -5,13 +5,29 @@ use bevy::prelude::*;
 use bevy::window::CursorMoved;
 use vmux_ecs::TuiWindow;
 
-use crate::tui_window::TuiWindowSessions;
+use super::TuiWindowSessions;
+use super::raster::TuiCellMetrics;
 
-pub(crate) struct TuiWindowInputPlugin;
+pub(super) struct TuiWindowInputPlugin;
 
 impl Plugin for TuiWindowInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreUpdate, (forward_keyboard, forward_pointer));
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct TuiPointerState {
+    pub cursor_cell: (u16, u16),
+    pub left_pressed: bool,
+}
+
+impl Default for TuiPointerState {
+    fn default() -> Self {
+        Self {
+            cursor_cell: (1, 1),
+            left_pressed: false,
+        }
     }
 }
 
@@ -37,16 +53,16 @@ fn forward_keyboard(
             continue;
         }
         if super_key && event.key_code == KeyCode::KeyW {
-            sessions.map.remove(&window_entity);
+            sessions.hosts.remove(&window_entity);
             commands.entity(window_entity).despawn();
             continue;
         }
-        let Some(runtime) = sessions.map.get_mut(&window_entity) else {
+        let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
         let bytes = encode_key(event, ctrl, alt, shift);
         if !bytes.is_empty() {
-            runtime.host.push_input(bytes);
+            host.push_input(bytes);
         }
     }
 }
@@ -55,68 +71,60 @@ fn forward_pointer(
     mut moved: MessageReader<CursorMoved>,
     mut buttons: MessageReader<MouseButtonInput>,
     mut wheels: MessageReader<MouseWheel>,
-    windows: Query<(Entity, &Window), With<TuiWindow>>,
+    mut windows: Query<(Entity, &Window, &TuiCellMetrics, &mut TuiPointerState), With<TuiWindow>>,
     mut sessions: NonSendMut<TuiWindowSessions>,
 ) {
     for event in moved.read() {
-        let Ok((window_entity, window)) = windows.get(event.window) else {
+        let Ok((window_entity, window, metrics, mut pointer)) = windows.get_mut(event.window)
+        else {
             continue;
         };
-        let Some(runtime) = sessions.map.get_mut(&window_entity) else {
+        let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
         let scale = window.resolution.scale_factor().max(1.0);
-        let (cw, ch) = runtime.raster.cell_size();
+        let (cw, ch) = metrics.cell_size();
         let col = ((event.position.x * scale) as usize / cw + 1) as u16;
         let row = ((event.position.y * scale) as usize / ch + 1) as u16;
-        let prev = runtime.cursor_cell;
-        runtime.cursor_cell = (col, row);
-        if runtime.left_pressed && prev != (col, row) {
-            runtime
-                .host
-                .push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
+        let prev = pointer.cursor_cell;
+        pointer.cursor_cell = (col, row);
+        if pointer.left_pressed && prev != (col, row) {
+            host.push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
         }
     }
     let focused_tui = windows
         .iter()
-        .find_map(|(entity, window)| window.focused.then_some(entity));
+        .find_map(|(entity, window, _, _)| window.focused.then_some(entity));
     if let Some(window_entity) = focused_tui
-        && let Some(runtime) = sessions.map.get_mut(&window_entity)
+        && let Ok((_, _, _, mut pointer)) = windows.get_mut(window_entity)
+        && let Some(host) = sessions.hosts.get_mut(&window_entity)
     {
         for event in buttons.read() {
             if event.button != MouseButton::Left {
                 continue;
             }
-            let (col, row) = runtime.cursor_cell;
+            let (col, row) = pointer.cursor_cell;
             match event.state {
                 ButtonState::Pressed => {
-                    runtime.left_pressed = true;
-                    runtime
-                        .host
-                        .push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
+                    pointer.left_pressed = true;
+                    host.push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
                 }
                 ButtonState::Released => {
-                    runtime.left_pressed = false;
-                    runtime
-                        .host
-                        .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+                    pointer.left_pressed = false;
+                    host.push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
                 }
             }
         }
         for event in wheels.read() {
-            let (col, row) = runtime.cursor_cell;
+            let (col, row) = pointer.cursor_cell;
             let delta = match event.unit {
                 MouseScrollUnit::Line => event.y,
                 MouseScrollUnit::Pixel => event.y / 16.0,
             };
             if delta > 0.1 {
-                runtime
-                    .host
-                    .push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
+                host.push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
             } else if delta < -0.1 {
-                runtime
-                    .host
-                    .push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
+                host.push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
             }
         }
     }

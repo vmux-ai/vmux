@@ -1,0 +1,337 @@
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use vmux_tui::{Rgb, TuiCell, TuiGrid};
+
+use crate::driver::tui_raster::TuiMonoFont;
+
+const BASE_FONT_PT: f32 = 13.5;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CachedGlyph {
+    offset_x: i32,
+    offset_y: i32,
+    width: usize,
+    height: usize,
+    alpha: Vec<u8>,
+}
+
+#[derive(Resource)]
+pub(super) struct TuiGlyphAtlas {
+    font: TuiMonoFont,
+    cache: HashMap<(char, u32), CachedGlyph>,
+}
+
+impl Default for TuiGlyphAtlas {
+    fn default() -> Self {
+        Self {
+            font: TuiMonoFont::load_system(),
+            cache: HashMap::new(),
+        }
+    }
+}
+
+impl TuiGlyphAtlas {
+    fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
+        let key = (ch, font_size_px.to_bits());
+        if !self.cache.contains_key(&key) {
+            let (offset_x, offset_y, width, height, alpha) = self.font.outline(ch, font_size_px)?;
+            self.cache.insert(
+                key,
+                CachedGlyph {
+                    offset_x,
+                    offset_y,
+                    width,
+                    height,
+                    alpha,
+                },
+            );
+        }
+        self.cache.get(&key)
+    }
+
+    pub(super) fn measure(&self, scale: f32, px: f32) -> (usize, usize, i32) {
+        self.font.cell_metrics(scale, px)
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct TuiCellMetrics {
+    pub font_size_px: f32,
+    pub cell_w: usize,
+    pub cell_h: usize,
+    pub baseline: i32,
+}
+
+impl TuiCellMetrics {
+    pub(super) fn for_scale(atlas: &TuiGlyphAtlas, scale_factor: f32) -> Self {
+        let mut metrics = Self {
+            font_size_px: 0.0,
+            cell_w: 8,
+            cell_h: 16,
+            baseline: 12,
+        };
+        metrics.sync_scale(atlas, scale_factor);
+        metrics
+    }
+
+    pub(super) fn sync_scale(&mut self, atlas: &TuiGlyphAtlas, scale_factor: f32) {
+        let scale = scale_factor.clamp(1.0, 4.0);
+        let px = (BASE_FONT_PT * scale).round();
+        if (self.font_size_px - px).abs() < 0.25 {
+            return;
+        }
+        self.font_size_px = px;
+        let (cell_w, cell_h, baseline) = atlas.measure(scale, px);
+        self.cell_w = cell_w;
+        self.cell_h = cell_h;
+        self.baseline = baseline;
+    }
+
+    pub(super) fn cell_size(&self) -> (usize, usize) {
+        (self.cell_w.max(1), self.cell_h.max(1))
+    }
+
+    pub(super) fn grid_dims(&self, phys_w: u32, phys_h: u32) -> (u16, u16) {
+        let cols = (phys_w as usize / self.cell_w.max(1)).clamp(20, 400) as u16;
+        let rows = (phys_h as usize / self.cell_h.max(1)).clamp(6, 200) as u16;
+        (cols, rows)
+    }
+}
+
+#[derive(Component, Default)]
+pub(super) struct TuiFramebuffer {
+    pub pixels: Vec<u8>,
+    pub presented_size: (u32, u32),
+    pub needs_present: bool,
+}
+
+pub(super) fn render_grid(
+    atlas: &mut TuiGlyphAtlas,
+    metrics: &TuiCellMetrics,
+    grid: &TuiGrid,
+    width: usize,
+    height: usize,
+    buf: &mut Vec<u8>,
+) {
+    let needed = width.saturating_mul(height).saturating_mul(4);
+    if buf.len() != needed {
+        buf.resize(needed, 255);
+    }
+    let bg = grid.default_bg;
+    for chunk in buf.chunks_exact_mut(4) {
+        chunk[0] = bg.0;
+        chunk[1] = bg.1;
+        chunk[2] = bg.2;
+        chunk[3] = 255;
+    }
+    let cw = metrics.cell_w;
+    let ch = metrics.cell_h;
+    for row in 0..grid.rows {
+        let py = usize::from(row) * ch;
+        if py >= height {
+            break;
+        }
+        for col in 0..grid.cols {
+            let px = usize::from(col) * cw;
+            if px >= width {
+                break;
+            }
+            let Some(cell) = grid.cell(col, row) else {
+                continue;
+            };
+            fill_rect(buf, width, height, px, py, cw, ch, cell.bg);
+            if cell.wide_continuation || cell.ch == ' ' {
+                if cell.underline {
+                    draw_underline(buf, width, height, px, py, cw, ch, cell.fg);
+                }
+                continue;
+            }
+            let fg = if cell.dim {
+                cell.bg.lift(cell.fg, 60)
+            } else {
+                cell.fg
+            };
+            if !draw_box_glyph(buf, width, height, px, py, cw, ch, cell.ch, fg) {
+                draw_text_glyph(atlas, metrics, buf, width, height, px, py, cell, fg);
+            }
+            if cell.underline {
+                draw_underline(buf, width, height, px, py, cw, ch, fg);
+            }
+        }
+    }
+    if let Some((ccol, crow)) = grid.cursor {
+        let px = usize::from(ccol) * cw;
+        let py = usize::from(crow) * ch;
+        if px < width && py < height {
+            let cursor_w = (cw / 4).max(2);
+            fill_rect(buf, width, height, px, py, cursor_w, ch, grid.default_fg);
+        }
+    }
+}
+
+fn draw_text_glyph(
+    atlas: &mut TuiGlyphAtlas,
+    metrics: &TuiCellMetrics,
+    buf: &mut [u8],
+    width: usize,
+    height: usize,
+    px: usize,
+    py: usize,
+    cell: &TuiCell,
+    fg: Rgb,
+) {
+    let Some(glyph) = atlas.glyph(cell.ch, metrics.font_size_px) else {
+        return;
+    };
+    let origin_x = px as i32 + glyph.offset_x;
+    let origin_y = py as i32 + metrics.baseline + glyph.offset_y;
+    blit_alpha(buf, width, height, origin_x, origin_y, glyph, fg);
+    if cell.bold {
+        blit_alpha(buf, width, height, origin_x + 1, origin_y, glyph, fg);
+    }
+}
+
+fn blit_alpha(
+    buf: &mut [u8],
+    width: usize,
+    height: usize,
+    origin_x: i32,
+    origin_y: i32,
+    glyph: &CachedGlyph,
+    fg: Rgb,
+) {
+    for gy in 0..glyph.height {
+        let dy = origin_y + gy as i32;
+        if dy < 0 || dy >= height as i32 {
+            continue;
+        }
+        let row_off = dy as usize * width;
+        let glyph_row = gy * glyph.width;
+        for gx in 0..glyph.width {
+            let dx = origin_x + gx as i32;
+            if dx < 0 || dx >= width as i32 {
+                continue;
+            }
+            let a = u16::from(glyph.alpha[glyph_row + gx]);
+            if a == 0 {
+                continue;
+            }
+            let idx = (row_off + dx as usize) * 4;
+            if a == 255 {
+                buf[idx] = fg.0;
+                buf[idx + 1] = fg.1;
+                buf[idx + 2] = fg.2;
+            } else {
+                let inv = 255 - a;
+                buf[idx] = ((u16::from(fg.0) * a + u16::from(buf[idx]) * inv) / 255) as u8;
+                buf[idx + 1] = ((u16::from(fg.1) * a + u16::from(buf[idx + 1]) * inv) / 255) as u8;
+                buf[idx + 2] = ((u16::from(fg.2) * a + u16::from(buf[idx + 2]) * inv) / 255) as u8;
+            }
+        }
+    }
+}
+
+fn draw_box_glyph(
+    buf: &mut [u8],
+    width: usize,
+    height: usize,
+    px: usize,
+    py: usize,
+    cw: usize,
+    ch: usize,
+    glyph: char,
+    fg: Rgb,
+) -> bool {
+    let stroke = (cw / 7).max(1);
+    let cx = px + cw / 2;
+    let cy = py + ch / 2;
+    let left_w = cx - px + stroke;
+    let right_w = px + cw - cx;
+    let top_h = cy - py + stroke;
+    let bot_h = py + ch - cy;
+    let (up, down, left, right) = match glyph {
+        '─' | '━' => (false, false, true, true),
+        '│' | '┃' => (true, true, false, false),
+        '┌' | '╭' => (false, true, false, true),
+        '┐' | '╮' => (false, true, true, false),
+        '└' | '╰' => (true, false, false, true),
+        '┘' | '╯' => (true, false, true, false),
+        '├' => (true, true, false, true),
+        '┤' => (true, true, true, false),
+        '┬' => (false, true, true, true),
+        '┴' => (true, false, true, true),
+        '┼' => (true, true, true, true),
+        '▍' | '▎' | '▏' => {
+            let bar_w = (cw / 3).max(2);
+            fill_rect(buf, width, height, px, py, bar_w, ch, fg);
+            return true;
+        }
+        '█' => {
+            fill_rect(buf, width, height, px, py, cw, ch, fg);
+            return true;
+        }
+        '▀' => {
+            fill_rect(buf, width, height, px, py, cw, ch / 2, fg);
+            return true;
+        }
+        '▄' => {
+            fill_rect(buf, width, height, px, cy, cw, py + ch - cy, fg);
+            return true;
+        }
+        _ => return false,
+    };
+    if left {
+        fill_rect(buf, width, height, px, cy, left_w, stroke, fg);
+    }
+    if right {
+        fill_rect(buf, width, height, cx, cy, right_w, stroke, fg);
+    }
+    if up {
+        fill_rect(buf, width, height, cx, py, stroke, top_h, fg);
+    }
+    if down {
+        fill_rect(buf, width, height, cx, cy, stroke, bot_h, fg);
+    }
+    true
+}
+
+fn draw_underline(
+    buf: &mut [u8],
+    width: usize,
+    height: usize,
+    px: usize,
+    py: usize,
+    cw: usize,
+    ch: usize,
+    fg: Rgb,
+) {
+    let thickness = (ch / 14).max(1);
+    let y = py + ch.saturating_sub(thickness + 1);
+    fill_rect(buf, width, height, px, y, cw, thickness, fg);
+}
+
+fn fill_rect(
+    buf: &mut [u8],
+    width: usize,
+    height: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    rgb: Rgb,
+) {
+    let x_end = (x + w).min(width);
+    let y_end = (y + h).min(height);
+    for row in y..y_end {
+        let row_off = row * width;
+        for col in x..x_end {
+            let idx = (row_off + col) * 4;
+            buf[idx] = rgb.0;
+            buf[idx + 1] = rgb.1;
+            buf[idx + 2] = rgb.2;
+            buf[idx + 3] = 255;
+        }
+    }
+}

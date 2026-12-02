@@ -12,8 +12,12 @@ use vmux_ecs::agent::{
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_tui::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
 
-use crate::driver::tui_raster::TuiRasterizer;
-use crate::tui_window_input::TuiWindowInputPlugin;
+use crate::driver::tui_raster::present_to_window;
+use input::{TuiPointerState, TuiWindowInputPlugin};
+use raster::{TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, render_grid};
+
+mod input;
+mod raster;
 
 pub(crate) struct TuiWindowPlugin;
 
@@ -21,7 +25,8 @@ struct TuiWindowTick;
 
 impl Plugin for TuiWindowPlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<TuiWindowSessions>()
+        app.init_resource::<TuiGlyphAtlas>()
+            .init_non_send::<TuiWindowSessions>()
             .add_message::<OpenTuiWindowRequest>()
             .add_agent_request::<AgentTuiWindowOpen>()
             .add_plugins((
@@ -47,19 +52,9 @@ pub(crate) struct OpenTuiWindowRequest {
     pub theme: Option<ThemePreset>,
 }
 
-pub(crate) struct TuiWindowRuntime {
-    pub(crate) host: TuiWindowHost,
-    pub(crate) raster: TuiRasterizer,
-    pub(crate) cursor_cell: (u16, u16),
-    pub(crate) left_pressed: bool,
-    pub(crate) pixels: Vec<u8>,
-    pub(crate) presented_size: (u32, u32),
-    pub(crate) needs_present: bool,
-}
-
 #[derive(Default)]
-pub(crate) struct TuiWindowSessions {
-    pub(crate) map: HashMap<Entity, TuiWindowRuntime>,
+pub(super) struct TuiWindowSessions {
+    pub(super) hosts: HashMap<Entity, TuiWindowHost>,
 }
 
 fn open_from_agent(
@@ -81,6 +76,7 @@ fn open_from_agent(
 
 fn open_windows(
     mut requests: MessageReader<OpenTuiWindowRequest>,
+    atlas: Res<TuiGlyphAtlas>,
     mut sessions: NonSendMut<TuiWindowSessions>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -91,8 +87,8 @@ fn open_windows(
         let scale = 2.0f32;
         let phys_w = (width_logical as f32 * scale) as u32;
         let phys_h = (height_logical as f32 * scale) as u32;
-        let raster = TuiRasterizer::new(scale);
-        let (cols, rows) = raster.grid_dims(phys_w, phys_h);
+        let metrics = TuiCellMetrics::for_scale(&atlas, scale);
+        let (cols, rows) = metrics.grid_dims(phys_w, phys_h);
         let cwd = request
             .cwd
             .clone()
@@ -117,64 +113,66 @@ fn open_windows(
                     ..default()
                 },
                 TuiWindow,
+                metrics,
+                TuiFramebuffer {
+                    pixels: Vec::new(),
+                    presented_size: (0, 0),
+                    needs_present: true,
+                },
+                TuiPointerState::default(),
                 Deadline::<TuiWindowTick>::after(&clock, Duration::from_millis(33)),
             ))
             .id();
-        sessions.map.insert(
-            window_entity,
-            TuiWindowRuntime {
-                host,
-                raster,
-                cursor_cell: (1, 1),
-                left_pressed: false,
-                pixels: Vec::new(),
-                presented_size: (0, 0),
-                needs_present: true,
-            },
-        );
+        sessions.hosts.insert(window_entity, host);
     }
 }
 
 fn tick(
+    mut atlas: ResMut<TuiGlyphAtlas>,
     mut sessions: NonSendMut<TuiWindowSessions>,
-    windows: Query<(Entity, &Window), With<TuiWindow>>,
+    mut windows: Query<
+        (Entity, &Window, &mut TuiCellMetrics, &mut TuiFramebuffer),
+        With<TuiWindow>,
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let mut exiting = Vec::new();
-    for (window_entity, window) in &windows {
-        let Some(runtime) = sessions.map.get_mut(&window_entity) else {
+    for (window_entity, window, mut metrics, mut framebuffer) in &mut windows {
+        let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
         let scale = window.resolution.scale_factor().max(1.0);
         let phys_w = window.resolution.physical_width().max(1);
         let phys_h = window.resolution.physical_height().max(1);
-        runtime.raster.set_scale(scale);
-        let (cols, rows) = runtime.raster.grid_dims(phys_w, phys_h);
-        runtime.host.resize(cols, rows);
-        let changed = runtime.host.step();
-        let resized = runtime.presented_size != (phys_w, phys_h);
-        if changed || resized || runtime.needs_present {
-            let bg = runtime.host.background();
-            runtime.raster.render_into(
-                runtime.host.grid(),
+        metrics.sync_scale(&atlas, scale);
+        let (cols, rows) = metrics.grid_dims(phys_w, phys_h);
+        host.resize(cols, rows);
+        let changed = host.step();
+        let resized = framebuffer.presented_size != (phys_w, phys_h);
+        if changed || resized || framebuffer.needs_present {
+            let bg = host.background();
+            render_grid(
+                &mut atlas,
+                &metrics,
+                host.grid(),
                 phys_w as usize,
                 phys_h as usize,
-                &mut runtime.pixels,
+                &mut framebuffer.pixels,
             );
-            if TuiRasterizer::present_to_window(
+            if present_to_window(
                 window_entity,
                 phys_w as usize,
                 phys_h as usize,
                 f64::from(scale),
                 bg,
-                &mut runtime.pixels,
+                &mut framebuffer.pixels,
             ) {
-                runtime.presented_size = (phys_w, phys_h);
-                runtime.needs_present = false;
+                framebuffer.presented_size = (phys_w, phys_h);
+                framebuffer.needs_present = false;
             }
         }
-        if runtime.host.should_exit() {
+        if host.should_exit() {
             exiting.push(window_entity);
         } else {
             commands
@@ -186,7 +184,7 @@ fn tick(
         }
     }
     for entity in exiting {
-        sessions.map.remove(&entity);
+        sessions.hosts.remove(&entity);
         commands.entity(entity).despawn();
     }
 }
@@ -198,11 +196,11 @@ fn cleanup(
     mut commands: Commands,
 ) {
     for event in close_requests.read() {
-        if sessions.map.remove(&event.window).is_some() {
+        if sessions.hosts.remove(&event.window).is_some() {
             commands.entity(event.window).despawn();
         }
     }
     for entity in removed.read() {
-        sessions.map.remove(&entity);
+        sessions.hosts.remove(&entity);
     }
 }
