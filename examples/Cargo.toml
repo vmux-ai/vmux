@@ -18,11 +18,8 @@ window = [
 ]
 web = [
     "dep:dioxus",
-    "dep:dioxus-ssr",
     "dep:serde",
-    "dep:tokio",
-    "vmux_app/http-server",
-    "vmux_app/runner",
+    "vmux_app/web",
 ]
 mobile = [
     "dep:dioxus",
