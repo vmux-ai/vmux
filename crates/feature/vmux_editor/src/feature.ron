@@ -359,6 +359,7 @@
             (
                 name: "open_file",
                 description: r#"Open a local file (or directory) in the vmux editor using vmux auto placement. Omit `direction` so vmux focuses an already-open matching file first, then reuses the file pane bucket, and otherwise spirals off the latest non-agent pane. path is an absolute filesystem path, e.g. /Users/me/project/src/main.rs. Files render with syntax highlighting; directories show a listing. direction is an override for a forced adjacent open: right|left|top|bottom. focus defaults false. The path must be inside the selected project; run `vmux project select` first to request access elsewhere."#,
+                group: Some("editor"),
                 input_schema: (
                     type: Object,
                     required: ["path"],

@@ -201,6 +201,7 @@
             (
                 name: "open_page",
                 description: r#"Open a page using the placement policy declared by its feature. Omit `direction` to allow feature-defined reuse, grouping, and split preferences. direction overrides that policy with a forced adjacent open: right|left|top|bottom. focus defaults false."#,
+                group: Some("layout"),
                 input_schema: (
                     type: Object,
                     required: ["url"],
@@ -214,6 +215,7 @@
             (
                 name: "read_layout",
                 description: r#"Returns the full vmux layout (tabs, recursive pane tree, focused). Call this FIRST before update_layout - you need the current tree (with ids) to construct a valid update. Useful for: answering questions about what's open; finding the focused tab/pane/stack; reading a stack's url/kind so you can duplicate it elsewhere. Terminal stacks appear as stacks with kind="terminal"; browser stacks use kind="browser"."#,
+                group: Some("layout"),
                 input_schema: (type: Object),
             ),
             (
@@ -237,6 +239,7 @@
         Atomicity: all changes apply as one transaction. If validation fails (duplicate ids, malformed payload), nothing is applied.
         
         Identifiers use kind:value format (tab:N, pane:N, split:N, stack:N). Omit id to create a new node; a new stack needs a URL handled by a registered feature, a new pane needs at least one stack, and a new tab needs a name."#,
+                group: Some("layout"),
                 input_schema: (
                     type: Object,
                     required: ["tabs", "focused"],
@@ -337,6 +340,7 @@
             (
                 name: "select_tab",
                 description: "Select a tab by index from 1 through 8.",
+                group: Some("layout"),
                 input_schema: (
                     type: Object,
                     required: ["index"],

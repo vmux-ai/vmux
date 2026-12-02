@@ -1,5 +1,8 @@
 use serde_json::Value;
-use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage, ProcessId, ServiceMessage};
+use vmux_api::protocol::{
+    AgentListCommands, AgentRequest, AgentRequestId, ClientMessage, ProcessId, ServiceMessage,
+};
+use vmux_tool::ToolDefinition;
 use vmux_transport::service::ServiceConnection;
 
 use crate::protocol::McpResponse;
@@ -77,6 +80,20 @@ impl AgentBridge {
                 return Err(message);
             }
         }
+    }
+
+    pub(crate) async fn merge_live_commands(
+        mut definitions: Vec<ToolDefinition>,
+    ) -> Result<Vec<ToolDefinition>, String> {
+        if let Ok(connection) = ServiceConnection::connect().await
+            && let Ok(ServiceMessage::AgentQueryResult(result)) =
+                Self::query_with(&connection, AgentRequest::encode(&AgentListCommands)?).await
+            && !result.is_error
+            && let Ok(commands) = serde_json::from_str(&result.content)
+        {
+            definitions = ToolDefinition::merge_commands(definitions, commands)?;
+        }
+        Ok(definitions)
     }
 
     fn response_request_id(message: &ServiceMessage) -> Option<AgentRequestId> {

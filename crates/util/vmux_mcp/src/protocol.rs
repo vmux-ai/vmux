@@ -3,23 +3,20 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use serde_json::{Value, json};
-use std::future::Future;
-use std::io::{self, BufRead};
-use std::pin::Pin;
-use std::sync::Mutex;
-use std::time::Duration;
-use vmux_api::protocol::{
-    AgentCommandResult, AgentListCommands, AgentRequest, ProcessId, ServiceMessage,
-};
-use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
+use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
+use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand,
-    ToolCommandFallback, ToolDefinition, ToolDispatchError, ToolDispatchFlush, ToolDispatchSet,
-    ToolInvocation, ToolQuery, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet,
+    ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolDispatchError, ToolDispatchFlush,
+    ToolDispatchSet, ToolInvocation, ToolQuery, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet,
+    UnclaimedToolInvocation,
 };
-use vmux_transport::service::ServiceConnection;
 
+use crate::disclosure::{
+    CallToolTarget, DescribeToolsQuery, DisclosurePlugin, ListToolsQuery, ToolDisclosureMode,
+};
 use crate::driver::AgentBridge;
+pub(crate) use crate::request::{McpConfig, McpInput, McpOutput, McpRuntime};
+pub use crate::request::{McpExecution, McpFuture, McpRequest};
 
 pub struct McpPlugin;
 
@@ -28,7 +25,8 @@ impl Plugin for McpPlugin {
         if !app.is_plugin_added::<ToolRegistryPlugin>() {
             app.add_plugins(ToolRegistryPlugin);
         }
-        app.add_message::<McpInput>()
+        app.add_plugins(DisclosurePlugin)
+            .add_message::<McpInput>()
             .add_message::<McpOutput>()
             .configure_sets(
                 Update,
@@ -39,7 +37,8 @@ impl Plugin for McpPlugin {
                     ToolRequestSet,
                     ToolDispatchSet,
                     ToolDispatchFlush,
-                    McpSet::StartTasks,
+                    McpSet::PrepareTasks,
+                    McpSet::RunTasks,
                     McpSet::BuildResponses,
                     McpSet::Output,
                 )
@@ -57,9 +56,13 @@ impl Plugin for McpPlugin {
                         .in_set(McpSet::Route),
                     (
                         finish_tool_errors,
+                        finish_unclaimed_tools,
                         start_list_tools,
                         start_tool_commands,
                         start_tool_queries,
+                    )
+                        .in_set(McpSet::PrepareTasks),
+                    (
                         bevy_ecs::schedule::ApplyDeferred,
                         start_tasks,
                         bevy_ecs::schedule::ApplyDeferred,
@@ -67,7 +70,7 @@ impl Plugin for McpPlugin {
                         bevy_ecs::schedule::ApplyDeferred,
                     )
                         .chain()
-                        .in_set(McpSet::StartTasks),
+                        .in_set(McpSet::RunTasks),
                     (build_result_responses, build_error_responses).in_set(McpSet::BuildResponses),
                 ),
             );
@@ -78,7 +81,8 @@ impl Plugin for McpPlugin {
 pub(crate) enum McpSet {
     Input,
     Route,
-    StartTasks,
+    PrepareTasks,
+    RunTasks,
     BuildResponses,
     Output,
 }
@@ -88,38 +92,7 @@ pub struct McpServer {
     next_request_sequence: u64,
 }
 
-#[derive(Component, Clone)]
-pub(crate) struct McpConfig {
-    pub(crate) anchor: Option<ProcessId>,
-    pub(crate) acp_session: bool,
-    pub(crate) acp_terminals: bool,
-    pub(crate) run_block_timeout: Duration,
-    pub(crate) shell: String,
-}
-
-#[derive(Component, Clone)]
-pub(crate) struct McpRuntime(pub(crate) tokio::runtime::Handle);
-
-#[derive(Message)]
-pub(crate) struct McpInput(pub(crate) Value);
-
-#[derive(Message)]
-pub(crate) struct McpOutput(pub(crate) Value);
-
 pub struct McpResponse;
-
-impl McpInput {
-    pub(crate) fn read(reader: &mut impl BufRead) -> io::Result<Option<Self>> {
-        let mut line = String::new();
-        let read = reader.read_line(&mut line)?;
-        if read == 0 {
-            return Ok(None);
-        }
-        let value = serde_json::from_str(line.trim_end())
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Ok(Some(Self(value)))
-    }
-}
 
 impl McpResponse {
     fn initialize(params: &Value) -> Value {
@@ -186,35 +159,7 @@ impl McpResponse {
 }
 
 #[derive(Component)]
-pub struct McpRequest {
-    run_block_timeout: Duration,
-    profile: Option<String>,
-}
-
-impl McpRequest {
-    pub fn new(run_block_timeout: Duration) -> Self {
-        Self {
-            run_block_timeout,
-            profile: None,
-        }
-    }
-
-    pub fn with_profile(mut self, profile: Option<String>) -> Self {
-        self.profile = profile;
-        self
-    }
-
-    pub fn run_block_timeout(&self) -> Duration {
-        self.run_block_timeout
-    }
-
-    pub fn profile(&self) -> Option<&str> {
-        self.profile.as_deref()
-    }
-}
-
-#[derive(Component)]
-struct McpRequestId(Value);
+pub(crate) struct McpRequestId(Value);
 
 #[derive(Component)]
 struct McpMethod(String);
@@ -230,22 +175,6 @@ struct McpRouted;
 
 #[derive(Component)]
 struct McpTask(tokio::sync::oneshot::Receiver<Result<Value, String>>);
-
-pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
-
-#[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct McpExecution(Mutex<Option<McpFuture>>);
-
-impl McpExecution {
-    pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
-        Self(Mutex::new(Some(Box::pin(future))))
-    }
-
-    pub fn take(&mut self) -> Option<McpFuture> {
-        self.0.get_mut().unwrap().take()
-    }
-}
 
 #[derive(Component)]
 struct McpResult(Result<Value, String>);
@@ -318,13 +247,7 @@ fn route_request(mut commands: Commands, requests: PendingRequests, configs: Que
         }
         "tools/list" => {
             let mut request = commands.entity(entity);
-            request.insert((ToolCatalogRequest, HostShell(config.shell.clone())));
-            if config.acp_session {
-                request.insert(AcpSessionContext);
-            }
-            if config.acp_terminals {
-                request.insert(AcpTerminalContext);
-            }
+            config.attach_catalog(&mut request);
         }
         "tools/call" => {
             let Some(name) = params.0.get("name").and_then(Value::as_str) else {
@@ -333,27 +256,44 @@ fn route_request(mut commands: Commands, requests: PendingRequests, configs: Que
                     .insert(McpResult(Err("tools/call missing name".to_string())));
                 return;
             };
-            let arguments = params
-                .0
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let mut request = commands.entity(entity);
-            request.insert((
-                Name::new(name.to_string()),
-                JsonArguments(arguments),
-                HostShell(config.shell.clone()),
-                ToolInvocation,
-                ToolCommandFallback,
-            ));
-            if let Some(anchor) = config.anchor {
-                request.insert(ProcessAnchor(anchor));
-            }
-            if config.acp_session {
-                request.insert(AcpSessionContext);
-            }
-            if config.acp_terminals {
-                request.insert(AcpTerminalContext);
+            let arguments = match params.0.get("arguments") {
+                None | Some(Value::Null) => json!({}),
+                Some(value) => value.clone(),
+            };
+            match name {
+                ToolDisclosureMode::LIST_TOOLS => match ListToolsQuery::parse(&arguments) {
+                    Ok(query) => {
+                        let mut request = commands.entity(entity);
+                        request.insert(query);
+                        config.attach_catalog(&mut request);
+                    }
+                    Err(error) => {
+                        commands.entity(entity).insert(McpResult(Err(error)));
+                    }
+                },
+                ToolDisclosureMode::DESCRIBE_TOOLS => match DescribeToolsQuery::parse(&arguments) {
+                    Ok(query) => {
+                        let mut request = commands.entity(entity);
+                        request.insert(query);
+                        config.attach_catalog(&mut request);
+                    }
+                    Err(error) => {
+                        commands.entity(entity).insert(McpResult(Err(error)));
+                    }
+                },
+                ToolDisclosureMode::CALL_TOOL => match CallToolTarget::parse(&arguments) {
+                    Ok(target) => {
+                        let mut request = commands.entity(entity);
+                        config.attach_invocation(&mut request, target.name, target.arguments);
+                    }
+                    Err(error) => {
+                        commands.entity(entity).insert(McpResult(Err(error)));
+                    }
+                },
+                _ => {
+                    let mut request = commands.entity(entity);
+                    config.attach_invocation(&mut request, name.to_string(), arguments);
+                }
             }
         }
         method => {
@@ -379,28 +319,60 @@ fn finish_tool_errors(
     }
 }
 
+fn finish_unclaimed_tools(
+    mut commands: Commands,
+    unclaimed: Query<
+        (Entity, &Name),
+        (
+            Added<UnclaimedToolInvocation>,
+            With<McpRequestId>,
+            Without<ToolCommand>,
+            Without<ToolQuery>,
+            Without<ToolDispatchError>,
+            Without<McpExecution>,
+        ),
+    >,
+) {
+    for (entity, name) in &unclaimed {
+        commands
+            .entity(entity)
+            .remove::<ToolInvocation>()
+            .remove::<ToolCall>()
+            .remove::<UnclaimedToolInvocation>()
+            .insert(McpResult(Err(format!("unknown tool: {}", name.as_str()))));
+    }
+}
+
 fn start_list_tools(
     mut commands: Commands,
-    requests: Query<(Entity, &ToolCatalog), (Added<ToolCatalog>, With<McpRequestId>)>,
+    mode: Res<ToolDisclosureMode>,
+    requests: Query<
+        (Entity, &ToolCatalog),
+        (
+            Added<ToolCatalog>,
+            With<McpRequestId>,
+            Without<ListToolsQuery>,
+            Without<DescribeToolsQuery>,
+        ),
+    >,
 ) {
     for (entity, request) in &requests {
-        let mut definitions = request.0.clone();
+        if *mode == ToolDisclosureMode::Compact {
+            let tools = ToolDisclosureMode::compact_tools(&request.0);
+            commands
+                .entity(entity)
+                .remove::<ToolCatalogRequest>()
+                .remove::<ToolCatalog>()
+                .insert(McpResult(Ok(json!({ "tools": tools }))));
+            continue;
+        }
+        let definitions = request.0.clone();
         commands
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .insert(McpExecution::new(async move {
-                if let Ok(connection) = ServiceConnection::connect().await
-                    && let Ok(ServiceMessage::AgentQueryResult(result)) = AgentBridge::query_with(
-                        &connection,
-                        AgentRequest::encode(&AgentListCommands)?,
-                    )
-                    .await
-                    && !result.is_error
-                    && let Ok(commands) = serde_json::from_str(&result.content)
-                {
-                    definitions = ToolDefinition::merge_commands(definitions, commands)?;
-                }
+                let definitions = AgentBridge::merge_live_commands(definitions).await?;
                 Ok(json!({ "tools": definitions }))
             }));
     }
@@ -465,9 +437,6 @@ fn start_tasks(
     };
     for (entity, mut pending) in &mut pending {
         let future = pending
-            .0
-            .get_mut()
-            .unwrap()
             .take()
             .expect("pending MCP task must own its future");
         let (sender, receiver) = tokio::sync::oneshot::channel();

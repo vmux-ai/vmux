@@ -3,6 +3,7 @@
             (
                 name: "open_command_bar",
                 description: "Open the Vmux command bar.",
+                group: Some("command"),
                 input_schema: (
                     type: Object,
                     properties: {
@@ -13,6 +14,8 @@
             (
                 name: "notify",
                 description: "Notify the user that the agent needs attention. Optional title and body customize the message.",
+                disclosure: eager,
+                group: Some("command"),
                 input_schema: (
                     type: Object,
                     properties: {

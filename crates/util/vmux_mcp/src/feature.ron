@@ -10,6 +10,7 @@
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE")),
                     (id: "acp_session", long: Some("acp-session"), flag: true),
                     (id: "acp_terminals", long: Some("acp-terminals"), flag: true),
+                    (id: "full_tools", long: Some("full-tools"), flag: true),
                     (
                         id: "run_timeout_secs",
                         long: Some("run-timeout-secs"),

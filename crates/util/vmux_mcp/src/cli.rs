@@ -10,6 +10,7 @@ use vmux_ecs::ProcessId;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
+use crate::disclosure::ToolDisclosureMode;
 use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpServer, McpSet};
 
 pub struct McpCliPlugin;
@@ -37,7 +38,9 @@ fn spawn_runtime(world: &mut World) {
 }
 
 impl McpConfig {
-    fn from_invocation(invocation: &CliInvocation) -> Result<(Self, Option<String>), String> {
+    fn from_invocation(
+        invocation: &CliInvocation,
+    ) -> Result<(Self, Option<String>, ToolDisclosureMode), String> {
         let anchor = invocation
             .value("anchor")
             .and_then(|value| value.parse::<ProcessId>().ok());
@@ -51,6 +54,7 @@ impl McpConfig {
             .unwrap_or("50")
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
+        let disclosure_mode = ToolDisclosureMode::from_flag(invocation.flag("full_tools"));
         Ok((
             Self {
                 anchor,
@@ -60,6 +64,7 @@ impl McpConfig {
                 shell: invocation.value("shell").unwrap_or_default().to_string(),
             },
             profile,
+            disclosure_mode,
         ))
     }
 }
@@ -85,13 +90,14 @@ fn start_stdio(
         if !invocation.is("mcp") {
             continue;
         }
-        let (config, profile) = match McpConfig::from_invocation(invocation) {
+        let (config, profile, disclosure_mode) = match McpConfig::from_invocation(invocation) {
             Ok(parsed) => parsed,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));
                 continue;
             }
         };
+        commands.insert_resource(disclosure_mode);
         if let Some(profile) = profile {
             unsafe { std::env::set_var("VMUX_PROFILE", profile) };
         }
