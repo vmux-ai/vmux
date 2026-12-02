@@ -13,7 +13,7 @@ use super::model::{
     MaterializeKnowledge, NoteLink, PublishKnowledge, RebuildKnowledge, ResolveKnowledge,
     RetireKnowledge,
 };
-use crate::driver::LinkCodec;
+use crate::markdown::{LinkText, VaultLinkPath};
 
 pub(super) struct KnowledgeIndexPlugin;
 
@@ -153,7 +153,7 @@ impl KnowledgeResolver<'_, '_> {
         }
         if syntax == LinkSyntax::Markdown {
             let root = self.roots.get(owner).ok()?.root();
-            for candidate in LinkCodec::markdown_candidates(root, source, target) {
+            for candidate in VaultLinkPath::new(root, source).markdown_candidates(target) {
                 if let Some(entity) = lookup.paths.get(&candidate).copied() {
                     return Some(entity);
                 }
@@ -194,11 +194,13 @@ impl KnowledgeResolver<'_, '_> {
                 .roots
                 .get(owner)
                 .ok()
-                .and_then(|index| LinkCodec::safe_candidate(index.root(), source, syntax, note))
+                .and_then(|index| {
+                    VaultLinkPath::new(index.root(), source).safe_candidate(syntax, note)
+                })
                 .unwrap_or_default();
             return KnowledgeResolvedLink {
                 path,
-                title: LinkCodec::fallback_title(syntax, note),
+                title: LinkText(note).fallback_title(syntax),
                 line: None,
                 exists: false,
             };

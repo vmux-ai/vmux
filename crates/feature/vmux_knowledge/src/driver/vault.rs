@@ -6,18 +6,14 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-pub use frontmatter::Frontmatter;
-pub use memories::MemoriesDir;
-
-mod frontmatter;
-mod memories;
+pub use super::memories::MemoriesDir;
 
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
     root: PathBuf,
 }
 
-struct VaultIo;
+pub(super) struct VaultIo;
 
 impl VaultIo {
     #[cfg(unix)]
@@ -402,82 +398,9 @@ impl SkillTree<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::markdown::MarkdownMetadata;
-    use super::memories::ExternalMemories;
+    use super::super::memories::ExternalMemories;
     use super::*;
-    use vmux_api::knowledge::KnowledgePropertyKind;
-
-    #[test]
-    fn edits_frontmatter_properties_without_touching_body() {
-        let text = "---\ntitle: Old\ntags:\n  - alpha\nstatus: draft\n---\n\nBody\n";
-        let edited = Frontmatter::from(text)
-            .apply(&vmux_ecs::event::FilePropertyEdit {
-                original_key: "tags".into(),
-                key: "tags".into(),
-                kind: KnowledgePropertyKind::Tags,
-                values: vec!["alpha".into(), "beta".into()],
-                remove: false,
-            })
-            .unwrap();
-        let renamed = Frontmatter::from(edited.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
-                original_key: "status".into(),
-                key: "stage".into(),
-                kind: KnowledgePropertyKind::Text,
-                values: vec!["ready".into()],
-                remove: false,
-            })
-            .unwrap();
-        assert!(renamed.contains("tags:\n  - \"alpha\"\n  - \"beta\"\n"));
-        assert!(renamed.contains("stage: \"ready\"\n"));
-        assert!(!renamed.contains("status:"));
-        assert!(renamed.ends_with("\nBody\n"));
-        assert!(
-            Frontmatter::from(renamed.as_str())
-                .apply(&vmux_ecs::event::FilePropertyEdit {
-                    original_key: "stage".into(),
-                    key: "title".into(),
-                    kind: KnowledgePropertyKind::Text,
-                    values: vec!["Duplicate".into()],
-                    remove: false,
-                })
-                .is_err()
-        );
-
-        let with_link = Frontmatter::from(renamed.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
-                original_key: String::new(),
-                key: "related".into(),
-                kind: KnowledgePropertyKind::Link,
-                values: vec!["Roadmap".into()],
-                remove: false,
-            })
-            .unwrap();
-        let with_date = Frontmatter::from(with_link.as_str())
-            .apply(&vmux_ecs::event::FilePropertyEdit {
-                original_key: String::new(),
-                key: "due".into(),
-                kind: KnowledgePropertyKind::Date,
-                values: vec!["2026-07-25".into()],
-                remove: false,
-            })
-            .unwrap();
-        let metadata = MarkdownMetadata::parse(&with_date);
-        let related = metadata
-            .properties
-            .iter()
-            .find(|property| property.key == "related")
-            .unwrap();
-        assert_eq!(related.kind, KnowledgePropertyKind::Link);
-        assert_eq!(related.values, ["[[Roadmap]]"]);
-        let due = metadata
-            .properties
-            .iter()
-            .find(|property| property.key == "due")
-            .unwrap();
-        assert_eq!(due.kind, KnowledgePropertyKind::Date);
-        assert_eq!(due.values, ["2026-07-25"]);
-    }
+    use crate::MarkdownMetadata;
 
     #[test]
     fn writes_private_markdown_note_under_projects_by_default() {

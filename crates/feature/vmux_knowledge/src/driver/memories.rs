@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::{MarkdownPath, VaultIo};
+use super::vault::{MarkdownPath, VaultIo};
 
 pub struct MemoriesDir(pub(super) PathBuf);
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 
-use crate::preferences::{AgentPreferences, Kind, Selection, SourceUrl};
+use super::{AgentPreferences, Kind, Selection, SourceUrl};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct StoredModel {
@@ -51,7 +51,9 @@ pub(crate) enum Content {
 }
 
 impl Content {
-    pub(super) fn decode(kind: Kind, bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+    pub(crate) fn decode(kind: Kind, bytes: &[u8]) -> Result<Self, String> {
         match kind {
             Kind::Models => serde_json::from_slice(bytes)
                 .map(Self::Models)
@@ -62,7 +64,7 @@ impl Content {
         }
     }
 
-    pub(super) fn empty(kind: Kind) -> Self {
+    pub(crate) fn empty(kind: Kind) -> Self {
         match kind {
             Kind::Models => Self::Models(BTreeMap::new()),
             Kind::Modes => Self::Modes(BTreeMap::new()),
@@ -94,7 +96,7 @@ impl AgentPreferences<'_, '_> {
                 serde_json::to_vec_pretty(&rows).map_err(|error| error.to_string())
             }
         }?;
-        if bytes.len() > 16 * 1024 * 1024 {
+        if bytes.len() > Content::MAX_BYTES {
             return Err("preference snapshot exceeds the 16 MiB decoder limit".to_string());
         }
         Ok(bytes)
