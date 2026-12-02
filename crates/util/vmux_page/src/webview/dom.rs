@@ -521,14 +521,8 @@ impl Dom {
     }
 
     pub(crate) fn deliver(&self, id: &str, payload: &[u8]) -> bool {
-        SurfaceHost::deliver(
-            &self.listeners,
-            self.reactor,
-            &self.host,
-            &self.waker,
-            &self.lifecycle,
-            id,
-            payload,
-        )
+        let (listeners, host, waker, lifecycle) =
+            (&self.listeners, &self.host, &self.waker, &self.lifecycle);
+        SurfaceHost::deliver(listeners, self.reactor, host, waker, lifecycle, id, payload)
     }
 }

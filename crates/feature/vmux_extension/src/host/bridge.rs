@@ -386,38 +386,36 @@ impl ExtensionBridgeServer {
         message: BridgeServerMessage,
     ) -> Result<(), String> {
         let bytes = serde_json::to_vec(&message)
-            .map_err(|error| error.to_string())?
+            .map_err(|e| e.to_string())?
             .len();
         if bytes > BRIDGE_MAX_FRAME_SIZE {
             return Err("extension bridge outbound frame exceeds size limit".into());
         }
-        session
-            .queued_bytes
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
-                queued
-                    .checked_add(bytes)
-                    .filter(|total| *total <= Self::MAX_OUTBOUND_BYTES)
+        let cap = Self::MAX_OUTBOUND_BYTES;
+        let queued = &session.queued_bytes;
+        queued
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
+                q.checked_add(bytes).filter(|&t| t <= cap)
             })
             .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
         if let Err(error) = session
             .outbound_tx
             .try_send(QueuedServerMessage { message, bytes })
         {
-            session.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            queued.fetch_sub(bytes, Ordering::AcqRel);
             return Err(error.to_string());
         }
         session.poller.notify().map_err(|error| error.to_string())
     }
 
     fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<CounterGuard> {
+        let next = |c| (c < limit).then_some(c + 1);
         counter
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < limit).then_some(count + 1)
-            })
-            .ok()
-            .map(|_| CounterGuard {
-                counter: Arc::clone(counter),
-            })
+            .try_update(Ordering::AcqRel, Ordering::Acquire, next)
+            .ok()?;
+        Some(CounterGuard {
+            counter: Arc::clone(counter),
+        })
     }
 }
 
