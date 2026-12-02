@@ -1,0 +1,500 @@
+use std::collections::{HashMap, HashSet};
+
+use dioxus_core::{
+    AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
+};
+
+use crate::driver::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
+use crate::style::TuiStyle;
+
+type DomNodeId = ElementId;
+
+#[derive(Clone, Debug)]
+pub struct TuiDomNode {
+    pub id: ElementId,
+    pub spec: NodeSpec,
+    pub parent: Option<ElementId>,
+    pub children: Vec<ElementId>,
+    pub listeners: HashSet<&'static str>,
+    pub scroll_override: Option<(u16, u16)>,
+    pub caret_override: Option<usize>,
+    pub placeholder: bool,
+}
+
+impl TuiDomNode {
+    fn root() -> Self {
+        Self {
+            id: ElementId(0),
+            spec: NodeSpec {
+                kind: NodeKind::Box,
+                id: None,
+                focusable: false,
+                style: TuiStyle {
+                    width: vmux_flex::Val::Percent(100.0),
+                    height: vmux_flex::Val::Percent(100.0),
+                    ..TuiStyle::default()
+                },
+            },
+            parent: None,
+            children: Vec::new(),
+            listeners: HashSet::new(),
+            scroll_override: None,
+            caret_override: None,
+            placeholder: false,
+        }
+    }
+
+    fn placeholder(id: ElementId) -> Self {
+        Self {
+            id,
+            spec: NodeSpec {
+                kind: NodeKind::Box,
+                id: None,
+                focusable: false,
+                style: TuiStyle {
+                    display: vmux_flex::Display::None,
+                    ..TuiStyle::default()
+                },
+            },
+            parent: None,
+            children: Vec::new(),
+            listeners: HashSet::new(),
+            scroll_override: None,
+            caret_override: None,
+            placeholder: true,
+        }
+    }
+
+    fn text(id: ElementId, text: String) -> Self {
+        Self {
+            id,
+            spec: NodeSpec {
+                kind: NodeKind::Text(text),
+                id: None,
+                focusable: false,
+                style: TuiStyle::default(),
+            },
+            parent: None,
+            children: Vec::new(),
+            listeners: HashSet::new(),
+            scroll_override: None,
+            caret_override: None,
+            placeholder: false,
+        }
+    }
+
+    fn element(id: ElementId) -> Self {
+        Self {
+            id,
+            spec: NodeSpec {
+                kind: NodeKind::Box,
+                id: None,
+                focusable: false,
+                style: TuiStyle::default(),
+            },
+            parent: None,
+            children: Vec::new(),
+            listeners: HashSet::new(),
+            scroll_override: None,
+            caret_override: None,
+            placeholder: false,
+        }
+    }
+}
+
+pub struct TuiDomTree {
+    nodes: HashMap<ElementId, TuiDomNode>,
+    stack: Vec<ElementId>,
+    next_anonymous: usize,
+    dirty: bool,
+}
+
+impl Default for TuiDomTree {
+    fn default() -> Self {
+        let mut nodes = HashMap::new();
+        nodes.insert(ElementId(0), TuiDomNode::root());
+        Self {
+            nodes,
+            stack: Vec::new(),
+            next_anonymous: usize::MAX / 2,
+            dirty: true,
+        }
+    }
+}
+
+impl TuiDomTree {
+    pub fn node(&self, id: ElementId) -> Option<&TuiDomNode> {
+        self.nodes.get(&id)
+    }
+
+    pub fn node_mut(&mut self, id: ElementId) -> Option<&mut TuiDomNode> {
+        self.nodes.get_mut(&id)
+    }
+
+    pub fn all_nodes(&self) -> &HashMap<ElementId, TuiDomNode> {
+        &self.nodes
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn clear_dirty(&mut self) {
+        self.dirty = false;
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub fn find_by_string_id(&self, id: &str) -> Option<ElementId> {
+        self.nodes
+            .values()
+            .find(|node| node.spec.id.as_deref() == Some(id))
+            .map(|node| node.id)
+    }
+
+    pub fn topmost_modal(&self) -> Option<ElementId> {
+        self.nodes
+            .values()
+            .filter(|node| matches!(node.spec.kind, NodeKind::Modal { .. }))
+            .max_by_key(|node| node.spec.style.z_index)
+            .map(|node| node.id)
+    }
+
+    pub fn active_text_input(&self, focused: Option<ElementId>) -> Option<ElementId> {
+        if let Some(id) = focused
+            && self
+                .nodes
+                .get(&id)
+                .is_some_and(|node| matches!(node.spec.kind, NodeKind::TextInput { .. }))
+        {
+            return Some(id);
+        }
+        self.nodes
+            .values()
+            .find(|node| matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }))
+            .map(|node| node.id)
+    }
+
+    pub fn has_animation(&self) -> bool {
+        self.nodes
+            .values()
+            .any(|node| matches!(node.spec.kind, NodeKind::MatrixRain { .. }))
+    }
+
+    pub fn is_descendant(&self, candidate: ElementId, ancestor: ElementId) -> bool {
+        let mut cursor = Some(candidate);
+        while let Some(current) = cursor {
+            if current == ancestor {
+                return true;
+            }
+            cursor = self.nodes.get(&current).and_then(|node| node.parent);
+        }
+        false
+    }
+
+    pub fn listener_target(&self, start: ElementId, event_name: &'static str) -> Option<ElementId> {
+        let mut cursor = Some(start);
+        while let Some(current) = cursor {
+            let node = self.nodes.get(&current)?;
+            if node.listeners.contains(event_name) {
+                return Some(current);
+            }
+            cursor = node.parent;
+        }
+        None
+    }
+
+    pub fn first_listener(&self, event_name: &'static str) -> Option<ElementId> {
+        self.nodes
+            .values()
+            .filter(|node| node.listeners.contains(event_name))
+            .max_by_key(|node| node.spec.style.z_index)
+            .map(|node| node.id)
+    }
+
+    fn alloc_temp_id(&mut self) -> DomNodeId {
+        let id = ElementId(self.next_anonymous);
+        self.next_anonymous = self.next_anonymous.wrapping_add(1);
+        id
+    }
+
+    fn build_template_node(
+        &mut self,
+        template_node: &TemplateNode,
+        assigned_id: Option<DomNodeId>,
+    ) -> DomNodeId {
+        let id = assigned_id.unwrap_or_else(|| self.alloc_temp_id());
+        let mut node = match template_node {
+            TemplateNode::Element { attrs, .. } => {
+                let mut element = TuiDomNode::element(id);
+                for attr in *attrs {
+                    if let TemplateAttribute::Static { name, value, .. } = attr
+                        && *name == "id"
+                    {
+                        element.spec.id = Some((*value).to_string());
+                    }
+                }
+                element
+            }
+            TemplateNode::Text { text } => TuiDomNode::text(id, (*text).to_string()),
+            TemplateNode::Dynamic { .. } => TuiDomNode::placeholder(id),
+        };
+        let mut child_ids = Vec::new();
+        if let TemplateNode::Element { children, .. } = template_node {
+            for child in *children {
+                let child_id = self.build_template_node(child, None);
+                if let Some(child_node) = self.nodes.get_mut(&child_id) {
+                    child_node.parent = Some(id);
+                }
+                child_ids.push(child_id);
+            }
+        }
+        node.children = child_ids;
+        self.nodes.insert(id, node);
+        id
+    }
+
+    fn resolve_path(&self, root: ElementId, path: &[u8]) -> Option<ElementId> {
+        let mut current = root;
+        for &index in path {
+            let node = self.nodes.get(&current)?;
+            current = *node.children.get(usize::from(index))?;
+        }
+        Some(current)
+    }
+
+    fn rebind_id(&mut self, old: ElementId, new: ElementId) {
+        if old == new {
+            return;
+        }
+        let Some(mut node) = self.nodes.remove(&old) else {
+            return;
+        };
+        node.id = new;
+        let parent = node.parent;
+        let children = node.children.clone();
+        self.nodes.insert(new, node);
+        if let Some(parent_id) = parent
+            && let Some(parent_node) = self.nodes.get_mut(&parent_id)
+        {
+            for slot in &mut parent_node.children {
+                if *slot == old {
+                    *slot = new;
+                }
+            }
+        }
+        for child_id in children {
+            if let Some(child) = self.nodes.get_mut(&child_id) {
+                child.parent = Some(new);
+            }
+        }
+        for slot in &mut self.stack {
+            if *slot == old {
+                *slot = new;
+            }
+        }
+    }
+
+    fn pop_nodes(&mut self, count: usize) -> Vec<ElementId> {
+        let start = self.stack.len().saturating_sub(count);
+        self.stack.split_off(start)
+    }
+
+    fn detach(&mut self, id: ElementId) {
+        let parent = self.nodes.get(&id).and_then(|node| node.parent);
+        if let Some(parent_id) = parent
+            && let Some(parent_node) = self.nodes.get_mut(&parent_id)
+        {
+            parent_node.children.retain(|child| *child != id);
+        }
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.parent = None;
+        }
+    }
+
+    fn remove_subtree(&mut self, id: ElementId) {
+        self.detach(id);
+        let Some(node) = self.nodes.remove(&id) else {
+            return;
+        };
+        for child in node.children {
+            self.remove_subtree(child);
+        }
+    }
+
+    fn replace_node(&mut self, target: ElementId, replacement: Vec<ElementId>) {
+        let Some(parent_id) = self.nodes.get(&target).and_then(|node| node.parent) else {
+            return;
+        };
+        for &child in &replacement {
+            self.detach(child);
+            if let Some(node) = self.nodes.get_mut(&child) {
+                node.parent = Some(parent_id);
+            }
+        }
+        if let Some(parent) = self.nodes.get_mut(&parent_id)
+            && let Some(pos) = parent.children.iter().position(|child| *child == target)
+        {
+            parent.children.splice(pos..=pos, replacement);
+        }
+        if let Some(node) = self.nodes.get_mut(&target) {
+            node.parent = None;
+        }
+        self.remove_subtree(target);
+    }
+}
+
+impl WriteMutations for TuiDomTree {
+    fn append_children(&mut self, id: ElementId, m: usize) {
+        let added = self.pop_nodes(m);
+        for &child in &added {
+            self.detach(child);
+            if let Some(node) = self.nodes.get_mut(&child) {
+                node.parent = Some(id);
+            }
+        }
+        if let Some(parent) = self.nodes.get_mut(&id) {
+            parent.children.extend(added);
+        }
+        self.dirty = true;
+    }
+
+    fn assign_node_id(&mut self, path: &'static [u8], id: ElementId) {
+        let Some(&top) = self.stack.last() else {
+            return;
+        };
+        if let Some(target) = self.resolve_path(top, path) {
+            self.rebind_id(target, id);
+        }
+        self.dirty = true;
+    }
+
+    fn create_placeholder(&mut self, id: ElementId) {
+        self.nodes.insert(id, TuiDomNode::placeholder(id));
+        self.stack.push(id);
+        self.dirty = true;
+    }
+
+    fn create_text_node(&mut self, value: &str, id: ElementId) {
+        self.nodes
+            .insert(id, TuiDomNode::text(id, value.to_string()));
+        self.stack.push(id);
+        self.dirty = true;
+    }
+
+    fn load_template(&mut self, template: Template, index: usize, id: ElementId) {
+        let Some(root) = template.roots.get(index) else {
+            self.create_placeholder(id);
+            return;
+        };
+        let created = self.build_template_node(root, Some(id));
+        self.stack.push(created);
+        self.dirty = true;
+    }
+
+    fn replace_node_with(&mut self, id: ElementId, m: usize) {
+        let replacement = self.pop_nodes(m);
+        self.replace_node(id, replacement);
+        self.dirty = true;
+    }
+
+    fn replace_placeholder_with_nodes(&mut self, path: &'static [u8], m: usize) {
+        let replacement = self.pop_nodes(m);
+        let Some(&top) = self.stack.last() else {
+            return;
+        };
+        if let Some(target) = self.resolve_path(top, path) {
+            self.replace_node(target, replacement);
+        }
+        self.dirty = true;
+    }
+
+    fn insert_nodes_after(&mut self, id: ElementId, m: usize) {
+        let inserted = self.pop_nodes(m);
+        let Some(parent_id) = self.nodes.get(&id).and_then(|node| node.parent) else {
+            return;
+        };
+        for &child in &inserted {
+            self.detach(child);
+            if let Some(node) = self.nodes.get_mut(&child) {
+                node.parent = Some(parent_id);
+            }
+        }
+        if let Some(parent) = self.nodes.get_mut(&parent_id)
+            && let Some(pos) = parent.children.iter().position(|child| *child == id)
+        {
+            parent.children.splice((pos + 1)..(pos + 1), inserted);
+        }
+        self.dirty = true;
+    }
+
+    fn insert_nodes_before(&mut self, id: ElementId, m: usize) {
+        let inserted = self.pop_nodes(m);
+        let Some(parent_id) = self.nodes.get(&id).and_then(|node| node.parent) else {
+            return;
+        };
+        for &child in &inserted {
+            self.detach(child);
+            if let Some(node) = self.nodes.get_mut(&child) {
+                node.parent = Some(parent_id);
+            }
+        }
+        if let Some(parent) = self.nodes.get_mut(&parent_id)
+            && let Some(pos) = parent.children.iter().position(|child| *child == id)
+        {
+            parent.children.splice(pos..pos, inserted);
+        }
+        self.dirty = true;
+    }
+
+    fn set_attribute(
+        &mut self,
+        name: &'static str,
+        _ns: Option<&'static str>,
+        value: &AttributeValue,
+        id: ElementId,
+    ) {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        if name == NODE_SPEC_ATTR
+            && let AttributeValue::Any(any) = value
+            && let Some(spec) = any.as_any().downcast_ref::<NodeSpec>()
+        {
+            node.spec = spec.clone();
+            node.placeholder = false;
+            self.dirty = true;
+        }
+    }
+
+    fn set_node_text(&mut self, value: &str, id: ElementId) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.spec.kind = NodeKind::Text(value.to_string());
+            node.placeholder = false;
+            self.dirty = true;
+        }
+    }
+
+    fn create_event_listener(&mut self, name: &'static str, id: ElementId) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.listeners.insert(name);
+        }
+    }
+
+    fn remove_event_listener(&mut self, name: &'static str, id: ElementId) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.listeners.remove(name);
+        }
+    }
+
+    fn remove_node(&mut self, id: ElementId) {
+        self.remove_subtree(id);
+        self.dirty = true;
+    }
+
+    fn push_root(&mut self, id: ElementId) {
+        self.stack.push(id);
+    }
+}

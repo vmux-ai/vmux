@@ -1,0 +1,322 @@
+use bevy_ecs::prelude::Component;
+use vmux_flex::{
+    AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Color {
+    #[default]
+    Reset,
+    Ansi(u8),
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Color {
+    pub fn downgrade(self, profile: ColorProfile) -> Self {
+        match (self, profile) {
+            (Self::Rgb(r, g, b), ColorProfile::Ansi256) => Self::Indexed(rgb_to_ansi256(r, g, b)),
+            (Self::Rgb(r, g, b), ColorProfile::Ansi16) => Self::Ansi(rgb_to_ansi16(r, g, b)),
+            (Self::Indexed(idx), ColorProfile::Ansi16) => Self::Ansi(ansi256_to_ansi16(idx)),
+            (color, _) => color,
+        }
+    }
+}
+
+fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
+    if r == g && g == b {
+        if r < 8 {
+            return 16;
+        }
+        if r > 248 {
+            return 231;
+        }
+        return 232 + (((u16::from(r) - 8) * 24) / 247) as u8;
+    }
+    let ri = (u16::from(r) * 5 / 255) as u8;
+    let gi = (u16::from(g) * 5 / 255) as u8;
+    let bi = (u16::from(b) * 5 / 255) as u8;
+    16 + 36 * ri + 6 * gi + bi
+}
+
+fn rgb_to_ansi16(r: u8, g: u8, b: u8) -> u8 {
+    let bright = u16::from(r) + u16::from(g) + u16::from(b) > 382;
+    let code = u8::from(r >= 128) | (u8::from(g >= 128) << 1) | (u8::from(b >= 128) << 2);
+    if bright { code + 8 } else { code }
+}
+
+fn ansi256_to_ansi16(index: u8) -> u8 {
+    if index < 16 {
+        return index;
+    }
+    if index >= 232 {
+        let gray = index - 232;
+        return match gray {
+            0..=5 => 0,
+            6..=11 => 8,
+            12..=17 => 7,
+            _ => 15,
+        };
+    }
+    let offset = index - 16;
+    let r = (offset / 36) * 51;
+    let g = ((offset % 36) / 6) * 51;
+    let b = (offset % 6) * 51;
+    rgb_to_ansi16(r, g, b)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColorProfile {
+    #[default]
+    TrueColor,
+    Ansi256,
+    Ansi16,
+}
+
+impl ColorProfile {
+    pub fn detect() -> Self {
+        if let Ok(colorterm) = std::env::var("COLORTERM") {
+            let lower = colorterm.to_ascii_lowercase();
+            if lower.contains("truecolor") || lower.contains("24bit") {
+                return Self::TrueColor;
+            }
+        }
+        if let Ok(term) = std::env::var("TERM") {
+            let lower = term.to_ascii_lowercase();
+            if lower.contains("256color") || lower.contains("kitty") || lower.contains("alacritty")
+            {
+                return Self::Ansi256;
+            }
+            if lower == "dumb" {
+                return Self::Ansi16;
+            }
+        }
+        Self::TrueColor
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellModifiers {
+    pub bold: bool,
+    pub dim: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    pub reverse: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellStyle {
+    pub fg: Color,
+    pub bg: Color,
+    pub modifiers: CellModifiers,
+}
+
+impl CellStyle {
+    pub fn merge(self, parent: Self) -> Self {
+        Self {
+            fg: if self.fg == Color::Reset {
+                parent.fg
+            } else {
+                self.fg
+            },
+            bg: if self.bg == Color::Reset {
+                parent.bg
+            } else {
+                self.bg
+            },
+            modifiers: CellModifiers {
+                bold: self.modifiers.bold || parent.modifiers.bold,
+                dim: self.modifiers.dim || parent.modifiers.dim,
+                italic: self.modifiers.italic || parent.modifiers.italic,
+                underline: self.modifiers.underline || parent.modifiers.underline,
+                strikethrough: self.modifiers.strikethrough || parent.modifiers.strikethrough,
+                reverse: self.modifiers.reverse || parent.modifiers.reverse,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BorderStyle {
+    #[default]
+    None,
+    Single,
+    Rounded,
+    Double,
+    Heavy,
+}
+
+impl BorderStyle {
+    pub fn inset(self) -> u16 {
+        u16::from(!matches!(self, Self::None))
+    }
+
+    pub fn glyphs(
+        self,
+    ) -> Option<(
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    )> {
+        match self {
+            Self::None => None,
+            Self::Single => Some(("┌", "┐", "└", "┘", "─", "│")),
+            Self::Rounded => Some(("╭", "╮", "╰", "╯", "─", "│")),
+            Self::Double => Some(("╔", "╗", "╚", "╝", "═", "║")),
+            Self::Heavy => Some(("┏", "┓", "┗", "┛", "━", "┃")),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Overflow {
+    #[default]
+    Visible,
+    Clip,
+    Scroll,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextWrap {
+    #[default]
+    Truncate,
+    Wrap,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EdgeInsets {
+    pub left: u16,
+    pub right: u16,
+    pub top: u16,
+    pub bottom: u16,
+}
+
+impl EdgeInsets {
+    pub const fn all(value: u16) -> Self {
+        Self {
+            left: value,
+            right: value,
+            top: value,
+            bottom: value,
+        }
+    }
+
+    pub const fn xy(x: u16, y: u16) -> Self {
+        Self {
+            left: x,
+            right: x,
+            top: y,
+            bottom: y,
+        }
+    }
+}
+
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct TuiStyle {
+    pub display: Display,
+    pub position: PositionType,
+    pub direction: FlexDirection,
+    pub width: Val,
+    pub height: Val,
+    pub min_width: Val,
+    pub min_height: Val,
+    pub left: Val,
+    pub right: Val,
+    pub top: Val,
+    pub bottom: Val,
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    pub flex_basis: Val,
+    pub padding: EdgeInsets,
+    pub row_gap: u16,
+    pub column_gap: u16,
+    pub align_items: AlignItems,
+    pub justify_content: JustifyContent,
+    pub border: BorderStyle,
+    pub border_color: Color,
+    pub cell: CellStyle,
+    pub overflow: Overflow,
+    pub wrap: TextWrap,
+    pub z_index: i32,
+}
+
+impl Default for TuiStyle {
+    fn default() -> Self {
+        Self {
+            display: Display::Flex,
+            position: PositionType::Relative,
+            direction: FlexDirection::Column,
+            width: Val::Auto,
+            height: Val::Auto,
+            min_width: Val::Auto,
+            min_height: Val::Auto,
+            left: Val::Auto,
+            right: Val::Auto,
+            top: Val::Auto,
+            bottom: Val::Auto,
+            flex_grow: 0.0,
+            flex_shrink: 1.0,
+            flex_basis: Val::Auto,
+            padding: EdgeInsets::default(),
+            row_gap: 0,
+            column_gap: 0,
+            align_items: AlignItems::Stretch,
+            justify_content: JustifyContent::Default,
+            border: BorderStyle::None,
+            border_color: Color::Reset,
+            cell: CellStyle::default(),
+            overflow: Overflow::Visible,
+            wrap: TextWrap::Truncate,
+            z_index: 0,
+        }
+    }
+}
+
+impl TuiStyle {
+    pub fn to_flex_node(
+        &self,
+        intrinsic_width: Option<u16>,
+        intrinsic_height: Option<u16>,
+    ) -> Node {
+        let inset = self.border.inset();
+        let width = match (self.width, intrinsic_width) {
+            (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
+            (value, _) => value,
+        };
+        let height = match (self.height, intrinsic_height) {
+            (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
+            (value, _) => value,
+        };
+        Node {
+            display: self.display,
+            position_type: self.position,
+            left: self.left,
+            right: self.right,
+            top: self.top,
+            bottom: self.bottom,
+            width,
+            height,
+            min_width: self.min_width,
+            min_height: self.min_height,
+            padding: UiRect {
+                left: Val::Px(f32::from(self.padding.left.saturating_add(inset))),
+                right: Val::Px(f32::from(self.padding.right.saturating_add(inset))),
+                top: Val::Px(f32::from(self.padding.top.saturating_add(inset))),
+                bottom: Val::Px(f32::from(self.padding.bottom.saturating_add(inset))),
+            },
+            flex_direction: self.direction,
+            flex_grow: self.flex_grow,
+            flex_shrink: self.flex_shrink,
+            flex_basis: self.flex_basis,
+            row_gap: Val::Px(f32::from(self.row_gap)),
+            column_gap: Val::Px(f32::from(self.column_gap)),
+            align_items: self.align_items,
+            justify_content: self.justify_content,
+        }
+    }
+}
