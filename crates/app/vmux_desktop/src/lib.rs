@@ -49,7 +49,6 @@ mod window_input;
 #[cfg(feature = "tray")]
 mod tray;
 mod tui_window;
-mod tui_window_input;
 #[cfg(feature = "updater")]
 pub mod updater;
 mod window;
