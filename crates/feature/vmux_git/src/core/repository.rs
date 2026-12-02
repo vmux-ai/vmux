@@ -15,10 +15,12 @@ use crate::event::{
 };
 
 use catalog::CatalogPage;
-pub(crate) use catalog::{
-    BranchFilesCatalog, BranchFilesPage, GitCatalogPage, GitCatalogSnapshot, RepositorySummary,
-};
+#[cfg(feature = "host")]
+pub(crate) use catalog::{BranchFilesCatalog, BranchFilesPage, RepositorySummary};
+pub(crate) use catalog::{GitCatalogPage, GitCatalogSnapshot};
+#[cfg(feature = "host")]
 pub(crate) use review_diff::DiffSource;
+#[cfg(feature = "host")]
 pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;
