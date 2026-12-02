@@ -207,6 +207,110 @@ impl Drop for Output {
     }
 }
 
+#[derive(Clone)]
+struct OrderedGateJob {
+    id: u8,
+    started: mpsc::Sender<u8>,
+    release: Arc<Mutex<mpsc::Receiver<()>>>,
+}
+
+impl Job for OrderedGateJob {
+    type Output = u8;
+
+    fn run(self) -> Self::Output {
+        self.started.send(self.id).unwrap();
+        self.release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        self.id
+    }
+}
+
+#[test]
+fn serialize_per_target_policy_admits_one_job_at_a_time_in_fifo_order() {
+    let mut app = App::new();
+    app.add_plugins(JobPlugin::<OrderedGateJob>::default());
+    let target = app.world_mut().spawn_empty().id();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (first_release_tx, first_release_rx) = mpsc::channel();
+    let (second_release_tx, second_release_rx) = mpsc::channel();
+    let first = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("test.serial").unwrap(),
+            OperationTarget::new(target),
+            OperationPolicy::SerializePerTarget,
+            JobRequest(OrderedGateJob {
+                id: 1,
+                started: started_tx.clone(),
+                release: Arc::new(Mutex::new(first_release_rx)),
+            }),
+        ))
+        .id();
+    let second = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("test.serial").unwrap(),
+            OperationTarget::new(target),
+            OperationPolicy::SerializePerTarget,
+            JobRequest(OrderedGateJob {
+                id: 2,
+                started: started_tx,
+                release: Arc::new(Mutex::new(second_release_rx)),
+            }),
+        ))
+        .id();
+
+    app.update();
+    app.update();
+    assert_eq!(started_rx.recv_timeout(Duration::from_secs(3)).unwrap(), 1);
+    assert!(started_rx.try_recv().is_err());
+    assert_eq!(
+        app.world().get::<OperationState>(second),
+        Some(&OperationState::Pending)
+    );
+
+    first_release_tx.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app
+        .world()
+        .get::<JobResult<OrderedGateJob>>(first)
+        .is_none()
+    {
+        assert!(Instant::now() < deadline);
+        app.update();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.world_mut()
+        .trigger(vmux_ecs::OperationCompleted::from_result(first, &Ok(())));
+    app.update();
+    app.update();
+    assert_eq!(started_rx.recv_timeout(Duration::from_secs(3)).unwrap(), 2);
+
+    second_release_tx.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app
+        .world()
+        .get::<JobResult<OrderedGateJob>>(second)
+        .is_none()
+    {
+        assert!(Instant::now() < deadline);
+        app.update();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        app.world()
+            .get::<JobResult<OrderedGateJob>>(second)
+            .unwrap()
+            .0
+            .as_ref()
+            .ok(),
+        Some(&2)
+    );
+}
+
 #[test]
 fn canceled_request_keeps_native_ownership_until_io_and_output_cleanup_finish() {
     let mut fixture = Fixture::new();

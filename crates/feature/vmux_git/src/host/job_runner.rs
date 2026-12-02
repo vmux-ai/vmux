@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation, OperationPlugin};
+use vmux_job::{JobSet, JobsPlugin};
 
 use crate::event::{
     DiffKind, DiffLine, GitDiffViewport, GitFileStatus, GitLineMarker, GitLineStatus,
@@ -18,7 +18,7 @@ use super::read::{ReadPlugin, ReadSet};
 use super::repository::{
     BranchFilesCatalog, DiffSource, GitError, GitRepository, RepositorySummary,
 };
-use super::runtime::{GitRuntime, GitTask};
+use super::runtime::GitRuntime;
 use catalog::CatalogRunnerPlugin;
 use deliver::DeliverPlugin;
 use lifecycle::LifecyclePlugin;
@@ -28,6 +28,7 @@ mod catalog;
 mod deliver;
 mod lifecycle;
 mod start;
+mod work;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum JobPhaseSet {
@@ -36,14 +37,15 @@ enum JobPhaseSet {
     Deliver,
     DeliverFlush,
     Start,
+    StartFlush,
 }
 
 pub(super) struct JobPlugin;
 
 impl Plugin for JobPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
+        if !app.is_plugin_added::<JobsPlugin>() {
+            app.add_plugins(JobsPlugin);
         }
         app.init_resource::<GitRuntime>()
             .configure_sets(
@@ -51,19 +53,33 @@ impl Plugin for JobPlugin {
                 (
                     RetirementSet,
                     JobPhaseSet::RetireFlush,
-                    JobPhaseSet::Poll,
-                    JobPhaseSet::Deliver,
-                    JobPhaseSet::DeliverFlush,
                     JobPhaseSet::Start,
+                    JobPhaseSet::StartFlush,
+                    JobSet::Submit,
+                    JobSet::Collect,
+                    JobSet::Apply,
+                    JobPhaseSet::DeliverFlush,
                 )
                     .chain()
                     .in_set(GitUpdateSet::Jobs),
             )
-            .configure_sets(Update, JobPhaseSet::Poll.after(ReadSet))
+            .configure_sets(
+                Update,
+                (JobPhaseSet::Poll, JobPhaseSet::Deliver)
+                    .chain()
+                    .in_set(JobSet::Apply),
+            )
+            .configure_sets(
+                Update,
+                ReadSet
+                    .after(JobPhaseSet::StartFlush)
+                    .before(JobPhaseSet::Poll),
+            )
             .add_systems(
                 Update,
                 (
                     bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::RetireFlush),
+                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::StartFlush),
                     bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
                 ),
             )
@@ -104,13 +120,16 @@ pub(super) struct GitJobRunning;
 #[derive(Component)]
 struct GitJobRetired;
 
+#[derive(Component)]
+struct GitMutation;
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct RetirementSet;
 
 #[derive(SystemParam)]
 pub(super) struct QueuedGitJobs<'w, 's, J: Component> {
     queues: Query<'w, 's, &'static GitJobs>,
-    matching: Query<'w, 's, (Has<GitJobRunning>, Has<Operation>), With<J>>,
+    matching: Query<'w, 's, (Has<GitJobRunning>, Has<GitMutation>), With<J>>,
 }
 
 impl<J: Component> QueuedGitJobs<'_, '_, J> {
@@ -119,30 +138,15 @@ impl<J: Component> QueuedGitJobs<'_, '_, J> {
             return;
         };
         for entity in queue.iter() {
-            let Ok((running, operation)) = self.matching.get(entity) else {
+            let Ok((running, mutation)) = self.matching.get(entity) else {
                 continue;
             };
-            if running || operation {
+            if running || mutation {
                 commands.entity(entity).remove::<GitJob>();
             } else {
                 commands.entity(entity).despawn();
             }
         }
-    }
-}
-
-#[derive(Component)]
-struct GitJobTask<T: Send + Sync + 'static> {
-    task: GitTask<T>,
-}
-
-impl<T: Send + Sync + 'static> GitJobTask<T> {
-    fn spawn(
-        runtime: &GitRuntime,
-        wake: Option<std::task::Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<Self> {
-        runtime.spawn(wake, run).map(|task| Self { task })
     }
 }
 

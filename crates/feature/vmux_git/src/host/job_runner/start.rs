@@ -1,6 +1,8 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::{Operation, OperationRetained};
+use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
 
 use crate::event::GitOperationError;
 
@@ -12,50 +14,113 @@ use super::super::job::{
 };
 use super::super::read::RepositoryReadRequest;
 use super::super::repository::GitRepository;
-use super::super::runtime::GitRuntime;
-use super::{
-    BranchFilesOutput, DiffOutput, GitJob, GitJobRunning, GitJobTask, GitJobs, JobPhaseSet,
-    OperationOutput,
-};
+use super::work::{GitExec, GitWork};
+use super::{FailureOutput, GitJob, GitJobRetired, GitJobRunning, GitJobs, JobPhaseSet};
+
+type PrimaryGitJobs = (
+    GitExec<BranchFilesJob>,
+    GitExec<DiffJob>,
+    GitExec<StageJob>,
+    GitExec<UnstageJob>,
+    GitExec<DiscardJob>,
+    GitExec<CommitJob>,
+    GitExec<FetchJob>,
+    GitExec<PullJob>,
+    GitExec<PushJob>,
+    GitExec<StageAllJob>,
+    GitExec<HunkJob>,
+);
+
+type ExtendedGitJobs = (
+    GitExec<AmendJob>,
+    GitExec<CheckoutCommitJob>,
+    GitExec<CherryPickJob>,
+    GitExec<CreateBranchJob>,
+    GitExec<DeleteBranchJob>,
+    GitExec<FastForwardJob>,
+    GitExec<MergeJob>,
+    GitExec<RebaseJob>,
+    GitExec<RevertJob>,
+    GitExec<StashDropJob>,
+    GitExec<StashPopJob>,
+    GitExec<StashPushJob>,
+);
 
 pub(super) struct StartPlugin;
 
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_plugins((
+            VmuxJobPlugin::<PrimaryGitJobs>::default(),
+            VmuxJobPlugin::<ExtendedGitJobs>::default(),
+        ))
+        .add_systems(
             Update,
             (
                 (
                     repository_jobs,
-                    branch_files_jobs,
-                    diff_jobs,
-                    stage_jobs,
-                    unstage_jobs,
-                    discard_jobs,
-                    commit_jobs,
-                    fetch_jobs,
-                    pull_jobs,
-                    push_jobs,
-                    stage_all_jobs,
-                    hunk_jobs,
+                    start_work::<BranchFilesJob>,
+                    start_work::<DiffJob>,
+                    start_work::<StageJob>,
+                    start_work::<UnstageJob>,
+                    start_work::<DiscardJob>,
+                    start_work::<CommitJob>,
+                    start_work::<FetchJob>,
+                    start_work::<PullJob>,
+                    start_work::<PushJob>,
+                    start_work::<StageAllJob>,
+                    start_work::<HunkJob>,
                 ),
                 (
-                    amend_jobs,
-                    checkout_commit_jobs,
-                    cherry_pick_jobs,
-                    create_branch_jobs,
-                    delete_branch_jobs,
-                    fast_forward_jobs,
-                    merge_jobs,
-                    rebase_jobs,
-                    revert_jobs,
-                    stash_drop_jobs,
-                    stash_pop_jobs,
-                    stash_push_jobs,
+                    start_work::<AmendJob>,
+                    start_work::<CheckoutCommitJob>,
+                    start_work::<CherryPickJob>,
+                    start_work::<CreateBranchJob>,
+                    start_work::<DeleteBranchJob>,
+                    start_work::<FastForwardJob>,
+                    start_work::<MergeJob>,
+                    start_work::<RebaseJob>,
+                    start_work::<RevertJob>,
+                    start_work::<StashDropJob>,
+                    start_work::<StashPopJob>,
+                    start_work::<StashPushJob>,
                 ),
             )
                 .chain()
                 .in_set(JobPhaseSet::Start),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    apply_work::<BranchFilesJob>,
+                    apply_work::<DiffJob>,
+                    apply_work::<StageJob>,
+                    apply_work::<UnstageJob>,
+                    apply_work::<DiscardJob>,
+                    apply_work::<CommitJob>,
+                    apply_work::<FetchJob>,
+                    apply_work::<PullJob>,
+                    apply_work::<PushJob>,
+                    apply_work::<StageAllJob>,
+                    apply_work::<HunkJob>,
+                ),
+                (
+                    apply_work::<AmendJob>,
+                    apply_work::<CheckoutCommitJob>,
+                    apply_work::<CherryPickJob>,
+                    apply_work::<CreateBranchJob>,
+                    apply_work::<DeleteBranchJob>,
+                    apply_work::<FastForwardJob>,
+                    apply_work::<MergeJob>,
+                    apply_work::<RebaseJob>,
+                    apply_work::<RevertJob>,
+                    apply_work::<StashDropJob>,
+                    apply_work::<StashPopJob>,
+                    apply_work::<StashPushJob>,
+                ),
+            )
+                .in_set(JobPhaseSet::Poll),
         );
     }
 }
@@ -63,21 +128,24 @@ impl Plugin for StartPlugin {
 #[derive(SystemParam)]
 pub(super) struct PendingGitJobs<'w, 's, J: Component> {
     queues: Query<'w, 's, (Entity, &'static GitJobs)>,
-    pending: Query<'w, 's, &'static J>,
+    pending: Query<'w, 's, &'static J, Without<FailureOutput>>,
     owners: Query<'w, 's, &'static GitJob>,
     repositories: Query<'w, 's, &'static GitRepository>,
+    operations: Query<'w, 's, (), With<Operation>>,
     running: Query<'w, 's, (), With<GitJobRunning>>,
     reads: Query<'w, 's, (), With<GitReadJob>>,
     presented: Query<'w, 's, (), With<vmux_ecs::PagePresented>>,
     transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
     keyboard_owners: Query<'w, 's, (), With<vmux_ecs::KeyboardOwner>>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    runtime: Res<'w, GitRuntime>,
 }
 
 impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
     pub(super) fn owner(&self, entity: Entity) -> Option<Entity> {
         self.owners.get(entity).ok().map(|job| job.webview)
+    }
+
+    pub(super) fn has_operation(&self, entity: Entity) -> bool {
+        self.operations.contains(entity)
     }
 
     fn owner_accepts_reads(&self, owner: Entity) -> bool {
@@ -99,26 +167,7 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
         None
     }
 
-    pub(super) fn spawn<T: Send + Sync + 'static>(
-        &self,
-        wake: Option<std::task::Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<GitJobTask<T>> {
-        GitJobTask::spawn(&self.runtime, wake, run)
-    }
-
-    fn spawn_operation<T: Send + Sync + 'static>(
-        &self,
-        wake: Option<std::task::Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<GitJobTask<T>> {
-        self.runtime
-            .spawn_operation(wake, run)
-            .map(|task| GitJobTask { task })
-    }
-
-    fn ready(&self) -> Vec<(Entity, J, Option<std::task::Waker>)> {
-        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
+    fn ready(&self) -> Vec<(Entity, J)> {
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {
@@ -130,15 +179,12 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
             let Ok(job) = self.pending.get(entity) else {
                 continue;
             };
-            ready.push((entity, job.clone(), wake.clone()));
+            ready.push((entity, job.clone()));
         }
         ready
     }
 
-    pub(super) fn ready_with_repository(
-        &self,
-    ) -> Vec<(Entity, J, GitRepository, Option<std::task::Waker>)> {
-        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
+    pub(super) fn ready_with_repository(&self) -> Vec<(Entity, J, GitRepository)> {
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {
@@ -153,361 +199,75 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
             let Ok(repository) = self.repositories.get(entity) else {
                 continue;
             };
-            ready.push((entity, job.clone(), repository.clone(), wake.clone()));
+            ready.push((entity, job.clone(), repository.clone()));
         }
         ready
     }
 }
 
 fn repository_jobs(jobs: PendingGitJobs<RepositoryJob>, mut commands: Commands) {
-    for (entity, _, _) in jobs.ready() {
+    for (entity, _) in jobs.ready() {
         commands.trigger(RepositoryReadRequest { entity });
     }
 }
 
-fn branch_files_jobs(jobs: PendingGitJobs<BranchFilesJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || BranchFilesOutput {
-            generation: job.generation,
-            reference: job.reference.clone(),
-            result: repository
-                .branch_files_catalog(&job.reference)
-                .map_err(|error| GitOperationError { message: error.0 }),
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
+fn start_work<W: GitWork>(jobs: PendingGitJobs<W>, mut commands: Commands) {
+    let batch: Vec<(Entity, W, Option<GitRepository>)> = if W::requires_repository() {
+        jobs.ready_with_repository()
+            .into_iter()
+            .map(|(entity, work, repository)| (entity, work, Some(repository)))
+            .collect()
+    } else {
+        jobs.ready()
+            .into_iter()
+            .map(|(entity, work)| (entity, work, None))
+            .collect()
+    };
+    for (entity, work, repository) in batch {
+        let mut entity_commands = commands.entity(entity);
+        if !jobs.has_operation(entity) {
+            entity_commands.insert(Operation::bundle("git.read").expect("valid git read kind"));
+        }
+        entity_commands.insert((GitJobRunning, JobRequest(GitExec::new(work, repository))));
     }
 }
 
-fn diff_jobs(jobs: PendingGitJobs<DiffJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || DiffOutput::read(job, &repository)) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
+type CompletedWork<'w, 's, W> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut JobResult<GitExec<W>>,
+        Has<GitJobRetired>,
+    ),
+>;
 
-fn stage_jobs(jobs: PendingGitJobs<StageJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || match repository.stage(&job.path) {
-            Ok(()) => OperationOutput::success_with_status(&repository, &job.path, "stage", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "stage", error),
-        }) else {
+fn apply_work<W: GitWork>(mut jobs: CompletedWork<W>, mut commands: Commands) {
+    for (entity, result, retired) in &mut jobs {
+        if retired {
+            commands.entity(entity).remove::<(
+                GitJobRunning,
+                GitJobRetired,
+                GitRepository,
+                OperationRetained,
+                JobResult<GitExec<W>>,
+            )>();
             continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn unstage_jobs(jobs: PendingGitJobs<UnstageJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || match repository.unstage(&job.path) {
-            Ok(()) => OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "unstage", error),
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn discard_jobs(jobs: PendingGitJobs<DiscardJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || match repository.discard(&job.path) {
-            Ok(()) => OperationOutput::success_with_status(&repository, &job.path, "discard", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "discard", error),
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn commit_jobs(jobs: PendingGitJobs<CommitJob>, mut commands: Commands) {
-    for (entity, job, wake) in jobs.ready() {
-        let Some(task) =
-            jobs.spawn_operation(wake, move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.commit(&job.message) {
-                    Ok(()) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "commit",
-                        "committed",
-                    ),
-                    Err(error) => OperationOutput::failure(repository.path(), "commit", error),
-                },
-                Err(error) => OperationOutput::failure(job.path, "commit", error),
-            })
-        else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn fetch_jobs(jobs: PendingGitJobs<FetchJob>, mut commands: Commands) {
-    for (entity, job, wake) in jobs.ready() {
-        let Some(task) =
-            jobs.spawn_operation(wake, move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.fetch() {
-                    Ok(()) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "fetch",
-                        "fetched",
-                    ),
-                    Err(error) => OperationOutput::failure(repository.path(), "fetch", error),
-                },
-                Err(error) => OperationOutput::failure(job.path, "fetch", error),
-            })
-        else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn pull_jobs(jobs: PendingGitJobs<PullJob>, mut commands: Commands) {
-    for (entity, job, wake) in jobs.ready() {
-        let Some(task) =
-            jobs.spawn_operation(wake, move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.pull() {
-                    Ok(()) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "pull",
-                        "pulled",
-                    ),
-                    Err(error) => OperationOutput::failure(repository.path(), "pull", error),
-                },
-                Err(error) => OperationOutput::failure(job.path, "pull", error),
-            })
-        else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn push_jobs(jobs: PendingGitJobs<PushJob>, mut commands: Commands) {
-    for (entity, job, wake) in jobs.ready() {
-        let Some(task) =
-            jobs.spawn_operation(wake, move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.push() {
-                    Ok(()) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "push",
-                        "pushed",
-                    ),
-                    Err(error) => OperationOutput::failure(repository.path(), "push", error),
-                },
-                Err(error) => OperationOutput::failure(job.path, "push", error),
-            })
-        else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn stage_all_jobs(jobs: PendingGitJobs<StageAllJob>, mut commands: Commands) {
-    for (entity, job, wake) in jobs.ready() {
-        let Some(task) = jobs.spawn(wake, move || match GitRepository::discover(&job.path) {
-            Ok(repository) => match repository.stage_all() {
-                Ok(()) => OperationOutput::success_with_status(
-                    &repository,
-                    &job.path,
-                    "stage all",
-                    "staged",
-                ),
-                Err(error) => OperationOutput::failure(repository.path(), "stage all", error),
-            },
-            Err(error) => OperationOutput::failure(job.path, "stage all", error),
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn hunk_jobs(jobs: PendingGitJobs<HunkJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn(wake, move || {
-            match repository.apply_hunk(&job.path, job.hunk, job.accept) {
-                Ok(()) => OperationOutput::success_with_status(
-                    &repository,
-                    &job.path,
-                    if job.accept { "accept" } else { "reject" },
-                    "ok",
-                ),
-                Err(error) => OperationOutput::failure(repository.path(), "hunk", error),
+        }
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(GitJobRunning, OperationRetained, JobResult<GitExec<W>>)>();
+        match &result.0 {
+            Ok(_) => {
+                let placeholder = Err(String::new());
+                if let Ok(output) = std::mem::replace(&mut result.into_inner().0, placeholder) {
+                    entity_commands.insert(output);
+                }
             }
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn amend_jobs(jobs: PendingGitJobs<AmendJob>, mut commands: Commands) {
-    for (entity, _, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(&repository, "amend", repository.amend())
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn checkout_commit_jobs(jobs: PendingGitJobs<CheckoutCommitJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "checkout commit",
-                repository.checkout_commit(&job.commit),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn cherry_pick_jobs(jobs: PendingGitJobs<CherryPickJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "cherry-pick",
-                repository.cherry_pick(&job.commit),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn create_branch_jobs(jobs: PendingGitJobs<CreateBranchJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "new branch",
-                repository.create_branch(&job.branch, &job.start_point),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn delete_branch_jobs(jobs: PendingGitJobs<DeleteBranchJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "delete branch",
-                repository.delete_branch(&job.branch),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn fast_forward_jobs(jobs: PendingGitJobs<FastForwardJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "fast-forward",
-                repository.fast_forward(&job.branch),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn merge_jobs(jobs: PendingGitJobs<MergeJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(&repository, "merge", repository.merge(&job.branch))
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn rebase_jobs(jobs: PendingGitJobs<RebaseJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(&repository, "rebase", repository.rebase(&job.branch))
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn revert_jobs(jobs: PendingGitJobs<RevertJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(&repository, "revert", repository.revert(&job.commit))
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn stash_drop_jobs(jobs: PendingGitJobs<StashDropJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "stash drop",
-                repository.stash_drop(&job.reference),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn stash_pop_jobs(jobs: PendingGitJobs<StashPopJob>, mut commands: Commands) {
-    for (entity, job, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(
-                &repository,
-                "stash pop",
-                repository.stash_pop(&job.reference),
-            )
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
-    }
-}
-
-fn stash_push_jobs(jobs: PendingGitJobs<StashPushJob>, mut commands: Commands) {
-    for (entity, _, repository, wake) in jobs.ready_with_repository() {
-        let Some(task) = jobs.spawn_operation(wake, move || {
-            OperationOutput::from_result(&repository, "stash", repository.stash_push())
-        }) else {
-            continue;
-        };
-        commands.entity(entity).insert((GitJobRunning, task));
+            Err(message) => {
+                entity_commands.insert(FailureOutput(GitOperationError {
+                    message: message.clone(),
+                }));
+            }
+        }
     }
 }

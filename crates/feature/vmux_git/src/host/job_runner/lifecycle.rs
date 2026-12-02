@@ -5,18 +5,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_path::PathIdentity;
 
-use crate::event::GitOperationError;
-
 use super::super::job::{GitReadJob, RepositoryJob};
 use super::super::read::RepositoryRequestIdentity;
 use super::super::repository::GitRepository;
 use super::super::state::{GitRepositoryLoadRevision, GitState};
 use super::super::status::FileGit;
-use super::catalog::{CatalogOutput, CatalogSnapshotOutput};
-use super::{
-    BranchFilesOutput, DiffOutput, FailureOutput, GitJob, GitJobRetired, GitJobRunning, GitJobTask,
-    JobPhaseSet, OperationOutput, RepositoryOutput, RetirementSet,
-};
+use super::{GitJob, GitJobRetired, GitJobRunning, GitMutation, RetirementSet};
 
 pub(super) struct LifecyclePlugin;
 
@@ -26,19 +20,7 @@ impl Plugin for LifecyclePlugin {
             .add_observer(running)
             .add_observer(cancel)
             .add_systems(PostUpdate, finish_retired)
-            .add_systems(Update, cancel_orphaned.in_set(RetirementSet))
-            .add_systems(
-                Update,
-                (
-                    poll_jobs::<RepositoryOutput>,
-                    poll_jobs::<CatalogOutput>,
-                    poll_jobs::<CatalogSnapshotOutput>,
-                    poll_jobs::<BranchFilesOutput>,
-                    poll_jobs::<DiffOutput>,
-                    poll_jobs::<OperationOutput>,
-                )
-                    .in_set(JobPhaseSet::Poll),
-            );
+            .add_systems(Update, cancel_orphaned.in_set(RetirementSet));
     }
 }
 
@@ -67,6 +49,7 @@ fn accept(trigger: On<Add, GitJob>, jobs: AcceptedJobs, mut commands: Commands) 
         return;
     }
     commands.entity(entity).insert((
+        GitMutation,
         Operation::bundle("git.change").unwrap(),
         OperationTarget::new(job.webview),
     ));
@@ -74,24 +57,31 @@ fn accept(trigger: On<Add, GitJob>, jobs: AcceptedJobs, mut commands: Commands) 
 
 fn running(
     trigger: On<Add, GitJobRunning>,
-    operations: Query<(), With<Operation>>,
+    mutations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    if operations.contains(entity) {
+    if mutations.contains(entity) {
         commands
             .entity(entity)
             .insert((OperationState::Running, OperationRetained));
     }
 }
 
-fn cancel(
-    trigger: On<Remove, GitJob>,
-    jobs: Query<(Option<&OperationState>, Has<GitJobRunning>)>,
-    mut commands: Commands,
-) {
+type CancelableJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static OperationState>,
+        Has<GitJobRunning>,
+        Has<GitMutation>,
+        Has<RepositoryJob>,
+    ),
+>;
+
+fn cancel(trigger: On<Remove, GitJob>, jobs: CancelableJobs, mut commands: Commands) {
     let entity = trigger.event_target();
-    let Ok((state, running)) = jobs.get(entity) else {
+    let Ok((state, running, mutation, is_repository)) = jobs.get(entity) else {
         return;
     };
     if state
@@ -102,58 +92,14 @@ fn cancel(
     let mut entity = commands.entity(entity);
     if running {
         entity.try_insert(GitJobRetired);
+        if !is_repository {
+            entity.try_remove::<(GitJobRunning, GitRepository, OperationRetained)>();
+        }
     }
     if state.is_some() {
         entity.try_insert(OperationState::Canceled);
-    }
-}
-
-type PollingJobs<'w, 's, T> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut GitJobTask<T>,
-        Has<GitJobRetired>,
-        Has<Operation>,
-    ),
->;
-
-fn poll_jobs<T: Component>(mut jobs: PollingJobs<T>, mut commands: Commands) {
-    for (entity, mut task, retired, operation) in &mut jobs {
-        if retired {
-            task.task.cancel();
-        }
-        if !task.task.is_finished() {
-            continue;
-        }
-        if retired {
-            if operation {
-                commands.entity(entity).remove::<(
-                    GitJobRunning,
-                    GitJobTask<T>,
-                    GitJobRetired,
-                    GitRepository,
-                    OperationRetained,
-                )>();
-            } else {
-                commands.entity(entity).despawn();
-            }
-            continue;
-        }
-        let output = task.task.poll();
-        let mut entity = commands.entity(entity);
-        entity.remove::<(GitJobRunning, GitJobTask<T>, OperationRetained)>();
-        match output {
-            Some(Ok(output)) => {
-                entity.insert(output);
-            }
-            _ => {
-                entity.insert(FailureOutput(GitOperationError {
-                    message: "Git job worker panicked".to_string(),
-                }));
-            }
-        }
+    } else if !mutation && !is_repository {
+        entity.try_insert(GitJobRetired);
     }
 }
 
@@ -164,7 +110,7 @@ type DrainedJobs<'w, 's> = Query<
     (
         With<GitJobRetired>,
         Without<GitJobRunning>,
-        Without<Operation>,
+        Without<GitMutation>,
     ),
 >;
 
@@ -174,16 +120,27 @@ fn finish_retired(jobs: DrainedJobs, mut commands: Commands) {
     }
 }
 
+type OrphanCheckJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GitJob,
+        Option<&'static RepositoryJob>,
+        Has<GitJobRunning>,
+        Has<GitMutation>,
+    ),
+>;
+
 fn cancel_orphaned(
-    jobs: Query<(Entity, &GitJob, Option<&RepositoryJob>, Has<GitJobRunning>)>,
+    jobs: OrphanCheckJobs,
     owners: Query<(Option<&GitState>, Option<&FileGit>)>,
     load_revisions: Query<&GitRepositoryLoadRevision>,
-    operations: Query<(), With<Operation>>,
     mut commands: Commands,
 ) {
-    for (entity, job, repository, running) in &jobs {
+    for (entity, job, repository, running, mutation) in &jobs {
         let Ok((state, file)) = owners.get(job.webview) else {
-            if running || operations.contains(entity) {
+            if running || mutation {
                 commands.entity(entity).remove::<GitJob>();
             } else {
                 commands.entity(entity).despawn();
@@ -191,7 +148,7 @@ fn cancel_orphaned(
             continue;
         };
         if state.is_none() && file.is_none() {
-            if running || operations.contains(entity) {
+            if running || mutation {
                 commands.entity(entity).remove::<GitJob>();
             } else {
                 commands.entity(entity).despawn();
