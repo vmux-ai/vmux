@@ -30,6 +30,8 @@ pub mod start_tui;
 mod cli;
 mod driver;
 #[cfg(feature = "framework")]
+mod frame;
+#[cfg(feature = "framework")]
 mod framework;
 mod grid;
 #[cfg(feature = "runtime")]

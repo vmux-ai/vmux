@@ -17,6 +17,7 @@ pub mod contract;
 mod host;
 mod ingest;
 mod overlays;
+mod protocol;
 mod root;
 pub(crate) mod state;
 mod transcript;

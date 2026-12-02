@@ -1,4 +1,7 @@
-use crate::theme::Rgb;
+use std::iter::Peekable;
+use std::str::Chars;
+
+use crate::theme::{Palette, Rgb, Theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TuiCell {
@@ -86,6 +89,250 @@ impl TuiGrid {
         let cols = usize::from(self.cols);
         self.cells
             .get_mut(usize::from(row) * cols + usize::from(col))
+    }
+
+    pub fn apply_ansi(&mut self, output: &str, palette: Palette) {
+        let cursor_visible = self.cursor.is_some();
+        let mut cursor = AnsiCursor {
+            grid: self,
+            palette,
+            pen: Pen::reset(palette.fg, palette.bg),
+            col: 0,
+            row: 0,
+            cursor_visible,
+        };
+        cursor.apply(output);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Pen {
+    fg: Rgb,
+    bg: Rgb,
+    bold: bool,
+    dim: bool,
+    italic: bool,
+    underline: bool,
+    reverse: bool,
+}
+
+impl Pen {
+    fn reset(fg: Rgb, bg: Rgb) -> Self {
+        Self {
+            fg,
+            bg,
+            bold: false,
+            dim: false,
+            italic: false,
+            underline: false,
+            reverse: false,
+        }
+    }
+
+    fn cell(self, ch: char, wide_continuation: bool) -> TuiCell {
+        let (fg, bg) = if self.reverse {
+            (self.bg, self.fg)
+        } else {
+            (self.fg, self.bg)
+        };
+        TuiCell {
+            ch,
+            fg,
+            bg,
+            bold: self.bold,
+            dim: self.dim,
+            italic: self.italic,
+            underline: self.underline,
+            wide_continuation,
+        }
+    }
+
+    fn apply_sgr(&mut self, params: &str, palette: Palette) {
+        if params.is_empty() {
+            *self = Self::reset(palette.fg, palette.bg);
+            return;
+        }
+        let nums: Vec<u16> = params
+            .split(';')
+            .map(|p| p.parse::<u16>().unwrap_or(0))
+            .collect();
+        let mut idx = 0usize;
+        while idx < nums.len() {
+            match nums[idx] {
+                0 => *self = Self::reset(palette.fg, palette.bg),
+                1 => self.bold = true,
+                2 => self.dim = true,
+                3 => self.italic = true,
+                4 => self.underline = true,
+                7 => self.reverse = true,
+                22 => {
+                    self.bold = false;
+                    self.dim = false;
+                }
+                23 => self.italic = false,
+                24 => self.underline = false,
+                27 => self.reverse = false,
+                30..=37 => self.fg = palette.ansi((nums[idx] - 30) as u8),
+                38 => {
+                    if let Some((color, step)) =
+                        Self::parse_extended_color(&nums[idx + 1..], palette)
+                    {
+                        self.fg = color;
+                        idx += step;
+                    }
+                }
+                39 => self.fg = palette.fg,
+                40..=47 => self.bg = palette.ansi((nums[idx] - 40) as u8),
+                48 => {
+                    if let Some((color, step)) =
+                        Self::parse_extended_color(&nums[idx + 1..], palette)
+                    {
+                        self.bg = color;
+                        idx += step;
+                    }
+                }
+                49 => self.bg = palette.bg,
+                90..=97 => self.fg = palette.ansi((nums[idx] - 90 + 8) as u8),
+                100..=107 => self.bg = palette.ansi((nums[idx] - 100 + 8) as u8),
+                _ => {}
+            }
+            idx += 1;
+        }
+    }
+
+    fn parse_extended_color(rest: &[u16], palette: Palette) -> Option<(Rgb, usize)> {
+        match rest.first().copied()? {
+            2 if rest.len() >= 4 => Some((Rgb(rest[1] as u8, rest[2] as u8, rest[3] as u8), 4)),
+            5 if rest.len() >= 2 => Some((palette.ansi(rest[1] as u8), 2)),
+            _ => None,
+        }
+    }
+}
+
+struct AnsiCursor<'a> {
+    grid: &'a mut TuiGrid,
+    palette: Palette,
+    pen: Pen,
+    col: u16,
+    row: u16,
+    cursor_visible: bool,
+}
+
+impl AnsiCursor<'_> {
+    fn apply(&mut self, output: &str) {
+        let mut chars = output.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                if let Some((params, cmd)) = consume_escape(&mut chars) {
+                    self.apply_csi(&params, cmd);
+                }
+                continue;
+            }
+            if ch == '\r' {
+                self.col = 0;
+                continue;
+            }
+            if ch == '\n' {
+                self.row = (self.row + 1).min(self.grid.rows.saturating_sub(1));
+                continue;
+            }
+            let width = Theme::char_width(ch);
+            if width == 0 {
+                continue;
+            }
+            if let Some(cell) = self.grid.cell_mut(self.col, self.row) {
+                *cell = self.pen.cell(ch, false);
+            }
+            if width == 2
+                && let Some(next_cell) = self.grid.cell_mut(self.col + 1, self.row)
+            {
+                *next_cell = self.pen.cell(' ', true);
+            }
+            self.col = self.col.saturating_add(width as u16);
+        }
+        self.grid.cursor = self.cursor_visible.then_some((
+            self.col.min(self.grid.cols.saturating_sub(1)),
+            self.row.min(self.grid.rows.saturating_sub(1)),
+        ));
+    }
+
+    fn apply_csi(&mut self, params: &str, cmd: char) {
+        if let Some(priv_params) = params.strip_prefix('?') {
+            match (priv_params, cmd) {
+                ("25", 'h') => self.cursor_visible = true,
+                ("25", 'l') => self.cursor_visible = false,
+                _ => {}
+            }
+            return;
+        }
+        match cmd {
+            'H' | 'f' => {
+                let mut parts = params.split(';');
+                let r = parts
+                    .next()
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .unwrap_or(1)
+                    .saturating_sub(1);
+                let c = parts
+                    .next()
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .unwrap_or(1)
+                    .saturating_sub(1);
+                self.row = r.min(self.grid.rows.saturating_sub(1));
+                self.col = c.min(self.grid.cols.saturating_sub(1));
+            }
+            'J' => {
+                let mode = params.parse::<u16>().unwrap_or(0);
+                if mode == 2 || mode == 3 {
+                    self.grid.clear(self.palette.fg, self.palette.bg);
+                }
+            }
+            'K' => {
+                let mode = params.parse::<u16>().unwrap_or(0);
+                let (start, end) = match mode {
+                    1 => (0, (self.col + 1).min(self.grid.cols)),
+                    2 => (0, self.grid.cols),
+                    _ => (self.col, self.grid.cols),
+                };
+                for c in start..end {
+                    if let Some(cell) = self.grid.cell_mut(c, self.row) {
+                        *cell = TuiCell::blank(self.palette.fg, self.palette.bg);
+                    }
+                }
+            }
+            'm' => self.pen.apply_sgr(params, self.palette),
+            _ => {}
+        }
+    }
+}
+
+fn consume_escape(chars: &mut Peekable<Chars<'_>>) -> Option<(String, char)> {
+    match chars.peek().copied() {
+        Some('[') => {
+            chars.next();
+            let mut params = String::new();
+            for next in chars.by_ref() {
+                if ('\x40'..='\x7e').contains(&next) {
+                    return Some((params, next));
+                }
+                params.push(next);
+            }
+            None
+        }
+        Some(']') => {
+            chars.next();
+            while let Some(next) = chars.next() {
+                if next == '\x07' {
+                    break;
+                }
+                if next == '\x1b' && chars.peek() == Some(&'\\') {
+                    chars.next();
+                    break;
+                }
+            }
+            None
+        }
+        _ => None,
     }
 }
 
