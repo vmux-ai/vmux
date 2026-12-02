@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, SharedFailure, SharedResponse,
@@ -7,7 +5,6 @@ use vmux_api::protocol::{
 use vmux_api::session::ClientOpId;
 use vmux_ecs::service::Operations;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
-use vmux_transport::service::RemoteOperationStore;
 
 use super::driver::remote_task::{Accepted, Joined, Loan, Output};
 use super::driver::service::AcpService;
@@ -61,7 +58,6 @@ pub(super) struct NeedsClaim;
 
 #[derive(Component, Clone)]
 pub(super) struct ClaimLease {
-    store: Arc<dyn RemoteOperationStore>,
     id: ClientOpId,
 }
 
@@ -116,11 +112,9 @@ fn claim(
         let Ok(store) = stores.get(owner.entity()) else {
             continue;
         };
-        let lease = ClaimLease {
-            store: store.0.clone(),
-            id: id.clone(),
-        };
-        let store = lease.store.clone();
+        let lease = ClaimLease { id: id.clone() };
+        let operations = store.clone();
+        let store = store.0.clone();
         let id = lease.id.clone();
         let native = commands
             .spawn((
@@ -135,7 +129,7 @@ fn claim(
                 OperationTarget::new(entity),
             ))
             .id();
-        commands.entity(native).insert((ClaimIo, lease));
+        commands.entity(native).insert((ClaimIo, lease, operations));
         commands.entity(entity).insert(Waiting(native));
     }
 }
@@ -149,6 +143,7 @@ fn submit<T>(
             &Uuid,
             &Loan,
             Option<&ClaimLease>,
+            Option<&Operations>,
         ),
         (Without<NeedsClaim>, Without<Waiting>, Without<Response>),
     >,
@@ -157,7 +152,7 @@ fn submit<T>(
 ) where
     T: vmux_api::AgentRequestContract + serde::Serialize + Send + Sync + 'static,
 {
-    for (entity, request, owner, uuid, loan, lease) in &requests {
+    for (entity, request, owner, uuid, loan, lease, operations) in &requests {
         let Ok(service) = services.get(owner.entity()) else {
             continue;
         };
@@ -188,6 +183,9 @@ fn submit<T>(
         if let Some(lease) = lease {
             commands.entity(native).insert(lease.clone());
         }
+        if let Some(operations) = operations {
+            commands.entity(native).insert(operations.clone());
+        }
         commands.entity(entity).insert(Waiting(native));
     }
 }
@@ -201,6 +199,7 @@ fn collect_claims(
             &Accepted,
             Option<&OperationTarget>,
             &ClaimLease,
+            &Operations,
             &Loan,
         ),
         With<ClaimIo>,
@@ -208,7 +207,7 @@ fn collect_claims(
     live: Live,
     mut commands: Commands,
 ) {
-    for (entity, mut output, joined, accepted, target, lease, loan) in &mut native {
+    for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
         let claimed = match output.take(joined) {
             Ok(claimed) => claimed,
             Err(_) => {
@@ -226,13 +225,13 @@ fn collect_claims(
             let mut target = commands.entity(target);
             target.remove::<Waiting>().remove::<NeedsClaim>();
             if claimed {
-                target.insert(lease.clone());
+                target.insert((lease.clone(), store.clone()));
             } else {
                 target.insert(Response(SharedResponse::AlreadyApplied));
             }
         } else if claimed {
             let target = live.matching(entity, accepted, target);
-            let store = lease.store.clone();
+            let store = store.0.clone();
             let id = lease.id.clone();
             let release = commands
                 .spawn(Output::spawn(loan, accepted.clone(), async move {
@@ -244,10 +243,13 @@ fn collect_claims(
                 commands
                     .entity(release)
                     .insert(OperationTarget::new(target));
-                commands.entity(target).remove::<ClaimLease>().insert((
-                    Waiting(release),
-                    Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
-                ));
+                commands
+                    .entity(target)
+                    .remove::<(ClaimLease, Operations)>()
+                    .insert((
+                        Waiting(release),
+                        Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
+                    ));
             }
         } else if let Some(target) = live.matching(entity, accepted, target) {
             commands
@@ -268,6 +270,7 @@ fn collect_broker(
             &Accepted,
             Option<&OperationTarget>,
             Option<&ClaimLease>,
+            Option<&Operations>,
             &Loan,
         ),
         With<BrokerIo>,
@@ -275,7 +278,7 @@ fn collect_broker(
     live: Live,
     mut commands: Commands,
 ) {
-    for (entity, mut output, joined, accepted, target, lease, loan) in &mut native {
+    for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
         let response = match output.take(joined) {
             Ok(Ok(AgentCommandResult::Text(json))) => SharedResponse::BrokerJson(json),
             Ok(Ok(AgentCommandResult::Ok)) => SharedResponse::Ok,
@@ -294,8 +297,9 @@ fn collect_broker(
             let target = live.matching(entity, accepted, target);
             if matches!(response, SharedResponse::Failed(_))
                 && let Some(lease) = lease
+                && let Some(store) = store
             {
-                let store = lease.store.clone();
+                let store = store.0.clone();
                 let id = lease.id.clone();
                 let release = commands
                     .spawn(Output::spawn(loan, accepted.clone(), async move {
@@ -307,16 +311,19 @@ fn collect_broker(
                     commands
                         .entity(release)
                         .insert(OperationTarget::new(target));
-                    commands.entity(target).remove::<ClaimLease>().insert((
-                        Waiting(release),
-                        Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
-                    ));
+                    commands
+                        .entity(target)
+                        .remove::<(ClaimLease, Operations)>()
+                        .insert((
+                            Waiting(release),
+                            Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
+                        ));
                 }
             } else if let Some(target) = target {
                 commands
                     .entity(target)
                     .remove::<Waiting>()
-                    .remove::<ClaimLease>()
+                    .remove::<(ClaimLease, Operations)>()
                     .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
             }
         }
@@ -330,6 +337,7 @@ fn release(
             Entity,
             &Response,
             &ClaimLease,
+            &Operations,
             &EntityTarget<AcpService>,
             &Uuid,
             &Loan,
@@ -338,12 +346,12 @@ fn release(
     >,
     mut commands: Commands,
 ) {
-    for (entity, response, lease, owner, uuid, loan) in &operations {
+    for (entity, response, lease, store, owner, uuid, loan) in &operations {
         if !matches!(response.0, SharedResponse::Failed(_)) {
-            commands.entity(entity).remove::<ClaimLease>();
+            commands.entity(entity).remove::<(ClaimLease, Operations)>();
             continue;
         }
-        let store = lease.store.clone();
+        let store = store.0.clone();
         let id = lease.id.clone();
         let native = commands
             .spawn((
@@ -361,7 +369,7 @@ fn release(
         commands.entity(native).insert(ReleaseIo);
         commands
             .entity(entity)
-            .remove::<ClaimLease>()
+            .remove::<(ClaimLease, Operations)>()
             .insert(Waiting(native));
     }
 }

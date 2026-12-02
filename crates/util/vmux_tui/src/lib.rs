@@ -24,6 +24,9 @@ pub mod prelude {
 }
 
 #[cfg(feature = "runtime")]
+pub mod start_tui;
+
+#[cfg(feature = "runtime")]
 mod cli;
 mod driver;
 #[cfg(feature = "framework")]

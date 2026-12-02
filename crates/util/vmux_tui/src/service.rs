@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use vmux_ecs::JobWake;
 use vmux_ecs::service::{
     ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServiceRequest, ServiceUnavailable,
 };
@@ -39,10 +40,16 @@ fn connect(mut commands: Commands) {
 
 fn ingress(
     bridge: Res<ServiceBridge>,
+    wake: Option<Res<JobWake>>,
     connected: Query<Entity, With<ServiceConnected>>,
     mut inbound: MessageWriter<ServiceInbound>,
     mut commands: Commands,
 ) {
+    if let Some(wake) = wake.as_ref()
+        && wake.is_changed()
+    {
+        bridge.0.set_waker(wake.0.clone());
+    }
     let (messages, disconnected) = bridge.0.drain();
     for message in messages {
         inbound.write(ServiceInbound(message));

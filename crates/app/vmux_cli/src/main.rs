@@ -10,7 +10,10 @@ mod plugin;
 
 fn main() -> AppExit {
     #[cfg(all(feature = "dx", feature = "runtime"))]
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "tui") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "tui" || arg == "start")
+    {
         let mut app = App::new();
         app.add_plugins((
             vmux_dx::ManifestPlugin,

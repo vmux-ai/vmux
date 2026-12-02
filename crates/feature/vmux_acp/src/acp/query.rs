@@ -226,9 +226,8 @@ fn rebind(
             if sid.0 == request.sid {
                 result = session_cwd
                     .rebind(std::mem::take(&mut request.cwd))
-                    .map(|updated| {
+                    .inspect(|updated| {
                         shared.0.set_cwd(updated.clone());
-                        updated
                     });
                 break;
             }

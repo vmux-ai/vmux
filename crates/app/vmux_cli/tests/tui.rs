@@ -115,3 +115,52 @@ fn tui_git_and_open_subcommands_validate_help_routes_and_non_tty_refusal() {
     );
     assert!(!non_tty_open.stdout.contains(&0x1b));
 }
+
+#[test]
+fn start_and_tui_start_subcommands_validate_help_and_non_tty_refusal() {
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["start", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--agent"))
+        .stdout(predicate::str::contains("--model"))
+        .stdout(predicate::str::contains("--mode"))
+        .stdout(predicate::str::contains("--resume"))
+        .stdout(predicate::str::contains("--continue"))
+        .stdout(predicate::str::contains("--no-mouse"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "start", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--agent"))
+        .stdout(predicate::str::contains("--resume"));
+
+    let non_tty_start = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["start", "--agent", "claude"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_start.status.success());
+    let start_stderr = String::from_utf8_lossy(&non_tty_start.stderr);
+    assert!(
+        start_stderr.contains("requires an interactive terminal (TTY)"),
+        "unexpected stderr: {start_stderr}"
+    );
+    assert!(!non_tty_start.stdout.contains(&0x1b));
+
+    let non_tty_open_start = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "open", "vmux://start/"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_open_start.status.success());
+    let open_stderr = String::from_utf8_lossy(&non_tty_open_start.stderr);
+    assert!(
+        open_stderr.contains("requires an interactive terminal (TTY)"),
+        "unexpected stderr: {open_stderr}"
+    );
+    assert!(!non_tty_open_start.stdout.contains(&0x1b));
+}

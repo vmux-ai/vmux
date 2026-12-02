@@ -11,9 +11,28 @@
                 (id: "view", long: Some("view"), value_name: Some("VIEW"), values: ["changes", "branch-changes", "branches", "commits", "stashes"], help: Some("Initial Git panel view")),
                 (id: "commit", long: Some("commit"), value_name: Some("SHA"), help: Some("Select a specific commit")),
             ]),
-            (id: "dx.tui.open", name: "open", about: Some("Open a Vmux page URL in the terminal"), arguments: [
-                (id: "url", index: Some(1), required: true, value_name: Some("URL"), help: Some("Page URL such as git:///path/to/repo")),
+            (id: "dx.tui.start", name: "start", about: Some("Start or resume an ACP coding agent session in the terminal"), arguments: [
+                (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("Workspace directory path (defaults to current directory)")),
+                (id: "agent", long: Some("agent"), short: Some('a'), value_name: Some("AGENT"), help: Some("ACP agent id (e.g. claude, codex, gemini)")),
+                (id: "model", long: Some("model"), short: Some('m'), value_name: Some("MODEL"), help: Some("Initial model id")),
+                (id: "mode", long: Some("mode"), value_name: Some("MODE"), help: Some("Initial agent mode")),
+                (id: "resume", long: Some("resume"), short: Some('r'), value_name: Some("SESSION"), help: Some("Resume a specific ACP session id")),
+                (id: "continue", long: Some("continue"), short: Some('c'), flag: true, help: Some("Resume the most recent ACP session in this workspace")),
+                (id: "prompt", index: Some(2), trailing: true, value_name: Some("PROMPT"), help: Some("Initial prompt to send immediately")),
             ]),
+            (id: "dx.tui.open", name: "open", about: Some("Open a Vmux page URL in the terminal"), arguments: [
+                (id: "url", index: Some(1), required: true, value_name: Some("URL"), help: Some("Page URL such as git:///path/to/repo or vmux://start/")),
+            ]),
+        ]),
+        (id: "dx.start", name: "start", about: Some("Start or resume an ACP coding agent session in the terminal"), arguments: [
+            (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("Workspace directory path (defaults to current directory)")),
+            (id: "agent", long: Some("agent"), short: Some('a'), value_name: Some("AGENT"), help: Some("ACP agent id (e.g. claude, codex, gemini)")),
+            (id: "model", long: Some("model"), short: Some('m'), value_name: Some("MODEL"), help: Some("Initial model id")),
+            (id: "mode", long: Some("mode"), value_name: Some("MODE"), help: Some("Initial agent mode")),
+            (id: "resume", long: Some("resume"), short: Some('r'), value_name: Some("SESSION"), help: Some("Resume a specific ACP session id")),
+            (id: "continue", long: Some("continue"), short: Some('c'), flag: true, help: Some("Resume the most recent ACP session in this workspace")),
+            (id: "no-mouse", long: Some("no-mouse"), flag: true, help: Some("Disable terminal mouse capture")),
+            (id: "prompt", index: Some(2), trailing: true, value_name: Some("PROMPT"), help: Some("Initial prompt to send immediately")),
         ]),
         (id: "dx.update", name: "update", about: Some("Update the standalone CLI and select its release channel"), arguments: [
             (id: "channel", long: Some("channel"), short: Some('c'), values: ["stable", "preview"]),

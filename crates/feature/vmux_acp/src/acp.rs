@@ -372,20 +372,22 @@ fn project_event(
                 }));
         }
         AcpProjectionEvent::ConfigState(input) => {
-            if configs.apply_state(input) {
-                shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                    sid: sid.0.clone(),
-                    configs: configs.0.clone(),
-                });
+            if !configs.apply_state(input) {
+                return;
             }
+            shared.0.emit(ServiceMessage::AcpSessionConfigState {
+                sid: sid.0.clone(),
+                configs: configs.0.clone(),
+            });
         }
         AcpProjectionEvent::SelectedConfig(input) => {
-            if configs.apply_selected(input) {
-                shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                    sid: sid.0.clone(),
-                    configs: configs.0.clone(),
-                });
+            if !configs.apply_selected(input) {
+                return;
             }
+            shared.0.emit(ServiceMessage::AcpSessionConfigState {
+                sid: sid.0.clone(),
+                configs: configs.0.clone(),
+            });
         }
         AcpProjectionEvent::Status(status) => {
             run_state.apply(&sid.0, status, &mut approval, &shared.0);
