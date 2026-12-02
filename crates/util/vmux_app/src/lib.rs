@@ -81,6 +81,10 @@ pub use vmux_ui as ui;
 pub use vmux_vault as vault;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(feature = "web")]
+pub use web::{
+    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+};
 
 pub mod bevy {
     pub use bevy_app as app;
@@ -120,3 +124,5 @@ mod profile_account;
 mod runtime;
 #[cfg(feature = "cli")]
 mod tool;
+#[cfg(feature = "web")]
+mod web;

@@ -12,6 +12,10 @@ pub use bevy_app::{
 
 #[cfg(feature = "ecs")]
 pub use crate::VmuxEcsPlugin;
+#[cfg(feature = "web")]
+pub use crate::{
+    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+};
 #[cfg(feature = "acp")]
 pub use vmux_acp::AcpPlugin;
 #[cfg(feature = "contracts")]
