@@ -20,7 +20,7 @@ required-features = ["mobile"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-bevy_tasks = "0.20"
+bevy_tasks = { workspace = true }
 bevy_window = { workspace = true }
 crossbeam-channel = { workspace = true }
 tracing = "0.1"

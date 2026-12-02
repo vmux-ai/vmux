@@ -243,7 +243,7 @@ block2 = "0.6"
 raw-window-handle = "0.6"
 
 [dev-dependencies]
-bevy_utils = { version = "0.20.1", features = ["debug"] }
+bevy_utils = { workspace = true, features = ["debug"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 rkyv = { workspace = true }
 tempfile = "3"

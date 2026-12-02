@@ -46,7 +46,7 @@ vmux_git = { version = "=0.0.35", path = "../vmux_git", optional = true }
 vmux_project = { version = "=0.0.35", path = "../vmux_project", features = ["contracts"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../util/vmux_flex", optional = true }
 tempfile = { version = "3", optional = true }
-bevy_transform = { version = "0.20.1", default-features = false, features = ["std", "bevy-support"], optional = true }
+bevy_transform = { workspace = true, optional = true }
 moonshine-save = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -55,7 +55,7 @@ tempfile = "3"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
-bevy_asset = { version = "0.20.1", optional = true }
+bevy_asset = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 bevy_cef_core = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }

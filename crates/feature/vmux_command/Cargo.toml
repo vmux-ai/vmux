@@ -43,7 +43,7 @@ bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
-bevy_input = { version = "0.20.1", default-features = false, features = ["std", "keyboard"] }
+bevy_input = { workspace = true, features = ["keyboard"] }
 ignore = { version = "0.4", optional = true }
 tracing = "0.1"
 vmux_flex = { version = "=0.0.35", path = "../../util/vmux_flex", optional = true }
