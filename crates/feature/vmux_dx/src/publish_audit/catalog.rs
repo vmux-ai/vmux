@@ -2,7 +2,6 @@
 pub enum LicenseTier {
     Sdk,
     Product,
-    NetworkServer,
 }
 
 impl LicenseTier {
@@ -10,7 +9,6 @@ impl LicenseTier {
         match self {
             Self::Sdk => "MIT OR Apache-2.0",
             Self::Product => "GPL-3.0-or-later",
-            Self::NetworkServer => "AGPL-3.0-or-later",
         }
     }
 }
@@ -47,15 +45,6 @@ impl CrateSpec {
             name,
             dir,
             tier: LicenseTier::Product,
-            in_sdk_closure: false,
-        }
-    }
-
-    const fn server(name: &'static str, dir: &'static str) -> Self {
-        Self {
-            name,
-            dir,
-            tier: LicenseTier::NetworkServer,
             in_sdk_closure: false,
         }
     }
@@ -99,11 +88,11 @@ pub const ALL_CRATES: &[CrateSpec] = &[
     CrateSpec::product("vmux_container", "crates/feature/vmux_container"),
     CrateSpec::product("vmux_git", "crates/feature/vmux_git"),
     CrateSpec::product("vmux_history", "crates/feature/vmux_history"),
-    CrateSpec::server("vmux_service", "crates/feature/vmux_service"),
+    CrateSpec::product("vmux_service", "crates/feature/vmux_service"),
     CrateSpec::product("vmux_tool", "crates/feature/vmux_tool"),
-    CrateSpec::server("vmux_remote", "crates/feature/vmux_remote"),
+    CrateSpec::product("vmux_remote", "crates/feature/vmux_remote"),
     CrateSpec::product("vmux_command", "crates/feature/vmux_command"),
-    CrateSpec::server("vmux_mcp", "crates/util/vmux_mcp"),
+    CrateSpec::product("vmux_mcp", "crates/util/vmux_mcp"),
     CrateSpec::product("vmux_input", "crates/feature/vmux_input"),
     CrateSpec::product("vmux_session", "crates/feature/vmux_session"),
     CrateSpec::product("vmux_layout", "crates/feature/vmux_layout"),

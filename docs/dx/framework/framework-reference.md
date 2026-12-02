@@ -52,11 +52,10 @@ Enable capabilities on `vmux_app` via Cargo features, then install only the plug
 
 ## Publishable crates, licensing, and publish order
 
-Workspace crates use three license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
+Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
 - **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 27 reusable SDK crates (`vmux_macro` through `vmux_sdk`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
-- **`AGPL-3.0-or-later` (networked host & server crates)**: `vmux_service`, `vmux_remote`, and `vmux_mcp`.
-- **`GPL-3.0-or-later` (client applications & feature crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), remaining `crates/feature/*`, and product `crates/util/*` (`vmux_app`, `vmux_browser`, `vmux_process`, `vmux_tui_core`, `vmux_vm`).
+- **`GPL-3.0-or-later` (client applications & feature crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), all `crates/feature/*`, and product `crates/util/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`).
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
 Exact topological SDK crates.io publish order (Layer 0–7):

@@ -35,13 +35,7 @@ impl PublishAudit {
     }
 
     pub fn verify_manifests(&self) -> Result<()> {
-        for file in [
-            "LICENSE",
-            "LICENSE-MIT",
-            "LICENSE-APACHE",
-            "LICENSE-AGPL",
-            "TRADEMARK.md",
-        ] {
+        for file in ["LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "TRADEMARK.md"] {
             if !self.root.join(file).is_file() {
                 return Err(
                     format!("Missing required license/policy file at repo root: {file}").into(),
