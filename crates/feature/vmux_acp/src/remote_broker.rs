@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, SharedFailure, SharedResponse,
@@ -7,7 +5,6 @@ use vmux_api::protocol::{
 use vmux_api::session::ClientOpId;
 use vmux_ecs::service::Operations;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
-use vmux_transport::service::RemoteOperationStore;
 
 use super::driver::remote_task::{Accepted, Joined, Loan, Output};
 use super::driver::service::AcpService;
@@ -61,7 +58,6 @@ pub(super) struct NeedsClaim;
 
 #[derive(Component, Clone)]
 pub(super) struct ClaimLease {
-    store: Arc<dyn RemoteOperationStore>,
     id: ClientOpId,
 }
 
@@ -116,11 +112,8 @@ fn claim(
         let Ok(store) = stores.get(owner.entity()) else {
             continue;
         };
-        let lease = ClaimLease {
-            store: store.0.clone(),
-            id: id.clone(),
-        };
-        let store = lease.store.clone();
+        let lease = ClaimLease { id: id.clone() };
+        let store = store.0.clone();
         let id = lease.id.clone();
         let native = commands
             .spawn((
@@ -205,6 +198,7 @@ fn collect_claims(
         ),
         With<ClaimIo>,
     >,
+    stores: Query<&Operations, With<AcpService>>,
     live: Live,
     mut commands: Commands,
 ) {
@@ -232,22 +226,30 @@ fn collect_claims(
             }
         } else if claimed {
             let target = live.matching(entity, accepted, target);
-            let store = lease.store.clone();
-            let id = lease.id.clone();
-            let release = commands
-                .spawn(Output::spawn(loan, accepted.clone(), async move {
-                    store.release(id).await
-                }))
-                .id();
-            commands.entity(release).insert(ReleaseIo);
-            if let Some(target) = target {
+            if let Ok(store) = stores.get(accepted.owner) {
+                let store = store.0.clone();
+                let id = lease.id.clone();
+                let release = commands
+                    .spawn(Output::spawn(loan, accepted.clone(), async move {
+                        store.release(id).await
+                    }))
+                    .id();
+                commands.entity(release).insert(ReleaseIo);
+                if let Some(target) = target {
+                    commands
+                        .entity(release)
+                        .insert(OperationTarget::new(target));
+                    commands.entity(target).remove::<ClaimLease>().insert((
+                        Waiting(release),
+                        Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
+                    ));
+                }
+            } else if let Some(target) = target {
                 commands
-                    .entity(release)
-                    .insert(OperationTarget::new(target));
-                commands.entity(target).remove::<ClaimLease>().insert((
-                    Waiting(release),
-                    Response(SharedResponse::Failed(SharedFailure::NoDesktop)),
-                ));
+                    .entity(target)
+                    .remove::<Waiting>()
+                    .remove::<ClaimLease>()
+                    .insert(Response(SharedResponse::Failed(SharedFailure::NoDesktop)));
             }
         } else if let Some(target) = live.matching(entity, accepted, target) {
             commands
@@ -272,6 +274,7 @@ fn collect_broker(
         ),
         With<BrokerIo>,
     >,
+    stores: Query<&Operations, With<AcpService>>,
     live: Live,
     mut commands: Commands,
 ) {
@@ -294,8 +297,9 @@ fn collect_broker(
             let target = live.matching(entity, accepted, target);
             if matches!(response, SharedResponse::Failed(_))
                 && let Some(lease) = lease
+                && let Ok(store) = stores.get(accepted.owner)
             {
-                let store = lease.store.clone();
+                let store = store.0.clone();
                 let id = lease.id.clone();
                 let release = commands
                     .spawn(Output::spawn(loan, accepted.clone(), async move {
@@ -336,6 +340,7 @@ fn release(
         ),
         Without<Waiting>,
     >,
+    stores: Query<&Operations, With<AcpService>>,
     mut commands: Commands,
 ) {
     for (entity, response, lease, owner, uuid, loan) in &operations {
@@ -343,7 +348,11 @@ fn release(
             commands.entity(entity).remove::<ClaimLease>();
             continue;
         }
-        let store = lease.store.clone();
+        let Ok(store) = stores.get(owner.entity()) else {
+            commands.entity(entity).remove::<ClaimLease>();
+            continue;
+        };
+        let store = store.0.clone();
         let id = lease.id.clone();
         let native = commands
             .spawn((

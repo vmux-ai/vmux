@@ -1,11 +1,9 @@
 use agent_client_protocol::schema::v1::{
-    ContentBlock, ContentChunk, EnvVariable, Implementation, McpCapabilities, McpServer,
-    PermissionOption, PermissionOptionId, PermissionOptionKind, PromptCapabilities,
-    ReadTextFileRequest, RequestPermissionRequest, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectGroup, SessionConfigSelectOption,
-    SessionConfigSelectOptions, SessionId, SessionMode, SessionModeState, SessionUpdate,
-    TerminalId, TextContent, ToolCall, ToolCallContent, ToolCallUpdateFields, ToolKind,
-    WriteTextFileRequest,
+    ContentBlock, ContentChunk, Implementation, McpCapabilities, McpServer, PermissionOption,
+    PermissionOptionKind, PromptCapabilities, ReadTextFileRequest, RequestPermissionRequest,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectGroup,
+    SessionConfigSelectOption, SessionId, SessionMode, SessionModeState, SessionUpdate, TerminalId,
+    TextContent, ToolCall, ToolCallUpdateFields, ToolKind,
 };
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::{App, Entity, MinimalPlugins, Name};
@@ -28,8 +26,7 @@ use super::protocol::{
 };
 use super::session::{ensure_session, load_requested_session};
 use super::terminal::{
-    AcpTerminalExit, create_terminal, kill_terminal, release_terminal, terminal_output,
-    wait_for_terminal_exit,
+    AcpTerminalExit, create_terminal, release_terminal, terminal_output, wait_for_terminal_exit,
 };
 use super::*;
 use crate::acp::projection::AcpTranscripts;

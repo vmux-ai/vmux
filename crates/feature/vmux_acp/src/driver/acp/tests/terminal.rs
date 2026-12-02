@@ -478,10 +478,10 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
             .any(|server| matches!(server, McpServer::Stdio(s) if s.name == "vmux"))
     );
     assert!(
-        matches!(&stdio_only[0], McpServer::Stdio(s) if s.name == "stdio-ok" && s.command == PathBuf::from("npx"))
+        matches!(&stdio_only[0], McpServer::Stdio(s) if s.name == "stdio-ok" && s.command.as_os_str() == "npx")
     );
     assert!(
-        matches!(&stdio_only[1], McpServer::Stdio(s) if s.name == "stdio-cwd" && s.command == PathBuf::from("/bin/vmux") && s.args[0] == "mcp-proxy")
+        matches!(&stdio_only[1], McpServer::Stdio(s) if s.name == "stdio-cwd" && s.command.as_os_str() == "/bin/vmux" && s.args[0] == "mcp-proxy")
     );
     assert!(
         matches!(&stdio_only[2], McpServer::Stdio(s) if s.name == "linear-vmx" && s.args.contains(&"work".to_string()))

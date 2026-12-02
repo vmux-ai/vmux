@@ -23,7 +23,7 @@ pub(crate) use self::protocol::{
     AcpPromptCommand, AcpSelectedConfigInput,
 };
 use self::protocol::{AcpFsScope, AcpPermissionOptions};
-pub(crate) use self::shared::{AcpProcesses, AcpShared};
+pub(crate) use self::shared::AcpShared;
 use self::terminal::{
     create_terminal, kill_terminal, release_terminal, terminal_output, wait_for_terminal_exit,
 };

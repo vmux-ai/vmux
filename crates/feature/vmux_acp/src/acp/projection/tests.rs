@@ -9,7 +9,7 @@ use agent_client_protocol::schema::v1::{
 };
 use bevy::ecs::system::RunSystemOnce;
 use tokio::sync::{broadcast, mpsc, oneshot};
-use vmux_api::protocol::{AgentFileTouched, AgentRequest, ServiceMessage, SharedEvent};
+use vmux_api::protocol::{AgentFileTouched, ServiceMessage, SharedEvent};
 use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 

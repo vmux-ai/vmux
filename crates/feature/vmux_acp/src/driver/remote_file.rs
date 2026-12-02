@@ -22,7 +22,6 @@ impl Home {
     }
 }
 
-#[derive(Component)]
 pub(crate) struct FileFacts {
     pub requested: PathBuf,
     pub canonical: Option<PathBuf>,
