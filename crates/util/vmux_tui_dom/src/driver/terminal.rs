@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, Once, mpsc};
 use std::task::Waker;
 use std::thread;
 
-pub use crate::driver::parser::InputParser;
+pub use crate::parser::InputParser;
 
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;

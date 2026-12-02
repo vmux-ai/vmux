@@ -29,6 +29,10 @@ impl Terminal {
         (interactive, color, width, theme)
     }
 
+    pub(crate) fn home_dir() -> Option<std::path::PathBuf> {
+        env::var_os("HOME").map(std::path::PathBuf::from)
+    }
+
     pub(crate) fn size() -> (u16, u16) {
         let mut size = libc::winsize {
             ws_row: 0,

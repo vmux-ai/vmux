@@ -9,9 +9,9 @@ use vmux_api::protocol::{
 };
 use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection};
 
-use super::AcpService;
-use super::content::AgentContent;
-use crate::driver::catalog::{CatalogDriver, CatalogRequest};
+use super::catalog::{CatalogDriver, CatalogRequest};
+use super::service::AcpService;
+use crate::service::AgentContent;
 
 pub(super) struct AcpServiceConnection {
     service: AcpService,

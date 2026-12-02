@@ -9,7 +9,7 @@ use super::{
 };
 use crate::capture_output::CaptureOutput;
 use crate::driver::fs::DesktopFsIo;
-use crate::driver::recording::CaptureHandle;
+use crate::recording::ports::CaptureHandle;
 
 pub(super) struct RecordingDeliveryPlugin;
 

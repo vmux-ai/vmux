@@ -16,7 +16,7 @@ use super::{
 };
 use crate::capture_output::CaptureSource;
 use crate::driver::fs::DesktopFsIo;
-use crate::driver::recording::{CaptureHandle, CapturePorts, OpenRequest};
+use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS};
 
 pub(super) struct RecordingCapturePlugin;

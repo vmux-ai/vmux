@@ -10,20 +10,17 @@ use vmux_api::protocol::{
 use vmux_process::ProcessRuntime;
 use vmux_transport::service::{RemoteDriver, ServiceProtocolConnection, ServiceProtocolDriver};
 
-use self::connection::AcpServiceConnection;
 use super::broker::AgentBroker;
 use super::remote::AgentRemoteDriver;
+use super::service_connection::AcpServiceConnection;
 use crate::acp::AcpSessions;
-
-mod connection;
-mod content;
 
 #[derive(Clone, Component)]
 pub(crate) struct AcpService {
-    sessions: AcpSessions,
-    broker: AgentBroker,
-    processes: ProcessRuntime,
-    outbound: broadcast::Sender<ServiceMessage>,
+    pub(super) sessions: AcpSessions,
+    pub(super) broker: AgentBroker,
+    pub(super) processes: ProcessRuntime,
+    pub(super) outbound: broadcast::Sender<ServiceMessage>,
 }
 
 impl AcpService {
@@ -71,7 +68,7 @@ impl AcpService {
         &self.broker
     }
 
-    async fn process_response(
+    pub(super) async fn process_response(
         &self,
         request_id: AgentRequestId,
         request: &AgentRequest,

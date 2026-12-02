@@ -31,7 +31,7 @@ pub(super) enum MacosUpdateSet {
     Appearance,
 }
 
-pub(super) struct MacosBrowserPlugin;
+pub(crate) struct MacosBrowserPlugin;
 
 impl Plugin for MacosBrowserPlugin {
     fn build(&self, app: &mut App) {

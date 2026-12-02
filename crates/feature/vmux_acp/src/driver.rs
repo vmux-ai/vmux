@@ -24,3 +24,5 @@ pub(crate) mod remote_file;
 pub(crate) mod remote_task;
 #[cfg(all(host, feature = "service"))]
 pub(crate) mod service;
+#[cfg(all(host, feature = "service"))]
+mod service_connection;

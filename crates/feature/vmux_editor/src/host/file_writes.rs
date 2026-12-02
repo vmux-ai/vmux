@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
@@ -6,7 +6,27 @@ use bevy::prelude::*;
 
 use super::file_lifecycle::FileChangesSet;
 use super::fold_preferences::FileId;
-use crate::driver::file_write::SelfWrites;
+
+#[derive(Default)]
+pub(crate) struct SelfWrites(pub Inputs);
+
+#[derive(Default)]
+pub(crate) struct Inputs(Vec<Completed>);
+
+pub(crate) struct Completed {
+    pub path: PathBuf,
+    pub at: Instant,
+}
+
+impl Inputs {
+    pub(crate) fn insert(&mut self, path: PathBuf, at: Instant) {
+        self.0.push(Completed { path, at });
+    }
+
+    pub(crate) fn take(&mut self) -> Vec<Completed> {
+        std::mem::take(&mut self.0)
+    }
+}
 
 pub(super) struct FileWritesPlugin;
 

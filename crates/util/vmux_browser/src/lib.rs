@@ -61,6 +61,9 @@ mod page_life;
 mod page_lifecycle;
 #[cfg(target_os = "macos")]
 mod page_mailbox;
+mod platform;
+#[cfg(not(target_os = "macos"))]
+mod platform_fallback;
 mod present;
 mod scroll;
 mod snapshot;
@@ -192,7 +195,7 @@ impl Plugin for BrowserPlugin {
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
-            driver::BrowserPlatformPlugin,
+            platform::BrowserPlatformPlugin,
         ));
         for authority in BridgeOrigin::BUILTIN {
             app.world_mut().spawn(BridgeOrigin(authority));
