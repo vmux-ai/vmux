@@ -4,9 +4,9 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, BaseRevision, Cwd, Description, Order, Revision};
 
 use crate::AgentId;
-use crate::driver::preferences::PreferencesIoPlugin as IoPlugin;
 
 use apply::ApplyPlugin;
+pub(crate) use codec::Content;
 use state::{Choice, Described, OptionId};
 pub(crate) use state::{
     Drain, File, FilePath, Loaded, Preference, Queued, Ready, Root, Selection, SourceUrl,
@@ -15,10 +15,13 @@ pub use state::{
     Kind, ProfileRequested, RememberMode, RememberModel, RememberModels, RememberModes,
     RetryPreferences,
 };
+use sync::{SubmitSet, SyncPlugin};
 
 mod apply;
 mod catalog;
+mod codec;
 mod state;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -27,7 +30,7 @@ pub struct PreferencesPlugin;
 
 impl BevyPlugin for PreferencesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((IoPlugin, ApplyPlugin))
+        app.add_plugins((SyncPlugin, ApplyPlugin))
             .add_message::<ProfileRequested>()
             .add_message::<RememberModel>()
             .add_message::<RememberMode>()
@@ -35,17 +38,8 @@ impl BevyPlugin for PreferencesPlugin {
             .add_message::<RememberModes>()
             .add_message::<RetryPreferences>()
             .add_systems(Startup, bind.in_set(ProfileSet))
-            .add_systems(
-                Update,
-                bind.in_set(ProfileSet)
-                    .before(crate::driver::preferences::SubmitSet),
-            )
-            .add_systems(
-                Update,
-                retry
-                    .after(bind)
-                    .before(crate::driver::preferences::SubmitSet),
-            )
+            .add_systems(Update, bind.in_set(ProfileSet).before(SubmitSet))
+            .add_systems(Update, retry.after(bind).before(SubmitSet))
             .add_systems(
                 Update,
                 (

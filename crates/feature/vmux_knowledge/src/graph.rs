@@ -9,7 +9,7 @@ use vmux_ecs::event::NoteBlock;
 use vmux_markdown::LinkSyntax;
 use vmux_path::PathIdentity;
 
-use crate::driver::LinkCodec;
+use crate::markdown::NoteBlocks;
 use index::KnowledgeIndexPlugin;
 
 pub(crate) use index::KnowledgeResolver;
@@ -381,14 +381,8 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn resolve_blocks(&self, owner: Entity, source: &Path, blocks: &mut [NoteBlock]) {
-        LinkCodec::resolve_blocks(blocks, &mut |syntax, note, anchor| {
-            let resolved = self.resolve_link(owner, source, syntax, note, anchor);
-            (
-                resolved.path,
-                resolved.title,
-                resolved.line,
-                resolved.exists,
-            )
+        NoteBlocks(blocks).resolve(&mut |syntax, note, anchor| {
+            self.resolve_link(owner, source, syntax, note, anchor)
         });
     }
 }

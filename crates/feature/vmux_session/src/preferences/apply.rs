@@ -6,12 +6,12 @@ use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_ecs::{Description, Order};
 
+use super::codec::Content;
 use super::state::{
     Apply, Choice, Described, Drain, File, Kind, Loaded, OptionId, Queued, Ready, RememberMode,
     RememberModel, RememberModels, RememberModes, Root,
 };
 use super::write::Writes;
-use crate::driver::preferences::Content;
 use crate::{AgentId, Route};
 
 pub(super) struct ApplyPlugin;

@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 
-use crate::driver::preferences::Content;
+use super::codec::Content;
 
 #[derive(Component)]
 pub(crate) struct Root;

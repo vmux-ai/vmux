@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use vmux_markdown::{DocumentLink, Heading, MarkdownDocument, MarkdownParser};
 
-use crate::driver::LinkCodec;
+use crate::markdown::LinkText;
 use crate::{RawNote, RawSnapshot};
 
 #[derive(Component, Default)]
@@ -174,7 +174,7 @@ impl Anchor {
             Some(anchor) => (anchor, true),
             None => (anchor, false),
         };
-        let decoded = LinkCodec::decode_percent(raw_key);
+        let decoded = LinkText(raw_key).decode_percent();
         let key = KnowledgeNote::normalized(&decoded);
         let slug = Heading::slugify(&decoded);
         for value in anchors.clone() {
@@ -185,7 +185,7 @@ impl Anchor {
             }
         }
         if block {
-            let fallback = KnowledgeNote::normalized(&LinkCodec::decode_percent(anchor));
+            let fallback = KnowledgeNote::normalized(&LinkText(anchor).decode_percent());
             for value in anchors {
                 if !value.block && value.key == fallback {
                     return Some(value.line);
