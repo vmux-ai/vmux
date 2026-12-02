@@ -4,23 +4,23 @@ use std::sync::{Arc, Mutex};
 use bevy::prelude::*;
 use vmux_page::LifecycleUpdate;
 
-pub(super) struct PageMetadataUpdate {
-    pub(super) webview: Entity,
-    pub(super) generation: u64,
-    pub(super) navigation_revision: u64,
-    pub(super) ipc_epoch: u64,
-    pub(super) page_url: String,
-    pub(super) title: Option<String>,
-    pub(super) favicon: Option<String>,
+pub(crate) struct PageMetadataUpdate {
+    pub(crate) webview: Entity,
+    pub(crate) generation: u64,
+    pub(crate) navigation_revision: u64,
+    pub(crate) ipc_epoch: u64,
+    pub(crate) page_url: String,
+    pub(crate) title: Option<String>,
+    pub(crate) favicon: Option<String>,
 }
 
 #[derive(Clone, Default)]
-pub(super) struct PageMetadataMailbox {
+pub(crate) struct PageMetadataMailbox {
     pending: Arc<Mutex<HashMap<(Entity, u64, u64, u64), PageMetadataUpdate>>>,
 }
 
 impl PageMetadataMailbox {
-    pub(super) fn send(&self, update: PageMetadataUpdate) {
+    pub(crate) fn send(&self, update: PageMetadataUpdate) {
         let key = (
             update.webview,
             update.generation,
@@ -44,7 +44,7 @@ impl PageMetadataMailbox {
         pending.insert(key, update);
     }
 
-    pub(super) fn drain_into(&self, updates: &mut Vec<PageMetadataUpdate>) {
+    pub(crate) fn drain_into(&self, updates: &mut Vec<PageMetadataUpdate>) {
         updates.clear();
         let mut pending = self
             .pending
@@ -55,27 +55,27 @@ impl PageMetadataMailbox {
 }
 
 #[derive(Component, Clone)]
-pub(super) struct PageMetadataSender(pub(super) PageMetadataMailbox);
+pub(crate) struct PageMetadataSender(pub(crate) PageMetadataMailbox);
 
 #[derive(Component)]
-pub(super) struct PageMetadataReceiver(pub(super) PageMetadataMailbox);
+pub(crate) struct PageMetadataReceiver(pub(crate) PageMetadataMailbox);
 
 #[derive(Message)]
-pub(super) struct PageLifecycleEnvelope {
-    pub(super) at: std::time::Instant,
-    pub(super) webview: Entity,
-    pub(super) generation: u64,
-    pub(super) navigation_revision: u64,
-    pub(super) ipc_epoch: u64,
-    pub(super) update: LifecycleUpdate,
+pub(crate) struct PageLifecycleEnvelope {
+    pub(crate) at: std::time::Instant,
+    pub(crate) webview: Entity,
+    pub(crate) generation: u64,
+    pub(crate) navigation_revision: u64,
+    pub(crate) ipc_epoch: u64,
+    pub(crate) update: LifecycleUpdate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PageLifecycleKey {
-    pub(super) webview: Entity,
-    pub(super) generation: u64,
-    pub(super) navigation_revision: u64,
-    pub(super) ipc_epoch: u64,
+pub(crate) struct PageLifecycleKey {
+    pub(crate) webview: Entity,
+    pub(crate) generation: u64,
+    pub(crate) navigation_revision: u64,
+    pub(crate) ipc_epoch: u64,
 }
 
 impl From<&PageLifecycleEnvelope> for PageLifecycleKey {
@@ -90,29 +90,29 @@ impl From<&PageLifecycleEnvelope> for PageLifecycleKey {
 }
 
 #[derive(Default)]
-pub(super) struct PageLifecycleBatch {
-    pub(super) document_observed_at: Option<std::time::Instant>,
-    pub(super) mounts: u64,
-    pub(super) ready: Option<u64>,
-    pub(super) remounts: u64,
-    pub(super) frame_pending: Option<bool>,
-    pub(super) frame_delivered: Option<u64>,
-    pub(super) frames_applied: u64,
-    pub(super) frame_applied: Option<u64>,
-    pub(super) frame_painted: Option<u64>,
-    pub(super) frame_failed: Option<u64>,
-    pub(super) ui_events: u64,
-    pub(super) host_events: u64,
-    pub(super) listeners_cleared: bool,
-    pub(super) listeners_added: usize,
-    pub(super) measurements_cleared: bool,
-    pub(super) measurement_delta: i64,
+pub(crate) struct PageLifecycleBatch {
+    pub(crate) document_observed_at: Option<std::time::Instant>,
+    pub(crate) mounts: u64,
+    pub(crate) ready: Option<u64>,
+    pub(crate) remounts: u64,
+    pub(crate) frame_pending: Option<bool>,
+    pub(crate) frame_delivered: Option<u64>,
+    pub(crate) frames_applied: u64,
+    pub(crate) frame_applied: Option<u64>,
+    pub(crate) frame_painted: Option<u64>,
+    pub(crate) frame_failed: Option<u64>,
+    pub(crate) ui_events: u64,
+    pub(crate) host_events: u64,
+    pub(crate) listeners_cleared: bool,
+    pub(crate) listeners_added: usize,
+    pub(crate) measurements_cleared: bool,
+    pub(crate) measurement_delta: i64,
 }
 
 #[derive(Message)]
-pub(super) struct PageLifecycleBatchEnvelope {
-    pub(super) key: PageLifecycleKey,
-    pub(super) batch: PageLifecycleBatch,
+pub(crate) struct PageLifecycleBatchEnvelope {
+    pub(crate) key: PageLifecycleKey,
+    pub(crate) batch: PageLifecycleBatch,
 }
 
 impl PageLifecycleBatch {
@@ -184,12 +184,12 @@ struct PageLifecyclePending {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct PageLifecycleMailbox {
+pub(crate) struct PageLifecycleMailbox {
     pending: Arc<Mutex<PageLifecyclePending>>,
 }
 
 impl PageLifecycleMailbox {
-    pub(super) fn send(&self, envelope: PageLifecycleEnvelope) {
+    pub(crate) fn send(&self, envelope: PageLifecycleEnvelope) {
         let mut pending = self
             .pending
             .lock()
@@ -211,7 +211,7 @@ impl PageLifecycleMailbox {
             .record(envelope.update, envelope.at);
     }
 
-    pub(super) fn drain_into(
+    pub(crate) fn drain_into(
         &self,
         batches: &mut Vec<(PageLifecycleKey, PageLifecycleBatch)>,
         semantic: &mut Vec<PageLifecycleEnvelope>,
@@ -228,7 +228,7 @@ impl PageLifecycleMailbox {
 }
 
 #[derive(Component, Clone)]
-pub(super) struct PageLifecycleSender(pub(super) PageLifecycleMailbox);
+pub(crate) struct PageLifecycleSender(pub(crate) PageLifecycleMailbox);
 
 #[derive(Component)]
-pub(super) struct PageLifecycleReceiver(pub(super) PageLifecycleMailbox);
+pub(crate) struct PageLifecycleReceiver(pub(crate) PageLifecycleMailbox);

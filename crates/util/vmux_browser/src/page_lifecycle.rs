@@ -1,19 +1,19 @@
 use bevy::prelude::*;
 use bevy_cef::prelude::{HostWindow, UiInput};
 use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_api::PageIcon;
+use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_layout::LayoutCef;
 use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
 use vmux_page::LifecycleUpdate;
 
-use super::MacosUpdateSet;
-use super::mailbox::{PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver};
-use super::renderer::PageRenderer;
-use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::page_mailbox::{
+    PageLifecycleBatchEnvelope, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
+};
 
-const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
-
-pub(super) struct PageLifecyclePlugin;
+pub(crate) struct PageLifecyclePlugin;
 
 impl Plugin for PageLifecyclePlugin {
     fn build(&self, app: &mut App) {
@@ -24,25 +24,47 @@ impl Plugin for PageLifecyclePlugin {
             .add_message::<LayoutOverlayOpened>()
             .add_message::<PageLifecycleEnvelope>()
             .add_message::<PageLifecycleBatchEnvelope>()
+            .configure_sets(
+                Update,
+                (
+                    PageLifecycleSet::Apply,
+                    PageLifecycleSet::Metadata,
+                    PageLifecycleSet::Dropdowns,
+                    PageLifecycleSet::Paint,
+                )
+                    .chain(),
+            )
             .add_systems(
                 Update,
                 (receive, invalidate_documents, apply_semantic, apply_batches)
                     .chain()
-                    .in_set(PageLifecycleSet)
-                    .after(MacosUpdateSet::Interaction),
+                    .in_set(PageLifecycleSet::Apply),
             )
+            .add_systems(Update, apply_metadata.in_set(PageLifecycleSet::Metadata))
             .add_systems(
                 Update,
-                dismiss_page_dropdowns.in_set(MacosUpdateSet::Dropdowns),
-            );
+                dismiss_dropdowns.in_set(PageLifecycleSet::Dropdowns),
+            )
+            .add_systems(Update, mark_handoff_painted.in_set(PageLifecycleSet::Paint));
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct PageLifecycleSet;
+pub(crate) enum PageLifecycleSet {
+    Apply,
+    Metadata,
+    Dropdowns,
+    Paint,
+}
+
+#[derive(EntityEvent)]
+pub(crate) struct ClosePageDropdownsRequested {
+    #[event_target]
+    pub(crate) surface: Entity,
+}
 
 #[derive(Resource, Default)]
-pub(super) struct OpenPageDropdown(pub(super) Option<Entity>);
+pub(crate) struct OpenPageDropdown(pub(crate) Option<Entity>);
 
 impl OpenPageDropdown {
     fn opened(&mut self, surface: Entity) -> Option<Entity> {
@@ -123,7 +145,6 @@ fn invalidate_documents(
 
 fn apply_semantic(
     mut semantic: MessageReader<PageLifecycleEnvelope>,
-    renderer: Option<NonSend<PageRenderer>>,
     mut pages: Query<(
         &HostedSurfaceGeneration,
         &BinIpcEpoch,
@@ -183,12 +204,8 @@ fn apply_semantic(
             LifecycleUpdate::PageInteracted => open_dropdown.interacted(envelope.webview),
             _ => continue,
         };
-        if let Some(previous) = previous
-            && let Some(surface) = renderer
-                .as_ref()
-                .and_then(|renderer| renderer.active.get(&previous))
-        {
-            surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
+        if let Some(previous) = previous {
+            commands.trigger(ClosePageDropdownsRequested { surface: previous });
         }
         let Ok(source_host) = source_hosts.get(envelope.webview) else {
             continue;
@@ -299,16 +316,52 @@ fn apply_batches(
     }
 }
 
-fn dismiss_page_dropdowns(
+fn apply_metadata(
+    receiver: Single<&PageMetadataReceiver>,
+    mut pages: Query<(
+        &HostedSurfaceGeneration,
+        &BinIpcNavigationRevision,
+        &BinIpcEpoch,
+        &mut PageMetadata,
+    )>,
+) {
+    let mut updates = Vec::new();
+    receiver.0.drain_into(&mut updates);
+    for update in updates.drain(..) {
+        let Ok((generation, navigation, epoch, mut metadata)) = pages.get_mut(update.webview)
+        else {
+            continue;
+        };
+        if generation.0 != update.generation
+            || navigation.0 != update.navigation_revision
+            || epoch.0 != update.ipc_epoch
+        {
+            continue;
+        }
+        if metadata.url != update.page_url {
+            continue;
+        }
+        if let Some(title) = update.title
+            && !title.is_empty()
+        {
+            metadata.title = title;
+        }
+        if let Some(favicon) = update.favicon
+            && !favicon.is_empty()
+            && !metadata.url.starts_with("vmux://")
+        {
+            metadata.icon = PageIcon::favicon(favicon);
+        }
+    }
+}
+
+fn dismiss_dropdowns(
     mut opened: MessageReader<LayoutOverlayOpened>,
     layouts: Query<&HostWindow, With<LayoutCef>>,
     surfaces: Query<&HostedSurface>,
-    renderer: Option<NonSend<PageRenderer>>,
     mut open_dropdown: ResMut<OpenPageDropdown>,
+    mut commands: Commands,
 ) {
-    let Some(renderer) = renderer else {
-        return;
-    };
     for event in opened.read() {
         let Ok(host) = layouts.get(event.layout) else {
             continue;
@@ -323,9 +376,45 @@ fn dismiss_page_dropdowns(
         if surface_state.window != host.0 {
             continue;
         }
-        if let Some(surface) = renderer.active.get(&owner) {
-            surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
-        }
+        commands.trigger(ClosePageDropdownsRequested { surface: owner });
         open_dropdown.0 = None;
     }
 }
+
+fn mark_handoff_painted(
+    pending: Query<
+        (
+            Entity,
+            &crate::HostedPageLifecycle,
+            &vmux_layout::hosted_page::SurfaceHandoff,
+            &ChildOf,
+        ),
+        (
+            With<vmux_layout::hosted_page::SurfaceHandoff>,
+            Without<vmux_layout::hosted_page::SurfacePaintReady>,
+        ),
+    >,
+    navigations: Query<&vmux_ecs::PageNavigation>,
+    mut commands: Commands,
+) {
+    for (entity, lifecycle, handoff, parent) in &pending {
+        let Ok(navigation) = navigations.get(parent.parent()) else {
+            continue;
+        };
+        if !handoff.matches(navigation) {
+            continue;
+        }
+        if !handoff.can_finish(
+            navigation,
+            lifecycle.painted_after(handoff.baseline_navigation_revision()),
+        ) {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .insert(vmux_layout::hosted_page::SurfacePaintReady);
+    }
+}
+
+#[cfg(test)]
+mod tests;

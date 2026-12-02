@@ -13,9 +13,11 @@ use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 
 use super::MacosUpdateSet;
 use super::embedder::PAGE_RENDER_DIRTY;
-use crate::driver::native_focus::{
+use crate::native_focus::{
     FocusAttempt, FocusSet, HostedSurface, ResponderCompleted, ResponderRequested,
 };
+
+const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
 
 pub(super) struct PageRendererPlugin;
 
@@ -34,6 +36,7 @@ impl Plugin for PageRendererPlugin {
                 render.after(vmux_layout::presentation::NativePresentationSet::Finalize),
             )
             .add_systems(PostUpdate, focus.in_set(FocusSet::Apply))
+            .add_observer(close_dropdowns)
             .add_observer(stop_loading)
             .add_observer(forward_host_emit)
             .add_observer(reload)
@@ -214,6 +217,15 @@ fn dismiss_popups(
     }
     for surface in renderer.active.values() {
         surface.evaluate_script("window.dispatchEvent(new Event('vmux-deactivated'));");
+    }
+}
+
+fn close_dropdowns(
+    request: On<crate::page_lifecycle::ClosePageDropdownsRequested>,
+    renderer: NonSend<PageRenderer>,
+) {
+    if let Some(surface) = renderer.active.get(&request.surface) {
+        surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
     }
 }
 

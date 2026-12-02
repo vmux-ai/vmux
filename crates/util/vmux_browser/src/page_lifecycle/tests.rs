@@ -1,8 +1,13 @@
-use super::super::lifecycle::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
-use super::super::mailbox::{PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver};
-use crate::driver::native_focus::HostedSurfaceGeneration;
+use super::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
+use crate::native_focus::HostedSurfaceGeneration;
+use crate::page_mailbox::{
+    PageLifecycleEnvelope, PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox,
+    PageMetadataReceiver, PageMetadataUpdate,
+};
 use crate::present::PaneFrame;
-use bevy::prelude::{App, Commands, IntoScheduleConfigs, Local, On, Res, ResMut, Resource, Update};
+use bevy::prelude::{
+    App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
+};
 use bevy_cef::prelude::UiInput;
 use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_ecs::page::PageReady;
@@ -352,7 +357,7 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
             Update,
             (queue_ready_surface, bevy::ecs::schedule::ApplyDeferred)
                 .chain()
-                .before(PageLifecycleSet),
+                .before(PageLifecycleSet::Apply),
         );
     app.world_mut().spawn(PageLifecycleReceiver(lifecycle));
 
@@ -493,6 +498,86 @@ fn native_navigation_and_document_batches_keep_history_correlated_to_the_new_rev
             fixture.surface,
             crate::NavigationOperation::Back
         )]
+    );
+}
+
+#[test]
+fn metadata_from_a_previous_subtree_route_is_rejected() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageLifecyclePlugin));
+    let mailbox = PageMetadataMailbox::default();
+    app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
+    let page = app
+        .world_mut()
+        .spawn((
+            HostedSurfaceGeneration(4),
+            BinIpcNavigationRevision(2),
+            BinIpcEpoch(1),
+            vmux_ecs::PageMetadata {
+                title: "Current".to_string(),
+                url: "vmux://sessions/current".to_string(),
+                ..Default::default()
+            },
+        ))
+        .id();
+    mailbox.send(PageMetadataUpdate {
+        webview: page,
+        generation: 4,
+        navigation_revision: 2,
+        ipc_epoch: 1,
+        page_url: "vmux://sessions/previous".to_string(),
+        title: Some("Previous".to_string()),
+        favicon: None,
+    });
+
+    app.update();
+
+    assert_eq!(
+        app.world()
+            .get::<vmux_ecs::PageMetadata>(page)
+            .unwrap()
+            .title,
+        "Current"
+    );
+}
+
+#[test]
+fn metadata_from_a_previous_interaction_epoch_is_rejected() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, PageLifecyclePlugin));
+    let mailbox = PageMetadataMailbox::default();
+    app.world_mut().spawn(PageMetadataReceiver(mailbox.clone()));
+    let page = app
+        .world_mut()
+        .spawn((
+            HostedSurfaceGeneration(4),
+            BinIpcNavigationRevision(2),
+            BinIpcEpoch(2),
+            vmux_ecs::PageMetadata {
+                title: "Current".to_string(),
+                url: "vmux://sessions/current".to_string(),
+                ..Default::default()
+            },
+        ))
+        .id();
+    mailbox.send(PageMetadataUpdate {
+        webview: page,
+        generation: 4,
+        navigation_revision: 2,
+        ipc_epoch: 1,
+        page_url: "vmux://sessions/current".to_string(),
+        title: Some("Previous".to_string()),
+        favicon: None,
+    });
+
+    app.update();
+
+    assert_eq!(
+        app.world()
+            .get::<vmux_ecs::PageMetadata>(page)
+            .unwrap()
+            .title,
+        "Current"
     );
 }
 

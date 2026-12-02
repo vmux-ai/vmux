@@ -1,26 +1,22 @@
 use std::sync::Mutex;
 
 use bevy::prelude::*;
-use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use vmux_api::PageIcon;
-use vmux_ecs::{PageMetadata, PageOpenSet};
+use bevy_cef_core::prelude::BinIpcEpoch;
+use vmux_ecs::PageOpenSet;
 
-use super::native_focus::{HostedSurfaceGeneration, NativeFocusPlugin};
-use discovery::PageDiscoveryPlugin;
-use embedder::PageWaker;
-use lifecycle::{OpenPageDropdown, PageLifecyclePlugin, PageLifecycleSet};
-use mailbox::{
+use crate::native_focus::NativeFocusPlugin;
+use crate::page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
+use crate::page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
+use crate::page_mailbox::{
     PageLifecycleMailbox, PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox,
     PageMetadataReceiver, PageMetadataSender,
 };
+use embedder::PageWaker;
 use presentation::SurfacePresentationPlugin;
 use renderer::{PageRenderer, PageRendererPlugin};
 use surface_open::SurfaceOpenPlugin;
 
-mod discovery;
 mod embedder;
-mod lifecycle;
-mod mailbox;
 mod presentation;
 mod renderer;
 mod simulator_frame;
@@ -29,12 +25,9 @@ mod surface_state;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum MacosUpdateSet {
-    Discover,
+    Retire,
     Open,
     Interaction,
-    Metadata,
-    Dropdowns,
-    Paint,
     Appearance,
 }
 
@@ -59,13 +52,14 @@ impl Plugin for MacosBrowserPlugin {
         .configure_sets(
             Update,
             (
-                MacosUpdateSet::Discover,
+                PageDiscoverySet,
+                MacosUpdateSet::Retire,
                 MacosUpdateSet::Open,
                 MacosUpdateSet::Interaction,
-                PageLifecycleSet,
-                MacosUpdateSet::Metadata,
-                MacosUpdateSet::Dropdowns,
-                MacosUpdateSet::Paint,
+                PageLifecycleSet::Apply,
+                PageLifecycleSet::Metadata,
+                PageLifecycleSet::Dropdowns,
+                PageLifecycleSet::Paint,
                 MacosUpdateSet::Appearance,
             )
                 .chain()
@@ -82,7 +76,6 @@ impl Plugin for MacosBrowserPlugin {
             SurfaceOpenPlugin,
             PageRendererPlugin,
         ))
-        .init_resource::<OpenPageDropdown>()
         .add_systems(Startup, move |mut commands: Commands| {
             let (metadata, lifecycle) = startup
                 .lock()
@@ -101,52 +94,12 @@ impl Plugin for MacosBrowserPlugin {
         .add_systems(
             Update,
             sync_surface_interaction.in_set(MacosUpdateSet::Interaction),
-        )
-        .add_systems(Update, apply_metadata.in_set(MacosUpdateSet::Metadata));
+        );
     }
 }
 
 fn accept_wakes(_: bevy::ecs::system::NonSendMarker) {
     PageWaker::accept_wakes();
-}
-
-fn apply_metadata(
-    receiver: Single<&PageMetadataReceiver>,
-    mut pages: Query<(
-        &HostedSurfaceGeneration,
-        &BinIpcNavigationRevision,
-        &BinIpcEpoch,
-        &mut PageMetadata,
-    )>,
-) {
-    let mut updates = Vec::new();
-    receiver.0.drain_into(&mut updates);
-    for update in updates.drain(..) {
-        let Ok((generation, navigation, epoch, mut metadata)) = pages.get_mut(update.webview)
-        else {
-            continue;
-        };
-        if generation.0 != update.generation
-            || navigation.0 != update.navigation_revision
-            || epoch.0 != update.ipc_epoch
-        {
-            continue;
-        }
-        if metadata.url != update.page_url {
-            continue;
-        }
-        if let Some(title) = update.title
-            && !title.is_empty()
-        {
-            metadata.title = title;
-        }
-        if let Some(favicon) = update.favicon
-            && !favicon.is_empty()
-            && !metadata.url.starts_with("vmux://")
-        {
-            metadata.icon = PageIcon::favicon(favicon);
-        }
-    }
 }
 
 fn sync_surface_interaction(

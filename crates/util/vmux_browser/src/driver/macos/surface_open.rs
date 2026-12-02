@@ -11,12 +11,12 @@ use vmux_page::{Appearance, PagePlacement, PageRegistration, WebView};
 use vmux_setting::ResolvedColorScheme;
 
 use super::MacosUpdateSet;
-use super::discovery::{OpenScratch, PageClaims};
 use super::embedder::PageEmbedder;
-use super::mailbox::{PageLifecycleSender, PageMetadataSender};
 use super::presentation::Placement;
 use super::renderer::PageRenderer;
-use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::page_discovery::{OpenScratch, PageClaims};
+use crate::page_mailbox::{PageLifecycleSender, PageMetadataSender};
 use crate::present::WindowFrameQueries;
 
 pub(super) struct SurfaceOpenPlugin;
@@ -25,11 +25,14 @@ impl Plugin for SurfaceOpenPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
+            retire_released_surfaces.in_set(MacosUpdateSet::Retire),
+        )
+        .add_systems(
+            Update,
             (open_wanted, bevy::ecs::schedule::ApplyDeferred)
                 .chain()
                 .in_set(MacosUpdateSet::Open),
-        )
-        .add_systems(Update, mark_handoff_painted.in_set(MacosUpdateSet::Paint));
+        );
     }
 }
 
@@ -398,37 +401,35 @@ fn build_hosted_surface(
     }
 }
 
-fn mark_handoff_painted(
-    pending: Query<
-        (
-            Entity,
-            &crate::HostedPageLifecycle,
-            &vmux_layout::hosted_page::SurfaceHandoff,
-            &ChildOf,
-        ),
-        (
-            With<vmux_layout::hosted_page::SurfaceHandoff>,
-            Without<vmux_layout::hosted_page::SurfacePaintReady>,
-        ),
-    >,
-    navigations: Query<&vmux_ecs::PageNavigation>,
+fn retire_released_surfaces(
+    mut renderer: NonSendMut<PageRenderer>,
+    mut browsers: NonSendMut<Browsers>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut scratch: ResMut<OpenScratch>,
     mut commands: Commands,
 ) {
-    for (entity, lifecycle, handoff, parent) in &pending {
-        let Ok(navigation) = navigations.get(parent.parent()) else {
-            continue;
-        };
-        if !handoff.matches(navigation) {
-            continue;
-        }
-        if !handoff.can_finish(
-            navigation,
-            lifecycle.painted_after(handoff.baseline_navigation_revision()),
-        ) {
-            continue;
-        }
-        commands
-            .entity(entity)
-            .insert(vmux_layout::hosted_page::SurfacePaintReady);
+    let released = std::mem::take(&mut scratch.discovery.released);
+    if released.is_empty() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    for entity in &released {
+        renderer.retire(*entity, now, proxy.as_deref());
+        browsers.unset_externally_hosted(*entity);
+    }
+    for entity in released {
+        scratch.active_waiting.remove(&entity);
+        commands.entity(entity).try_remove::<(
+            HostedSurface,
+            HostedSurfaceGeneration,
+            crate::HostedPageLifecycle,
+            BinIpcEpoch,
+            BinIpcSurfaceGeneration,
+            BinIpcNavigationRevision,
+            PageReady,
+            vmux_layout::hosted_page::SurfacePaintReady,
+            vmux_layout::hosted_page::SurfacePresentationReady,
+            vmux_layout::hosted_page::SurfaceTransitionReady,
+        )>();
     }
 }

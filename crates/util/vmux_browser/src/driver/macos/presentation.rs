@@ -13,8 +13,8 @@ use super::surface_state::{
     AppliedSurfacePresentation, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory, SurfacePresentation,
     SurfaceSettleWake, SurfaceWakeRequested,
 };
-use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::host::LayoutPointerCapture;
+use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::present::{AllCorners, FocusRing, PaneFrame, WindowFrameQueries};
 
 pub(super) struct SurfacePresentationPlugin;

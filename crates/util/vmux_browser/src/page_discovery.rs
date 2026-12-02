@@ -2,33 +2,22 @@ use bevy::ecs::archetype::ArchetypeId;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::world::EntityRef;
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
 use bevy_cef::prelude::HostWindow;
-use bevy_cef_core::prelude::{
-    BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::page::HostsPage;
 use vmux_layout::LayoutCef;
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PageClaimDirty, PagePlacement, PageRegistration};
 
-use super::MacosUpdateSet;
-use super::renderer::PageRenderer;
-use crate::driver::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::native_focus::HostedSurface;
 use crate::present::WindowFrameQueries;
 
-pub(super) struct PageDiscoveryPlugin;
+pub(crate) struct PageDiscoveryPlugin;
 
 impl Plugin for PageDiscoveryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<OpenScratch>()
-            .add_systems(
-                Update,
-                (discover_page_claims, retire_released_surfaces)
-                    .chain()
-                    .in_set(MacosUpdateSet::Discover),
-            )
+            .add_systems(Update, discover_claims.in_set(PageDiscoverySet))
             .add_observer(mark_candidate_added::<HostsPage>)
             .add_observer(mark_candidate_removed::<HostsPage>)
             .add_observer(mark_candidate_added::<LayoutCef>)
@@ -36,21 +25,59 @@ impl Plugin for PageDiscoveryPlugin {
     }
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PageDiscoverySet;
+
 #[derive(Clone, Copy)]
-pub(super) struct PageClaim {
+pub(crate) struct PageClaim {
     registration: PageRegistration,
     archetype: ArchetypeId,
     instance_present: bool,
     host_window: Option<Entity>,
 }
 
+impl PageClaim {
+    fn priority(entity: EntityRef<'_>, registration: PageRegistration) -> Option<(u8, usize)> {
+        let page = registration.page();
+        match registration.placement() {
+            PagePlacement::Layout => {
+                if !entity.contains::<LayoutCef>() {
+                    return None;
+                }
+            }
+            PagePlacement::Pane | PagePlacement::Modal => {
+                if !entity.contains::<HostsPage>() || entity.contains::<LayoutCef>() {
+                    return None;
+                }
+                let metadata = entity.get::<PageMetadata>()?;
+                if !registration.answers_for(entity, &metadata.url) {
+                    return None;
+                }
+            }
+        }
+        let Some(url) = entity
+            .get::<PageMetadata>()
+            .map(|metadata| metadata.url.as_str())
+        else {
+            return Some((3, page.url.len()));
+        };
+        if url == page.url {
+            return Some((2, page.url.len()));
+        }
+        if page.answers_for(url) {
+            return Some((1, page.url.len()));
+        }
+        Some((3, page.url.len()))
+    }
+}
+
 #[derive(Default)]
-pub(super) struct PageDiscovery {
+pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
     claims: bevy::ecs::entity::EntityHashMap<PageClaim>,
     candidates: bevy::ecs::entity::EntityHashSet,
-    pub(super) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
-    pub(super) released: Vec<Entity>,
+    pub(crate) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
+    pub(crate) released: Vec<Entity>,
     retry: bevy::ecs::entity::EntityHashSet,
 }
 
@@ -61,12 +88,12 @@ impl PageDiscovery {
         self.claims.clear();
     }
 
-    pub(super) fn retry(&mut self, entity: Entity) {
+    pub(crate) fn retry(&mut self, entity: Entity) {
         self.claims.remove(&entity);
         self.retry.insert(entity);
     }
 
-    pub(super) fn retry_wanted(&mut self) {
+    pub(crate) fn retry_wanted(&mut self) {
         for (entity, _, _, _) in &self.wanted {
             self.claims.remove(entity);
             self.retry.insert(*entity);
@@ -75,21 +102,21 @@ impl PageDiscovery {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct OpenScratch {
+pub(crate) struct OpenScratch {
     initialized: bool,
     reported_waiting: bool,
-    pub(super) generations: u64,
-    pub(super) discovery: PageDiscovery,
+    pub(crate) generations: u64,
+    pub(crate) discovery: PageDiscovery,
     page_candidates: Vec<Entity>,
     tree: Vec<Entity>,
     seen: bevy::ecs::entity::EntityHashSet,
     forced: bevy::ecs::entity::EntityHashSet,
     current_active: bevy::ecs::entity::EntityHashSet,
-    active_waiting: bevy::ecs::entity::EntityHashSet,
+    pub(crate) active_waiting: bevy::ecs::entity::EntityHashSet,
 }
 
 impl OpenScratch {
-    pub(super) fn report_waiting(&mut self, reason: &str) {
+    pub(crate) fn report_waiting(&mut self, reason: &str) {
         if !self.reported_waiting {
             self.reported_waiting = true;
             info!("browser_platform: waiting, {reason}");
@@ -98,7 +125,7 @@ impl OpenScratch {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct PageClaims<'w, 's> {
+pub(crate) struct PageClaims<'w, 's> {
     entities: Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>,
 }
 
@@ -137,7 +164,7 @@ impl PageClaims<'_, '_> {
         let previous = discovery.claims.get(&entity).copied();
         let mut selected = None;
         for registration in &discovery.registrations {
-            let Some(priority) = Self::registration_claim_priority(candidate, *registration) else {
+            let Some(priority) = PageClaim::priority(candidate, *registration) else {
                 continue;
             };
             if selected
@@ -173,7 +200,7 @@ impl PageClaims<'_, '_> {
         None
     }
 
-    pub(super) fn host_window(&self, entity: Entity) -> Option<Entity> {
+    pub(crate) fn host_window(&self, entity: Entity) -> Option<Entity> {
         let mut current = entity;
         loop {
             let entity = self.entities.get(current).ok()?;
@@ -183,46 +210,10 @@ impl PageClaims<'_, '_> {
             current = entity.get::<ChildOf>().map(Relationship::get)?;
         }
     }
-
-    fn registration_claim_priority(
-        entity: EntityRef<'_>,
-        registration: PageRegistration,
-    ) -> Option<(u8, usize)> {
-        let page = registration.page();
-        match registration.placement() {
-            PagePlacement::Layout => {
-                if !entity.contains::<LayoutCef>() {
-                    return None;
-                }
-            }
-            PagePlacement::Pane | PagePlacement::Modal => {
-                if !entity.contains::<HostsPage>() || entity.contains::<LayoutCef>() {
-                    return None;
-                }
-                let metadata = entity.get::<PageMetadata>()?;
-                if !registration.answers_for(entity, &metadata.url) {
-                    return None;
-                }
-            }
-        }
-        let Some(url) = entity
-            .get::<PageMetadata>()
-            .map(|metadata| metadata.url.as_str())
-        else {
-            return Some((3, page.url.len()));
-        };
-        if url == page.url {
-            return Some((2, page.url.len()));
-        }
-        if page.answers_for(url) {
-            return Some((1, page.url.len()));
-        }
-        Some((3, page.url.len()))
-    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct OpenChanges<'w, 's> {
+struct OpenChanges<'w, 's> {
     registrations: Query<'w, 's, Ref<'static, PageRegistration>>,
     host_tree: Query<'w, 's, Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
     presentations: Query<'w, 's, (), Changed<PresentationLayer>>,
@@ -242,7 +233,7 @@ fn mark_candidate_removed<C: Component>(event: On<Remove, C>, mut commands: Comm
     commands.entity(event.entity).try_insert(PageClaimDirty);
 }
 
-fn discover_page_claims(
+fn discover_claims(
     mut state: ParamSet<(
         PageClaims,
         Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
@@ -267,7 +258,7 @@ fn discover_page_claims(
     mut scratch: ResMut<OpenScratch>,
     mut commands: Commands,
 ) {
-    let full_scan = collect_page_candidates(&mut state, &mut changes, &mut scratch, &mut commands);
+    let full_scan = collect_candidates(&mut state, &mut changes, &mut scratch, &mut commands);
     if scratch.page_candidates.is_empty() {
         return;
     }
@@ -348,7 +339,7 @@ fn discover_page_claims(
     }
 }
 
-fn collect_page_candidates(
+fn collect_candidates(
     state: &mut ParamSet<(
         PageClaims,
         Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
@@ -439,37 +430,4 @@ fn collect_page_candidates(
         }
     }
     full_scan
-}
-
-fn retire_released_surfaces(
-    mut renderer: NonSendMut<PageRenderer>,
-    mut browsers: NonSendMut<Browsers>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut scratch: ResMut<OpenScratch>,
-    mut commands: Commands,
-) {
-    let released = std::mem::take(&mut scratch.discovery.released);
-    if released.is_empty() {
-        return;
-    }
-    let now = std::time::Instant::now();
-    for entity in &released {
-        renderer.retire(*entity, now, proxy.as_deref());
-        browsers.unset_externally_hosted(*entity);
-    }
-    for entity in released {
-        scratch.active_waiting.remove(&entity);
-        commands.entity(entity).try_remove::<(
-            HostedSurface,
-            HostedSurfaceGeneration,
-            crate::HostedPageLifecycle,
-            BinIpcEpoch,
-            BinIpcSurfaceGeneration,
-            BinIpcNavigationRevision,
-            PageReady,
-            vmux_layout::hosted_page::SurfacePaintReady,
-            vmux_layout::hosted_page::SurfacePresentationReady,
-            vmux_layout::hosted_page::SurfaceTransitionReady,
-        )>();
-    }
 }

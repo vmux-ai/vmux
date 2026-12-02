@@ -10,7 +10,7 @@ use vmux_page::PagePlacement;
 
 use crate::host_focus::HostFocusIntent;
 
-pub(super) struct NativeFocusPlugin;
+pub(crate) struct NativeFocusPlugin;
 
 impl Plugin for NativeFocusPlugin {
     fn build(&self, app: &mut App) {
@@ -35,20 +35,20 @@ impl Plugin for NativeFocusPlugin {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum FocusSet {
+pub(crate) enum FocusSet {
     Select,
     Apply,
     Confirm,
 }
 
 #[derive(Component, Clone)]
-pub(super) struct HostedSurface {
-    pub(super) placement: PagePlacement,
+pub(crate) struct HostedSurface {
+    pub(crate) placement: PagePlacement,
     #[cfg(target_os = "macos")]
-    pub(super) page: &'static Page,
-    pub(super) window: Entity,
+    pub(crate) page: &'static Page,
+    pub(crate) window: Entity,
     #[cfg(target_os = "macos")]
-    pub(super) url: String,
+    pub(crate) url: String,
 }
 
 impl HostedSurface {
@@ -65,7 +65,7 @@ impl HostedSurface {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct HostedSurfaceGeneration(pub(super) u64);
+pub(crate) struct HostedSurfaceGeneration(pub(crate) u64);
 
 #[derive(Component, Default)]
 struct HostedFocus {
@@ -73,20 +73,20 @@ struct HostedFocus {
 }
 
 #[derive(Component)]
-pub(super) struct FocusAttempt {
-    pub(super) surface: Entity,
+pub(crate) struct FocusAttempt {
+    pub(crate) surface: Entity,
     generation: u64,
 }
 
 #[derive(Message)]
-pub(super) struct ResponderRequested {
-    pub(super) attempt: Entity,
+pub(crate) struct ResponderRequested {
+    pub(crate) attempt: Entity,
 }
 
 #[derive(Message)]
-pub(super) struct ResponderCompleted {
-    pub(super) attempt: Entity,
-    pub(super) accepted: bool,
+pub(crate) struct ResponderCompleted {
+    pub(crate) attempt: Entity,
+    pub(crate) accepted: bool,
 }
 
 fn initialize(
