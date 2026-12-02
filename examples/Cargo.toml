@@ -127,115 +127,121 @@ vmux_ecs = { path = "../crates/util/vmux_ecs", features = ["store", "watch"] }
 vmux_tui = { package = "vmux_tui_core", path = "../crates/util/vmux_tui", features = ["framework"] }
 
 [[example]]
-name = "selection"
-path = "ecs/selection.rs"
-
-[[example]]
-name = "lease"
-path = "ecs/lease.rs"
-
-[[example]]
-name = "generation_dirty"
-path = "ecs/generation_dirty.rs"
-
-[[example]]
-name = "vocabulary"
-path = "ecs/vocabulary.rs"
-
-[[example]]
-name = "operation_policy"
-path = "ecs/operation_policy.rs"
-
-[[example]]
-name = "autosave_store"
-path = "ecs/autosave_store.rs"
-
-[[example]]
-name = "async_channel"
-path = "concurrency/async_channel.rs"
-
-[[example]]
-name = "async_task"
-path = "concurrency/async_task.rs"
-
-[[example]]
-name = "io_task"
-path = "concurrency/io_task.rs"
-
-[[example]]
-name = "jobs"
-path = "concurrency/jobs.rs"
-
-[[example]]
-name = "deadline"
-path = "concurrency/deadline.rs"
-
-[[example]]
-name = "watch"
-path = "concurrency/watch.rs"
-
-[[example]]
-name = "panes"
-path = "layout/panes.rs"
-
-[[example]]
-name = "flex"
-path = "layout/flex.rs"
-
-[[example]]
-name = "workspace_overlays"
-path = "layout/workspace_overlays.rs"
-
-[[example]]
-name = "declarative_menu"
-path = "menu/declarative_menu.rs"
-
-[[example]]
-name = "external_feature"
-path = "manifest/external_feature.rs"
-
-[[example]]
-name = "web_host"
-path = "manifest/web_host.rs"
-
-[[example]]
-name = "window_counter"
-path = "window/counter.rs"
+name = "desktop_counter"
+path = "apps/desktop/counter.rs"
 required-features = ["window"]
 
 [[example]]
-name = "window_notes"
-path = "window/notes.rs"
+name = "desktop_notes"
+path = "apps/desktop/notes.rs"
 required-features = ["window"]
 
 [[example]]
-name = "window_split_workspace"
-path = "window/split_workspace.rs"
+name = "desktop_workspace"
+path = "apps/desktop/workspace.rs"
 required-features = ["window"]
 
 [[example]]
-name = "window_web_host"
-path = "window/web_host.rs"
+name = "desktop_web_host"
+path = "apps/desktop/web_host.rs"
 required-features = ["window"]
 
 [[example]]
-name = "client_tui"
-path = "clients/tui_workspace.rs"
+name = "tui"
+path = "apps/tui.rs"
 
 [[example]]
-name = "client_web"
-path = "clients/web_app.rs"
+name = "web"
+path = "apps/web.rs"
 required-features = ["web"]
 
 [[example]]
-name = "client_mobile"
-path = "clients/mobile_app.rs"
+name = "mobile"
+path = "apps/mobile.rs"
 required-features = ["mobile"]
 
 [[example]]
-name = "client_service"
-path = "clients/service_daemon.rs"
+name = "service"
+path = "apps/service.rs"
 required-features = ["service"]
+
+[[example]]
+name = "selection"
+path = "primitives/selection.rs"
+required-features = ["window"]
+
+[[example]]
+name = "lease"
+path = "primitives/lease.rs"
+required-features = ["window"]
+
+[[example]]
+name = "generation_dirty"
+path = "primitives/generation_dirty.rs"
+required-features = ["window"]
+
+[[example]]
+name = "vocabulary"
+path = "primitives/vocabulary.rs"
+required-features = ["window"]
+
+[[example]]
+name = "operation_policy"
+path = "primitives/operation_policy.rs"
+required-features = ["window"]
+
+[[example]]
+name = "autosave_store"
+path = "primitives/autosave_store.rs"
+required-features = ["window"]
+
+[[example]]
+name = "async_channel"
+path = "primitives/async_channel.rs"
+
+[[example]]
+name = "async_task"
+path = "primitives/async_task.rs"
+
+[[example]]
+name = "io_task"
+path = "primitives/io_task.rs"
+
+[[example]]
+name = "jobs"
+path = "primitives/jobs.rs"
+
+[[example]]
+name = "deadline"
+path = "primitives/deadline.rs"
+
+[[example]]
+name = "watch"
+path = "primitives/watch.rs"
+
+[[example]]
+name = "panes"
+path = "primitives/panes.rs"
+
+[[example]]
+name = "flex"
+path = "primitives/flex.rs"
+
+[[example]]
+name = "workspace_overlays"
+path = "primitives/workspace_overlays.rs"
+
+[[example]]
+name = "declarative_menu"
+path = "primitives/declarative_menu.rs"
+
+[[example]]
+name = "external_feature"
+path = "primitives/external_feature.rs"
+
+[[example]]
+name = "manifest_web_host"
+path = "primitives/manifest_web_host.rs"
 
 [[example]]
 name = "feature_project"

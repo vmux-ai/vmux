@@ -33,7 +33,7 @@ Before inventing feature-specific state machines, compose the shared plugins in 
 - **Leases**: `LeasePlugin` arbitrates FIFO shared/exclusive access to any entity and releases leases automatically on despawn.
 - **Stale-work guarding**: `GenerationPlugin` + `AtGeneration` + `Stale` automatically cancel in-flight work when an owner's generation advances; `DirtyPlugin<Tag>` drives bounded projection passes.
 
-See [`examples/ecs/`](https://github.com/vmux-ai/vmux/blob/main/examples/README.md#ecs-vocabulary--state) for runnable examples of each plugin.
+See [`examples/primitives/`](https://github.com/vmux-ai/vmux/blob/main/examples/README.md#ecs-vocabulary--state) for runnable examples of each plugin.
 
 ## Operations, async tasks, and reactive wakes
 
@@ -48,4 +48,4 @@ Every reactive crate wakes the host event loop through `vmux_ecs::JobWake` (`Win
 
 Declare persisted component sets with `#[vmux_ecs::store(track; ...)]`, register `SchemaPlugin<S>`, and attach `AutoSavePlugin<S>` + `AutoSavePolicy` + `StorePath` for debounced, retryable persistence with graceful exit flushes via `ShutdownPlugin`.
 
-See [`examples/ecs/autosave_store.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/ecs/autosave_store.rs) and [`examples/window/notes.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/window/notes.rs).
+See [`examples/primitives/autosave_store.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/autosave_store.rs) and [`examples/apps/desktop/notes.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/notes.rs).

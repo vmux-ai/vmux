@@ -150,7 +150,7 @@ const PACKAGE: &str = r#"(
     entry: "https://example.test/app/",
     manifest: (
         metadata: Some((
-            id: "example.window_web_host",
+            id: "example.desktop_web_host",
             version: "1.0.0",
             dependencies: [(id: "native.ping", version: "^1.0")],
             capabilities: ["native.ping"],
