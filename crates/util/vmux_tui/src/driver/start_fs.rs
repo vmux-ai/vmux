@@ -4,15 +4,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_setting::{AcpAgentConfig, AppSettings};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ConfiguredAgent {
-    pub id: String,
-    pub name: String,
-    pub command: String,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-    pub installed: bool,
-}
+use crate::start_tui::state::ConfiguredAgent;
 
 pub(crate) struct WorkspaceProbe;
 

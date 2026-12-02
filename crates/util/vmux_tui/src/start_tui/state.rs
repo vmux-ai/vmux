@@ -2,12 +2,22 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
-use crate::driver::start_fs::{ConfiguredAgent, WorkspaceProbe};
+use crate::driver::start_fs::WorkspaceProbe;
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
     TranscriptEntry, TranscriptKind,
 };
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ConfiguredAgent {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub installed: bool,
+}
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct StartSession {

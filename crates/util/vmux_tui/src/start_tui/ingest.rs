@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::{
     AgentRunStatus, ClientMessage, ServiceMessage, SharedEvent, SharedMessage,
 };
-use vmux_ecs::service::{ServiceInbound, ServiceRequest};
+use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use crate::driver::start_protocol::StartProtocol;
 
@@ -11,7 +11,23 @@ use super::contract::{
 };
 use super::state::StartSession;
 
-pub(super) fn ingest(
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct StartIngestSet;
+
+pub(super) struct StartIngestPlugin;
+
+impl Plugin for StartIngestPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            ingest
+                .in_set(StartIngestSet)
+                .after(ServiceMessageIngressSet),
+        );
+    }
+}
+
+fn ingest(
     mut inbound: MessageReader<ServiceInbound>,
     mut sessions: Query<&mut StartSession>,
     mut requests: MessageWriter<ServiceRequest>,

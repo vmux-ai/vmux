@@ -42,7 +42,10 @@ impl Plugin for StartTuiPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
-            .add_plugins(UiPlugin::<StartTuiUiState, StartRequests>::default());
+            .add_plugins((
+                UiPlugin::<StartTuiUiState, StartRequests>::default(),
+                ingest::StartIngestPlugin,
+            ));
         host::register(app);
         app.world_mut()
             .spawn((TuiPageRegistration::subtree(START_PAGE_URL, Page),));

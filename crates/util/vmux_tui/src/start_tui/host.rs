@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
-use vmux_ecs::service::{ServiceConnected, ServiceMessageIngressSet, ServiceRequest};
+use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{UiEvent, UiStateWriter};
 use vmux_tui_dom::TuiAnimationActive;
 
@@ -15,7 +15,7 @@ use super::contract::{
     StartResumeSessionRequest, StartSelectAgentRequest, StartSelectModeRequest,
     StartSelectModelRequest, StartSubmitPromptRequest, StartTuiUiState,
 };
-use super::ingest::ingest;
+use super::ingest::StartIngestSet;
 use super::state::StartSession;
 
 pub(super) fn register(app: &mut App) {
@@ -31,8 +31,7 @@ pub(super) fn register(app: &mut App) {
         .add_observer(on_new_session)
         .add_observer(on_clear_transcript)
         .add_observer(on_exit)
-        .add_systems(Update, ingest.after(ServiceMessageIngressSet))
-        .add_systems(Update, project.after(ingest));
+        .add_systems(Update, project.after(StartIngestSet));
 }
 
 fn on_init(
