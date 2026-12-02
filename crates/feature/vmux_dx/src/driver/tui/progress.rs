@@ -65,10 +65,9 @@ impl LiveProgress {
         for prefix in PREFIXES {
             if let Some(rest) = trimmed.strip_prefix(prefix) {
                 let short = rest.split(" (").next().unwrap_or(rest).trim();
-                let compact = if short.len() > 42 {
-                    &short[..42]
-                } else {
-                    short
+                let compact = match short.char_indices().nth(42) {
+                    Some((idx, _)) => &short[..idx],
+                    None => short,
                 };
                 return Some(format!("{prefix}{compact}"));
             }

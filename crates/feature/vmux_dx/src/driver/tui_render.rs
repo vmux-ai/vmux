@@ -486,11 +486,16 @@ impl TerminalMode {
     }
 
     pub(crate) fn compact_path(path: &Path, max_width: usize) -> String {
-        let display = path.display().to_string();
-        let shortened = std::env::var("HOME")
-            .ok()
-            .and_then(|home| display.strip_prefix(&home).map(|rest| format!("~{rest}")))
-            .unwrap_or(display);
+        let shortened = std::env::var_os("HOME")
+            .and_then(|home| {
+                let rel = path.strip_prefix(Path::new(&home)).ok()?;
+                if rel.as_os_str().is_empty() {
+                    Some("~".to_owned())
+                } else {
+                    Some(format!("~/{}", rel.display()))
+                }
+            })
+            .unwrap_or_else(|| path.display().to_string());
         Theme::fit_title(&shortened, max_width)
     }
 }

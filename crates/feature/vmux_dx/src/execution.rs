@@ -75,16 +75,17 @@ impl Execution {
     #[cfg(any(feature = "development", test))]
     fn stream_progress(stream: impl Read, tail: Arc<Mutex<VecDeque<String>>>) {
         let mut reader = BufReader::new(stream);
-        let mut line = String::new();
+        let mut raw = Vec::new();
         loop {
-            line.clear();
-            let Ok(count) = reader.read_line(&mut line) else {
+            raw.clear();
+            let Ok(count) = reader.read_until(b'\n', &mut raw) else {
                 break;
             };
             if count == 0 {
                 break;
             }
-            let text = line.trim_end_matches(['\r', '\n']);
+            let decoded = String::from_utf8_lossy(&raw);
+            let text = decoded.trim_end_matches(['\r', '\n']);
             crate::driver::tui::LiveProgress::observe_line(text);
             if let Ok(mut buf) = tail.lock() {
                 if buf.len() >= 120 {
@@ -181,6 +182,9 @@ impl Execution {
                     let line = pending[..pos].trim_end_matches('\r');
                     crate::driver::tui::LiveProgress::observe_line(line);
                     pending.drain(..=pos);
+                }
+                if pending.len() > 8192 {
+                    pending.clear();
                 }
             }
             if bytes.len() + count > 16 * 1024 * 1024 {
