@@ -8,34 +8,41 @@ use moonshine_save::prelude::*;
 use vmux_app::ecs::time::BackoffPolicy;
 use vmux_app::prelude::*;
 
-#[derive(Resource)]
-struct NotesBootstrap {
-    _temp: Option<tempfile::TempDir>,
-    store_path: PathBuf,
-    initial_titles: Vec<String>,
+fn main() {
+    // Use an isolated temp file in headless mode; persist across runs otherwise.
+    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
+    let temp_dir = headless.then(|| tempfile::tempdir().unwrap());
+    let store_path = match &temp_dir {
+        Some(dir) => dir.path().join("notes.txt"),
+        None => default_notes_path(),
+    };
+    let initial_titles = load_saved_titles(&store_path);
+    let mut config = WindowHostConfig::new("Vmux Notes")
+        .size(640, 480)
+        .page(&NOTES_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if headless {
+        config = config.headless();
+    }
+    App::new()
+        .insert_resource(NotesBootstrap {
+            _temp: temp_dir,
+            store_path,
+            initial_titles,
+        })
+        .add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            NotesPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct NotesUiState {
-    titles: Vec<String>,
-}
+static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
+    .titled("Notes")
+    .with_permissions(&[NotesUiState::PERMISSION, AddNoteRequest::PERMISSION]);
 
-#[ui_event(Eq)]
-struct AddNoteRequest {
-    title: String,
-}
-
-#[derive(Component, Clone, Default, Reflect)]
-#[reflect(Component)]
-struct Note;
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect)]
-#[reflect(Component)]
-struct NoteId(String);
-
-#[vmux_ecs::store(track; Note, NoteId, Name, Revision)]
-struct NotesStore;
-
+// Wires identity indexing, debounced autosave, and UI state sync.
 struct NotesPlugin;
 
 impl Plugin for NotesPlugin {
@@ -54,6 +61,43 @@ impl Plugin for NotesPlugin {
     }
 }
 
+#[component]
+fn NotesPageView() -> Element {
+    let binding = use_ui_state::<NotesUiState>();
+    let titles = binding.state.read().titles.clone();
+    let mut draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Notes" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{draft}",
+                    placeholder: "New note title",
+                    oninput: move |event| draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let title = draft();
+                        if !title.trim().is_empty() {
+                            let _ = send_ui_event(&AddNoteRequest { title });
+                            draft.set(String::new());
+                        }
+                    },
+                    "Add"
+                }
+            }
+            ul { class: "space-y-2",
+                for title in titles {
+                    li { class: "rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm", "{title}" }
+                }
+            }
+        }
+    }
+}
+
+// Spawns previously saved notes and configures the autosave store entity.
 fn seed_notes(mut bootstrap: ResMut<NotesBootstrap>, mut commands: Commands) {
     let titles = std::mem::take(&mut bootstrap.initial_titles);
     for (index, title) in titles.into_iter().enumerate() {
@@ -84,6 +128,7 @@ fn add_note(
     commands.spawn((Note, NoteId(id), Name::new(title.to_string()), Revision(0)));
 }
 
+// Handles debounced write requests from AutoSavePlugin and reports the outcome.
 fn write_notes(
     request: On<StoreWriteRequest<NotesStore>>,
     notes: Query<&Name, With<Note>>,
@@ -109,6 +154,16 @@ fn write_notes(
     commands.trigger(result);
 }
 
+fn publish_notes(
+    notes: Query<&Name, With<Note>>,
+    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
+    mut writer: UiStateWriter<NotesUiState>,
+) {
+    let mut titles: Vec<String> = notes.iter().map(|name| name.as_str().to_string()).collect();
+    titles.sort();
+    writer.sync_all(pages, &NotesUiState { titles });
+}
+
 fn load_saved_titles(path: &Path) -> Vec<String> {
     let Ok(contents) = std::fs::read_to_string(path) else {
         return Vec::new();
@@ -131,78 +186,30 @@ fn default_notes_path() -> PathBuf {
     std::env::temp_dir().join("vmux-examples-notes.txt")
 }
 
-fn publish_notes(
-    notes: Query<&Name, With<Note>>,
-    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    mut writer: UiStateWriter<NotesUiState>,
-) {
-    let mut titles: Vec<String> = notes.iter().map(|name| name.as_str().to_string()).collect();
-    titles.sort();
-    writer.sync_all(pages, &NotesUiState { titles });
+#[derive(Resource)]
+struct NotesBootstrap {
+    _temp: Option<tempfile::TempDir>,
+    store_path: PathBuf,
+    initial_titles: Vec<String>,
 }
 
-#[component]
-fn NotesPageView() -> Element {
-    let binding = use_ui_state::<NotesUiState>();
-    let titles = binding.state.read().titles.clone();
-    let mut draft = use_signal(String::new);
-    rsx! {
-        div { class: "notes",
-            h1 { "Vmux Notes" }
-            div { class: "row",
-                input {
-                    value: "{draft}",
-                    placeholder: "New note title",
-                    oninput: move |event| draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let title = draft();
-                        if !title.trim().is_empty() {
-                            let _ = send_ui_event(&AddNoteRequest { title });
-                            draft.set(String::new());
-                        }
-                    },
-                    "Add"
-                }
-            }
-            ul {
-                for title in titles {
-                    li { "{title}" }
-                }
-            }
-        }
-    }
+#[ui_state(Default, Eq)]
+struct NotesUiState {
+    titles: Vec<String>,
 }
 
-static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
-    .titled("Notes")
-    .with_permissions(&[NotesUiState::PERMISSION, AddNoteRequest::PERMISSION]);
-
-fn main() {
-    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
-    let temp_dir = headless.then(|| tempfile::tempdir().unwrap());
-    let store_path = match &temp_dir {
-        Some(dir) => dir.path().join("notes.txt"),
-        None => default_notes_path(),
-    };
-    let initial_titles = load_saved_titles(&store_path);
-    let mut config = WindowHostConfig::new("Vmux Notes")
-        .size(640, 480)
-        .page(&NOTES_PAGE);
-    if headless {
-        config = config.headless();
-    }
-    App::new()
-        .insert_resource(NotesBootstrap {
-            _temp: temp_dir,
-            store_path,
-            initial_titles,
-        })
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            NotesPlugin,
-        ))
-        .run();
+#[ui_event(Eq)]
+struct AddNoteRequest {
+    title: String,
 }
+
+#[derive(Component, Clone, Default, Reflect)]
+#[reflect(Component)]
+struct Note;
+
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect)]
+#[reflect(Component)]
+struct NoteId(String);
+
+#[vmux_ecs::store(track; Note, NoteId, Name, Revision)]
+struct NotesStore;

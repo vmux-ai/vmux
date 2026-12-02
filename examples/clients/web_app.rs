@@ -12,37 +12,35 @@ use vmux_app::http::{
 };
 use vmux_app::prelude::*;
 
-#[derive(Resource, Default)]
-struct WebCounter {
-    count: i64,
-    requests: u64,
+fn main() {
+    // Bind an ephemeral port and run a self-test when headless; serve on :3030 otherwise.
+    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
+    let bind_addr: SocketAddr = if headless {
+        "127.0.0.1:0".parse().unwrap()
+    } else {
+        std::env::var("VMUX_WEB_ADDR")
+            .unwrap_or_else(|_| "127.0.0.1:3030".to_string())
+            .parse()
+            .unwrap()
+    };
+    let runner = if headless {
+        HeadlessRunnerPlugin::headless()
+    } else {
+        HeadlessRunnerPlugin::default()
+    };
+
+    App::new()
+        .add_plugins((
+            ServerPlugins.set(runner),
+            WebAppPlugin {
+                bind_addr,
+                headless,
+            },
+        ))
+        .run();
 }
 
-#[derive(Serialize)]
-struct CounterJson {
-    count: i64,
-    requests: u64,
-}
-
-#[derive(Resource, Clone, Copy)]
-struct HeadlessSmokeMode(bool);
-
-#[derive(Message, Clone)]
-struct SmokeFinished(SocketAddr);
-
-#[component]
-fn WebAppPage(count: i64, requests: u64) -> Element {
-    rsx! {
-        main {
-            h1 { "Vmux Framework Web App" }
-            p { "Canonical ECS count: {count}" }
-            p { "Total HTTP requests served: {requests}" }
-            form { method: "post", action: "/inc", button { r#type: "submit", "+1" } }
-            form { method: "post", action: "/dec", button { r#type: "submit", "-1" } }
-        }
-    }
-}
-
+// Binds the HTTP server and serves server-rendered Dioxus pages from ECS state.
 struct WebAppPlugin {
     bind_addr: SocketAddr,
     headless: bool,
@@ -66,6 +64,38 @@ impl Plugin for WebAppPlugin {
     }
 }
 
+#[component]
+fn WebAppPage(count: i64, requests: u64) -> Element {
+    rsx! {
+        main { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans flex items-center justify-center p-6",
+            div { class: "w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-6 space-y-4",
+                h1 { class: "text-xl font-semibold tracking-tight", "Vmux Framework Web App" }
+                div { class: "space-y-1 text-sm text-zinc-300",
+                    p { "Canonical ECS count: {count}" }
+                    p { class: "text-zinc-400", "Total HTTP requests served: {requests}" }
+                }
+                div { class: "flex gap-2 pt-2",
+                    form { method: "post", action: "/inc",
+                        button {
+                            class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                            r#type: "submit",
+                            "+1"
+                        }
+                    }
+                    form { method: "post", action: "/dec",
+                        button {
+                            class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-4 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                            r#type: "submit",
+                            "-1"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Logs the listening address or drives an automated HTTP smoke check in headless mode.
 fn on_server_bound(
     servers: Query<(Entity, &HttpServerBound), Added<HttpServerBound>>,
     headless: Res<HeadlessSmokeMode>,
@@ -119,6 +149,7 @@ fn finish_smoke(
     }
 }
 
+// Routes HTML and JSON requests directly against the canonical ECS resource.
 fn handle_http_requests(
     mut counter: ResMut<WebCounter>,
     mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
@@ -152,14 +183,16 @@ fn handle_http_requests(
     }
 }
 
+// Embeds the compiled Tailwind stylesheet in the SSR HTML document.
 fn render_html(counter: &WebCounter) -> HttpResponse {
     let body = dioxus_ssr::render_element(rsx! {
         WebAppPage { count: counter.count, requests: counter.requests }
     });
+    let css = vmux_examples::STYLESHEET;
     HttpResponse::html(
         StatusCode::OK,
         format!(
-            "<!doctype html><html><head><title>Vmux Web Client</title></head><body>{body}</body></html>"
+            "<!doctype html><html><head><title>Vmux Web Client</title><style>{css}</style></head><body>{body}</body></html>"
         ),
     )
 }
@@ -172,29 +205,20 @@ async fn send_raw_http(addr: SocketAddr, request: &str) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-fn main() {
-    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
-    let bind_addr: SocketAddr = if headless {
-        "127.0.0.1:0".parse().unwrap()
-    } else {
-        std::env::var("VMUX_WEB_ADDR")
-            .unwrap_or_else(|_| "127.0.0.1:3030".to_string())
-            .parse()
-            .unwrap()
-    };
-    let runner = if headless {
-        HeadlessRunnerPlugin::headless()
-    } else {
-        HeadlessRunnerPlugin::default()
-    };
-
-    App::new()
-        .add_plugins((
-            ServerPlugins.set(runner),
-            WebAppPlugin {
-                bind_addr,
-                headless,
-            },
-        ))
-        .run();
+#[derive(Resource, Default)]
+struct WebCounter {
+    count: i64,
+    requests: u64,
 }
+
+#[derive(Serialize)]
+struct CounterJson {
+    count: i64,
+    requests: u64,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct HeadlessSmokeMode(bool);
+
+#[derive(Message, Clone)]
+struct SmokeFinished(SocketAddr);

@@ -6,38 +6,43 @@ use vmux_app::setting::{
     AppSettings, ColorScheme, SearchEngineSetting, SettingsRuntimePlugin, SettingsSaveRequest,
 };
 
-#[ui_state(Default, Eq)]
-struct SettingsDemoUiState {
-    config_path: String,
-    color_scheme: String,
-    search_engine: String,
-    layout_radius: String,
-    ron_preview: String,
-    status: String,
+fn main() {
+    // Launch a settings editor that saves sparse RON diffs into a temporary profile directory.
+    let temp = tempfile::tempdir().unwrap();
+    let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
+    let config_path = paths.settings().display().to_string();
+
+    let mut config = WindowHostConfig::new("Vmux Settings Studio")
+        .size(800, 560)
+        .page(&SETTINGS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(SettingsDemoStatus {
+            _temp: temp,
+            config_path,
+            status: String::from("Loaded defaults; edits persist to temp settings.ron"),
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            SettingsDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_event(Eq)]
-struct SetColorSchemeEvent {
-    mode: String,
-}
+static SETTINGS_PAGE: Page = Page::pane("app://feature-setting/", SettingsPageView)
+    .titled("Settings")
+    .with_permissions(&[
+        SettingsDemoUiState::PERMISSION,
+        SetColorSchemeEvent::PERMISSION,
+        SetSearchEngineEvent::PERMISSION,
+        AdjustRadiusEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct SetSearchEngineEvent {
-    engine: String,
-}
-
-#[ui_event(Eq)]
-struct AdjustRadiusEvent {
-    delta: i32,
-}
-
-#[derive(Resource)]
-struct SettingsDemoStatus {
-    _temp: tempfile::TempDir,
-    config_path: String,
-    status: String,
-}
-
+// Composes SettingsRuntimePlugin with UI mutations and live sparse RON previewing.
 struct SettingsDemoPlugin;
 
 impl Plugin for SettingsDemoPlugin {
@@ -54,6 +59,72 @@ impl Plugin for SettingsDemoPlugin {
         .add_observer(on_set_search_engine)
         .add_observer(on_adjust_radius)
         .add_systems(Update, publish_settings);
+    }
+}
+
+#[component]
+fn SettingsPageView() -> Element {
+    let binding = use_ui_state::<SettingsDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut engine_draft = use_signal(|| String::from("duckduckgo"));
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Settings Studio (vmux_setting)" }
+            div { class: "space-y-1 text-sm text-zinc-400",
+                p { "Config file: {state.config_path}" }
+                p { "{state.status}" }
+            }
+            div { class: "flex items-center gap-2",
+                span { class: "min-w-56 text-sm text-zinc-200", "Color Scheme: {state.color_scheme}" }
+                for mode in ["device", "light", "dark"] {
+                    button {
+                        class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3.5 py-1.5 text-sm font-medium text-white cursor-pointer",
+                        onclick: move |_| {
+                            let _ = send_ui_event(&SetColorSchemeEvent {
+                                mode: mode.to_string(),
+                            });
+                        },
+                        "{mode}"
+                    }
+                }
+            }
+            div { class: "flex items-center gap-2",
+                span { class: "min-w-56 text-sm text-zinc-200", "Layout Radius: {state.layout_radius}px" }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-1.5 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&AdjustRadiusEvent { delta: -2 });
+                    },
+                    "-2"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-1.5 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&AdjustRadiusEvent { delta: 2 });
+                    },
+                    "+2"
+                }
+            }
+            div { class: "flex items-center gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{engine_draft}",
+                    placeholder: "Search engine (google, duckduckgo, kagi...)",
+                    oninput: move |event| engine_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&SetSearchEngineEvent {
+                            engine: engine_draft(),
+                        });
+                    },
+                    "Set Search Engine ({state.search_engine})"
+                }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Serialized settings.ron Diff" }
+            pre { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs text-zinc-200 whitespace-pre-wrap", "{state.ron_preview}" }
+        }
     }
 }
 
@@ -165,98 +236,34 @@ fn publish_settings(
     );
 }
 
-#[component]
-fn SettingsPageView() -> Element {
-    let binding = use_ui_state::<SettingsDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut engine_draft = use_signal(|| String::from("duckduckgo"));
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Settings Studio (vmux_setting)" }
-            p { class: "meta", "Config file: {state.config_path}" }
-            p { class: "meta", "{state.status}" }
-            div { class: "row",
-                span { class: "label", "Color Scheme: {state.color_scheme}" }
-                for mode in ["device", "light", "dark"] {
-                    button {
-                        onclick: move |_| {
-                            let _ = send_ui_event(&SetColorSchemeEvent {
-                                mode: mode.to_string(),
-                            });
-                        },
-                        "{mode}"
-                    }
-                }
-            }
-            div { class: "row",
-                span { class: "label", "Layout Radius: {state.layout_radius}px" }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&AdjustRadiusEvent { delta: -2 });
-                    },
-                    "-2"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&AdjustRadiusEvent { delta: 2 });
-                    },
-                    "+2"
-                }
-            }
-            div { class: "row",
-                input {
-                    value: "{engine_draft}",
-                    placeholder: "Search engine (google, duckduckgo, kagi...)",
-                    oninput: move |event| engine_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&SetSearchEngineEvent {
-                            engine: engine_draft(),
-                        });
-                    },
-                    "Set Search Engine ({state.search_engine})"
-                }
-            }
-            h2 { "Serialized settings.ron Diff" }
-            pre { class: "ron", "{state.ron_preview}" }
-        }
-    }
+#[ui_state(Default, Eq)]
+struct SettingsDemoUiState {
+    config_path: String,
+    color_scheme: String,
+    search_engine: String,
+    layout_radius: String,
+    ron_preview: String,
+    status: String,
 }
 
-static SETTINGS_PAGE: Page = Page::pane("app://feature-setting/", SettingsPageView)
-    .titled("Settings")
-    .with_permissions(&[
-        SettingsDemoUiState::PERMISSION,
-        SetColorSchemeEvent::PERMISSION,
-        SetSearchEngineEvent::PERMISSION,
-        AdjustRadiusEvent::PERMISSION,
-    ]);
+#[ui_event(Eq)]
+struct SetColorSchemeEvent {
+    mode: String,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;align-items:center;margin:12px 0}.label{min-width:220px}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.ron{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;white-space:pre-wrap}.meta{color:#94a3b8;font-size:13px}";
+#[ui_event(Eq)]
+struct SetSearchEngineEvent {
+    engine: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
-    let config_path = paths.settings().display().to_string();
+#[ui_event(Eq)]
+struct AdjustRadiusEvent {
+    delta: i32,
+}
 
-    let mut config = WindowHostConfig::new("Vmux Settings Studio")
-        .size(800, 560)
-        .page(&SETTINGS_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .insert_resource(SettingsDemoStatus {
-            _temp: temp,
-            config_path,
-            status: String::from("Loaded defaults; edits persist to temp settings.ron"),
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            SettingsDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct SettingsDemoStatus {
+    _temp: tempfile::TempDir,
+    config_path: String,
+    status: String,
 }

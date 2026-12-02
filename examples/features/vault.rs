@@ -3,33 +3,49 @@ use dioxus::prelude::*;
 use vmux_app::prelude::*;
 use vmux_app::vault::storage::{GeneratedRecoveryKey, VaultStatus, VaultStorage};
 
-#[ui_state(Default, Eq)]
-struct VaultDemoUiState {
-    root: String,
-    initialized: bool,
-    encrypted: bool,
-    unlocked: bool,
-    managed_check: String,
-    recovery_preview: String,
+fn main() {
+    // Inspect a temporary vault layout, generate recovery keys, and check managed paths.
+    let temp = tempfile::tempdir().unwrap();
+    let storage = VaultStorage::at(temp.path().join("config"), temp.path().join("vault"));
+    let status = VaultStatus::inspect(&storage);
+    let recovery_preview = GeneratedRecoveryKey::generate()
+        .map(|key| key.display().to_string())
+        .unwrap_or_default();
+    let sample = storage.root().join("settings.ron");
+    let managed_check = format!("settings.ron -> managed={}", storage.manages(&sample));
+
+    let mut config = WindowHostConfig::new("Vmux Vault Studio")
+        .size(760, 480)
+        .page(&VAULT_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(VaultDemoState {
+            _temp: temp,
+            storage,
+            status,
+            managed_check,
+            recovery_preview,
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            VaultDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_event(Eq)]
-struct GenerateRecoveryEvent;
+static VAULT_PAGE: Page = Page::pane("app://feature-vault/", VaultPageView)
+    .titled("Vault")
+    .with_permissions(&[
+        VaultDemoUiState::PERMISSION,
+        GenerateRecoveryEvent::PERMISSION,
+        CheckPathEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct CheckPathEvent {
-    relative: String,
-}
-
-#[derive(Resource)]
-struct VaultDemoState {
-    _temp: tempfile::TempDir,
-    storage: VaultStorage,
-    status: VaultStatus,
-    managed_check: String,
-    recovery_preview: String,
-}
-
+// Handles recovery-key generation and managed-path queries for the Vault UI.
 struct VaultDemoPlugin;
 
 impl Plugin for VaultDemoPlugin {
@@ -41,6 +57,48 @@ impl Plugin for VaultDemoPlugin {
             .add_observer(handle_generate_recovery)
             .add_observer(handle_check_path)
             .add_systems(Update, publish_vault);
+    }
+}
+
+#[component]
+fn VaultPageView() -> Element {
+    let binding = use_ui_state::<VaultDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut path_draft = use_signal(|| String::from("settings.ron"));
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Vault Studio (vmux_vault)" }
+            div { class: "space-y-1 text-sm text-zinc-400",
+                p { "Root: {state.root}" }
+                p { "Initialized: {state.initialized} | Encrypted: {state.encrypted} | Unlocked: {state.unlocked}" }
+            }
+            div { class: "flex gap-2",
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&GenerateRecoveryEvent);
+                    },
+                    "Generate Recovery Key"
+                }
+            }
+            pre { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs text-zinc-200 break-all whitespace-pre-wrap", "{state.recovery_preview}" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{path_draft}",
+                    placeholder: "Relative path (e.g. settings.ron or .git/config)",
+                    oninput: move |event| path_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&CheckPathEvent { relative: path_draft() });
+                    },
+                    "Check Managed Path"
+                }
+            }
+            p { class: "text-sm font-mono text-zinc-300", "{state.managed_check}" }
+        }
     }
 }
 
@@ -82,82 +140,29 @@ fn publish_vault(
     );
 }
 
-#[component]
-fn VaultPageView() -> Element {
-    let binding = use_ui_state::<VaultDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut path_draft = use_signal(|| String::from("settings.ron"));
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Vault Studio (vmux_vault)" }
-            p { class: "meta", "Root: {state.root}" }
-            p { class: "meta", "Initialized: {state.initialized} | Encrypted: {state.encrypted} | Unlocked: {state.unlocked}" }
-            div { class: "row",
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&GenerateRecoveryEvent);
-                    },
-                    "Generate Recovery Key"
-                }
-            }
-            pre { class: "key", "{state.recovery_preview}" }
-            div { class: "row",
-                input {
-                    value: "{path_draft}",
-                    placeholder: "Relative path (e.g. settings.ron or .git/config)",
-                    oninput: move |event| path_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&CheckPathEvent { relative: path_draft() });
-                    },
-                    "Check Managed Path"
-                }
-            }
-            p { "{state.managed_check}" }
-        }
-    }
+#[ui_state(Default, Eq)]
+struct VaultDemoUiState {
+    root: String,
+    initialized: bool,
+    encrypted: bool,
+    unlocked: bool,
+    managed_check: String,
+    recovery_preview: String,
 }
 
-static VAULT_PAGE: Page = Page::pane("app://feature-vault/", VaultPageView)
-    .titled("Vault")
-    .with_permissions(&[
-        VaultDemoUiState::PERMISSION,
-        GenerateRecoveryEvent::PERMISSION,
-        CheckPathEvent::PERMISSION,
-    ]);
+#[ui_event(Eq)]
+struct GenerateRecoveryEvent;
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}.key{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:12px;font-family:monospace;word-break:break-all}.meta{color:#94a3b8}";
+#[ui_event(Eq)]
+struct CheckPathEvent {
+    relative: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let storage = VaultStorage::at(temp.path().join("config"), temp.path().join("vault"));
-    let status = VaultStatus::inspect(&storage);
-    let recovery_preview = GeneratedRecoveryKey::generate()
-        .map(|key| key.display().to_string())
-        .unwrap_or_default();
-    let sample = storage.root().join("settings.ron");
-    let managed_check = format!("settings.ron -> managed={}", storage.manages(&sample));
-
-    let mut config = WindowHostConfig::new("Vmux Vault Studio")
-        .size(760, 480)
-        .page(&VAULT_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .insert_resource(VaultDemoState {
-            _temp: temp,
-            storage,
-            status,
-            managed_check,
-            recovery_preview,
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            VaultDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct VaultDemoState {
+    _temp: tempfile::TempDir,
+    storage: VaultStorage,
+    status: VaultStatus,
+    managed_check: String,
+    recovery_preview: String,
 }

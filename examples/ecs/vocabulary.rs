@@ -6,6 +6,7 @@ use vmux_app::ecs::{
 };
 
 fn main() {
+    // Compose shared ECS vocabulary plugins: rename, reorder, pin toggle, and status markers.
     let mut app = App::new();
     app.add_plugins((
         PrimitivesPlugin,
@@ -29,6 +30,7 @@ fn main() {
         .spawn((Name::new("Beta"), Order(2), ChildOf(root)))
         .id();
 
+    // Trigger shared vocabulary operations; inserting Ready clears Loading via StatusPlugin.
     app.world_mut()
         .trigger(RenameRequest::new(root, "  Notes  "));
     app.world_mut().trigger(ReorderRequest::before(a, b));

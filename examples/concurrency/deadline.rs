@@ -6,18 +6,8 @@ use vmux_app::VmuxPlugin;
 use vmux_app::ecs::ExpiresAt;
 use vmux_app::ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce};
 
-struct Refresh;
-struct Autosave;
-
-fn on_refresh(reached: On<DeadlineReached<Refresh>>) {
-    println!("refresh deadline reached for {:?}", reached.entity);
-}
-
-fn on_autosave(reached: On<DeadlineReached<Autosave>>) {
-    println!("autosave debounce reached for {:?}", reached.entity);
-}
-
 fn main() {
+    // Drive deterministic Deadline, Debounce, and ExpiresAt timers with a fake Clock.
     let clock = Clock::fake(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
@@ -43,6 +33,7 @@ fn main() {
         .reset(&clock);
     app.update();
 
+    // Advance the clock to fire Refresh (2s), Autosave (3s), and ExpiresAt despawn (10s).
     for step in [2, 1, 7] {
         clock.advance(Duration::from_secs(step));
         app.update();
@@ -52,3 +43,14 @@ fn main() {
         app.world().get_entity(item).is_err()
     );
 }
+
+fn on_refresh(reached: On<DeadlineReached<Refresh>>) {
+    println!("refresh deadline reached for {:?}", reached.entity);
+}
+
+fn on_autosave(reached: On<DeadlineReached<Autosave>>) {
+    println!("autosave debounce reached for {:?}", reached.entity);
+}
+
+struct Refresh;
+struct Autosave;

@@ -4,39 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{IoTask, IoTaskPlugin, TaskError};
 
-#[derive(Component, Debug)]
-struct FetchedCount(usize);
-
-#[derive(Resource, Default)]
-struct ObservedResults {
-    ok: Option<usize>,
-    err: Option<String>,
-}
-
-struct ExampleIoTaskPlugin;
-
-impl Plugin for ExampleIoTaskPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<(FetchedCount,)>::default())
-            .init_resource::<ObservedResults>()
-            .add_systems(Update, collect_results);
-    }
-}
-
-fn collect_results(
-    completed: Query<&FetchedCount, Added<FetchedCount>>,
-    failed: Query<&TaskError<FetchedCount>, Added<TaskError<FetchedCount>>>,
-    mut observed: ResMut<ObservedResults>,
-) {
-    for count in &completed {
-        observed.ok = Some(count.0);
-    }
-    for error in &failed {
-        observed.err = Some(error.to_string());
-    }
-}
-
 fn main() {
+    // Run async IoTasks that materialize either a component or a TaskError on completion.
     let mut app = App::new();
     app.add_plugins(ExampleIoTaskPlugin);
 
@@ -57,4 +26,37 @@ fn main() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
+}
+
+struct ExampleIoTaskPlugin;
+
+impl Plugin for ExampleIoTaskPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(IoTaskPlugin::<(FetchedCount,)>::default())
+            .init_resource::<ObservedResults>()
+            .add_systems(Update, collect_results);
+    }
+}
+
+// Reads newly materialized success components and TaskError failures.
+fn collect_results(
+    completed: Query<&FetchedCount, Added<FetchedCount>>,
+    failed: Query<&TaskError<FetchedCount>, Added<TaskError<FetchedCount>>>,
+    mut observed: ResMut<ObservedResults>,
+) {
+    for count in &completed {
+        observed.ok = Some(count.0);
+    }
+    for error in &failed {
+        observed.err = Some(error.to_string());
+    }
+}
+
+#[derive(Component, Debug)]
+struct FetchedCount(usize);
+
+#[derive(Resource, Default)]
+struct ObservedResults {
+    ok: Option<usize>,
+    err: Option<String>,
 }

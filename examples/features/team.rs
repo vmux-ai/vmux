@@ -4,36 +4,33 @@ use vmux_app::api::team::{TeamAgentSubtitle, TeamMemberRow};
 use vmux_app::prelude::*;
 use vmux_app::team::{Members, RosterPlugin, Team};
 
-#[contract(Default, Eq)]
-struct RosterAgentView {
-    name: String,
-    subtitle: String,
-    sid: String,
+fn main() {
+    // Launch a team roster demo powered by RosterPlugin.
+    let mut config = WindowHostConfig::new("Vmux Team Roster")
+        .size(780, 520)
+        .page(&TEAM_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            TeamDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct TeamDemoUiState {
-    member_count: usize,
-    agents: Vec<RosterAgentView>,
-    status: String,
-}
+static TEAM_PAGE: Page = Page::pane("app://feature-team/", TeamPageView)
+    .titled("Team")
+    .with_permissions(&[
+        TeamDemoUiState::PERMISSION,
+        AddAgentEvent::PERMISSION,
+        ClearAgentsEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct AddAgentEvent {
-    name: String,
-    title: String,
-}
-
-#[ui_event(Eq)]
-struct ClearAgentsEvent;
-
-#[derive(Resource)]
-struct TeamDemoState {
-    members: Vec<TeamMemberRow>,
-    dirty: bool,
-    status: String,
-}
-
+// Seeds initial members and pushes roster mutations into RosterPlugin.
 struct TeamDemoPlugin;
 
 impl Plugin for TeamDemoPlugin {
@@ -67,6 +64,66 @@ impl Plugin for TeamDemoPlugin {
         .add_observer(on_add_agent)
         .add_observer(on_clear_agents)
         .add_systems(Update, (push_members, publish_team).chain());
+    }
+}
+
+#[component]
+fn TeamPageView() -> Element {
+    let binding = use_ui_state::<TeamDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut name_draft = use_signal(String::new);
+    let mut title_draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Team Roster (vmux_team)" }
+            p { class: "text-sm text-zinc-400", "Members: {state.member_count} | Agents: {state.agents.len()} — {state.status}" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{name_draft}",
+                    placeholder: "Agent name (e.g. Gemini)",
+                    oninput: move |event| name_draft.set(event.value()),
+                }
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{title_draft}",
+                    placeholder: "Current task title",
+                    oninput: move |event| title_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&AddAgentEvent {
+                            name: name_draft(),
+                            title: title_draft(),
+                        });
+                        name_draft.set(String::new());
+                        title_draft.set(String::new());
+                    },
+                    "Add Agent"
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-4 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&ClearAgentsEvent);
+                    },
+                    "Clear Agents"
+                }
+            }
+            ul { class: "space-y-2",
+                for agent in state.agents.iter() {
+                    li { class: "rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-sm",
+                        strong { class: "font-medium text-zinc-100", "{agent.name}" }
+                        if !agent.subtitle.is_empty() {
+                            span { class: "text-zinc-400", " — {agent.subtitle}" }
+                        }
+                        if !agent.sid.is_empty() {
+                            span { class: "text-xs font-mono text-zinc-500", " [{agent.sid}]" }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -139,85 +196,32 @@ fn publish_team(
     );
 }
 
-#[component]
-fn TeamPageView() -> Element {
-    let binding = use_ui_state::<TeamDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut name_draft = use_signal(String::new);
-    let mut title_draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Team Roster (vmux_team)" }
-            p { class: "meta", "Members: {state.member_count} | Agents: {state.agents.len()} — {state.status}" }
-            div { class: "row",
-                input {
-                    value: "{name_draft}",
-                    placeholder: "Agent name (e.g. Gemini)",
-                    oninput: move |event| name_draft.set(event.value()),
-                }
-                input {
-                    value: "{title_draft}",
-                    placeholder: "Current task title",
-                    oninput: move |event| title_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&AddAgentEvent {
-                            name: name_draft(),
-                            title: title_draft(),
-                        });
-                        name_draft.set(String::new());
-                        title_draft.set(String::new());
-                    },
-                    "Add Agent"
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&ClearAgentsEvent);
-                    },
-                    "Clear Agents"
-                }
-            }
-            ul {
-                for agent in state.agents.iter() {
-                    li {
-                        strong { "{agent.name}" }
-                        if !agent.subtitle.is_empty() {
-                            span { class: "meta", " — {agent.subtitle}" }
-                        }
-                        if !agent.sid.is_empty() {
-                            span { class: "meta", " [{agent.sid}]" }
-                        }
-                    }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct RosterAgentView {
+    name: String,
+    subtitle: String,
+    sid: String,
 }
 
-static TEAM_PAGE: Page = Page::pane("app://feature-team/", TeamPageView)
-    .titled("Team")
-    .with_permissions(&[
-        TeamDemoUiState::PERMISSION,
-        AddAgentEvent::PERMISSION,
-        ClearAgentsEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct TeamDemoUiState {
+    member_count: usize,
+    agents: Vec<RosterAgentView>,
+    status: String,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}li{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:10px 12px}.meta{color:#94a3b8;font-size:13px}";
+#[ui_event(Eq)]
+struct AddAgentEvent {
+    name: String,
+    title: String,
+}
 
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Team Roster")
-        .size(780, 520)
-        .page(&TEAM_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
+#[ui_event(Eq)]
+struct ClearAgentsEvent;
 
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            TeamDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct TeamDemoState {
+    members: Vec<TeamMemberRow>,
+    dirty: bool,
+    status: String,
 }

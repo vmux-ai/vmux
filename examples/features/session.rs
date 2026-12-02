@@ -8,41 +8,37 @@ use vmux_app::session::{
     SessionDomainPlugin, SessionId, Stage, StageChangeRequest, StageId,
 };
 
-#[contract(Default, Eq)]
-struct SessionRow {
-    id: String,
-    name: String,
-    stage: String,
-    queued: Vec<String>,
+fn main() {
+    // Launch a session lifecycle and prompt-queue demo using SessionDomainPlugin + QueuePlugin.
+    let mut config = WindowHostConfig::new("Vmux Sessions")
+        .size(760, 520)
+        .page(&SESSIONS_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            SessionDomainPlugin,
+            QueuePlugin,
+            SessionDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct SessionsUiState {
-    sessions: Vec<SessionRow>,
-}
+static SESSIONS_PAGE: Page = Page::pane("app://feature-session/", SessionsPageView)
+    .titled("Sessions")
+    .with_permissions(&[
+        SessionsUiState::PERMISSION,
+        CreateSessionEvent::PERMISSION,
+        AdvanceStageEvent::PERMISSION,
+        EnqueuePromptEvent::PERMISSION,
+        PopPromptEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct CreateSessionEvent {
-    name: String,
-}
-
-#[ui_event(Eq)]
-struct AdvanceStageEvent {
-    id: String,
-    stage: String,
-}
-
-#[ui_event(Eq)]
-struct EnqueuePromptEvent {
-    id: String,
-    prompt: String,
-}
-
-#[ui_event(Eq)]
-struct PopPromptEvent {
-    id: String,
-}
-
+// Seeds an initial session and maps UI actions to session creation, stages, and queues.
 struct SessionDemoPlugin;
 
 impl Plugin for SessionDemoPlugin {
@@ -65,6 +61,109 @@ impl Plugin for SessionDemoPlugin {
     }
 }
 
+#[component]
+fn SessionsPageView() -> Element {
+    let binding = use_ui_state::<SessionsUiState>();
+    let state = binding.state.read().clone();
+    let mut session_name = use_signal(String::new);
+    let mut prompt_draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Sessions & Queue (vmux_session)" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{session_name}",
+                    placeholder: "New session title",
+                    oninput: move |event| session_name.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let name = session_name();
+                        if !name.trim().is_empty() {
+                            let _ = send_ui_event(&CreateSessionEvent { name });
+                            session_name.set(String::new());
+                        }
+                    },
+                    "New Session"
+                }
+            }
+            input {
+                class: "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                value: "{prompt_draft}",
+                placeholder: "Prompt to enqueue",
+                oninput: move |event| prompt_draft.set(event.value()),
+            }
+            div { class: "space-y-3",
+                for session in state.sessions {
+                    div { class: "rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-3",
+                        div { class: "flex items-center justify-between",
+                            strong { class: "text-sm font-semibold text-zinc-100", "{session.name}" }
+                            span { class: "rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs font-medium text-blue-300", "{session.stage}" }
+                        }
+                        div { class: "flex flex-wrap gap-2",
+                            button {
+                                class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white cursor-pointer",
+                                onclick: {
+                                    let id = session.id.clone();
+                                    let next = match session.stage.as_str() {
+                                        "in_progress" => "in_review",
+                                        "in_review" => "done",
+                                        _ => "in_progress",
+                                    }
+                                    .to_string();
+                                    move |_| {
+                                        let _ = send_ui_event(&AdvanceStageEvent {
+                                            id: id.clone(),
+                                            stage: next.clone(),
+                                        });
+                                    }
+                                },
+                                "Next Stage"
+                            }
+                            button {
+                                class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-100 cursor-pointer",
+                                onclick: {
+                                    let id = session.id.clone();
+                                    move |_| {
+                                        let prompt = prompt_draft();
+                                        if !prompt.trim().is_empty() {
+                                            let _ = send_ui_event(&EnqueuePromptEvent {
+                                                id: id.clone(),
+                                                prompt,
+                                            });
+                                            prompt_draft.set(String::new());
+                                        }
+                                    }
+                                },
+                                "Enqueue Prompt"
+                            }
+                            button {
+                                class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-100 cursor-pointer",
+                                onclick: {
+                                    let id = session.id.clone();
+                                    move |_| {
+                                        let _ = send_ui_event(&PopPromptEvent { id: id.clone() });
+                                    }
+                                },
+                                "Pop Prompt"
+                            }
+                        }
+                        if !session.queued.is_empty() {
+                            ul { class: "list-disc list-inside space-y-1 text-xs text-zinc-300",
+                                for item in session.queued {
+                                    li { "{item}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn seed_session(mut create: MessageWriter<CreateRequest>) {
     create.write(CreateRequest::new(
         "Decouple Feature Crates",
@@ -74,6 +173,7 @@ fn seed_session(mut create: MessageWriter<CreateRequest>) {
     ));
 }
 
+// Ensures every newly spawned Session entity receives a PromptQueue component.
 fn attach_queues(
     new_sessions: Query<Entity, (With<Session>, Without<PromptQueue>)>,
     mut commands: Commands,
@@ -160,128 +260,37 @@ fn publish_sessions(
     writer.sync_all(pages, &SessionsUiState { sessions: rows });
 }
 
-#[component]
-fn SessionsPageView() -> Element {
-    let binding = use_ui_state::<SessionsUiState>();
-    let state = binding.state.read().clone();
-    let mut session_name = use_signal(String::new);
-    let mut prompt_draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Sessions & Queue (vmux_session)" }
-            div { class: "row",
-                input {
-                    value: "{session_name}",
-                    placeholder: "New session title",
-                    oninput: move |event| session_name.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let name = session_name();
-                        if !name.trim().is_empty() {
-                            let _ = send_ui_event(&CreateSessionEvent { name });
-                            session_name.set(String::new());
-                        }
-                    },
-                    "New Session"
-                }
-            }
-            div { class: "row",
-                input {
-                    value: "{prompt_draft}",
-                    placeholder: "Prompt to enqueue",
-                    oninput: move |event| prompt_draft.set(event.value()),
-                }
-            }
-            for session in state.sessions {
-                div { class: "card",
-                    div { class: "header",
-                        strong { "{session.name}" }
-                        span { class: "badge", "{session.stage}" }
-                    }
-                    div { class: "actions",
-                        button {
-                            onclick: {
-                                let id = session.id.clone();
-                                let next = match session.stage.as_str() {
-                                    "in_progress" => "in_review",
-                                    "in_review" => "done",
-                                    _ => "in_progress",
-                                }
-                                .to_string();
-                                move |_| {
-                                    let _ = send_ui_event(&AdvanceStageEvent {
-                                        id: id.clone(),
-                                        stage: next.clone(),
-                                    });
-                                }
-                            },
-                            "Next Stage"
-                        }
-                        button {
-                            onclick: {
-                                let id = session.id.clone();
-                                move |_| {
-                                    let prompt = prompt_draft();
-                                    if !prompt.trim().is_empty() {
-                                        let _ = send_ui_event(&EnqueuePromptEvent {
-                                            id: id.clone(),
-                                            prompt,
-                                        });
-                                        prompt_draft.set(String::new());
-                                    }
-                                }
-                            },
-                            "Enqueue Prompt"
-                        }
-                        button {
-                            onclick: {
-                                let id = session.id.clone();
-                                move |_| {
-                                    let _ = send_ui_event(&PopPromptEvent { id: id.clone() });
-                                }
-                            },
-                            "Pop Prompt"
-                        }
-                    }
-                    ul {
-                        for item in session.queued {
-                            li { "{item}" }
-                        }
-                    }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct SessionRow {
+    id: String,
+    name: String,
+    stage: String,
+    queued: Vec<String>,
 }
 
-static SESSIONS_PAGE: Page = Page::pane("app://feature-session/", SessionsPageView)
-    .titled("Sessions")
-    .with_permissions(&[
-        SessionsUiState::PERMISSION,
-        CreateSessionEvent::PERMISSION,
-        AdvanceStageEvent::PERMISSION,
-        EnqueuePromptEvent::PERMISSION,
-        PopPromptEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct SessionsUiState {
+    sessions: Vec<SessionRow>,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:10px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.card{border:1px solid #1f2937;border-radius:10px;padding:12px;margin:10px 0;background:#181b22}.header{display:flex;justify-content:space-between;margin-bottom:8px}.badge{padding:2px 8px;border-radius:999px;background:#1e293b;color:#93c5fd;font-size:12px}.actions{display:flex;gap:8px}button{padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}";
+#[ui_event(Eq)]
+struct CreateSessionEvent {
+    name: String,
+}
 
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Sessions")
-        .size(760, 520)
-        .page(&SESSIONS_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
+#[ui_event(Eq)]
+struct AdvanceStageEvent {
+    id: String,
+    stage: String,
+}
 
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            SessionDomainPlugin,
-            QueuePlugin,
-            SessionDemoPlugin,
-        ))
-        .run();
+#[ui_event(Eq)]
+struct EnqueuePromptEvent {
+    id: String,
+    prompt: String,
+}
+
+#[ui_event(Eq)]
+struct PopPromptEvent {
+    id: String,
 }

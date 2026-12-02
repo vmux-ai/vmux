@@ -5,6 +5,7 @@ use vmux_app::flex::{FlexDirection, UiRect, Val};
 use vmux_app::prelude::{ComputedNode, FlexViewport, LayoutContext, Node, VmuxPlugin};
 
 fn main() {
+    // Compute a row layout (200px sidebar + flexible content) on a HiDPI viewport.
     let mut app = App::new();
     app.add_plugins(VmuxPlugin::builder().flex(true).build());
 
@@ -52,6 +53,7 @@ fn main() {
         ))
         .id();
 
+    // Run one frame so FlexPlugin writes ComputedNode geometry for each entity.
     app.update();
     println!(
         "logical sizes: sidebar={:?} content={:?}",

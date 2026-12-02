@@ -12,27 +12,35 @@ use vmux_app::http::{
 };
 use vmux_app::prelude::*;
 
-#[derive(Resource, Default)]
-struct ServiceMetrics {
-    health_checks: u64,
-    drained: bool,
+fn main() {
+    // Run a headless HTTP daemon with graceful shutdown barriers.
+    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
+    let bind_addr: SocketAddr = if headless {
+        "127.0.0.1:0".parse().unwrap()
+    } else {
+        std::env::var("VMUX_SERVICE_ADDR")
+            .unwrap_or_else(|_| "127.0.0.1:4040".to_string())
+            .parse()
+            .unwrap()
+    };
+    let runner = if headless {
+        HeadlessRunnerPlugin::headless()
+    } else {
+        HeadlessRunnerPlugin::default()
+    };
+
+    App::new()
+        .add_plugins((
+            ServerPlugins.set(runner),
+            DaemonServicePlugin {
+                bind_addr,
+                headless,
+            },
+        ))
+        .run();
 }
 
-#[derive(Component)]
-struct DrainBarrier;
-
-#[derive(Serialize)]
-struct HealthPayload {
-    status: &'static str,
-    health_checks: u64,
-}
-
-#[derive(Resource, Clone, Copy)]
-struct HeadlessSmokeMode(bool);
-
-#[derive(Message, Clone)]
-struct SmokeFinished(SocketAddr);
-
+// Composes HTTP health checks with staged shutdown drain barriers.
 struct DaemonServicePlugin {
     bind_addr: SocketAddr,
     headless: bool,
@@ -62,6 +70,7 @@ impl Plugin for DaemonServicePlugin {
     }
 }
 
+// Announces the bound endpoint or runs a `/healthz` smoke test in headless mode.
 fn on_server_bound(
     servers: Query<(Entity, &HttpServerBound), Added<HttpServerBound>>,
     headless: Res<HeadlessSmokeMode>,
@@ -122,6 +131,7 @@ fn serve_health(
     }
 }
 
+// Spawns a ShutdownBarrier so shutdown waits until metrics flush completes.
 fn begin_drain(mut commands: Commands) {
     commands.spawn((DrainBarrier, ShutdownBarrier, Name::new("flush-metrics")));
 }
@@ -152,29 +162,23 @@ async fn http_get(addr: SocketAddr, path: &str) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
-fn main() {
-    let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
-    let bind_addr: SocketAddr = if headless {
-        "127.0.0.1:0".parse().unwrap()
-    } else {
-        std::env::var("VMUX_SERVICE_ADDR")
-            .unwrap_or_else(|_| "127.0.0.1:4040".to_string())
-            .parse()
-            .unwrap()
-    };
-    let runner = if headless {
-        HeadlessRunnerPlugin::headless()
-    } else {
-        HeadlessRunnerPlugin::default()
-    };
-
-    App::new()
-        .add_plugins((
-            ServerPlugins.set(runner),
-            DaemonServicePlugin {
-                bind_addr,
-                headless,
-            },
-        ))
-        .run();
+#[derive(Resource, Default)]
+struct ServiceMetrics {
+    health_checks: u64,
+    drained: bool,
 }
+
+#[derive(Component)]
+struct DrainBarrier;
+
+#[derive(Serialize)]
+struct HealthPayload {
+    status: &'static str,
+    health_checks: u64,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct HeadlessSmokeMode(bool);
+
+#[derive(Message, Clone)]
+struct SmokeFinished(SocketAddr);

@@ -6,53 +6,35 @@ use vmux_app::command::{
 };
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct CommandItemView {
-    id: String,
-    label: String,
-    group: String,
-    shortcut: String,
+fn main() {
+    // Launch an interactive command registry and context-aware shortcut resolver.
+    let mut config = WindowHostConfig::new("Vmux Command Registry")
+        .size(820, 620)
+        .page(&COMMAND_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            CommandDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct CommandDemoUiState {
-    editor_context: bool,
-    filter: String,
-    commands: Vec<CommandItemView>,
-    last_resolution: String,
-    dispatch_log: Vec<String>,
-}
+static COMMAND_PAGE: Page = Page::pane("app://feature-command/", CommandPageView)
+    .titled("Commands")
+    .with_permissions(&[
+        CommandDemoUiState::PERMISSION,
+        InvokeCommandEvent::PERMISSION,
+        ResolveShortcutEvent::PERMISSION,
+        ToggleEditorContextEvent::PERMISSION,
+        FilterCommandsEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct InvokeCommandEvent {
-    id: String,
-}
-
-#[ui_event(Eq)]
-struct ResolveShortcutEvent {
-    combo: String,
-}
-
-#[ui_event(Eq)]
-struct ToggleEditorContextEvent;
-
-#[ui_event(Eq)]
-struct FilterCommandsEvent {
-    query: String,
-}
-
-#[derive(Resource, Default)]
-struct CommandDemoState {
-    editor_context: bool,
-    filter: String,
-    last_resolution: String,
-    dispatch_log: Vec<String>,
-    sequence: u64,
-}
-
-#[derive(Resource, Default)]
-struct PendingInvocations(Vec<String>);
-
+// Composes CommandRuntimePlugin with UI filters, shortcut lookup, and dispatch logging.
 struct CommandDemoPlugin;
 
 impl Plugin for CommandDemoPlugin {
@@ -88,6 +70,82 @@ impl Plugin for CommandDemoPlugin {
     }
 }
 
+#[component]
+fn CommandPageView() -> Element {
+    let binding = use_ui_state::<CommandDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut shortcut_draft = use_signal(|| String::from("Super+Shift+f"));
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Command Registry (vmux_command)" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{state.filter}",
+                    placeholder: "Filter commands by id, label, or group...",
+                    oninput: move |event| {
+                        let _ = send_ui_event(&FilterCommandsEvent { query: event.value() });
+                    },
+                }
+                button {
+                    class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3.5 py-2 text-sm font-medium text-zinc-100 cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&ToggleEditorContextEvent);
+                    },
+                    if state.editor_context { "Context: editor (ON)" } else { "Context: editor (OFF)" }
+                }
+            }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{shortcut_draft}",
+                    placeholder: "Key combo (e.g. Super+k or Super+Shift+f)",
+                    oninput: move |event| shortcut_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&ResolveShortcutEvent { combo: shortcut_draft() });
+                    },
+                    "Resolve & Dispatch"
+                }
+            }
+            if !state.last_resolution.is_empty() {
+                p { class: "text-sm text-zinc-400", "{state.last_resolution}" }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Registered Commands ({state.commands.len()})" }
+            ul { class: "space-y-2",
+                for command in state.commands.iter() {
+                    li {
+                        key: "{command.id}",
+                        class: "flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5",
+                        div { class: "text-sm",
+                            strong { class: "font-medium text-zinc-100", "{command.label}" }
+                            span { class: "text-zinc-400", " [{command.group}] {command.id} {command.shortcut}" }
+                        }
+                        button {
+                            class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white cursor-pointer",
+                            onclick: {
+                                let id = command.id.clone();
+                                move |_| {
+                                    let _ = send_ui_event(&InvokeCommandEvent { id: id.clone() });
+                                }
+                            },
+                            "Run"
+                        }
+                    }
+                }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Dispatch Log" }
+            ul { class: "space-y-2",
+                for entry in state.dispatch_log.iter() {
+                    li { class: "rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm font-mono text-zinc-300", "{entry}" }
+                }
+            }
+        }
+    }
+}
+
 fn seed_commands(mut commands: Commands) {
     let entries = [
         CommandDefinition::new("demo.new_file", "New File", "File").direct("Super+n"),
@@ -102,6 +160,7 @@ fn seed_commands(mut commands: Commands) {
     }
 }
 
+// Rebuilds the active Keymap whenever new CommandDefinition entities are spawned.
 fn sync_keymap(
     added: Query<(), Added<CommandDefinition>>,
     definitions: Query<&CommandDefinition>,
@@ -127,6 +186,7 @@ fn on_invoke_event(
     }
 }
 
+// Resolves a typed shortcut string in the current KeyContext and queues its command.
 fn on_resolve_shortcut(
     trigger: On<UiEvent<ResolveShortcutEvent>>,
     keymaps: Query<&Keymap>,
@@ -233,100 +293,49 @@ fn publish_commands(
     );
 }
 
-#[component]
-fn CommandPageView() -> Element {
-    let binding = use_ui_state::<CommandDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut shortcut_draft = use_signal(|| String::from("Super+Shift+f"));
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Command Registry (vmux_command)" }
-            div { class: "row",
-                input {
-                    value: "{state.filter}",
-                    placeholder: "Filter commands by id, label, or group...",
-                    oninput: move |event| {
-                        let _ = send_ui_event(&FilterCommandsEvent { query: event.value() });
-                    },
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&ToggleEditorContextEvent);
-                    },
-                    if state.editor_context { "Context: editor (ON)" } else { "Context: editor (OFF)" }
-                }
-            }
-            div { class: "row",
-                input {
-                    value: "{shortcut_draft}",
-                    placeholder: "Key combo (e.g. Super+k or Super+Shift+f)",
-                    oninput: move |event| shortcut_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&ResolveShortcutEvent { combo: shortcut_draft() });
-                    },
-                    "Resolve & Dispatch"
-                }
-            }
-            if !state.last_resolution.is_empty() {
-                p { class: "meta", "{state.last_resolution}" }
-            }
-            h2 { "Registered Commands ({state.commands.len()})" }
-            ul {
-                for command in state.commands.iter() {
-                    li { key: "{command.id}",
-                        div {
-                            strong { "{command.label}" }
-                            span { class: "meta", " [{command.group}] {command.id} {command.shortcut}" }
-                        }
-                        button {
-                            onclick: {
-                                let id = command.id.clone();
-                                move |_| {
-                                    let _ = send_ui_event(&InvokeCommandEvent { id: id.clone() });
-                                }
-                            },
-                            "Run"
-                        }
-                    }
-                }
-            }
-            h2 { "Dispatch Log" }
-            ul {
-                for entry in state.dispatch_log.iter() {
-                    li { "{entry}" }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct CommandItemView {
+    id: String,
+    label: String,
+    group: String,
+    shortcut: String,
 }
 
-static COMMAND_PAGE: Page = Page::pane("app://feature-command/", CommandPageView)
-    .titled("Commands")
-    .with_permissions(&[
-        CommandDemoUiState::PERMISSION,
-        InvokeCommandEvent::PERMISSION,
-        ResolveShortcutEvent::PERMISSION,
-        ToggleEditorContextEvent::PERMISSION,
-        FilterCommandsEvent::PERMISSION,
-    ]);
-
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:10px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}li{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}.meta{color:#94a3b8;font-size:13px}";
-
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux Command Registry")
-        .size(820, 620)
-        .page(&COMMAND_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            CommandDemoPlugin,
-        ))
-        .run();
+#[ui_state(Default, Eq)]
+struct CommandDemoUiState {
+    editor_context: bool,
+    filter: String,
+    commands: Vec<CommandItemView>,
+    last_resolution: String,
+    dispatch_log: Vec<String>,
 }
+
+#[ui_event(Eq)]
+struct InvokeCommandEvent {
+    id: String,
+}
+
+#[ui_event(Eq)]
+struct ResolveShortcutEvent {
+    combo: String,
+}
+
+#[ui_event(Eq)]
+struct ToggleEditorContextEvent;
+
+#[ui_event(Eq)]
+struct FilterCommandsEvent {
+    query: String,
+}
+
+#[derive(Resource, Default)]
+struct CommandDemoState {
+    editor_context: bool,
+    filter: String,
+    last_resolution: String,
+    dispatch_log: Vec<String>,
+    sequence: u64,
+}
+
+#[derive(Resource, Default)]
+struct PendingInvocations(Vec<String>);

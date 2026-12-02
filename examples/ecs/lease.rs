@@ -1,10 +1,8 @@
 use bevy_app::App;
 use vmux_app::ecs::{LeaseGranted, LeasePlugin, LeaseRequest};
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct FileKey(&'static str);
-
 fn main() {
+    // Coordinate exclusive writer and shared reader leases on a resource key.
     let mut app = App::new();
     app.add_plugins(LeasePlugin::<FileKey>::default());
 
@@ -35,6 +33,7 @@ fn main() {
             .map(LeaseGranted::mode),
     );
 
+    // Despawning the writer immediately grants the queued shared readers.
     app.world_mut().despawn(writer);
     println!(
         "step 2 (after writer despawn): reader_a={:?} reader_b={:?}",
@@ -46,3 +45,6 @@ fn main() {
             .map(LeaseGranted::mode),
     );
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct FileKey(&'static str);

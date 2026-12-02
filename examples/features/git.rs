@@ -6,6 +6,171 @@ use vmux_app::git::GitRepository;
 use vmux_app::git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_app::prelude::*;
 
+fn main() {
+    // Initialize a temporary git repo with one dirty file and inspect it via background jobs.
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("demo-git");
+    std::fs::create_dir_all(&root).unwrap();
+    let checkout = CheckoutInfo::initialize(&root).unwrap();
+    std::fs::write(root.join("README.md"), "# Demo Git Repo\n").unwrap();
+    checkout.ensure_initial_snapshot("Initial commit").unwrap();
+    std::fs::write(root.join("notes.txt"), "untracked change\n").unwrap();
+
+    let mut config = WindowHostConfig::new("Vmux Git Inspector")
+        .size(760, 540)
+        .page(&GIT_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(GitDemoRepo {
+            _temp: temp,
+            root,
+            snapshot: GitSnapshot {
+                status: String::from("Loading repository snapshot..."),
+                ..Default::default()
+            },
+            next_sequence: 0,
+            applied_sequence: 0,
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            GitDemoPlugin,
+        ))
+        .run();
+}
+
+static GIT_PAGE: Page = Page::pane("app://feature-git/", GitInspectorPageView)
+    .titled("Git")
+    .with_permissions(&[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION]);
+
+// Runs blocking git inspection on JobPlugin and projects snapshots to the UI.
+struct GitDemoPlugin;
+
+impl Plugin for GitDemoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            JobsPlugin,
+            JobPlugin::<InspectGitJob>::default(),
+            UiPlugin::<GitInspectorUiState, RefreshGitEvent>::default(),
+        ))
+        .add_systems(Startup, request_initial_refresh)
+        .add_observer(handle_refresh)
+        .add_systems(
+            Update,
+            (apply_snapshot.in_set(JobSet::Apply), publish_git).chain(),
+        );
+    }
+}
+
+#[component]
+fn GitInspectorPageView() -> Element {
+    let binding = use_ui_state::<GitInspectorUiState>();
+    let state = binding.state.read().clone();
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Git Inspector (vmux_git)" }
+            p { class: "text-sm text-zinc-400", "{state.repo_name} @ {state.head_ref} — {state.status}" }
+            button {
+                class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                onclick: move |_| {
+                    let _ = send_ui_event(&RefreshGitEvent);
+                },
+                "Refresh"
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Local Branches" }
+            ul { class: "divide-y divide-zinc-800 text-sm",
+                for branch in state.branches {
+                    li { class: "py-1.5", "{branch}" }
+                }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Dirty Files" }
+            ul { class: "divide-y divide-zinc-800 text-sm font-mono",
+                for file in state.dirty_paths {
+                    li { class: "py-1.5", "{file}" }
+                }
+            }
+            h2 { class: "pt-2 text-sm font-semibold uppercase tracking-wide text-zinc-400", "Worktrees" }
+            ul { class: "divide-y divide-zinc-800 text-sm font-mono",
+                for wt in state.worktrees {
+                    li { class: "py-1.5", "{wt}" }
+                }
+            }
+        }
+    }
+}
+
+fn request_initial_refresh(mut repo: ResMut<GitDemoRepo>, mut commands: Commands) {
+    repo.next_sequence += 1;
+    let sequence = repo.next_sequence;
+    commands.spawn((
+        Operation::bundle("git.inspect").expect("valid operation kind"),
+        JobRequest(InspectGitJob {
+            root: repo.root.clone(),
+            sequence,
+        }),
+    ));
+}
+
+fn handle_refresh(
+    _trigger: On<UiEvent<RefreshGitEvent>>,
+    mut repo: ResMut<GitDemoRepo>,
+    mut commands: Commands,
+) {
+    repo.next_sequence += 1;
+    let sequence = repo.next_sequence;
+    commands.spawn((
+        Operation::bundle("git.inspect").expect("valid operation kind"),
+        JobRequest(InspectGitJob {
+            root: repo.root.clone(),
+            sequence,
+        }),
+    ));
+}
+
+// Applies only newer snapshots so stale background completions cannot regress UI state.
+fn apply_snapshot(
+    finished: Query<(Entity, &JobResult<InspectGitJob>)>,
+    mut repo: ResMut<GitDemoRepo>,
+    mut commands: Commands,
+) {
+    for (entity, result) in &finished {
+        if let Ok(outcome) = &result.0
+            && outcome.sequence > repo.applied_sequence
+        {
+            repo.applied_sequence = outcome.sequence;
+            match &outcome.snapshot {
+                Ok(snapshot) => repo.snapshot = snapshot.clone(),
+                Err(error) => {
+                    repo.snapshot.status = format!("Inspection error: {error}");
+                }
+            }
+        }
+        commands.entity(entity).despawn();
+    }
+}
+
+fn publish_git(
+    repo: Res<GitDemoRepo>,
+    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
+    mut writer: UiStateWriter<GitInspectorUiState>,
+) {
+    let snap = &repo.snapshot;
+    writer.sync_all(
+        pages,
+        &GitInspectorUiState {
+            repo_name: snap.repo_name.clone(),
+            head_ref: snap.head_ref.clone(),
+            branches: snap.branches.clone(),
+            dirty_paths: snap.dirty_paths.clone(),
+            worktrees: snap.worktrees.clone(),
+            status: snap.status.clone(),
+        },
+    );
+}
+
 #[ui_state(Default, Eq)]
 struct GitInspectorUiState {
     repo_name: String,
@@ -87,167 +252,4 @@ struct GitDemoRepo {
     snapshot: GitSnapshot,
     next_sequence: u64,
     applied_sequence: u64,
-}
-
-struct GitDemoPlugin;
-
-impl Plugin for GitDemoPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobsPlugin,
-            JobPlugin::<InspectGitJob>::default(),
-            UiPlugin::<GitInspectorUiState, RefreshGitEvent>::default(),
-        ))
-        .add_systems(Startup, request_initial_refresh)
-        .add_observer(handle_refresh)
-        .add_systems(
-            Update,
-            (apply_snapshot.in_set(JobSet::Apply), publish_git).chain(),
-        );
-    }
-}
-
-fn request_initial_refresh(mut repo: ResMut<GitDemoRepo>, mut commands: Commands) {
-    repo.next_sequence += 1;
-    let sequence = repo.next_sequence;
-    commands.spawn((
-        Operation::bundle("git.inspect").expect("valid operation kind"),
-        JobRequest(InspectGitJob {
-            root: repo.root.clone(),
-            sequence,
-        }),
-    ));
-}
-
-fn handle_refresh(
-    _trigger: On<UiEvent<RefreshGitEvent>>,
-    mut repo: ResMut<GitDemoRepo>,
-    mut commands: Commands,
-) {
-    repo.next_sequence += 1;
-    let sequence = repo.next_sequence;
-    commands.spawn((
-        Operation::bundle("git.inspect").expect("valid operation kind"),
-        JobRequest(InspectGitJob {
-            root: repo.root.clone(),
-            sequence,
-        }),
-    ));
-}
-
-fn apply_snapshot(
-    finished: Query<(Entity, &JobResult<InspectGitJob>)>,
-    mut repo: ResMut<GitDemoRepo>,
-    mut commands: Commands,
-) {
-    for (entity, result) in &finished {
-        if let Ok(outcome) = &result.0
-            && outcome.sequence > repo.applied_sequence
-        {
-            repo.applied_sequence = outcome.sequence;
-            match &outcome.snapshot {
-                Ok(snapshot) => repo.snapshot = snapshot.clone(),
-                Err(error) => {
-                    repo.snapshot.status = format!("Inspection error: {error}");
-                }
-            }
-        }
-        commands.entity(entity).despawn();
-    }
-}
-
-fn publish_git(
-    repo: Res<GitDemoRepo>,
-    pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
-    mut writer: UiStateWriter<GitInspectorUiState>,
-) {
-    let snap = &repo.snapshot;
-    writer.sync_all(
-        pages,
-        &GitInspectorUiState {
-            repo_name: snap.repo_name.clone(),
-            head_ref: snap.head_ref.clone(),
-            branches: snap.branches.clone(),
-            dirty_paths: snap.dirty_paths.clone(),
-            worktrees: snap.worktrees.clone(),
-            status: snap.status.clone(),
-        },
-    );
-}
-
-#[component]
-fn GitInspectorPageView() -> Element {
-    let binding = use_ui_state::<GitInspectorUiState>();
-    let state = binding.state.read().clone();
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Git Inspector (vmux_git)" }
-            p { class: "meta", "{state.repo_name} @ {state.head_ref} — {state.status}" }
-            button {
-                onclick: move |_| {
-                    let _ = send_ui_event(&RefreshGitEvent);
-                },
-                "Refresh"
-            }
-            h2 { "Local Branches" }
-            ul {
-                for branch in state.branches {
-                    li { "{branch}" }
-                }
-            }
-            h2 { "Dirty Files" }
-            ul {
-                for file in state.dirty_paths {
-                    li { "{file}" }
-                }
-            }
-            h2 { "Worktrees" }
-            ul {
-                for wt in state.worktrees {
-                    li { "{wt}" }
-                }
-            }
-        }
-    }
-}
-
-static GIT_PAGE: Page = Page::pane("app://feature-git/", GitInspectorPageView)
-    .titled("Git")
-    .with_permissions(&[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION]);
-
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer;margin-bottom:12px}ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1f2937}.meta{color:#94a3b8}";
-
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("demo-git");
-    std::fs::create_dir_all(&root).unwrap();
-    let checkout = CheckoutInfo::initialize(&root).unwrap();
-    std::fs::write(root.join("README.md"), "# Demo Git Repo\n").unwrap();
-    checkout.ensure_initial_snapshot("Initial commit").unwrap();
-    std::fs::write(root.join("notes.txt"), "untracked change\n").unwrap();
-
-    let mut config = WindowHostConfig::new("Vmux Git Inspector")
-        .size(760, 540)
-        .page(&GIT_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .insert_resource(GitDemoRepo {
-            _temp: temp,
-            root,
-            snapshot: GitSnapshot {
-                status: String::from("Loading repository snapshot..."),
-                ..Default::default()
-            },
-            next_sequence: 0,
-            applied_sequence: 0,
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            GitDemoPlugin,
-        ))
-        .run();
 }

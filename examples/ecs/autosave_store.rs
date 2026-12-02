@@ -11,44 +11,8 @@ use vmux_app::ecs::store::{
 };
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
 
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[require(Save)]
-struct Note;
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-struct Title(String);
-
-#[vmux_ecs::store(track; Note, Title)]
-struct NoteStore;
-
-fn handle_write(
-    request: On<StoreWriteRequest<NoteStore>>,
-    notes: Query<&Title, With<Note>>,
-    mut commands: Commands,
-) {
-    let payload = notes
-        .iter()
-        .map(|title| title.0.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    println!(
-        "write requested: path={} rev={} flush={}",
-        request.path.display(),
-        request.revision,
-        request.flush,
-    );
-    let result = match std::fs::write(&request.path, payload) {
-        Ok(()) => StoreWriteResult::<NoteStore>::ok(request.entity, request.revision),
-        Err(error) => {
-            StoreWriteResult::<NoteStore>::err(request.entity, request.revision, error.to_string())
-        }
-    };
-    commands.trigger(result);
-}
-
 fn main() {
+    // Demonstrate debounced ECS store persistence using a fake Clock.
     let directory = tempfile::tempdir().unwrap();
     let store_path = directory.path().join("notes.ron");
     let clock = Clock::fake(1_700_000_000_000);
@@ -84,6 +48,7 @@ fn main() {
         app.world().get::<State>(store).unwrap().is_dirty()
     );
 
+    // Edit before the debounce expires, then advance past 500ms to flush the write.
     clock.advance(Duration::from_millis(250));
     app.world_mut().get_mut::<Title>(note).unwrap().0 = "Final draft".into();
     app.update();
@@ -96,3 +61,41 @@ fn main() {
         app.world().get::<State>(store).unwrap().is_dirty()
     );
 }
+
+// Writes tracked entities on StoreWriteRequest and reports completion to AutoSavePlugin.
+fn handle_write(
+    request: On<StoreWriteRequest<NoteStore>>,
+    notes: Query<&Title, With<Note>>,
+    mut commands: Commands,
+) {
+    let payload = notes
+        .iter()
+        .map(|title| title.0.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!(
+        "write requested: path={} rev={} flush={}",
+        request.path.display(),
+        request.revision,
+        request.flush,
+    );
+    let result = match std::fs::write(&request.path, payload) {
+        Ok(()) => StoreWriteResult::<NoteStore>::ok(request.entity, request.revision),
+        Err(error) => {
+            StoreWriteResult::<NoteStore>::err(request.entity, request.revision, error.to_string())
+        }
+    };
+    commands.trigger(result);
+}
+
+#[derive(Component, Reflect, Default)]
+#[reflect(Component)]
+#[require(Save)]
+struct Note;
+
+#[derive(Component, Reflect, Default)]
+#[reflect(Component)]
+struct Title(String);
+
+#[vmux_ecs::store(track; Note, Title)]
+struct NoteStore;

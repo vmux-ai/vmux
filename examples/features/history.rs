@@ -4,34 +4,34 @@ use vmux_app::ecs::PageMetadata;
 use vmux_app::history::{HistoryCorePlugin, LastVisitedAt, RecordVisitRequest, Url, VisitCount};
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct HistoryRow {
-    url: String,
-    title: String,
-    visits: u32,
-    last_visited_ms: i64,
+fn main() {
+    // Launch a browsing history demo backed by HistoryCorePlugin.
+    let mut config = WindowHostConfig::new("Vmux History")
+        .size(760, 520)
+        .page(&HISTORY_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            HistoryCorePlugin,
+            HistoryDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct HistoryDemoUiState {
-    filter: String,
-    entries: Vec<HistoryRow>,
-}
+static HISTORY_PAGE: Page = Page::pane("app://feature-history/", HistoryPageView)
+    .titled("History")
+    .with_permissions(&[
+        HistoryDemoUiState::PERMISSION,
+        RecordVisitEvent::PERMISSION,
+        FilterHistoryEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct RecordVisitEvent {
-    url: String,
-    title: String,
-}
-
-#[ui_event(Eq)]
-struct FilterHistoryEvent {
-    query: String,
-}
-
-#[derive(Resource, Default)]
-struct HistoryFilter(String);
-
+// Seeds sample visits and binds UI record/filter events to HistoryCorePlugin.
 struct HistoryDemoPlugin;
 
 impl Plugin for HistoryDemoPlugin {
@@ -45,6 +45,67 @@ impl Plugin for HistoryDemoPlugin {
             .add_observer(handle_record_visit)
             .add_observer(handle_filter)
             .add_systems(Update, publish_history);
+    }
+}
+
+#[component]
+fn HistoryPageView() -> Element {
+    let binding = use_ui_state::<HistoryDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut url_draft = use_signal(String::new);
+    let mut title_draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux History (vmux_history)" }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{url_draft}",
+                    placeholder: "https://example.com",
+                    oninput: move |event| url_draft.set(event.value()),
+                }
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{title_draft}",
+                    placeholder: "Page title",
+                    oninput: move |event| title_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let url = url_draft();
+                        if !url.trim().is_empty() {
+                            let _ = send_ui_event(&RecordVisitEvent {
+                                url,
+                                title: title_draft(),
+                            });
+                            url_draft.set(String::new());
+                            title_draft.set(String::new());
+                        }
+                    },
+                    "Record Visit"
+                }
+            }
+            input {
+                class: "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                value: "{state.filter}",
+                placeholder: "Filter history by URL or title...",
+                oninput: move |event| {
+                    let _ = send_ui_event(&FilterHistoryEvent { query: event.value() });
+                },
+            }
+            ul { class: "divide-y divide-zinc-800",
+                for row in state.entries {
+                    li { class: "flex items-center justify-between py-2.5",
+                        div {
+                            strong { class: "text-sm font-medium text-zinc-100", "{row.title}" }
+                            div { class: "text-xs text-zinc-400", "{row.url}" }
+                        }
+                        span { class: "rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs font-medium text-blue-300", "{row.visits}x" }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -119,88 +180,30 @@ fn publish_history(
     );
 }
 
-#[component]
-fn HistoryPageView() -> Element {
-    let binding = use_ui_state::<HistoryDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut url_draft = use_signal(String::new);
-    let mut title_draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux History (vmux_history)" }
-            div { class: "row",
-                input {
-                    value: "{url_draft}",
-                    placeholder: "https://example.com",
-                    oninput: move |event| url_draft.set(event.value()),
-                }
-                input {
-                    value: "{title_draft}",
-                    placeholder: "Page title",
-                    oninput: move |event| title_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let url = url_draft();
-                        if !url.trim().is_empty() {
-                            let _ = send_ui_event(&RecordVisitEvent {
-                                url,
-                                title: title_draft(),
-                            });
-                            url_draft.set(String::new());
-                            title_draft.set(String::new());
-                        }
-                    },
-                    "Record Visit"
-                }
-            }
-            input {
-                class: "search",
-                value: "{state.filter}",
-                placeholder: "Filter history by URL or title...",
-                oninput: move |event| {
-                    let _ = send_ui_event(&FilterHistoryEvent { query: event.value() });
-                },
-            }
-            ul {
-                for row in state.entries {
-                    li {
-                        div {
-                            strong { "{row.title}" }
-                            div { class: "url", "{row.url}" }
-                        }
-                        span { class: "badge", "{row.visits}x" }
-                    }
-                }
-            }
-        }
-    }
+#[contract(Default, Eq)]
+struct HistoryRow {
+    url: String,
+    title: String,
+    visits: u32,
+    last_visited_ms: i64,
 }
 
-static HISTORY_PAGE: Page = Page::pane("app://feature-history/", HistoryPageView)
-    .titled("History")
-    .with_permissions(&[
-        HistoryDemoUiState::PERMISSION,
-        RecordVisitEvent::PERMISSION,
-        FilterHistoryEvent::PERMISSION,
-    ]);
-
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}.search{width:100%;box-sizing:border-box;margin-bottom:12px}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0}li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1f2937}.url{color:#94a3b8;font-size:12px}.badge{padding:2px 8px;border-radius:999px;background:#1e293b;color:#93c5fd;font-size:12px}";
-
-fn main() {
-    let mut config = WindowHostConfig::new("Vmux History")
-        .size(760, 520)
-        .page(&HISTORY_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
-
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            HistoryCorePlugin,
-            HistoryDemoPlugin,
-        ))
-        .run();
+#[ui_state(Default, Eq)]
+struct HistoryDemoUiState {
+    filter: String,
+    entries: Vec<HistoryRow>,
 }
+
+#[ui_event(Eq)]
+struct RecordVisitEvent {
+    url: String,
+    title: String,
+}
+
+#[ui_event(Eq)]
+struct FilterHistoryEvent {
+    query: String,
+}
+
+#[derive(Resource, Default)]
+struct HistoryFilter(String);

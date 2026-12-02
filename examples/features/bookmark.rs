@@ -4,46 +4,44 @@ use vmux_app::bookmark::{Bookmark, BookmarkOrder, BookmarkStorePlugin, PageMetad
 use vmux_app::ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_app::prelude::*;
 
-#[contract(Default, Eq)]
-struct BookmarkRowView {
-    id: String,
-    title: String,
-    url: String,
-    pinned: bool,
-    order: u32,
+fn main() {
+    // Launch a bookmark manager backed by a temporary profile bookmarks.ron store.
+    let temp = tempfile::tempdir().unwrap();
+    let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
+    let store_path = paths.profile().join("bookmarks.ron").display().to_string();
+
+    let mut config = WindowHostConfig::new("Vmux Bookmarks")
+        .size(820, 560)
+        .page(&BOOKMARK_PAGE)
+        .stylesheet(vmux_examples::STYLESHEET);
+    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
+        config = config.headless();
+    }
+
+    App::new()
+        .insert_resource(BookmarkDemoState {
+            _temp: temp,
+            store_path,
+            next_order: 0,
+            status: String::from("Ready — edits auto-save to temp bookmarks.ron"),
+        })
+        .add_plugins((
+            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            BookmarkDemoPlugin,
+        ))
+        .run();
 }
 
-#[ui_state(Default, Eq)]
-struct BookmarkDemoUiState {
-    store_path: String,
-    items: Vec<BookmarkRowView>,
-    status: String,
-}
+static BOOKMARK_PAGE: Page = Page::pane("app://feature-bookmark/", BookmarkPageView)
+    .titled("Bookmarks")
+    .with_permissions(&[
+        BookmarkDemoUiState::PERMISSION,
+        AddBookmarkEvent::PERMISSION,
+        TogglePinEvent::PERMISSION,
+        RemoveBookmarkEvent::PERMISSION,
+    ]);
 
-#[ui_event(Eq)]
-struct AddBookmarkEvent {
-    title: String,
-    url: String,
-}
-
-#[ui_event(Eq)]
-struct TogglePinEvent {
-    id: String,
-}
-
-#[ui_event(Eq)]
-struct RemoveBookmarkEvent {
-    id: String,
-}
-
-#[derive(Resource)]
-struct BookmarkDemoState {
-    _temp: tempfile::TempDir,
-    store_path: String,
-    next_order: u32,
-    status: String,
-}
-
+// Composes BookmarkStorePlugin with UI observers for adding, pinning, and removing items.
 struct BookmarkDemoPlugin;
 
 impl Plugin for BookmarkDemoPlugin {
@@ -66,6 +64,87 @@ impl Plugin for BookmarkDemoPlugin {
     }
 }
 
+#[component]
+fn BookmarkPageView() -> Element {
+    let binding = use_ui_state::<BookmarkDemoUiState>();
+    let state = binding.state.read().clone();
+    let mut title_draft = use_signal(String::new);
+    let mut url_draft = use_signal(String::new);
+    rsx! {
+        div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux Bookmarks (vmux_bookmark)" }
+            div { class: "space-y-1 text-sm text-zinc-400",
+                p { "Store: {state.store_path}" }
+                p { "{state.status}" }
+            }
+            div { class: "flex gap-2",
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{title_draft}",
+                    placeholder: "Title",
+                    oninput: move |event| title_draft.set(event.value()),
+                }
+                input {
+                    class: "flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500",
+                    value: "{url_draft}",
+                    placeholder: "https://example.com",
+                    oninput: move |event| url_draft.set(event.value()),
+                }
+                button {
+                    class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-medium text-white cursor-pointer",
+                    onclick: move |_| {
+                        let _ = send_ui_event(&AddBookmarkEvent {
+                            title: title_draft(),
+                            url: url_draft(),
+                        });
+                        title_draft.set(String::new());
+                        url_draft.set(String::new());
+                    },
+                    "Add"
+                }
+            }
+            ul { class: "space-y-2",
+                for item in state.items.iter() {
+                    li {
+                        key: "{item.id}",
+                        class: "flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5",
+                        div { class: "text-sm",
+                            strong { class: "font-medium text-zinc-100",
+                                if item.pinned { "[PIN] " }
+                                "{item.title}"
+                            }
+                            span { class: "text-zinc-400", " — {item.url}" }
+                        }
+                        div { class: "flex gap-1.5",
+                            button {
+                                class: "rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 text-xs font-medium text-white cursor-pointer",
+                                onclick: {
+                                    let id = item.id.clone();
+                                    move |_| {
+                                        let _ = send_ui_event(&TogglePinEvent { id: id.clone() });
+                                    }
+                                },
+                                if item.pinned { "Unpin" } else { "Pin" }
+                            }
+                            button {
+                                class: "rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 cursor-pointer",
+                                onclick: {
+                                    let id = item.id.clone();
+                                    move |_| {
+                                        let _ = send_ui_event(&RemoveBookmarkEvent { id: id.clone() });
+                                    }
+                                },
+                                "Remove"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Registers an active temp profile so BookmarkStorePlugin knows where to save.
 fn seed_temp_profile(state: Res<BookmarkDemoState>, mut commands: Commands) {
     let profile = Profile::named("demo");
     let paths = ProfilePaths::at(profile.clone(), state._temp.path().to_path_buf());
@@ -123,21 +202,6 @@ fn on_add_bookmark(
     ));
     state.status = format!("Added bookmark: {title}");
 }
-
-type BookmarkFilter = Or<(With<Pin>, With<Bookmark>)>;
-type BookmarkPinLookup<'w, 's> = Query<'w, 's, (Entity, &'static Uuid, Has<Pin>), BookmarkFilter>;
-type BookmarkEntityLookup<'w, 's> = Query<'w, 's, (Entity, &'static Uuid), BookmarkFilter>;
-type BookmarkRowsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Uuid,
-        &'static PageMetadata,
-        &'static BookmarkOrder,
-        Has<Pin>,
-    ),
-    BookmarkFilter,
->;
 
 fn on_toggle_pin(
     trigger: On<UiEvent<TogglePinEvent>>,
@@ -203,111 +267,57 @@ fn publish_bookmarks(
     );
 }
 
-#[component]
-fn BookmarkPageView() -> Element {
-    let binding = use_ui_state::<BookmarkDemoUiState>();
-    let state = binding.state.read().clone();
-    let mut title_draft = use_signal(String::new);
-    let mut url_draft = use_signal(String::new);
-    rsx! {
-        div { class: "root",
-            h1 { "Vmux Bookmarks (vmux_bookmark)" }
-            p { class: "meta", "Store: {state.store_path}" }
-            p { class: "meta", "{state.status}" }
-            div { class: "row",
-                input {
-                    value: "{title_draft}",
-                    placeholder: "Title",
-                    oninput: move |event| title_draft.set(event.value()),
-                }
-                input {
-                    value: "{url_draft}",
-                    placeholder: "https://example.com",
-                    oninput: move |event| url_draft.set(event.value()),
-                }
-                button {
-                    onclick: move |_| {
-                        let _ = send_ui_event(&AddBookmarkEvent {
-                            title: title_draft(),
-                            url: url_draft(),
-                        });
-                        title_draft.set(String::new());
-                        url_draft.set(String::new());
-                    },
-                    "Add"
-                }
-            }
-            ul {
-                for item in state.items.iter() {
-                    li { key: "{item.id}",
-                        div {
-                            strong {
-                                if item.pinned { "[PIN] " }
-                                "{item.title}"
-                            }
-                            span { class: "meta", " — {item.url}" }
-                        }
-                        div { class: "actions",
-                            button {
-                                onclick: {
-                                    let id = item.id.clone();
-                                    move |_| {
-                                        let _ = send_ui_event(&TogglePinEvent { id: id.clone() });
-                                    }
-                                },
-                                if item.pinned { "Unpin" } else { "Pin" }
-                            }
-                            button {
-                                onclick: {
-                                    let id = item.id.clone();
-                                    move |_| {
-                                        let _ = send_ui_event(&RemoveBookmarkEvent { id: id.clone() });
-                                    }
-                                },
-                                "Remove"
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+type BookmarkFilter = Or<(With<Pin>, With<Bookmark>)>;
+type BookmarkPinLookup<'w, 's> = Query<'w, 's, (Entity, &'static Uuid, Has<Pin>), BookmarkFilter>;
+type BookmarkEntityLookup<'w, 's> = Query<'w, 's, (Entity, &'static Uuid), BookmarkFilter>;
+type BookmarkRowsQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Uuid,
+        &'static PageMetadata,
+        &'static BookmarkOrder,
+        Has<Pin>,
+    ),
+    BookmarkFilter,
+>;
+
+#[contract(Default, Eq)]
+struct BookmarkRowView {
+    id: String,
+    title: String,
+    url: String,
+    pinned: bool,
+    order: u32,
 }
 
-static BOOKMARK_PAGE: Page = Page::pane("app://feature-bookmark/", BookmarkPageView)
-    .titled("Bookmarks")
-    .with_permissions(&[
-        BookmarkDemoUiState::PERMISSION,
-        AddBookmarkEvent::PERMISSION,
-        TogglePinEvent::PERMISSION,
-        RemoveBookmarkEvent::PERMISSION,
-    ]);
+#[ui_state(Default, Eq)]
+struct BookmarkDemoUiState {
+    store_path: String,
+    items: Vec<BookmarkRowView>,
+    status: String,
+}
 
-const CSS: &str = "body{background:#111318;color:#f3f4f6;font-family:system-ui,sans-serif;padding:24px}.row{display:flex;gap:8px;margin:12px 0}.actions{display:flex;gap:6px}input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff}button{padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#2563eb;color:#fff;cursor:pointer}ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}li{background:#181b22;border:1px solid #1f2937;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}.meta{color:#94a3b8;font-size:13px}";
+#[ui_event(Eq)]
+struct AddBookmarkEvent {
+    title: String,
+    url: String,
+}
 
-fn main() {
-    let temp = tempfile::tempdir().unwrap();
-    let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
-    let store_path = paths.profile().join("bookmarks.ron").display().to_string();
+#[ui_event(Eq)]
+struct TogglePinEvent {
+    id: String,
+}
 
-    let mut config = WindowHostConfig::new("Vmux Bookmarks")
-        .size(820, 560)
-        .page(&BOOKMARK_PAGE)
-        .stylesheet(CSS);
-    if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
-    }
+#[ui_event(Eq)]
+struct RemoveBookmarkEvent {
+    id: String,
+}
 
-    App::new()
-        .insert_resource(BookmarkDemoState {
-            _temp: temp,
-            store_path,
-            next_order: 0,
-            status: String::from("Ready — edits auto-save to temp bookmarks.ron"),
-        })
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            BookmarkDemoPlugin,
-        ))
-        .run();
+#[derive(Resource)]
+struct BookmarkDemoState {
+    _temp: tempfile::TempDir,
+    store_path: String,
+    next_order: u32,
+    status: String,
 }

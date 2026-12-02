@@ -1,3 +1,5 @@
+pub const STYLESHEET: &str = include_str!(concat!(env!("OUT_DIR"), "/tailwind.css"));
+
 pub const EXAMPLES: &[&str] = &[
     "client_tui",
     "selection",
