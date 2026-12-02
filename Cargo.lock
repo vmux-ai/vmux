@@ -10832,6 +10832,7 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_syntax",
+ "vmux_tui_dom",
  "vmux_ui",
 ]
 

@@ -1,0 +1,190 @@
+#![allow(non_snake_case)]
+
+use dioxus::prelude::*;
+use vmux_tui_dom::prelude::*;
+use vmux_ui::hooks::send;
+
+use crate::event::{DiffKind, DiffLine, GitDiffNextRequest, GitHunkRequest};
+use crate::state::GitPanel;
+use crate::ui::state::GitPageState;
+
+#[component]
+pub(super) fn DiffPane() -> Element {
+    let state = use_context::<GitPageState>();
+    let viewport = state.diff.viewport.read().clone();
+    let loading = *state.diff.loading.read();
+    let controller = state.controller.read();
+    let snap = state.snapshot.read();
+    let repo_root = snap
+        .repository
+        .as_ref()
+        .map(|repo| repo.repo_root.clone())
+        .unwrap_or_default();
+    let selected_path = controller.selected_abs_path.clone();
+    let selected_bytes = controller.selected_path_bytes.clone();
+    let editable_hunks = controller.focused_panel == GitPanel::Files && !selected_path.is_empty();
+    let mut scroll = use_signal(|| 0usize);
+
+    if loading && viewport.is_none() {
+        return rsx! {
+            View {
+                flex_grow: 1.0,
+                height: Val::Percent(100.0),
+                MatrixRain {}
+            }
+        };
+    }
+
+    let Some(viewport) = viewport else {
+        return rsx! {
+            View {
+                flex_grow: 1.0,
+                height: Val::Percent(100.0),
+                padding: EdgeInsets::all(1),
+                Text { text: "—".to_string(), fg: Color::Ansi(8), dim: true }
+            }
+        };
+    };
+
+    if !viewport.error.is_empty() {
+        return rsx! {
+            View {
+                flex_grow: 1.0,
+                height: Val::Percent(100.0),
+                padding: EdgeInsets::all(1),
+                Text { text: viewport.error, fg: Color::Rgb(240, 110, 110) }
+            }
+        };
+    }
+
+    let total = viewport.lines.len();
+    let generation = viewport.generation;
+    let revision = viewport.revision;
+    let has_more = viewport.has_more;
+    let lines = viewport.lines;
+
+    rsx! {
+        VirtualList {
+            total,
+            viewport_rows: 26,
+            scroll_offset: scroll(),
+            on_wheel: move |wheel: ScrollWheelEvent| {
+                if wheel.delta_y > 0 {
+                    let next = (scroll() + 3).min(total.saturating_sub(1));
+                    scroll.set(next);
+                    if has_more && next + 10 >= total {
+                        let _ = send(&GitDiffNextRequest { generation, revision });
+                    }
+                } else {
+                    scroll.set(scroll().saturating_sub(3));
+                }
+            },
+            render_item: Callback::new(move |idx: usize| {
+                let line = lines[idx].clone();
+                rsx! {
+                    DiffLineRow {
+                        line,
+                        editable_hunks,
+                        repo_root: repo_root.clone(),
+                        path: selected_path.clone(),
+                        path_bytes: selected_bytes.clone(),
+                    }
+                }
+            }),
+        }
+    }
+}
+
+#[component]
+fn DiffLineRow(
+    line: DiffLine,
+    editable_hunks: bool,
+    repo_root: String,
+    path: String,
+    path_bytes: Vec<u8>,
+) -> Element {
+    let (prefix, row_bg, sign_fg) = match line.kind {
+        DiffKind::Add => ("+", Color::Rgb(20, 48, 28), Color::Rgb(120, 220, 140)),
+        DiffKind::Remove => ("-", Color::Rgb(56, 22, 26), Color::Rgb(240, 120, 120)),
+        DiffKind::Staged => ("+", Color::Rgb(24, 52, 40), Color::Rgb(110, 210, 180)),
+        DiffKind::Hunk => ("@", Color::Rgb(30, 42, 68), Color::Rgb(125, 180, 250)),
+        DiffKind::Context => (" ", Color::Reset, Color::Ansi(8)),
+    };
+    let old_label = line
+        .old_no
+        .map(|n| format!("{n:>4}"))
+        .unwrap_or_else(|| "    ".to_string());
+    let new_label = line
+        .new_no
+        .map(|n| format!("{n:>4}"))
+        .unwrap_or_else(|| "    ".to_string());
+    let hunk_id = line.hunk;
+
+    rsx! {
+        View {
+            direction: FlexDirection::Row,
+            width: Val::Percent(100.0),
+            bg: row_bg,
+            Text {
+                text: format!("{old_label} {new_label} {prefix}"),
+                fg: sign_fg,
+                bg: row_bg,
+                dim: line.kind == DiffKind::Context,
+            }
+            for span in line.spans {
+                Text {
+                    text: span.text,
+                    fg: Color::Rgb(span.dark_fg[0], span.dark_fg[1], span.dark_fg[2]),
+                    bg: row_bg,
+                    bold: span.bold,
+                    italic: span.italic,
+                    wrap: TextWrap::None,
+                }
+            }
+            if editable_hunks && line.kind == DiffKind::Hunk && let Some(hunk) = hunk_id {
+                HunkControls { repo_root, path, path_bytes, hunk }
+            }
+        }
+    }
+}
+
+#[component]
+fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32) -> Element {
+    let accept_root = repo_root.clone();
+    let accept_path = path.clone();
+    let accept_bytes = path_bytes.clone();
+    rsx! {
+        View {
+            direction: FlexDirection::Row,
+            column_gap: 1,
+            View {
+                on_mouse: move |mouse: TuiMouseEvent| {
+                    if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
+                        let _ = send(&GitHunkRequest {
+                            repo_root: accept_root.clone(),
+                            path: accept_path.clone(),
+                            path_bytes: accept_bytes.clone(),
+                            hunk,
+                            accept: true,
+                        });
+                    }
+                },
+                Text { text: "[+stage]".to_string(), fg: Color::Rgb(120, 220, 140), bold: true }
+            }
+            View {
+                on_mouse: move |mouse: TuiMouseEvent| {
+                    if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
+                        let _ = send(&GitHunkRequest {
+                            repo_root: repo_root.clone(),
+                            path: path.clone(),
+                            path_bytes: path_bytes.clone(),
+                            hunk,
+                            accept: false,
+                        });
+                    }
+                },
+                Text { text: "[-revert]".to_string(), fg: Color::Rgb(240, 120, 120), bold: true }
+            }
+        }
+    }
+}

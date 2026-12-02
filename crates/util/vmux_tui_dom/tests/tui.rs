@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_api::BinEvent;
-use vmux_ecs::{UiIpcEventPlugin, UiIpcInput, UiPageReady, UiStatePlugin, UiStateWrite, UiSurface};
+use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
     CellGrid, InputParser, TuiAnimationActive, TuiSession, TuiTerminalInput, encode_frame_diff,
@@ -39,8 +39,7 @@ impl Plugin for CounterHostPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CounterHost>()
             .add_plugins((
-                UiStatePlugin::<CounterUiState>::with_post_update_flush(),
-                UiIpcEventPlugin::<(BumpRequest, DeniedRequest)>::default(),
+                UiPlugin::<CounterUiState, (BumpRequest, DeniedRequest)>::with_post_update_flush(),
             ))
             .add_observer(on_ready)
             .add_observer(on_bump)
@@ -59,7 +58,7 @@ fn on_ready(trigger: On<UiPageReady>, host: Res<CounterHost>, mut commands: Comm
 }
 
 fn on_bump(
-    trigger: On<UiIpcInput<BumpRequest>>,
+    trigger: On<UiEvent<BumpRequest>>,
     mut host: ResMut<CounterHost>,
     mut commands: Commands,
 ) {
@@ -73,7 +72,7 @@ fn on_bump(
     ));
 }
 
-fn on_denied(_: On<UiIpcInput<DeniedRequest>>, mut host: ResMut<CounterHost>) {
+fn on_denied(_: On<UiEvent<DeniedRequest>>, mut host: ResMut<CounterHost>) {
     host.denied_hits += 1;
 }
 

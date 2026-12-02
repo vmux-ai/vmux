@@ -177,7 +177,10 @@ fn key_request(
     {
         return;
     }
-    if request.key == "?" {
+    if request.key == "Escape" {
+        current.confirm_discard.clear();
+        current.shortcut_help_visible = false;
+    } else if request.key == "?" {
         current.shortcut_help_visible = !current.shortcut_help_visible;
     } else if request.key == "Tab" {
         current.select_panel(current.focused_panel.next(request.modifiers.shift));

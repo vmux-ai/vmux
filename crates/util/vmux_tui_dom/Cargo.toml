@@ -3,10 +3,11 @@ name = "vmux_tui_dom"
 version.workspace = true
 edition.workspace = true
 description = "Declarative Dioxus text-grid renderer and ECS terminal surface host for vmux"
-license.workspace = true
+license = "GPL-3.0-or-later"
 homepage.workspace = true
 repository.workspace = true
-publish = false
+keywords = ["tui", "terminal", "dioxus", "bevy", "vmux"]
+categories = ["command-line-interface", "gui"]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -18,11 +19,11 @@ rkyv = { workspace = true }
 tracing = "0.1"
 unicode-segmentation = "1"
 unicode-width = "0.2"
-vmux_api = { path = "../vmux_api", features = ["bevy"] }
-vmux_clipboard = { path = "../vmux_clipboard" }
-vmux_ecs = { path = "../vmux_ecs", features = ["cli", "ui"] }
-vmux_flex = { path = "../vmux_flex" }
-vmux_ui = { path = "../vmux_ui", default-features = false }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "ui"] }
+vmux_flex = { version = "=0.0.35", path = "../vmux_flex" }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -12,6 +12,8 @@ pub use host::{
     RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
     RepositoryProvisionRequest, RepositorySource,
 };
+#[cfg(feature = "tui")]
+pub use tui::GitTuiPlugin;
 
 #[cfg(feature = "host")]
 pub(crate) struct Feature;
@@ -218,7 +220,10 @@ impl GitUrl {
     }
 }
 
-#[cfg(all(ui, feature = "desktop"))]
+#[cfg(feature = "tui")]
+pub mod tui;
+
+#[cfg(any(all(ui, feature = "desktop"), feature = "tui"))]
 pub mod ui;
 
 #[cfg(host)]
