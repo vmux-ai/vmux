@@ -188,10 +188,6 @@ fn missing_history_and_unparseable_or_build_inputs_cannot_disable_native_checks(
             "#[cfg(test)] fn fixture() {}\n",
         ),
         (
-            "crates/build_platform_cfg.rs",
-            "#[cfg(test)] fn fixture() {}\n",
-        ),
-        (
             "crates/feature/sample/Cargo.toml",
             "[package]\nname = \"sample\"\n",
         ),

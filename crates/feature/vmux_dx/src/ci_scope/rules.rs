@@ -108,9 +108,5 @@ pub(super) fn global(path: &Path) -> bool {
             return true;
         }
     }
-    path.parent() == Some(Path::new("crates"))
-        && path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("build_") && name.ends_with(".rs"))
+    false
 }

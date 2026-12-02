@@ -83,7 +83,7 @@ impl Selection {
                 "examples/**".into(),
             ];
         }
-        let mut paths = BTreeSet::from(["crates/build_*.rs".to_owned()]);
+        let mut paths = BTreeSet::new();
         for package in workspace.packages.iter().chain(&workspace.previous) {
             if names.contains(&package.name) {
                 paths.insert(format!("{}/**", package.directory.display()));

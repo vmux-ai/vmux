@@ -624,7 +624,6 @@ fn explicit_global_inputs_require_full_validation() {
         "Cargo.toml",
         ".cargo/config.toml",
         "rust-toolchain.toml",
-        "crates/build_platform_cfg.rs",
         ".github/workflows/ci.yml",
     ] {
         let selection = Workspace::fixture().select(&[path.into()]).unwrap();

@@ -208,8 +208,8 @@ fn boundary_records_require_current_code_and_a_real_lifetime() {
 #[test]
 fn shared_product_build_adapters_do_not_approve_runtime_configuration_models() {
     for (path, accepted) in [
-        ("crates/build_product.rs", true),
-        ("crates/build_cfg_product.rs", true),
+        ("crates/app/vmux_desktop/build.rs", true),
+        ("crates/util/vmux_profile/build.rs", true),
         ("crates/util/vmux_profile/src/product.rs", false),
         ("crates/feature/vmux_setting/src/product.rs", false),
     ] {

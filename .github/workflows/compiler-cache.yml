@@ -8,7 +8,6 @@ on:
       - rust-toolchain.toml
       - tool-versions.env
       - '**/Cargo.toml'
-      - crates/build_*.rs
       - crates/feature/vmux_dx/lints/**
       - crates/feature/vmux_dx/src/ci.rs
       - crates/feature/vmux_dx/src/driver/ci.rs

@@ -225,15 +225,7 @@ impl Boundary {
             || path.starts_with("scripts/")
             || path.starts_with("website/")
             || path.starts_with("patches/cargo-packager/")
-            || matches!(
-                path,
-                "crates/build_cfg.rs"
-                    | "crates/build_cfg_git.rs"
-                    | "crates/build_git_env.rs"
-                    | "crates/build_platform_cfg.rs"
-                    | "crates/build_product.rs"
-                    | "crates/build_cfg_product.rs"
-            )
+            || path.ends_with("/build.rs")
     }
 
     pub(super) fn fixture_reference(
