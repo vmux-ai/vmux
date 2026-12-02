@@ -164,26 +164,28 @@ fn retire_prefix(removed: On<Remove, Keymap>, mut commands: Commands) {
 fn dispatch(
     input: PressedKeys,
     bindings: Single<(Ref<Keymap>, &mut PendingPrefix)>,
-    windows: Query<
+    windows: Query<(
         Entity,
-        (
-            With<Window>,
-            With<vmux_ecs::Active>,
-            Without<vmux_ecs::TuiWindow>,
-        ),
-    >,
-    tui_windows: Query<&Window, With<vmux_ecs::TuiWindow>>,
+        &Window,
+        Has<vmux_ecs::Active>,
+        Has<vmux_ecs::TuiWindow>,
+    )>,
     contexts: Query<&vmux_input::KeyboardContext>,
     mut invocations: MessageWriter<vmux_command::CommandInvocation>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
 ) {
     let (bindings, mut state) = bindings.into_inner();
-    if tui_windows.iter().any(|window| window.focused) {
+    if windows
+        .iter()
+        .any(|(_, window, _, is_tui)| is_tui && window.focused)
+    {
         state.accepted = None;
         return;
     }
-    let window = windows.iter().next();
+    let window = windows
+        .iter()
+        .find_map(|(entity, _, active, is_tui)| (active && !is_tui).then_some(entity));
     let text_entry = contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
