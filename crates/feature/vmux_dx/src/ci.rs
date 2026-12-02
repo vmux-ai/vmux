@@ -5,12 +5,12 @@ use crate::driver::ci::fs::{
     RemoveFile, RemoveLink, SetTimes, SourceFacts,
 };
 use crate::driver::ci::process::{Capture, ProbeCapture};
-use crate::driver::ci::{Flight, IoJob, IoPlugin, Owner, Tracked};
 use crate::environment::Environment;
 use crate::signals::Signals;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use io::{Failed, Flight, IoJob, IoPlugin, Owner, Tracked};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
@@ -26,6 +26,7 @@ use vmux_job::{JobRequest, JobSet};
 mod artifact;
 mod cache;
 mod checks;
+pub(crate) mod io;
 mod plan;
 mod retention;
 mod sdk;
@@ -437,7 +438,7 @@ type FailuresFailures<'w, 's> = Query<
     (
         &'static Owner,
         Option<&'static ChildOf>,
-        Option<&'static crate::driver::ci::Failed>,
+        Option<&'static Failed>,
         &'static OperationState,
     ),
 >;

@@ -8,8 +8,8 @@ use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_job::Job;
 
-use super::super::IoJob;
 use super::Location;
+use crate::ci::io::IoJob;
 
 #[derive(Clone)]
 pub(crate) struct SourceFacts {

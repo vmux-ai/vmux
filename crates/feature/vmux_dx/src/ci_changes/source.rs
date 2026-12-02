@@ -4,7 +4,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ImplItem, Item, Meta, Token, TraitItem};
 
-use super::condition::Condition;
+use super::condition::{AttributeMeta, Condition};
 use crate::Result;
 
 pub(super) struct Source {
@@ -94,7 +94,7 @@ impl Collector {
             if !attribute.path().is_ident("cfg") && !attribute.path().is_ident("cfg_attr") {
                 continue;
             }
-            if Condition::platform_attribute(&attribute.meta) {
+            if AttributeMeta::new(&attribute.meta).is_platform() {
                 self.platform.push(Range::of(span));
             }
             let Meta::List(list) = &attribute.meta else {
@@ -109,7 +109,7 @@ impl Collector {
             };
             if attribute.path().is_ident("cfg")
                 && parts.len() == 1
-                && Condition::of(condition) == Some(false)
+                && Condition::new(condition).of() == Some(false)
             {
                 self.excluded.push(Range::of(span));
             }
@@ -255,7 +255,7 @@ struct Predicates {
 impl Predicates {
     fn condition(&mut self, tokens: TokenStream) {
         match syn::parse2::<Meta>(tokens) {
-            Ok(meta) => self.platform |= !Condition::portable(&meta),
+            Ok(meta) => self.platform |= !Condition::new(&meta).portable(),
             Err(_) => self.platform = true,
         }
     }

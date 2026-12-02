@@ -1,16 +1,35 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult};
+use vmux_job::{Job, JobOwner, JobPlugin, JobRequest, JobResult};
 
 use super::{
     Aborting, Backup, Drained, Failed, Io, Move, Owner, Purpose, PurposeKind, Received, Request,
     Stage, State, Submitted,
 };
 use crate::driver::debug::Task;
-use crate::driver::publication::Scoped;
 use crate::driver::storage::StorageJob;
 use crate::execution::Failure;
+
+struct Scoped<J: StorageJob>(J);
+
+impl<J: StorageJob> Clone for Scoped<J> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<J: StorageJob> Job for Scoped<J> {
+    type Output = Result<J::Data, Failure>;
+
+    fn lane(&self) -> vmux_job::blocking::Lane {
+        self.0.lane()
+    }
+
+    fn run(self) -> Self::Output {
+        self.0.run()
+    }
+}
 
 type Returned<'w, 's, J> = Query<
     'w,

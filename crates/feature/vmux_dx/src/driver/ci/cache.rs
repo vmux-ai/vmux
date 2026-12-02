@@ -1,5 +1,5 @@
-use super::IoJob;
 use super::fs::{Location, Written};
+use crate::ci::io::IoJob;
 use crate::temporary::Temporary;
 use std::path::{Path, PathBuf};
 use vmux_job::Job;

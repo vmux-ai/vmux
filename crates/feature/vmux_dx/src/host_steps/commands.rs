@@ -101,7 +101,7 @@ fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Prepare simulator",
-            |checkout, env, _, _, _| driver::native::Native::new(checkout, env).simulator(),
+            |checkout, env, _, _, _| super::simulator::Simulator::new(checkout, env).prepare(),
         ) {
             break;
         }

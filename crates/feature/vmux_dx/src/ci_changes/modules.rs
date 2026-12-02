@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 
 use syn::Item;
 
-use super::Changes;
-use super::condition::Condition;
+use super::condition::ModuleAttributes;
+use crate::driver::ci_changes::GitChanges;
 
 pub(super) struct Modules<'a> {
-    changes: &'a Changes,
+    git: &'a GitChanges,
     revision: &'a str,
     target: &'a Path,
     visited: BTreeSet<PathBuf>,
@@ -17,9 +17,9 @@ pub(super) struct Modules<'a> {
 }
 
 impl<'a> Modules<'a> {
-    pub(super) fn new(changes: &'a Changes, revision: &'a str, target: &'a Path) -> Self {
+    pub(super) fn new(git: &'a GitChanges, revision: &'a str, target: &'a Path) -> Self {
         Self {
-            changes,
+            git,
             revision,
             target,
             visited: BTreeSet::new(),
@@ -44,11 +44,19 @@ impl<'a> Modules<'a> {
             self.unknown = true;
             return;
         }
-        let Ok(file) = self.changes.syntax(self.revision, path) else {
+        let Some(text_path) = path.to_str() else {
             self.unknown = true;
             return;
         };
-        let covered = inherited && Condition::linux_attributes(&file.attrs);
+        let Ok(source) = self.git.show_text(self.revision, text_path) else {
+            self.unknown = true;
+            return;
+        };
+        let Ok(file) = syn::parse_file(&source) else {
+            self.unknown = true;
+            return;
+        };
+        let covered = inherited && ModuleAttributes::new(&file.attrs).linux_covered();
         if path == self.target {
             self.found = true;
             self.covered &= covered;
@@ -65,7 +73,7 @@ impl<'a> Modules<'a> {
                 }
                 continue;
             };
-            if Condition::module_path_unknown(&module.attrs) {
+            if ModuleAttributes::new(&module.attrs).path_unknown() {
                 self.unknown = true;
                 continue;
             }
@@ -76,7 +84,7 @@ impl<'a> Modules<'a> {
             {
                 continue;
             }
-            let covered = inherited && Condition::linux_attributes(&module.attrs);
+            let covered = inherited && ModuleAttributes::new(&module.attrs).linux_covered();
             if let Some((_, items)) = &module.content {
                 self.items(items, &child, covered);
                 continue;
@@ -96,8 +104,8 @@ impl<'a> Modules<'a> {
             self.unknown = true;
             return false;
         };
-        match self.changes.git(&["ls-tree", self.revision, "--", path]) {
-            Ok(output) => !output.stdout.is_empty(),
+        match self.git.tree_entry(self.revision, path) {
+            Ok(entry) => !entry.is_empty(),
             Err(_) => {
                 self.unknown = true;
                 false

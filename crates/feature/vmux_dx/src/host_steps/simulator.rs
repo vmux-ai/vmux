@@ -1,11 +1,23 @@
 use std::ffi::OsStr;
 
-use super::Native;
 use crate::Result;
+use crate::driver::native::Native;
+use crate::environment::Environment;
+use crate::repository::Checkout;
 
-impl Native {
-    pub fn simulator(&self) -> Result<()> {
-        let data: serde_json::Value = serde_json::from_slice(&self.output(
+pub(super) struct Simulator {
+    native: Native,
+}
+
+impl Simulator {
+    pub(super) fn new(checkout: &Checkout, environment: Environment) -> Self {
+        Self {
+            native: Native::new(checkout, environment),
+        }
+    }
+
+    pub(super) fn prepare(&self) -> Result<()> {
+        let payload = self.native.output(
             "xcrun",
             &[
                 OsStr::new("simctl"),
@@ -14,7 +26,41 @@ impl Native {
                 OsStr::new("available"),
                 OsStr::new("-j"),
             ],
-        )?)?;
+        )?;
+        let Some(device) = Self::select_device(&payload)? else {
+            return Ok(());
+        };
+        self.native.run_command(
+            "xcrun",
+            &[
+                OsStr::new("simctl"),
+                OsStr::new("boot"),
+                OsStr::new(&device),
+            ],
+        )?;
+        self.native.run_command(
+            "xcrun",
+            &[
+                OsStr::new("simctl"),
+                OsStr::new("bootstatus"),
+                OsStr::new(&device),
+                OsStr::new("-b"),
+            ],
+        )?;
+        self.native.run_command(
+            "open",
+            &[
+                OsStr::new("-a"),
+                OsStr::new("Simulator"),
+                OsStr::new("--args"),
+                OsStr::new("-CurrentDeviceUDID"),
+                OsStr::new(&device),
+            ],
+        )
+    }
+
+    fn select_device(payload: &[u8]) -> Result<Option<String>> {
+        let data: serde_json::Value = serde_json::from_slice(payload)?;
         let runtimes = data
             .get("devices")
             .and_then(serde_json::Value::as_object)
@@ -30,7 +76,7 @@ impl Native {
                     continue;
                 }
                 if device.get("state").and_then(serde_json::Value::as_str) == Some("Booted") {
-                    return Ok(());
+                    return Ok(None);
                 }
                 if available.is_none()
                     && device
@@ -46,32 +92,6 @@ impl Native {
             }
         }
         let device = available.ok_or("No iPhone simulator is available; install one in Xcode")?;
-        self.run_command(
-            "xcrun",
-            &[
-                OsStr::new("simctl"),
-                OsStr::new("boot"),
-                OsStr::new(&device),
-            ],
-        )?;
-        self.run_command(
-            "xcrun",
-            &[
-                OsStr::new("simctl"),
-                OsStr::new("bootstatus"),
-                OsStr::new(&device),
-                OsStr::new("-b"),
-            ],
-        )?;
-        self.run_command(
-            "open",
-            &[
-                OsStr::new("-a"),
-                OsStr::new("Simulator"),
-                OsStr::new("--args"),
-                OsStr::new("-CurrentDeviceUDID"),
-                OsStr::new(&device),
-            ],
-        )
+        Ok(Some(device))
     }
 }

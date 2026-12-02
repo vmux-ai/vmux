@@ -36,6 +36,9 @@ use target_lock::TargetLock;
 #[cfg(feature = "development")]
 mod cargo;
 mod ci;
+#[cfg(feature = "ci-syntax")]
+#[cfg(feature = "development")]
+mod ci_changes;
 #[cfg(feature = "development")]
 mod ci_scope;
 #[cfg(feature = "development")]

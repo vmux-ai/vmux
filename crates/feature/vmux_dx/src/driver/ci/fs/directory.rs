@@ -3,8 +3,8 @@ use std::io::Write;
 use bevy_ecs::prelude::Component;
 use vmux_job::Job;
 
-use super::super::IoJob;
 use super::{Location, Written};
+use crate::ci::io::IoJob;
 
 #[derive(Clone)]
 pub(crate) struct RemoveDirectory(pub Location);

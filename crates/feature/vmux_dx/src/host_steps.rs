@@ -20,6 +20,7 @@ use crate::{
 
 mod commands;
 mod setup;
+mod simulator;
 
 pub(crate) struct HostStepsPlugin;
 

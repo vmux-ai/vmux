@@ -17,8 +17,6 @@ pub(crate) mod package;
 #[cfg(feature = "development")]
 pub(crate) mod product;
 #[cfg(feature = "development")]
-pub(crate) mod publication;
-#[cfg(feature = "development")]
 pub(crate) mod repository;
 #[cfg(feature = "development")]
 pub(crate) mod reset;

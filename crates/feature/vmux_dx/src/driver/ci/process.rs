@@ -9,7 +9,7 @@ use vmux_job::blocking::Lane;
 use crate::environment::Environment;
 use crate::execution::Execution;
 
-use super::IoJob;
+use crate::ci::io::IoJob;
 
 #[derive(Clone)]
 pub(crate) struct Capture {
