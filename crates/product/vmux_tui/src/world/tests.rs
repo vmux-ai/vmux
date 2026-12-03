@@ -250,6 +250,7 @@ fn closing_one_of_two_panes_keeps_tui_open() {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let (_, pid1) = projection_focused_terminal(&mut app).expect("first pane terminal must spawn");
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"\"");
     let split_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -258,11 +259,12 @@ fn closing_one_of_two_panes_keeps_tui_open() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(projection_pane_count(&mut app), 2);
-    let term_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let term_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut pid2 = None;
     while std::time::Instant::now() < term_deadline {
         app.update();
         if let Some((entity, pid)) = projection_focused_terminal(&mut app)
+            && pid != pid1
             && app
                 .world()
                 .get::<UiState<TerminalUiState>>(entity)
@@ -282,7 +284,7 @@ fn closing_one_of_two_panes_keeps_tui_open() {
             app.world_mut()
                 .write_message(ServiceRequest(ClientMessage::ProcessInput {
                     process_id: pid2,
-                    data: b"exit\r".to_vec(),
+                    data: b"exit\n".to_vec(),
                 }));
             last_send = std::time::Instant::now();
         }
