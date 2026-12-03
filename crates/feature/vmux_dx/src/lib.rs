@@ -34,6 +34,8 @@ use storage::Storage;
 use target_lock::TargetLock;
 
 #[cfg(feature = "development")]
+mod bundle;
+#[cfg(feature = "development")]
 mod cargo;
 mod ci;
 #[cfg(feature = "ci-syntax")]
@@ -74,6 +76,8 @@ mod policy;
 #[cfg(feature = "development")]
 mod process_observation;
 #[cfg(feature = "development")]
+mod project_kind;
+#[cfg(feature = "development")]
 mod publication;
 #[cfg(feature = "development")]
 pub mod publish_audit;
@@ -85,6 +89,10 @@ mod repository_selection;
 mod reset;
 #[cfg(feature = "development")]
 mod routing;
+#[cfg(feature = "development")]
+mod scaffold;
+#[cfg(feature = "development")]
+mod serve;
 mod signals;
 #[cfg(feature = "development")]
 mod source;

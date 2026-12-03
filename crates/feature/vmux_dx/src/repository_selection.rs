@@ -11,6 +11,7 @@ use vmux_job::{JobPlugin, JobSet};
 use crate::Completed;
 use crate::driver::debug::{Flight, Task};
 use crate::driver::repository::Read;
+use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
 use crate::signals::Signals;
 
@@ -70,6 +71,7 @@ fn ensure_job_wake(
 pub struct Input {
     pub path: PathBuf,
     pub branch: Option<OsString>,
+    pub allow_external: bool,
 }
 
 #[derive(Component)]
@@ -79,6 +81,7 @@ struct Seeded;
 struct Directory {
     client: bool,
     cloud: bool,
+    external: bool,
 }
 
 #[derive(Component)]
@@ -109,7 +112,7 @@ fn request(requests: Incoming, mut commands: Commands) {
             continue;
         }
         if !invocation.command.starts_with("dx.")
-            || ["dx.help", "dx.update", "dx.tui"].contains(&invocation.command.as_str())
+            || ["dx.help", "dx.update", "dx.tui", "dx.new"].contains(&invocation.command.as_str())
         {
             continue;
         }
@@ -125,9 +128,13 @@ fn request(requests: Incoming, mut commands: Commands) {
                 }
             },
         };
+        let branch = invocation.value_os("branch").map(OsString::from);
+        let allow_external =
+            (invocation.is("dx.serve") || invocation.is("dx.bundle")) && branch.is_none();
         commands.entity(entity).insert(Input {
             path,
-            branch: invocation.value_os("branch").map(OsString::from),
+            branch,
+            allow_external,
         });
     }
 }
@@ -156,6 +163,7 @@ fn seed(requests: Seeding, mut commands: Commands) {
                         && (path.join("dx/feature.ron").is_file()
                             || path.join("docker-compose.yml").is_file()
                             || path.join(".gitmodules").is_file()),
+                    external: input.allow_external && ProjectKind::is_external_root(&path),
                 },
                 Order(order),
                 ChildOf(entity),
@@ -171,17 +179,19 @@ fn seed(requests: Seeding, mut commands: Commands) {
 }
 
 type Unlocated<'w, 's> =
-    Query<'w, 's, Entity, (With<Seeded>, Without<Location>, Without<CliResult>)>;
+    Query<'w, 's, (Entity, &'static Input), (With<Seeded>, Without<Location>, Without<CliResult>)>;
 
 fn locate(
     requests: Unlocated,
     directories: Query<(Entity, &Directory, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
-    for request in &requests {
+    for (request, input) in &requests {
         let mut nearest = None;
         for (entity, directory, order, parent) in &directories {
-            if parent.parent() != request || !directory.client && !directory.cloud {
+            let eligible =
+                directory.client || directory.cloud || (input.allow_external && directory.external);
+            if parent.parent() != request || !eligible {
                 continue;
             }
             if nearest.is_none_or(|(_, previous)| order.0 < previous) {
@@ -193,9 +203,14 @@ fn locate(
                 commands.entity(request).insert(Location(entity));
             }
             None => {
-                commands.entity(request).insert(CliResult(Err(
-                    "Not inside a Vmux repository; use --root PATH".into(),
-                )));
+                let message = if input.allow_external {
+                    "Not inside a Vmux project or repository; use --root PATH"
+                } else {
+                    "Not inside a Vmux repository; use --root PATH"
+                };
+                commands
+                    .entity(request)
+                    .insert(CliResult(Err(message.into())));
             }
         }
     }

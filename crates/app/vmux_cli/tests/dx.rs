@@ -6,6 +6,9 @@ use std::os::unix::fs::PermissionsExt;
 
 #[path = "dx/bootstrap.rs"]
 mod bootstrap;
+#[cfg(unix)]
+#[path = "dx/builder.rs"]
+mod builder;
 #[path = "dx/bundle.rs"]
 mod bundle;
 #[cfg(all(unix, feature = "ci-syntax"))]

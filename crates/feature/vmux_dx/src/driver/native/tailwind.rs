@@ -35,6 +35,10 @@ impl Native {
             .map(OsStr::to_owned)
     }
 
+    pub fn prepare_tailwind(&mut self) -> Result<OsString> {
+        self.resolve_tailwind()
+    }
+
     pub fn resolve_tailwind(&mut self) -> Result<OsString> {
         if let Some(binary) = self.configured_tailwind() {
             self.environment.set("TAILWINDCSS", binary.clone());

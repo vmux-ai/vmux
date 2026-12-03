@@ -65,6 +65,23 @@ impl DxFsIo {
     }
 
     #[cfg(feature = "development")]
+    pub(crate) fn path_exists(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok()
+    }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn is_empty_dir(path: &Path) -> std::io::Result<bool> {
+        let metadata = fs::symlink_metadata(path)?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "Path is not a directory",
+            ));
+        }
+        Ok(fs::read_dir(path)?.next().is_none())
+    }
+
+    #[cfg(feature = "development")]
     pub(crate) fn canonical_non_symlink_dir(path: &Path) -> Option<PathBuf> {
         let metadata = fs::symlink_metadata(path).ok()?;
         if metadata.is_dir() && !metadata.file_type().is_symlink() {

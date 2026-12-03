@@ -183,6 +183,58 @@ impl ExampleStep {
 
 #[derive(Component, Clone)]
 #[require(Step)]
+pub(crate) struct ServeStep {
+    pub platform: Option<String>,
+    pub release: bool,
+    pub forward: Vec<OsString>,
+}
+
+impl ServeStep {
+    pub(crate) fn run(
+        &self,
+        checkout: &crate::repository::Checkout,
+        environment: crate::environment::Environment,
+    ) -> crate::Result<()> {
+        let platform = self
+            .platform
+            .as_deref()
+            .map(crate::serve::ServePlatform::parse)
+            .transpose()?;
+        let plan = crate::serve::ServePlan::resolve(
+            &checkout.root,
+            platform,
+            self.release,
+            &self.forward,
+        )?;
+        plan.execute(checkout, environment)
+    }
+}
+
+#[derive(Component, Clone)]
+#[require(Step)]
+pub(crate) struct BundleStep {
+    pub platform: Option<String>,
+    pub debug: bool,
+}
+
+impl BundleStep {
+    pub(crate) fn run(
+        &self,
+        checkout: &crate::repository::Checkout,
+        environment: crate::environment::Environment,
+    ) -> crate::Result<()> {
+        let platform = self
+            .platform
+            .as_deref()
+            .map(crate::bundle::BundlePlatform::parse)
+            .transpose()?;
+        let plan = crate::bundle::BundlePlan::resolve(&checkout.root, platform, !self.debug)?;
+        plan.execute(checkout, environment)
+    }
+}
+
+#[derive(Component, Clone)]
+#[require(Step)]
 pub(crate) struct InternalStep {
     pub task: String,
     pub arguments: Vec<OsString>,

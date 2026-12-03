@@ -1,0 +1,282 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::Result;
+use crate::driver::native::Native;
+use crate::environment::Environment;
+use crate::project_kind::{ProjectKind, ProjectManifest};
+use crate::repository::Checkout;
+use crate::tailwind::{TailwindConfig, TailwindPlan};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BundlePlatform {
+    Desktop,
+    Web,
+    Macos,
+    Linux,
+    Windows,
+    Ios,
+}
+
+impl BundlePlatform {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "desktop" => Ok(Self::Desktop),
+            "web" => Ok(Self::Web),
+            "macos" => Ok(Self::Macos),
+            "linux" => Ok(Self::Linux),
+            "windows" => Ok(Self::Windows),
+            "ios" => Ok(Self::Ios),
+            other => Err(format!(
+                "Unknown bundle platform '{other}'; expected one of: desktop, web, macos, linux, windows, ios"
+            )
+            .into()),
+        }
+    }
+
+    pub fn host_default() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Macos
+        } else if cfg!(target_os = "linux") {
+            Self::Linux
+        } else if cfg!(target_os = "windows") {
+            Self::Windows
+        } else {
+            Self::Desktop
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop",
+            Self::Web => "web",
+            Self::Macos => "macos",
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+            Self::Ios => "ios",
+        }
+    }
+
+    pub fn packager_format(self) -> Option<&'static str> {
+        match self {
+            Self::Macos => Some("app"),
+            Self::Linux => Some("appimage"),
+            Self::Windows => Some("nsis"),
+            Self::Desktop | Self::Web | Self::Ios => None,
+        }
+    }
+
+    fn feature_candidates(self) -> &'static [&'static str] {
+        match self {
+            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => &["desktop", "window"],
+            Self::Web => &["web"],
+            Self::Ios => &["mobile", "ios"],
+        }
+    }
+
+    fn tailwind_scope(self) -> &'static str {
+        match self {
+            Self::Web => "web",
+            Self::Ios => "ios",
+            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => "desktop",
+        }
+    }
+
+    fn monorepo_package(self) -> &'static str {
+        match self {
+            Self::Web => "vmux_website",
+            Self::Ios => "vmux_mobile",
+            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => "vmux_desktop",
+        }
+    }
+
+    fn packager_args(self, release: bool) -> Vec<OsString> {
+        let mut args = vec![OsString::from("packager")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        if let Some(format) = self.packager_format() {
+            args.push(OsString::from("--formats"));
+            args.push(OsString::from(format));
+        }
+        args
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BundlePlan {
+    pub project: ProjectKind,
+    pub platform: BundlePlatform,
+    pub release: bool,
+    pub work_dir: PathBuf,
+    pub tailwind: Option<TailwindPlan>,
+    pub cargo_args: Vec<OsString>,
+    pub packager_args: Option<Vec<OsString>>,
+    pub summary_binary_name: String,
+}
+
+impl BundlePlan {
+    pub fn resolve(dir: &Path, platform: Option<BundlePlatform>, release: bool) -> Result<Self> {
+        let project = ProjectManifest::detect(dir)?;
+        let work_dir = project.root().to_path_buf();
+        let platform = platform.unwrap_or_else(BundlePlatform::host_default);
+        let (tailwind, cargo_args, summary_binary_name) = match &project {
+            ProjectKind::VmuxMonorepo { root } => {
+                let tailwind =
+                    TailwindPlan::detect_workspace(root, platform.tailwind_scope(), true)
+                        .into_iter()
+                        .next();
+                let package = platform.monorepo_package();
+                let mut args = vec![OsString::from("build")];
+                if release {
+                    args.push(OsString::from("--release"));
+                }
+                args.extend(["-p", package].map(OsString::from));
+                (tailwind, args, package.into())
+            }
+            ProjectKind::ExternalVmuxApp {
+                root, package, bin, ..
+            } => {
+                let tailwind = TailwindConfig::detect(root, true);
+                let declared = project.declared_features();
+                let feature = platform
+                    .feature_candidates()
+                    .iter()
+                    .copied()
+                    .find(|candidate| declared.iter().any(|item| item == candidate));
+                let args = Self::external_cargo_args(bin.as_deref(), feature, release);
+                let name = bin.clone().unwrap_or_else(|| package.clone());
+                (tailwind, args, name)
+            }
+        };
+        let packager_args = project
+            .has_packager_config()
+            .then(|| platform.packager_args(release));
+        Ok(Self {
+            project,
+            platform,
+            release,
+            work_dir,
+            tailwind,
+            cargo_args,
+            packager_args,
+            summary_binary_name,
+        })
+    }
+
+    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
+        let mut native = Native::new(checkout, environment);
+        native.bundle(self)
+    }
+
+    fn external_cargo_args(
+        bin: Option<&str>,
+        feature: Option<&str>,
+        release: bool,
+    ) -> Vec<OsString> {
+        let mut args = vec![OsString::from("build")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        if let Some(bin) = bin {
+            args.push(OsString::from("--bin"));
+            args.push(OsString::from(bin));
+        }
+        if let Some(feature) = feature {
+            args.push(OsString::from("--features"));
+            args.push(OsString::from(feature));
+        }
+        args
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolves_external_bundle_with_minified_tailwind_and_optional_packager() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+[package]
+name = "my_desktop_app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+vmux_sdk = { version = "0.0.35", features = ["window"] }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("assets/tailwind.css"),
+            "@import \"tailwindcss\";\n",
+        )
+        .unwrap();
+
+        let standalone = BundlePlan::resolve(&root, Some(BundlePlatform::Macos), true).unwrap();
+        assert_eq!(standalone.platform, BundlePlatform::Macos);
+        assert!(standalone.release);
+        assert_eq!(standalone.summary_binary_name, "my_desktop_app");
+        assert_eq!(
+            standalone.cargo_args,
+            vec![OsString::from("build"), "--release".into()]
+        );
+        assert!(standalone.packager_args.is_none());
+        let tailwind = standalone.tailwind.expect("tailwind plan");
+        assert!(tailwind.minify);
+        assert!(tailwind.args().contains(&OsString::from("--minify")));
+
+        fs::write(root.join("Packager.toml"), "productName = \"MyApp\"\n").unwrap();
+        let packaged = BundlePlan::resolve(&root, Some(BundlePlatform::Macos), true).unwrap();
+        assert_eq!(
+            packaged.packager_args.unwrap(),
+            vec![
+                OsString::from("packager"),
+                "--release".into(),
+                "--formats".into(),
+                "app".into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn resolves_debug_bundle_without_release_flag_while_keeping_tailwind_minified() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("web_app");
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+[package]
+name = "web_app"
+version = "0.1.0"
+
+[features]
+web = []
+
+[dependencies]
+vmux_sdk = { version = "0.0.35", features = ["ui"] }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("assets/tailwind.css"),
+            "@import \"tailwindcss\";\n",
+        )
+        .unwrap();
+
+        let plan = BundlePlan::resolve(&root, Some(BundlePlatform::Web), false).unwrap();
+        assert!(!plan.release);
+        assert_eq!(
+            plan.cargo_args,
+            vec![OsString::from("build"), "--features".into(), "web".into()]
+        );
+        assert!(plan.tailwind.unwrap().minify);
+    }
+}

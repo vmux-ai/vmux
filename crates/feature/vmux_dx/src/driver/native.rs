@@ -12,6 +12,7 @@ use crate::execution::Execution;
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 
+mod bundle;
 mod cache;
 mod cef;
 mod cef_source;
@@ -21,6 +22,7 @@ mod integration;
 mod ios;
 mod keychain;
 mod release;
+mod serve;
 mod tailwind;
 
 pub struct Native {
