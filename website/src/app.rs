@@ -1,19 +1,16 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, landing, markdown, use_cases};
+use crate::{docs, framework, landing, markdown, site};
 
-const PRODUCT_TITLE: &str = "Vmux — Any prompt. Anything, done.";
-const PRODUCT_DESCRIPTION: &str =
-    "The browser that gets sh*t done. Work with your team and any ACP agent with full IDE support.";
-const USE_CASES_TITLE: &str = "Vmux Use Cases — Four prompts. Four things done.";
-const USE_CASES_DESCRIPTION: &str = "Fix software, find a flight, ship a client PoC, or launch a restaurant website with a browser, any ACP agent, and a full IDE.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Flexible by composition";
-const FRAMEWORK_DESCRIPTION: &str = "Build extensible cross-platform applications with ECS composition and a predictable architecture for people and coding agents.";
-const DOCS_TITLE: &str = "Vmux Docs — UX and DX";
-const DOCS_DESCRIPTION: &str = "Understand the Vmux workspace experience and start developing with its architecture, tooling, and validation guides.";
+const PRODUCT_TITLE: &str = "Vmux — Open-source Chromium browser, IDE, and ACP agent workspace";
+const PRODUCT_DESCRIPTION: &str = "Browse, create, and run any ACP agent alongside a native Rust editor, terminal, and Git in one Chromium-based workspace.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Pure-Rust Bevy ECS + Dioxus application framework";
+const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, web, TUI, mobile, and service applications in Rust with MIT / Apache-2.0 SDK crates.";
+const DOCS_TITLE: &str = "Vmux Docs";
+const DOCS_DESCRIPTION: &str =
+    "Product guides, workflows, architecture, and Vmux Framework documentation.";
 const SITE_URL: &str = "https://vmux.ai/";
-const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
 const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
 const DOCS_URL: &str = "https://vmux.ai/docs";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
@@ -38,7 +35,7 @@ pub enum Route {
     #[route("/_home")]
     HomeStatic {},
     #[route("/use-cases")]
-    UseCasesPage {},
+    UseCasesRedirect {},
     #[route("/framework")]
     FrameworkPage {},
     #[layout(DocsLayout)]
@@ -91,7 +88,7 @@ fn Home() -> Element {
         Metadata {
             title: PRODUCT_TITLE.to_string(),
             description: PRODUCT_DESCRIPTION.to_string(),
-            keywords: "vmux, browser, ACP agents, agent harness, IDE, coding agents".to_string(),
+            keywords: "vmux, chromium browser, ACP agents, Rust IDE, terminal, open source".to_string(),
             url: SITE_URL.to_string(),
         }
         landing::Landing {}
@@ -104,7 +101,7 @@ fn HomeStatic() -> Element {
         Metadata {
             title: PRODUCT_TITLE.to_string(),
             description: PRODUCT_DESCRIPTION.to_string(),
-            keywords: "vmux, browser, ACP agents, agent harness, IDE, coding agents".to_string(),
+            keywords: "vmux, chromium browser, ACP agents, Rust IDE, terminal, open source".to_string(),
             url: SITE_URL.to_string(),
         }
         landing::Landing {}
@@ -112,15 +109,26 @@ fn HomeStatic() -> Element {
 }
 
 #[component]
-fn UseCasesPage() -> Element {
+fn UseCasesRedirect() -> Element {
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::DocsIndex {});
+    });
     rsx! {
         Metadata {
-            title: USE_CASES_TITLE.to_string(),
-            description: USE_CASES_DESCRIPTION.to_string(),
-            keywords: "vmux use cases, browser, ACP agents, agent harness, IDE, team workspace".to_string(),
-            url: USE_CASES_URL.to_string(),
+            title: DOCS_TITLE.to_string(),
+            description: DOCS_DESCRIPTION.to_string(),
+            keywords: "vmux docs, workflows, UX".to_string(),
+            url: DOCS_URL.to_string(),
         }
-        use_cases::UseCases {}
+        document::Meta { http_equiv: "refresh", content: "0;url=/docs" }
+        div { class: "flex min-h-screen items-center justify-center bg-bg px-6 text-sm text-text-muted",
+            p {
+                "Workflow guides now live in "
+                Link { class: "text-link underline", to: Route::DocsIndex {}, "Docs" }
+                "."
+            }
+        }
     }
 }
 
@@ -130,7 +138,7 @@ fn FrameworkPage() -> Element {
         Metadata {
             title: FRAMEWORK_TITLE.to_string(),
             description: FRAMEWORK_DESCRIPTION.to_string(),
-            keywords: "vmux framework, cross-platform app framework, ACP agents, plugin architecture, Rust".to_string(),
+            keywords: "vmux framework, Rust GUI framework, Bevy ECS, Dioxus, Wry, cross-platform".to_string(),
             url: FRAMEWORK_URL.to_string(),
         }
         framework::Framework {}
@@ -150,6 +158,13 @@ fn DocsLayout() -> Element {
         _ => String::new(),
     };
     let active_heading = use_signal(String::new);
+    let mut mobile_nav_open = use_signal(|| false);
+    let mobile_slug = active_slug.clone();
+
+    use_effect(use_reactive!(|mobile_slug| {
+        let _ = &mobile_slug;
+        mobile_nav_open.set(false);
+    }));
 
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
@@ -160,30 +175,35 @@ fn DocsLayout() -> Element {
         Metadata {
             title: DOCS_TITLE.to_string(),
             description: DOCS_DESCRIPTION.to_string(),
-            keywords: "vmux docs, UX, DX, development, Bevy ECS, feature plugins, ACP".to_string(),
+            keywords: "vmux docs, UX, DX, Bevy ECS, Dioxus, Vmux Framework".to_string(),
             url: canonical_url,
         }
-        div { class: "h-screen flex flex-col overflow-hidden",
-            header { class: "shrink-0 flex items-center gap-3 px-6 py-3 border-b border-border",
-                Link {
-                    class: "font-bold tracking-tight text-text hover:text-accent no-underline",
-                    to: Route::Home {},
-                    "Vmux"
-                }
-                span { class: "text-text-muted text-sm", "/ Docs" }
-                Link {
-                    class: "ml-auto text-sm text-text-muted no-underline hover:text-text",
-                    to: Route::FrameworkPage {},
-                    "Framework"
-                }
-            }
-            div { class: "flex-1 min-h-0 flex max-w-6xl mx-auto w-full",
-                nav { class: "w-64 shrink-0 border-r border-border overflow-y-auto py-6 px-3 hidden md:block",
+        div { class: "flex h-screen flex-col overflow-hidden bg-bg text-text",
+            site::SiteNav {}
+            div { class: "mx-auto flex min-h-0 w-full max-w-6xl flex-1",
+                nav { class: "hidden w-64 shrink-0 overflow-y-auto border-r border-border px-3 py-6 md:block",
                     Sidebar { active_slug: active_slug.clone(), active_heading }
                 }
                 main {
                     id: "doc-main",
-                    class: "flex-1 min-w-0 overflow-y-auto px-6 py-8 sm:px-10",
+                    class: "min-w-0 flex-1 overflow-y-auto px-6 py-8 sm:px-10",
+                    div { class: "mb-6 rounded-md border border-border bg-surface md:hidden",
+                        button {
+                            r#type: "button",
+                            aria_expanded: "{mobile_nav_open()}",
+                            class: "flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-text",
+                            onclick: move |_| mobile_nav_open.toggle(),
+                            span { "Documentation menu" }
+                            span { class: "font-mono text-xs text-text-faint",
+                                if mobile_nav_open() { "Close" } else { "Open" }
+                            }
+                        }
+                        if mobile_nav_open() {
+                            div { class: "border-t border-border px-2 py-3",
+                                Sidebar { active_slug: active_slug.clone(), active_heading }
+                            }
+                        }
+                    }
                     article { class: "mx-auto max-w-3xl",
                         Outlet::<Route> {}
                     }
@@ -198,19 +218,22 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
     rsx! {
         for (group, _) in docs::Doc::groups() {
             div { class: "mb-6",
-                div { class: "px-3 mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted", "{group}" }
+                div { class: "mb-2 px-3 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-text-faint", "{group}" }
                 for (section, idxs) in docs::Doc::sections(group) {
-                    div { class: "mt-4",
-                        div { class: "px-3 mb-1 text-xs text-text-muted", "{section}" }
+                    div { class: "mt-3",
+                        div { class: "mb-1 px-3 text-xs font-medium text-text-muted", "{section}" }
                         for i in idxs {
                             Link {
-                                class: "block px-3 py-1.5 rounded-md text-sm text-text no-underline hover:bg-surface",
-                                active_class: "bg-surface text-accent",
+                                class: "block rounded-md px-3 py-1.5 text-sm text-text-muted no-underline transition-colors hover:bg-surface hover:text-text",
+                                active_class: "bg-surface font-medium text-text",
                                 to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
                                 "{docs::DOCS[i].title}"
                             }
                             if docs::DOCS[i].slug == active_slug {
-                                {toc(docs::DOCS[i].content, active_heading)}
+                                Toc {
+                                    content: docs::DOCS[i].content.to_string(),
+                                    active_heading,
+                                }
                             }
                         }
                     }
@@ -220,8 +243,9 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
     }
 }
 
-fn toc(content: &str, active_heading: Signal<String>) -> Element {
-    let headings = markdown::headings(content);
+#[component]
+fn Toc(content: String, active_heading: Signal<String>) -> Element {
+    let headings = markdown::headings(&content);
     if headings.is_empty() {
         return rsx! {};
     }
@@ -232,24 +256,30 @@ fn toc(content: &str, active_heading: Signal<String>) -> Element {
         headings[0].id.clone()
     };
     rsx! {
-        div { class: "mt-1 mb-2 ml-3 border-l border-border",
-            for heading in headings.iter() {
-                {toc_item(heading, &effective)}
+        div { class: "mb-2 ml-3 mt-1 border-l border-border",
+            for heading in headings {
+                TocItem {
+                    id: heading.id.clone(),
+                    text: heading.text.clone(),
+                    level: heading.level,
+                    active: heading.id == effective,
+                }
             }
         }
     }
 }
 
-fn toc_item(heading: &markdown::Heading, effective: &str) -> Element {
-    let indent = if heading.level >= 3 { "pl-6" } else { "pl-3" };
-    let color = if heading.id == effective {
-        "text-accent"
+#[component]
+fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
+    let indent = if level >= 3 { "pl-6" } else { "pl-3" };
+    let color = if active {
+        "text-link"
     } else {
-        "text-text-muted hover:text-text"
+        "text-text-faint hover:text-text"
     };
     let class = format!("block py-0.5 text-xs no-underline {indent} {color}");
     rsx! {
-        a { class: "{class}", href: "#{heading.id}", "{heading.text}" }
+        a { class: "{class}", href: "#{id}", "{text}" }
     }
 }
 
@@ -371,20 +401,20 @@ fn DocBody(slug: String) -> Element {
                 nav { class: "mt-16 grid grid-cols-2 gap-4 border-t border-border pt-8",
                     if let Some(previous) = previous {
                         Link {
-                            class: "group flex flex-col gap-1 rounded-lg border border-border px-4 py-3 no-underline transition-colors hover:border-accent",
+                            class: "group flex flex-col gap-1 rounded-md border border-border px-4 py-3 no-underline transition-colors hover:border-border-strong",
                             to: Route::DocPage { slug: previous.slug.to_string() },
-                            span { class: "text-xs text-text-muted", "← Previous" }
-                            span { class: "text-sm font-medium text-text group-hover:text-accent", "{previous.title}" }
+                            span { class: "text-xs text-text-faint", "← Previous" }
+                            span { class: "text-sm font-medium text-text group-hover:text-link", "{previous.title}" }
                         }
                     } else {
                         span {}
                     }
                     if let Some(next) = next {
                         Link {
-                            class: "group col-start-2 flex flex-col items-end gap-1 rounded-lg border border-border px-4 py-3 text-right no-underline transition-colors hover:border-accent",
+                            class: "group col-start-2 flex flex-col items-end gap-1 rounded-md border border-border px-4 py-3 text-right no-underline transition-colors hover:border-border-strong",
                             to: Route::DocPage { slug: next.slug.to_string() },
-                            span { class: "text-xs text-text-muted", "Next →" }
-                            span { class: "text-sm font-medium text-text group-hover:text-accent", "{next.title}" }
+                            span { class: "text-xs text-text-faint", "Next →" }
+                            span { class: "text-sm font-medium text-text group-hover:text-link", "{next.title}" }
                         }
                     }
                 }
@@ -392,9 +422,9 @@ fn DocBody(slug: String) -> Element {
         }
         None => rsx! {
             div { class: "py-12 text-center text-text-muted",
-                h1 { class: "mb-2 text-2xl font-bold text-text", "Not found" }
+                h1 { class: "mb-2 text-2xl font-semibold text-text", "Not found" }
                 p { class: "mb-4", "No doc named \"{slug}\"." }
-                Link { class: "text-accent underline", to: Route::DocsIndex {}, "Back to docs" }
+                Link { class: "text-link underline", to: Route::DocsIndex {}, "Back to docs" }
             }
         },
     }

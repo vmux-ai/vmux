@@ -2,19 +2,23 @@
 @source "./src/**/*.rs";
 
 @theme {
-    --color-bg: #0a0a0a;
-    --color-surface: #151515;
-    --color-border: #2a2a2a;
-    --color-text: #e0e0e0;
-    --color-text-muted: #888;
-    --color-accent: #7c8aff;
-    --color-accent-hover: #9aa4ff;
-    --color-code-bg: #1a1a2e;
-    --color-aurora-violet: #c264ff;
-    --color-aurora-cyan: #36d6e7;
+    --color-bg: #09090b;
+    --color-surface: #111114;
+    --color-surface-hover: #18181c;
+    --color-border: #232329;
+    --color-border-strong: #32323b;
+    --color-text: #f4f4f5;
+    --color-text-muted: #a1a1aa;
+    --color-text-faint: #8b8b96;
+    --color-accent: #f4f4f5;
+    --color-accent-hover: #ffffff;
+    --color-link: #60a5fa;
+    --color-link-hover: #93c5fd;
+    --color-code-bg: #0f1014;
     --font-sans:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "SF Mono", "Fira Code", "Cascadia Code", monospace;
+        -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    --font-mono:
+        "SF Mono", ui-monospace, "Cascadia Code", "Fira Code", Menlo, monospace;
 }
 
 @layer base {
@@ -29,37 +33,19 @@
     button {
         cursor: pointer;
     }
-
-    [data-tone="dark"] {
-        --color-bg: #0a0a0a;
-        --color-surface: #151515;
-        --color-text: #e0e0e0;
-        --color-text-muted: #888;
-        --glass-bg: rgba(20, 20, 24, 0.72);
-        --glass-border: rgba(255, 255, 255, 0.12);
-        --glass-shadow: 0 30px 90px -35px rgba(0, 0, 0, 0.8);
-    }
 }
 
 @layer components {
-    .glass {
-        background: var(--glass-bg);
-        border: 1px solid var(--glass-border);
-        backdrop-filter: blur(20px) saturate(1.2);
-        -webkit-backdrop-filter: blur(20px) saturate(1.2);
-        box-shadow: var(--glass-shadow);
-    }
-
     .toast-container {
         @apply fixed bottom-5 right-5 z-50 max-w-sm;
     }
 
     .toast-list {
-        @apply m-0 flex list-none flex-col gap-3 p-0;
+        @apply m-0 flex list-none flex-col gap-2.5 p-0;
     }
 
     .toast {
-        @apply flex min-w-[18rem] items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-lg;
+        @apply flex min-w-[18rem] items-center justify-between gap-3 rounded-md border border-border-strong bg-surface px-4 py-3 shadow-lg;
     }
 
     .toast-content {
@@ -75,6 +61,6 @@
     }
 
     .toast-close {
-        @apply border-0 bg-transparent px-1 text-xl leading-none text-text-muted hover:text-text;
+        @apply border-0 bg-transparent px-1 text-lg leading-none text-text-muted hover:text-text;
     }
 }

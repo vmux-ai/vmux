@@ -1,18 +1,22 @@
 use dioxus::prelude::*;
 
 use crate::Route;
-use crate::site::{DownloadButton, InstallCard, SiteFooter, SiteNav};
+use crate::markdown;
+use crate::site::{DownloadButton, InstallCommand, SiteFooter, SiteNav};
+
+const CLI_SNIPPET: &str =
+    "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
 
 #[component]
 pub fn Landing() -> Element {
     rsx! {
-        div { id: "top", "data-tone": "dark", class: "min-h-screen bg-bg text-text",
+        div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
             main {
                 Hero {}
-                Proof {}
-                Install {}
-                FrameworkTeaser {}
+                Capabilities {}
+                Workflows {}
+                FrameworkSection {}
             }
             SiteFooter {}
         }
@@ -22,44 +26,43 @@ pub fn Landing() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "relative isolate overflow-hidden px-6 pb-20 pt-32 text-center sm:pb-28 sm:pt-40",
-            div { class: "pointer-events-none absolute inset-0 -z-10",
-                div { class: "absolute left-1/2 top-0 h-[34rem] w-[42rem] -translate-x-1/2 rounded-full bg-accent/20 blur-[150px]" }
-                div { class: "absolute left-[12%] top-64 h-72 w-72 rounded-full bg-aurora-cyan/15 blur-[120px]" }
-                div { class: "absolute right-[12%] top-48 h-72 w-72 rounded-full bg-aurora-violet/15 blur-[120px]" }
-            }
-            div { class: "mx-auto max-w-4xl",
-                p { class: "mb-5 text-sm font-semibold uppercase tracking-[0.24em] text-accent",
-                    "The browser that gets sh*t done."
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 pb-16 pt-16 sm:pb-24 sm:pt-24",
+                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                    "Chromium · Rust · Open ACP · macOS 13+"
                 }
-                h1 { class: "text-5xl font-bold tracking-[-0.05em] sm:text-7xl lg:text-8xl",
-                    "Any prompt."
-                    span { class: "block text-text-muted", "Anything, done." }
+                h1 { class: "mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                    "Browse, create, and run agents in one workspace."
                 }
-                p { class: "mx-auto mt-7 max-w-2xl text-lg leading-relaxed text-text-muted sm:text-xl",
-                    "One browser. Your team. Any ACP agent. Full IDE support."
+                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                    "Vmux combines a Chromium browser with any ACP agent, native editor, terminal, and Git—built for personal projects, solo creators, and engineering teams."
                 }
-                div { class: "mt-9 flex flex-wrap items-center justify-center gap-3",
+                div { class: "mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
-                    a {
-                        class: "rounded-xl border border-border px-6 py-3 font-semibold text-text no-underline transition-colors hover:border-accent hover:text-accent",
-                        href: "#demo",
-                        "Watch the demo"
+                    InstallCommand {}
+                    Link {
+                        class: "px-3 py-2 text-sm text-text-muted no-underline transition-colors hover:text-text",
+                        to: Route::DocsIndex {},
+                        "Read docs →"
                     }
                 }
+                DemoFrame {}
             }
-            DemoVideo {}
         }
     }
 }
 
 #[component]
-fn DemoVideo() -> Element {
+fn DemoFrame() -> Element {
     rsx! {
-        figure { id: "demo", class: "mx-auto mt-16 max-w-6xl scroll-mt-24",
-            div { class: "overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl shadow-black/60",
+        figure { id: "demo", class: "mt-12 scroll-mt-20",
+            div { class: "overflow-hidden rounded-lg border border-border bg-surface",
+                div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
+                    span { "vmux · desktop workspace" }
+                    span { "browser · agent · editor · terminal" }
+                }
                 video {
-                    class: "block h-auto w-full",
+                    class: "block h-auto w-full bg-black",
                     src: "/vmux-demo.mp4",
                     poster: "/vmux-demo.jpg",
                     controls: true,
@@ -67,70 +70,54 @@ fn DemoVideo() -> Element {
                     r#loop: true,
                     playsinline: true,
                     preload: "metadata",
-                    aria_label: "Vmux agent, browser, editor, and terminal demo",
+                    aria_label: "Vmux workspace demo showing browser, agent, editor, and terminal",
                 }
             }
-            figcaption { class: "mt-4 text-sm text-text-muted",
-                "A real Vmux session: inspect the work, split the workspace, and keep the agent moving."
-            }
-        }
-    }
-}
-
-#[component]
-fn Proof() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-6xl",
-                h2 { class: "mx-auto max-w-3xl text-center text-3xl font-bold tracking-tight sm:text-5xl",
-                    "A browser, an open agent harness, and a full IDE."
-                }
-                div { class: "mt-12 grid gap-4 md:grid-cols-3",
-                    ProofPoint {
-                        title: "Your team",
-                        body: "People and agents work in the same spaces, pages, files, and running processes.",
-                    }
-                    ProofPoint {
-                        title: "Any ACP agent",
-                        body: "Use open ACP-compatible agents without locking your workspace to one provider.",
-                    }
-                    ProofPoint {
-                        title: "Full IDE support",
-                        body: "Browser, editor, terminal, Git, files, commands, and tools stay in one workspace.",
-                    }
-                }
-                Link {
-                    class: "mx-auto mt-8 flex w-fit items-center gap-2 font-semibold text-accent no-underline hover:text-accent-hover",
-                    to: Route::UseCasesPage {},
-                    "See what Vmux can get done →"
-                }
+            figcaption { class: "mt-3 text-xs text-text-faint",
+                "Recorded directly in Vmux. Open pages, split panes, review diffs, and steer agents in the same window."
             }
         }
     }
 }
 
 #[component]
-fn ProofPoint(title: String, body: String) -> Element {
+fn Capabilities() -> Element {
     rsx! {
-        article { class: "rounded-2xl border border-border bg-surface/70 p-7",
-            h3 { class: "text-xl font-semibold", "{title}" }
-            p { class: "mt-3 leading-relaxed text-text-muted", "{body}" }
-        }
-    }
-}
-
-#[component]
-fn Install() -> Element {
-    rsx! {
-        section { id: "install", class: "scroll-mt-20 px-6 py-20 text-center sm:py-28",
-            div { class: "mx-auto max-w-3xl rounded-3xl border border-accent/25 bg-accent/10 px-6 py-14 sm:px-12",
-                h2 { class: "text-4xl font-bold tracking-tight sm:text-6xl", "Start getting sh*t done." }
-                p { class: "mx-auto mt-4 max-w-xl text-text-muted",
-                    "Open-source early access for macOS 13.0 and later."
+        section { class: "border-b border-border",
+            div { class: "mx-auto grid max-w-6xl divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0",
+                CapabilityColumn {
+                    index: "01",
+                    label: "Personal & creative",
+                    title: "Turn ideas and research into finished work",
+                    body: "Plan trips, compare products, keep reusable notes, or build and preview a personal site with live pages open beside your workspace.",
+                    links: vec![
+                        ("Start with Vmux".to_string(), "getting-things-done".to_string()),
+                        ("Knowledge".to_string(), "knowledge".to_string()),
+                        ("Bookmarks".to_string(), "bookmarks".to_string()),
+                    ],
                 }
-                div { class: "mt-8 flex flex-col items-center gap-4",
-                    InstallCard {}
-                    DownloadButton {}
+                CapabilityColumn {
+                    index: "02",
+                    label: "Open agent harness",
+                    title: "Bring any ACP agent without lock-in",
+                    body: "Run Claude, Codex, Gemini, or custom ACP agents alongside live browser sessions with explicit tool approvals and full diff visibility.",
+                    links: vec![
+                        ("Agents".to_string(), "agents".to_string()),
+                        ("Projects & Sessions".to_string(), "workspace".to_string()),
+                        ("Layout".to_string(), "layout".to_string()),
+                    ],
+                }
+                CapabilityColumn {
+                    index: "03",
+                    label: "Chromium + native IDE",
+                    title: "Full engineering stack when a task needs it",
+                    body: "Stay in one window for Chromium web tabs, code editing, Git diffs, local terminals, Docker Linux VMs, and encrypted iPhone access.",
+                    links: vec![
+                        ("Code & Git".to_string(), "code-and-git".to_string()),
+                        ("Terminal".to_string(), "terminal".to_string()),
+                        ("VM & Docker".to_string(), "containers".to_string()),
+                        ("Remote access".to_string(), "remote".to_string()),
+                    ],
                 }
             }
         }
@@ -138,25 +125,141 @@ fn Install() -> Element {
 }
 
 #[component]
-fn FrameworkTeaser() -> Element {
+fn CapabilityColumn(
+    index: String,
+    label: String,
+    title: String,
+    body: String,
+    links: Vec<(String, String)>,
+) -> Element {
     rsx! {
-        section { class: "px-6 pb-24 pt-10 sm:pb-32",
-            div { class: "mx-auto flex max-w-5xl flex-col gap-6 rounded-3xl border border-border bg-surface/60 p-8 sm:flex-row sm:items-center sm:justify-between sm:p-12",
-                div { class: "max-w-2xl",
-                    p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent",
-                        "Built on the Vmux Framework"
-                    }
-                    h2 { class: "mt-3 text-3xl font-bold tracking-tight sm:text-4xl",
-                        "Flexible by composition. Predictable by design."
-                    }
-                    p { class: "mt-4 leading-relaxed text-text-muted",
-                        "Build cross-platform applications without multiplying architecture—and give people and agents the same clear path from feature to PR."
+        article { class: "flex flex-col justify-between p-6 sm:p-8",
+            div {
+                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                    "{index} / {label}"
+                }
+                h2 { class: "mt-3 text-lg font-semibold tracking-tight text-text", "{title}" }
+                p { class: "mt-2.5 text-sm leading-relaxed text-text-muted", "{body}" }
+            }
+            div { class: "mt-6 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
+                for (text, slug) in links {
+                    Link {
+                        class: "text-link no-underline hover:text-link-hover hover:underline",
+                        to: Route::DocPage { slug },
+                        "{text}"
                     }
                 }
-                Link {
-                    class: "shrink-0 rounded-xl border border-accent px-5 py-3 font-semibold text-accent no-underline hover:bg-accent hover:text-black",
-                    to: Route::FrameworkPage {},
-                    "Explore the framework →"
+            }
+        }
+    }
+}
+
+#[component]
+fn Workflows() -> Element {
+    rsx! {
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-20",
+                div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
+                    div {
+                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                            "Guides in docs"
+                        }
+                        h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text",
+                            "From personal tasks to shipping code"
+                        }
+                    }
+                    Link {
+                        class: "text-sm text-link no-underline hover:text-link-hover",
+                        to: Route::DocsIndex {},
+                        "All documentation →"
+                    }
+                }
+                div { class: "mt-8 divide-y divide-border border-y border-border",
+                    WorkflowRow {
+                        category: "Engineering",
+                        title: "Fix a bug and open a PR",
+                        summary: "Reproduce in the browser, edit files, run checks in Terminal, and review the diff before opening a pull request.",
+                        slug: "make-a-pr",
+                    }
+                    WorkflowRow {
+                        category: "Travel",
+                        title: "Compare and book a flight",
+                        summary: "Keep live airline pages, baggage rules, and total prices open side by side before checking out yourself.",
+                        slug: "book-a-flight",
+                    }
+                    WorkflowRow {
+                        category: "Research",
+                        title: "Compare options before buying",
+                        summary: "Track specs, reviews, and return policies across tabs and keep a concise shortlist in Knowledge.",
+                        slug: "shopping",
+                    }
+                    WorkflowRow {
+                        category: "Personal",
+                        title: "Plan and cook dinner",
+                        summary: "Adapt recipes to ingredients on hand, keep timers and substitutions in notes, and reuse what worked.",
+                        slug: "cooking",
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn WorkflowRow(category: String, title: String, summary: String, slug: String) -> Element {
+    rsx! {
+        Link {
+            class: "group grid gap-2 py-5 no-underline transition-colors hover:bg-surface/60 sm:grid-cols-[8rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3",
+            to: Route::DocPage { slug },
+            span { class: "font-mono text-xs text-text-faint", "{category}" }
+            span { class: "text-sm font-medium text-text group-hover:text-link", "{title}" }
+            span { class: "text-sm text-text-muted", "{summary}" }
+            span { class: "hidden text-sm text-text-faint group-hover:text-link sm:inline", "→" }
+        }
+    }
+}
+
+#[component]
+fn FrameworkSection() -> Element {
+    let cli_html = markdown::highlight_code("sh", CLI_SNIPPET);
+
+    rsx! {
+        section {
+            div { class: "mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-20",
+                div {
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                        "Vmux Framework · MIT / Apache-2.0"
+                    }
+                    h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
+                        "Build standalone Rust apps on the same core"
+                    }
+                    p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
+                        "The reusable SDK crates behind Vmux are dual-licensed under MIT and Apache-2.0. Compose Bevy ECS plugins with Dioxus + native WebViews, TUI, HTTP/QUIC services, or headless daemons without shipping Chromium."
+                    }
+                    div { class: "mt-6 flex flex-wrap gap-4 text-sm",
+                        Link {
+                            class: "rounded-md border border-border-strong px-4 py-2 font-medium text-text no-underline transition-colors hover:border-text-muted",
+                            to: Route::FrameworkPage {},
+                            "Explore framework"
+                        }
+                        Link {
+                            class: "px-2 py-2 text-link no-underline hover:text-link-hover",
+                            to: Route::DocPage { slug: "framework-quickstart".into() },
+                            "Quickstart guide →"
+                        }
+                    }
+                }
+                div { class: "overflow-hidden rounded-lg border border-border bg-code-bg",
+                    div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
+                        span { "terminal" }
+                        span { "vmux_cli" }
+                    }
+                    pre { class: "overflow-x-auto p-4",
+                        code {
+                            class: "font-mono text-xs leading-relaxed sm:text-sm",
+                            dangerous_inner_html: "{cli_html}",
+                        }
+                    }
                 }
             }
         }
