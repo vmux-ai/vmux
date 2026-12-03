@@ -29,6 +29,7 @@ impl Native {
             ]
             .map(Into::into),
         );
+        self.environment.remove("PYTHONPATH");
         self.tool(OsStr::new("python3"), &common)?;
         self.package_cef_distribution(
             &cef,

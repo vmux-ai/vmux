@@ -6,4 +6,4 @@ patch_revision = 1
 artifact_repository = "vmux-ai/vmux"
 artifact_tag = "cef-158.0.6-vmux.1"
 artifact_name = "vmux-cef-158.0.6-macos-arm64-r1.tar.gz"
-artifact_sha256 = "PENDING_BUILD_CEF_158_0_6_VMUX_1"
+artifact_sha256 = "f32825e92e5968ce05bdaec91373a13b6d532a804b162ef2a41d33c45968a854"
