@@ -5,6 +5,9 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
+use crate::repository::Checkout;
+use crate::serve::ServePlan;
+use crate::steps::BundleStep;
 use crate::steps::CliCompileStep;
 use crate::steps::CliPackageStep;
 use crate::steps::ConsumerStep;
@@ -13,6 +16,7 @@ use crate::steps::InternalStep;
 use crate::steps::NativeInputsStep;
 use crate::steps::ScopeStep;
 use crate::steps::SeedStep;
+use crate::steps::ServeStep;
 use crate::steps::StorageCheckStep;
 use crate::steps::StorageCleanStep;
 use crate::steps::StorageFinishStep;
@@ -37,6 +41,8 @@ impl bevy_app::Plugin for OperationsPlugin {
                 plan_ci_scope,
                 plan_ci_native,
                 plan_example,
+                plan_serve,
+                plan_bundle,
                 plan_checks,
                 plan_sdk,
                 plan_cli_release,
@@ -143,6 +149,55 @@ fn plan_example(mut operations: Planning, mut plans: Plans) {
                 headless,
                 forward,
             },
+        );
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        if !(dispatch.is_none() && invocation.is("dx.serve")) {
+            continue;
+        }
+        if checkouts
+            .get(entity)
+            .is_ok_and(|checkout| ServePlan::is_monorepo_website_serve(invocation, &checkout.root))
+        {
+            continue;
+        }
+        let platform = invocation.value("platform").map(str::to_owned);
+        let release = invocation.flag("release");
+        let forward = invocation
+            .arguments
+            .get("forward")
+            .cloned()
+            .unwrap_or_default();
+        plans.passthrough_step(
+            entity,
+            &mut tail,
+            "Serve app",
+            ServeStep {
+                platform,
+                release,
+                forward,
+            },
+        );
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_bundle(mut operations: Planning, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        if !(dispatch.is_none() && invocation.is("dx.bundle")) {
+            continue;
+        }
+        let platform = invocation.value("platform").map(str::to_owned);
+        let debug = invocation.flag("debug");
+        plans.passthrough_step(
+            entity,
+            &mut tail,
+            "Bundle app",
+            BundleStep { platform, debug },
         );
         plans.commands.entity(entity).insert(Planned);
     }

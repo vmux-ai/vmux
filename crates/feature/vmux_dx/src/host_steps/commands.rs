@@ -2,6 +2,7 @@ use super::NativeReady;
 use super::NativeRunner;
 use crate::ExecutionSet;
 use crate::driver;
+use crate::steps::BundleStep;
 use crate::steps::ConsumerStep;
 use crate::steps::CssStep;
 use crate::steps::DoctorStep;
@@ -10,6 +11,7 @@ use crate::steps::FlattenWebStep;
 use crate::steps::InternalStep;
 use crate::steps::NativeInputsStep;
 use crate::steps::ScopeStep;
+use crate::steps::ServeStep;
 use crate::steps::SimulatorStep;
 use crate::steps::VerifyIosStep;
 use bevy_app::App;
@@ -31,6 +33,8 @@ impl bevy_app::Plugin for CommandsPlugin {
                 run_ci_scope,
                 run_ci_native,
                 run_example,
+                run_serve,
+                run_bundle,
                 run_sdk_consumer,
                 run_internal,
             )
@@ -174,6 +178,42 @@ fn run_example(steps: NativeReady<ExampleStep>, mut runner: NativeRunner) {
             checkout,
             settings,
             "Run example",
+            move |checkout, env, _, _, _| step.run(checkout, env),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_serve(steps: NativeReady<ServeStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Serve app",
+            move |checkout, env, _, _, _| step.run(checkout, env),
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_bundle(steps: NativeReady<BundleStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let step = step.clone();
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Bundle app",
             move |checkout, env, _, _, _| step.run(checkout, env),
         ) {
             break;

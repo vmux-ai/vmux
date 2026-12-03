@@ -26,6 +26,7 @@ impl Fixture {
             .spawn(crate::repository_selection::Input {
                 path: path.to_owned(),
                 branch: branch.map(OsString::from),
+                allow_external: false,
             })
             .id();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -175,6 +176,7 @@ fn removing_the_request_cancels_its_git_process_without_blocking_the_schedule() 
         .spawn(crate::repository_selection::Input {
             path: fixture.root.clone(),
             branch: Some("main".into()),
+            allow_external: false,
         })
         .id();
     app.update();

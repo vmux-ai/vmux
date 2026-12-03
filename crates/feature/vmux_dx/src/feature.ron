@@ -83,9 +83,22 @@
                 (id: "no-build", long: Some("no-build"), flag: true, help: Some("Fail if no completed artifact exists instead of building")),
                 (id: "forward", index: Some(2), trailing: true)
             ]),
-        (id: "dx.serve", name: "serve", about: Some("Serve the website with live reload"), arguments: [
-            (id: "branch", index: Some(1), value_name: Some("BRANCH")),
-            (id: "root", long: Some("root"), value_name: Some("PATH")),
+        (id: "dx.new", name: "new", about: Some("Create a new Vmux Framework project"), arguments: [
+            (id: "name", index: Some(1), required: true, value_name: Some("NAME"), help: Some("Project and crate name")),
+            (id: "template", long: Some("template"), short: Some('t'), default: Some("desktop"), values: ["desktop", "web", "tui", "mobile", "service"], help: Some("Application template")),
+            (id: "path", long: Some("path"), value_name: Some("DIR"), help: Some("Parent directory for the new project (defaults to current directory)")),
+        ]),
+        (id: "dx.serve", name: "serve", about: Some("Serve a Vmux Framework app or the website with live reload"), arguments: [
+            (id: "branch", index: Some(1), value_name: Some("BRANCH"), help: Some("Monorepo worktree branch")),
+            (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "tui", "mobile", "service"], help: Some("Target platform to serve")),
+            (id: "release", long: Some("release"), flag: true, help: Some("Build and serve in release mode")),
+            (id: "root", long: Some("root"), value_name: Some("PATH"), help: Some("Project or workspace root path")),
+            (id: "forward", index: Some(2), trailing: true, value_name: Some("ARGS"), help: Some("Arguments forwarded to the app binary after --")),
+        ]),
+        (id: "dx.bundle", name: "bundle", about: Some("Build and package a Vmux Framework application"), arguments: [
+            (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "macos", "linux", "windows", "ios"], help: Some("Target platform to bundle")),
+            (id: "debug", long: Some("debug"), flag: true, help: Some("Build in debug mode instead of release")),
+            (id: "root", long: Some("root"), value_name: Some("PATH"), help: Some("Project or workspace root path")),
         ]),
         (id: "dx.example", name: "example", about: Some("List or run Vmux framework examples"), arguments: [
             (id: "name", index: Some(1), value_name: Some("NAME"), help: Some("Example name or unambiguous suffix (omit to list all examples)")),

@@ -5,6 +5,8 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
+use crate::repository::Checkout;
+use crate::serve::ServePlan;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::CssStep;
@@ -45,22 +47,22 @@ impl bevy_app::Plugin for WorkflowsPlugin {
     }
 }
 
-fn plan_run(mut operations: Planning, mut plans: Plans) {
+fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = if invocation.is("dx.serve") {
+        let website_serve = checkouts
+            .get(entity)
+            .is_ok_and(|checkout| ServePlan::is_monorepo_website_serve(invocation, &checkout.root));
+        let profile = if website_serve {
             "dev"
         } else {
             invocation.value("profile").unwrap_or("dev")
         };
-        let platform = if invocation.is("dx.serve") {
+        let platform = if website_serve {
             "web"
         } else {
             invocation.value("platform").unwrap_or("desktop")
         };
-        if !(dispatch.is_none()
-            && !auto_build
-            && (invocation.is("dx.run") || invocation.is("dx.serve")))
-        {
+        if !(dispatch.is_none() && !auto_build && (invocation.is("dx.run") || website_serve)) {
             continue;
         }
         let no_build = invocation.flag("no-build");

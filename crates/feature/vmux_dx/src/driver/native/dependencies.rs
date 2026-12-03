@@ -252,7 +252,9 @@ impl Native {
     }
 
     pub fn tailwind(&mut self) -> Result<()> {
-        let version = self.version("TAILWINDCSS_VERSION")?;
+        let version = self
+            .version("TAILWINDCSS_VERSION")
+            .unwrap_or_else(|_| "4.2.4".into());
         let binary = self
             .configured_tailwind()
             .or_else(|| {

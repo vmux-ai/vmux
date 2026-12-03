@@ -7,6 +7,7 @@ use vmux_ecs::cli::CliResult;
 
 use super::{Choice, Input, Inspected, Location, Scan, Scanned, Step, Worktree};
 use crate::Completed;
+use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
 use crate::signals::Signals;
 
@@ -117,16 +118,21 @@ fn choose(
     }
 }
 
-type Finishing<'w, 's> =
-    Query<'w, 's, (Entity, &'static Choice), (Without<Checkout>, Without<CliResult>)>;
+type Finishing<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Input, &'static Choice),
+    (Without<Checkout>, Without<CliResult>),
+>;
 
 fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
     if Signals::pending().is_some() {
         return;
     }
-    for (entity, choice) in &requests {
+    for (entity, input, choice) in &requests {
         let mut root = folders.get(choice.0).unwrap().0.clone();
-        if !root.join("crates/app/vmux_cli/Cargo.toml").is_file() {
+        let is_external = input.allow_external && ProjectKind::is_external_root(&root);
+        if !is_external && !root.join("crates/app/vmux_cli/Cargo.toml").is_file() {
             let nested = root.join("client");
             if nested.join("crates/app/vmux_cli/Cargo.toml").is_file() {
                 root = nested;
@@ -136,7 +142,7 @@ fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
                 root = sibling;
             }
         }
-        if !root.join("crates/app/vmux_cli/Cargo.toml").is_file() {
+        if !is_external && !root.join("crates/app/vmux_cli/Cargo.toml").is_file() {
             commands.entity(entity).insert(CliResult(Err(
                 "Selected checkout has no initialized Vmux client".into(),
             )));

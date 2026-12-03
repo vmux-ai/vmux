@@ -221,6 +221,8 @@ impl HudSession {
             || invocation.is("dx.ci-scope")
             || invocation.is("dx.ci-native")
             || invocation.is("dx.example")
+            || invocation.is("dx.new")
+            || invocation.is("dx.bundle")
             || invocation.is("dx.help")
             || invocation.is("dx.update")
             || invocation.is("dx.tui")
@@ -277,7 +279,9 @@ impl HudSession {
             "dx.desktop" => "desktop".into(),
             "dx.run" => "run".into(),
             "dx.build" => "build".into(),
+            "dx.new" => "new".into(),
             "dx.serve" => "serve".into(),
+            "dx.bundle" => "bundle".into(),
             "dx.stop" => "stop".into(),
             "dx.test" => "test".into(),
             "dx.lint" => "lint".into(),

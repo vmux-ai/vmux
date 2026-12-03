@@ -15,6 +15,8 @@ use crate::Validated;
 use crate::environment::Environment;
 use crate::policy;
 use crate::repository::Checkout;
+use crate::scaffold::ScaffoldPlan;
+use crate::serve::ServePlan;
 use crate::signals;
 use crate::storage::Storage;
 use crate::storage_runtime;
@@ -73,6 +75,7 @@ fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut co
     for (entity, invocation, dispatch, _) in &requests {
         if invocation.is("dx.help")
             || invocation.is("dx.update")
+            || invocation.is("dx.new")
             || !invocation.command.starts_with("dx.") && dispatch.is_none()
         {
             continue;
@@ -195,9 +198,17 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         if invocation.is("dx.help") {
             println!(
-                "Vmux development commands: tui, desktop, build, run, serve, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+                "Vmux development commands: tui, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
+            continue;
+        }
+        if invocation.is("dx.new") {
+            let result = match ScaffoldPlan::execute_invocation(invocation) {
+                Ok(()) => CliResult::default(),
+                Err(error) => CliResult(Err(error.to_string())),
+            };
+            commands.entity(entity).insert(result);
             continue;
         }
         let resolved: Result<Checkout> = match provider {
@@ -279,7 +290,8 @@ fn configure_target(
 ) {
     for (entity, invocation, dispatch, mut checkout, mut settings) in &mut requests {
         let environment = &mut settings.0;
-        let platform = if invocation.is("dx.serve") {
+        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+        let platform = if website_serve {
             Some("web")
         } else {
             invocation.value("platform")
@@ -294,7 +306,12 @@ fn configure_target(
                     .as_os_str(),
             );
         }
-        if platform == Some("web") && !environment.present("CARGO_TARGET_DIR") {
+        if (website_serve
+            || (platform == Some("web")
+                && !invocation.is("dx.serve")
+                && !invocation.is("dx.bundle")))
+            && !environment.present("CARGO_TARGET_DIR")
+        {
             environment.set(
                 "CARGO_TARGET_DIR",
                 checkout.root.join("website/target").as_os_str(),
@@ -346,14 +363,27 @@ fn configure_settings(
     mut requests: Preparations<(With<ToolsPrepared>, Without<SettingsConfigured>)>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, _, _, mut settings) in &mut requests {
+    for (entity, invocation, _, checkout, mut settings) in &mut requests {
         let environment = &mut settings.0;
-        let profile = if invocation.is("dx.serve") {
+        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+        let profile = if website_serve {
             Some("dev")
+        } else if invocation.is("dx.serve") {
+            Some(if invocation.flag("release") {
+                "release"
+            } else {
+                "dev"
+            })
+        } else if invocation.is("dx.bundle") {
+            Some(if invocation.flag("debug") {
+                "dev"
+            } else {
+                "release"
+            })
         } else {
             invocation.value("profile")
         };
-        let platform = if invocation.is("dx.serve") {
+        let platform = if website_serve {
             Some("web")
         } else {
             invocation.value("platform")
