@@ -7,9 +7,10 @@ Because domain logic, UI projections, and IO adapters compose separately in ECS,
 - **Windowed plugins without an OS window**: construct `WindowHostConfig::new("Test").page(&PAGE).headless()` or `PageHostPlugin::headless()`. All page mounting, permission checks, bounds sync, `UiStatePlugin<S>` emissions, and `UiIpcEventPlugin<E>` dispatches run synchronously on `app.update()`.
 - **Injecting UI events**: write `UiReceiveRaw::from_event(page, url, authority, &MyEvent { ... })` to exercise permission gating, stale-revision rejection, and `UiIpcBlocked` handling.
 - **Deterministic time**: insert `vmux_app::ecs::time::Clock::fake(unix_millis)` so debounce, deadline, retry backoff, and rate-limiter tests never sleep or flake.
-- **Controllable IO adapters**: supply fake completion messages (`LoadCompleted`, `WriteResult`, `StoreWriteResult`) against accepted operations to test failure, cancellation, and late/stale responses.
+- **Controllable IO adapters**: supply fake completion messages (`LoadCompleted`, `WriteResult`, `StoreWriteResult`) against accepted operations to test failure, cancellation, and late/stale responses. Applications providing Project IO can supply those messages directly or opt into the filesystem adapter without requiring Editor or a Vmux Profile.
+- **Renderer-free layout and LSP**: `VmuxPlugin::builder().layout(true)` installs the renderer-free Layout core (while `layout-runtime` adds the native adapter separately). `vmux_lsp` exercises the same server, document, request, and versioned-diagnostic lifecycles with a controllable transport; SDK validation also runs `vmux_lsp` library tests with default features disabled.
 
-Run the external SDK compatibility suites from a Vmux checkout:
+Run the external SDK compatibility suites from a Vmux checkout (commit candidate changes first before `--git`, which tests committed source against pinned Git dependencies):
 
 ```sh
 vmux dx test sdk

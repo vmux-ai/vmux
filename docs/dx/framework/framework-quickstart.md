@@ -2,35 +2,29 @@
 
 Get a Vmux Framework application running in minutes—either as a CEF-free native desktop window app or a renderer-free headless ECS service.
 
-## 1. Run an existing client example
+## 1. Scaffold a new project with the CLI
 
-From a Vmux checkout, run a client example for the target you are building:
+Create a standalone project from a template (`desktop`, `web`, `tui`, `mobile`, or `service`), run it with live reload, and bundle it for distribution:
 
 ```sh
-# Desktop (macOS native window via vmux_window + vmux_page, zero CEF)
-cargo run -p vmux_examples --features window --example desktop_counter
-cargo run -p vmux_examples --features window --example desktop_notes
-cargo run -p vmux_examples --features window --example desktop_workspace
-
-# Web (ServerPlugins + HttpServerPlugin + Dioxus SSR)
-cargo run -p vmux_examples --features web --example web
-
-# TUI (MinimalPlugins + LayoutPlugin + FlexPlugin)
-cargo run -p vmux_examples --example tui
-
-# Mobile (MinimalPlugins + UiStatePlugin + Dioxus, zero desktop deps)
-cargo run -p vmux_examples --features mobile --example mobile
-
-# Service / Daemon (ServerPlugins + HeadlessTokioRunner + graceful shutdown)
-cargo run -p vmux_examples --features service --example service
-
-# Feature crates (standalone CEF-free desktop apps — see examples/README.md for all 16)
-cargo run -p vmux_examples --features feature-project --example feature_project
-cargo run -p vmux_examples --features feature-command --example feature_command
-cargo run -p vmux_examples --features feature-setting --example feature_setting
+vmux new my_app --template desktop
+cd my_app
+vmux serve
+vmux bundle --platform macos
 ```
 
-Set `VMUX_EXAMPLE_HEADLESS=1` to run interactive examples as a deterministic one-shot smoke check in CI or a terminal.
+Or run any example in a Vmux checkout (see the [Framework examples catalog](framework-examples.md) for all 42 examples):
+
+```sh
+vmux example --list
+vmux example desktop_counter
+vmux example web
+vmux example tui
+vmux example mobile
+vmux example service
+```
+
+Pass `--headless` (or `VMUX_EXAMPLE_HEADLESS=1`) to run interactive examples as a deterministic one-shot smoke check in CI or a terminal.
 
 ## 2. Build a minimal desktop window app
 

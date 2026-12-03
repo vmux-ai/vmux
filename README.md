@@ -1,10 +1,8 @@
-<h1 align="center">Vmux</h1>
-<p align="center"><b>The browser that gets sh*t done.</b></p>
+# Vmux
 
-An open-source browser, AI agent workspace, and IDE. Browse, code, and work with
-any ACP-compatible agent in one place.
+An open-source Chromium browser, native IDE, and open ACP agent workspace built in Rust.
 
-![Vmux agent, editor, and terminal demo](website/public/vmux-demo.jpg)
+![Vmux workspace demo](website/public/vmux-demo.jpg)
 
 ## Install
 
@@ -12,27 +10,21 @@ any ACP-compatible agent in one place.
 curl -fsSL https://vmux.ai/install | sh
 ```
 
-macOS 13+ · Early access. Expect rough edges.
+macOS 13+ (Apple Silicon). iOS is the encrypted remote companion; Linux builds in CI.
 
-## One workspace
+## Documentation
 
-- **Browse and build.** Pages, code, Git, and terminals beside your agent. Bring any stack.
-- **Work in parallel.** Give projects and agents their own Spaces; keep their sessions running.
-- **Pick up on your phone.** Reconnect from iPhone over an end-to-end encrypted connection.
+All product guides, architecture notes, and framework documentation live in [`docs/`](docs/README.md) and at [vmux.ai/docs](https://vmux.ai/docs):
 
-See it [fix a bug, find a flight, and ship a site](https://vmux.ai/use-cases).
-
-## Go deeper
-
-[Use Vmux](docs/README.md) · [Build from source](docs/dx/getting-started.md) ·
-[Architecture](docs/dx/architecture.md) · [Vmux Framework](docs/dx/framework.md) ·
-[Contributing](AGENTS.md)
-
-macOS is the primary host; iOS is the remote companion. Linux builds in CI but is
-not packaged. Windows and Android are not supported yet.
+- [Start with Vmux](docs/ux/getting-things-done.md) — everyday browsing, workflows, and workspace features
+- [Getting started (DX)](docs/dx/getting-started.md) — build from source and run local checks
+- [Architecture](docs/dx/architecture.md) — Bevy ECS, Dioxus pages, and Chromium/CEF boundaries
+- [Vmux Framework](docs/dx/framework.md) — build standalone Rust apps with `vmux_sdk` (`vmux new`, `vmux serve`, `vmux bundle`)
+- [Contributing](AGENTS.md) — repository rules and engineering conventions
 
 ## License
 
 Copyright (c) 2024-2026 Junichi Sugiura
 
-Licensed under the [GNU General Public License v3.0 or later](LICENSE).
+- **SDK crates** (`crates/sdk/*`, `vmux_cef*`): dual-licensed under `MIT OR Apache-2.0`.
+- **Vmux applications and product features** (`crates/app/*`, `crates/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [Licensing](docs/dx/framework/framework-reference.md#publishable-crates-licensing-and-publish-order) and [TRADEMARK.md](TRADEMARK.md).

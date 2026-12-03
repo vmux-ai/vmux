@@ -6,25 +6,27 @@ Start with the [Framework quickstart](framework/framework-quickstart.md) to run 
 
 ## Guide map
 
-- [Framework quickstart](framework/framework-quickstart.md): run a native counter window, a split workspace, or a headless ECS app.
+- [Framework quickstart](framework/framework-quickstart.md): scaffold with `vmux new` / `vmux serve` / `vmux bundle`, or run a native window or headless ECS app.
+- [Framework examples](framework/framework-examples.md): complete catalog of runnable Desktop, Web, TUI, Mobile, Service, feature, and primitive examples.
 - [Core concepts](framework/framework-core-concepts.md): the eight primitives, entity vocabulary, operation policies, async tasks, channels, timers, and autosave stores.
 - [Windows, pages, and menus](framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiPlugin`, `vmux_ui`, declarative menus, and `WebHostPlugin`.
 - [Testing and plugin authoring](framework/framework-testing-and-plugins.md): deterministic headless testing, `feature.ron` composition, capabilities, and isolated product namespaces.
-- [Crates and macros reference](framework/framework-reference.md): complete `vmux_app` feature matrix, attribute macro cheat sheet, and target support matrix.
+- [Crates and macros reference](framework/framework-reference.md): feature matrix, attribute macro cheat sheet, licensing, and target support matrix.
 
 ## Run the examples
 
-Runnable Bevy-style client and primitive examples live in [`examples/`](https://github.com/vmux-ai/vmux/blob/main/examples/README.md):
+Browse the [Framework examples catalog](framework/framework-examples.md) or run them directly with the CLI:
 
 ```sh
-cargo run -p vmux_examples --features window --example desktop_counter
-cargo run -p vmux_examples --features web --example web
-cargo run -p vmux_examples --example tui
-cargo run -p vmux_examples --features mobile --example mobile
-cargo run -p vmux_examples --features service --example service
+vmux example --list
+vmux example desktop_counter
+vmux example web
+vmux example tui
+vmux example mobile
+vmux example service
 ```
 
-Pass `VMUX_EXAMPLE_HEADLESS=1` to smoke-test interactive client examples without opening a window or staying attached to a terminal/socket.
+Pass `--headless` (or `VMUX_EXAMPLE_HEADLESS=1`) to smoke-test interactive client examples without opening a window or staying attached to a terminal/socket.
 
 ## Validate external SDK consumers
 
@@ -37,7 +39,7 @@ vmux dx test sdk --git
 vmux dx test sdk --publish
 ```
 
-Neither command launches Vmux. `--git` copies the consumer workspace and verifies pinned immutable Git revisions and dependency isolation without private cloud crates or `bevy_cef`. `--publish` verifies publishable SDK manifests, `MIT OR Apache-2.0` licensing across the dependency closure, topological crate ordering, and `cargo package --locked --no-verify` across all 27 publishable crates.
+Neither command launches Vmux. `--git` copies the consumer workspace and verifies pinned immutable Git revisions and dependency isolation without private cloud crates or `bevy_cef`. `--publish` verifies publishable SDK manifests, `MIT OR Apache-2.0` licensing across the dependency closure, topological crate ordering, and `cargo package --locked --no-verify` across all publishable SDK crates under `crates/sdk/*`.
 
 ## Pin a compatible SDK
 

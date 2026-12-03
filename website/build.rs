@@ -58,19 +58,19 @@ impl Theme {
     fn site() -> mermaid_rs_renderer::Theme {
         let mut theme = mermaid_rs_renderer::Theme::dark();
         theme.background = "transparent".into();
-        theme.primary_color = "#1a1a2e".into();
-        theme.primary_border_color = "#2a2a2a".into();
-        theme.primary_text_color = "#e0e0e0".into();
-        theme.text_color = "#e0e0e0".into();
-        theme.line_color = "#888".into();
+        theme.primary_color = "#111114".into();
+        theme.primary_border_color = "#32323b".into();
+        theme.primary_text_color = "#f4f4f5".into();
+        theme.text_color = "#f4f4f5".into();
+        theme.line_color = "#71717a".into();
         theme.edge_label_background = "transparent".into();
-        theme.cluster_background = "#151515".into();
-        theme.cluster_border = "#2a2a2a".into();
-        theme.sequence_actor_fill = "#1a1a2e".into();
-        theme.sequence_actor_border = "#2a2a2a".into();
-        theme.sequence_actor_line = "#888".into();
-        theme.sequence_note_fill = "#151515".into();
-        theme.sequence_note_border = "#2a2a2a".into();
+        theme.cluster_background = "#0f1014".into();
+        theme.cluster_border = "#232329".into();
+        theme.sequence_actor_fill = "#111114".into();
+        theme.sequence_actor_border = "#32323b".into();
+        theme.sequence_actor_line = "#71717a".into();
+        theme.sequence_note_fill = "#111114".into();
+        theme.sequence_note_border = "#232329".into();
         theme
     }
 }

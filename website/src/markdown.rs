@@ -91,7 +91,7 @@ fn BlockView(block: Block) -> Element {
             rsx! { p { class: "my-4 leading-relaxed", Inlines { inlines } } }
         }
         Block::BlockQuote { blocks } => rsx! {
-            blockquote { class: "border-l-4 border-accent bg-surface rounded-r-lg px-4 py-2 my-5 text-text-muted",
+            blockquote { class: "my-5 border-l-2 border-border-strong bg-surface px-4 py-2 text-text-muted",
                 Blocks { blocks }
             }
         },
@@ -123,7 +123,7 @@ fn InlineView(inline: Inline) -> Element {
     match inline {
         Inline::Text(text) => rsx! { "{text}" },
         Inline::Code(text) => rsx! {
-            code { class: "font-mono text-[0.85em] bg-code-bg text-accent rounded-md border border-border px-1.5 py-0.5", "{text}" }
+            code { class: "rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[0.85em] text-text", "{text}" }
         },
         Inline::Strong(inlines) => {
             rsx! { strong { class: "font-semibold text-text", Inlines { inlines } } }
@@ -137,7 +137,7 @@ fn InlineView(inline: Inline) -> Element {
             let external = resolved.starts_with("http");
             rsx! {
                 a {
-                    class: "text-accent underline underline-offset-2 hover:text-accent-hover",
+                    class: "text-link underline underline-offset-2 hover:text-link-hover",
                     href: "{resolved}",
                     target: if external { "_blank" },
                     rel: if external { "noopener noreferrer" },
@@ -165,7 +165,7 @@ fn HeadingBlock(level: u8, inlines: Vec<Inline>) -> Element {
             rsx! { h2 { id: "{id}", class: "group scroll-mt-6 text-2xl font-semibold tracking-tight mt-10 mb-3 pb-2 border-b border-border", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         3 => {
-            rsx! { h3 { id: "{id}", class: "group scroll-mt-6 text-lg font-semibold mt-6 mb-2 text-accent", Inlines { inlines } CopyLink { id: id.clone() } } }
+            rsx! { h3 { id: "{id}", class: "group scroll-mt-6 mt-6 mb-2 text-lg font-semibold text-text", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         4 => {
             rsx! { h4 { id: "{id}", class: "scroll-mt-6 text-base font-semibold mt-5 mb-2", Inlines { inlines } } }

@@ -38,9 +38,10 @@ Start with [Start with Vmux](ux/getting-things-done.md), written for someone com
 
 ## Vmux Framework: build another app
 
-- [Framework overview](dx/framework.md): examples, SDK validation, and version pinning.
-- [Framework quickstart](dx/framework/framework-quickstart.md): run a CEF-free desktop window or headless ECS app in minutes.
+- [Framework overview](dx/framework.md): CLI workflow, SDK validation, and version pinning.
+- [Framework quickstart](dx/framework/framework-quickstart.md): scaffold a project with `vmux new` or run a CEF-free desktop/headless app in minutes.
+- [Framework examples](dx/framework/framework-examples.md): complete catalog of runnable Desktop, Web, TUI, Mobile, Service, feature, and primitive examples.
 - [Core concepts](dx/framework/framework-core-concepts.md): the eight primitives, entity vocabulary, operations, async, and autosave.
 - [Windows, pages, and menus](dx/framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiState`/`UiEvent`, menus, and web hosting.
 - [Testing and plugin authoring](dx/framework/framework-testing-and-plugins.md): deterministic headless testing, `feature.ron` composition, and product namespaces.
-- [Crates and macros reference](dx/framework/framework-reference.md): `vmux_app` feature matrix, macro cheat sheet, and target support.
+- [Crates and macros reference](dx/framework/framework-reference.md): feature matrix, macro cheat sheet, licensing, and target support.

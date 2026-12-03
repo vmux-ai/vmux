@@ -33,7 +33,7 @@ Before inventing feature-specific state machines, compose the shared plugins in 
 - **Leases**: `LeasePlugin` arbitrates FIFO shared/exclusive access to any entity and releases leases automatically on despawn.
 - **Stale-work guarding**: `GenerationPlugin` + `AtGeneration` + `Stale` automatically cancel in-flight work when an owner's generation advances; `DirtyPlugin<Tag>` drives bounded projection passes.
 
-See [`examples/primitives/`](https://github.com/vmux-ai/vmux/blob/main/examples/README.md#ecs-vocabulary--state) for runnable examples of each plugin.
+See [ECS vocabulary & state](framework-examples.md#ecs-vocabulary--state) in the examples catalog for runnable examples of each plugin.
 
 ## Operations, async tasks, and reactive wakes
 

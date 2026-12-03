@@ -1,22 +1,23 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::markdown;
 use crate::site::{GITHUB_URL, SiteFooter, SiteNav};
+
+const CLI_EXAMPLE: &str = "vmux new my_app --template desktop\ncd my_app\nvmux serve\nvmux bundle --platform macos\n\nvmux example --list\nvmux example desktop_counter";
+
+const RUST_EXAMPLE: &str = "use dioxus::prelude::*;\nuse vmux_sdk::prelude::*;\n\n#[component]\nfn HomePage() -> Element {\n    rsx! { main { h1 { \"Hello from Vmux SDK\" } } }\n}\n\nstatic HOME: Page = Page::pane(\"app://home/\", HomePage)\n    .titled(\"My App\");\n\nfn main() {\n    App::new()\n        .add_plugins(DefaultPlugins.set(WindowHostPlugin::new(\n            WindowHostConfig::new(\"My App\")\n                .size(960, 640)\n                .page(&HOME),\n        )))\n        .run();\n}";
 
 #[component]
 pub fn Framework() -> Element {
     rsx! {
-        div { id: "top", "data-tone": "dark", class: "min-h-screen bg-bg text-text",
+        div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
             main {
                 Hero {}
-                Problem {}
-                CoreModel {}
-                Benefits {}
-                AgentEra {}
-                LearningPath {}
-                Direction {}
-                Explore {}
+                CodeShowcase {}
+                ArchitectureTable {}
+                DocsIndex {}
             }
             SiteFooter {}
         }
@@ -26,38 +27,34 @@ pub fn Framework() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "relative isolate overflow-hidden px-6 pb-24 pt-36 text-center sm:pb-32 sm:pt-44",
-            div { class: "pointer-events-none absolute inset-0 -z-10",
-                div { class: "absolute left-1/2 top-0 h-[34rem] w-[42rem] -translate-x-1/2 rounded-full bg-aurora-violet/20 blur-[150px]" }
-            }
-            div { class: "mx-auto max-w-5xl",
-                p { class: "text-sm font-semibold uppercase tracking-[0.24em] text-accent",
-                    "Vmux Framework"
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 pb-14 pt-16 sm:pb-16 sm:pt-24",
+                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                    "Vmux Framework · Rust · Bevy ECS 0.20 · MIT / Apache-2.0"
                 }
-                h1 { class: "mt-5 text-5xl font-bold tracking-[-0.05em] sm:text-7xl lg:text-8xl",
-                    "Flexible by composition."
-                    span { class: "block text-text-muted", "Predictable by design." }
+                h1 { class: "mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                    "Pure-Rust application framework for desktop, web, TUI, and services."
                 }
-                p { class: "mx-auto mt-7 max-w-3xl text-lg leading-relaxed text-text-muted sm:text-xl",
-                    "Build extensible cross-platform applications from typed feature plugins. One architecture for people, agents, UI, services, and every runtime."
+                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                    "Compose typed Bevy ECS plugins with Dioxus + native WebViews (`wry`), Tailwind CSS, declarative menus, persistence, and wake-driven async runners—with zero Chromium dependencies unless you opt in."
                 }
-                div { class: "mt-9 flex flex-wrap justify-center gap-3",
+                div { class: "mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
-                        class: "rounded-xl bg-accent px-6 py-3 font-semibold text-black no-underline hover:bg-accent-hover",
+                        class: "rounded-md bg-accent px-5 py-2.5 font-medium text-bg no-underline transition-colors hover:bg-accent-hover",
                         to: Route::DocPage { slug: "framework-quickstart".into() },
-                        "5-minute quickstart"
+                        "Quickstart"
                     }
                     Link {
-                        class: "rounded-xl border border-border px-6 py-3 font-semibold text-text no-underline hover:border-accent hover:text-accent",
-                        to: Route::DocPage { slug: "framework".into() },
-                        "Read framework docs"
+                        class: "rounded-md border border-border-strong px-5 py-2.5 font-medium text-text no-underline transition-colors hover:border-text-muted",
+                        to: Route::DocPage { slug: "framework-examples".into() },
+                        "42 runnable examples"
                     }
                     a {
-                        class: "rounded-xl border border-border px-6 py-3 font-semibold text-text no-underline hover:border-accent hover:text-accent",
+                        class: "px-3 py-2 text-text-muted no-underline transition-colors hover:text-text",
                         href: GITHUB_URL,
                         target: "_blank",
                         rel: "noopener noreferrer",
-                        "View on GitHub"
+                        "Source on GitHub →"
                     }
                 }
             }
@@ -66,45 +63,39 @@ fn Hero() -> Element {
 }
 
 #[component]
-fn Problem() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-4xl",
-                p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent", "Why Vmux" }
-                h2 { class: "mt-3 text-3xl font-bold tracking-tight sm:text-5xl",
-                    "Rich applications fragment fast."
-                }
-                p { class: "mt-6 max-w-3xl text-lg leading-relaxed text-text-muted",
-                    "Browser content, native UI, files, processes, agents, services, and mobile clients each invite another state model, registry, and integration path. Flexibility grows together with architectural complexity."
-                }
-                p { class: "mt-4 max-w-3xl text-lg leading-relaxed text-text-muted",
-                    "Vmux keeps them inside one composition model and a small typed vocabulary. New capability extends the graph instead of creating another architecture beside it."
-                }
-            }
-        }
-    }
-}
+fn CodeShowcase() -> Element {
+    let cli_html = markdown::highlight_code("sh", CLI_EXAMPLE);
+    let rust_html = markdown::highlight_code("rust", RUST_EXAMPLE);
 
-#[component]
-fn CoreModel() -> Element {
     rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-6xl",
-                div { class: "mx-auto max-w-3xl text-center",
-                    p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent", "One composable core" }
-                    h2 { class: "mt-3 text-3xl font-bold tracking-tight sm:text-5xl",
-                        "Applications are plugin graphs."
+        section { class: "border-b border-border",
+            div { class: "mx-auto grid max-w-6xl divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0",
+                div { class: "p-6 sm:p-8",
+                    div { class: "mb-3 flex items-center justify-between font-mono text-xs text-text-faint",
+                        span { "01 / CLI" }
+                        span { "desktop · web · tui · mobile · service" }
                     }
-                    p { class: "mt-5 text-lg leading-relaxed text-text-muted",
-                        "Feature plugins and platform adapters install typed state, systems, events, and contracts into one ECS world. Each runtime selects the graph it needs."
+                    pre { class: "overflow-x-auto rounded-md border border-border bg-code-bg p-4",
+                        code {
+                            class: "font-mono text-xs leading-relaxed sm:text-sm",
+                            dangerous_inner_html: "{cli_html}",
+                        }
+                    }
+                    p { class: "mt-4 text-sm text-text-muted",
+                        "One CLI scaffolds projects, auto-compiles Tailwind CSS, reloads during development, runs any example, and bundles platform artifacts."
                     }
                 }
-                div { class: "mt-12 grid items-stretch gap-4 md:grid-cols-[1fr_auto_1fr_auto_1fr]",
-                    ModelNode { title: "Feature plugins", body: "UI, state, systems, commands, tools, persistence" }
-                    div { class: "hidden items-center text-2xl text-accent md:flex", "+" }
-                    ModelNode { title: "Platform adapters", body: "Desktop, mobile, service, CLI, MCP" }
-                    div { class: "hidden items-center text-2xl text-accent md:flex", "→" }
-                    ModelNode { title: "ECS world", body: "Typed composition, lifecycle, schedules, boundaries" }
+                div { class: "p-6 sm:p-8",
+                    div { class: "mb-3 flex items-center justify-between font-mono text-xs text-text-faint",
+                        span { "02 / src/main.rs" }
+                        span { "vmux_sdk (MIT OR Apache-2.0)" }
+                    }
+                    pre { class: "overflow-x-auto rounded-md border border-border bg-code-bg p-4",
+                        code {
+                            class: "font-mono text-xs leading-relaxed sm:text-sm",
+                            dangerous_inner_html: "{rust_html}",
+                        }
+                    }
                 }
             }
         }
@@ -112,31 +103,43 @@ fn CoreModel() -> Element {
 }
 
 #[component]
-fn ModelNode(title: String, body: String) -> Element {
+fn ArchitectureTable() -> Element {
     rsx! {
-        div { class: "rounded-2xl border border-aurora-violet/30 bg-aurora-violet/10 p-7",
-            h3 { class: "text-xl font-semibold", "{title}" }
-            p { class: "mt-3 text-sm leading-relaxed text-text-muted", "{body}" }
-        }
-    }
-}
-
-#[component]
-fn Benefits() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-6xl",
-                p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent", "Out of the box" }
-                h2 { class: "mt-3 max-w-3xl text-3xl font-bold tracking-tight sm:text-5xl",
-                    "Complex capability. Small set of design choices."
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-20",
+                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                    "Workspace layout & licensing"
                 }
-                div { class: "mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3",
-                    Benefit { title: "Runtime composition", body: "Select plugins and adapters instead of rebuilding features for every platform." }
-                    Benefit { title: "Feature ownership", body: "One crate owns a capability from UI and state through persistence and contracts." }
-                    Benefit { title: "Typed boundaries", body: "Events, messages, and shared values replace callback registries and mirror DTOs." }
-                    Benefit { title: "Observable lifecycle", body: "Long work has identity and state that systems, UI, tests, and agents can inspect." }
-                    Benefit { title: "Host-authoritative UI", body: "ECS owns product decisions. Pages render projections and emit typed intent." }
-                    Benefit { title: "Predictable changes", body: "Eight primitives tell a human or agent where each part of a feature belongs." }
+                h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text",
+                    "Clear crate boundaries from SDK to product"
+                }
+                div { class: "mt-8 overflow-x-auto rounded-lg border border-border",
+                    table { class: "w-full border-collapse text-left text-sm",
+                        thead { class: "border-b border-border bg-surface text-xs font-medium text-text-muted",
+                            tr {
+                                th { class: "px-4 py-3", "Layer" }
+                                th { class: "px-4 py-3", "License" }
+                                th { class: "px-4 py-3", "Scope" }
+                            }
+                        }
+                        tbody { class: "divide-y divide-border text-text-muted",
+                            tr {
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "crates/sdk/* (vmux_sdk)" }
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "MIT OR Apache-2.0" }
+                                td { class: "px-4 py-3", "31 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, Wry/Dioxus pages, native windows, UI kit, Git, LSP, and TUI DOM." }
+                            }
+                            tr {
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "crates/feature/* & crates/product/*" }
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "GPL-3.0-or-later" }
+                                td { class: "px-4 py-3", "Vmux workspace capabilities: Chromium/CEF browser host, terminal, code editor, ACP agents, MCP server, layout, and Linux VM." }
+                            }
+                            tr {
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "crates/app/*" }
+                                td { class: "px-4 py-3 font-mono text-xs text-text", "GPL-3.0-or-later" }
+                                td { class: "px-4 py-3", "End-user binaries: vmux_desktop, vmux_cli, and vmux_mobile." }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -144,26 +147,24 @@ fn Benefits() -> Element {
 }
 
 #[component]
-fn Benefit(title: String, body: String) -> Element {
+fn DocsIndex() -> Element {
     rsx! {
-        article { class: "rounded-2xl border border-border bg-surface/70 p-7",
-            h3 { class: "text-xl font-semibold", "{title}" }
-            p { class: "mt-3 leading-relaxed text-text-muted", "{body}" }
-        }
-    }
-}
-
-#[component]
-fn AgentEra() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-5xl rounded-3xl border border-accent/30 bg-accent/10 p-8 sm:p-12",
-                p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent", "Built for the agent era" }
-                h2 { class: "mt-4 text-3xl font-bold tracking-tight sm:text-5xl",
-                    "The bottleneck is trusting the diff."
+        section {
+            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-20",
+                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+                    "Documentation"
                 }
-                p { class: "mt-5 max-w-3xl text-lg leading-relaxed text-text-muted",
-                    "Crate, Plugin, Entity, Component, System, Event, UiEvent, and UiState make ownership and flow explicit. People and coding agents follow the same path from feature idea to a PR that fits—no surprise integration layer."
+                h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text",
+                    "Read the framework guides"
+                }
+                ol { class: "mt-8 divide-y divide-border border-y border-border",
+                    GuideLink { number: "01", title: "Framework overview", description: "CLI workflow, external SDK validation, and version pinning.", slug: "framework" }
+                    GuideLink { number: "02", title: "Quickstart", description: "Scaffold with vmux new, serve locally, and write a typed desktop or headless app.", slug: "framework-quickstart" }
+                    GuideLink { number: "03", title: "Examples catalog", description: "42 runnable Desktop, Web, TUI, Mobile, Service, feature, and primitive examples.", slug: "framework-examples" }
+                    GuideLink { number: "04", title: "Core concepts", description: "The eight primitives, entity vocabulary, operation policies, async tasks, and autosave.", slug: "framework-core-concepts" }
+                    GuideLink { number: "05", title: "Windows, pages, and menus", description: "WindowHostPlugin, PageHostPlugin, UiState/UiEvent IPC, native menus, and web hosting.", slug: "framework-windows-and-pages" }
+                    GuideLink { number: "06", title: "Testing and plugin authoring", description: "Deterministic headless tests, feature.ron manifests, and isolated product namespaces.", slug: "framework-testing-and-plugins" }
+                    GuideLink { number: "07", title: "Crates and macros reference", description: "Feature matrix, attribute macros, target support, and crates.io publish order.", slug: "framework-reference" }
                 }
             }
         }
@@ -171,86 +172,16 @@ fn AgentEra() -> Element {
 }
 
 #[component]
-fn LearningPath() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-4xl",
-                p { class: "text-sm font-semibold uppercase tracking-[0.2em] text-accent", "Learning path" }
-                h2 { class: "mt-3 text-3xl font-bold tracking-tight sm:text-5xl", "Learn the model in order." }
-                p { class: "mt-5 text-lg leading-relaxed text-text-muted",
-                    "Start with a running build, learn the UI and state model, then follow one feature change."
-                }
-                ol { class: "mt-10 divide-y divide-border border-y border-border",
-                    LearningStep { number: "01", title: "Run your first desktop window or headless example", href: "/docs/framework-quickstart" }
-                    LearningStep { number: "02", title: "Learn the eight primitives and core ECS plugins", href: "/docs/framework-core-concepts" }
-                    LearningStep { number: "03", title: "Compose WindowHostPlugin, PageHostPlugin, UiState, and menus", href: "/docs/framework-windows-and-pages" }
-                    LearningStep { number: "04", title: "Test headlessly and package external feature plugins", href: "/docs/framework-testing-and-plugins" }
-                    LearningStep { number: "05", title: "Look up crates, Cargo features, and attribute macros", href: "/docs/framework-reference" }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn LearningStep(number: String, title: String, href: String) -> Element {
+fn GuideLink(number: String, title: String, description: String, slug: String) -> Element {
     rsx! {
         li {
-            a { class: "group flex items-center gap-5 py-6 text-text no-underline", href: "{href}",
-                span { class: "font-mono text-sm text-text-muted", "{number}" }
-                span { class: "flex-1 font-semibold group-hover:text-accent", "{title}" }
-                span { class: "text-text-muted group-hover:text-accent", "→" }
-            }
-        }
-    }
-}
-
-#[component]
-fn Direction() -> Element {
-    rsx! {
-        section { class: "px-6 py-20 sm:py-28",
-            div { class: "mx-auto max-w-5xl rounded-3xl border border-aurora-violet/30 bg-aurora-violet/10 p-8 sm:p-12",
-                div { class: "inline-flex rounded-full border border-aurora-violet/40 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-aurora-violet",
-                    "Where Vmux is going"
-                }
-                h2 { class: "mt-5 text-3xl font-bold tracking-tight sm:text-5xl",
-                    "A harness for building with the framework."
-                }
-                p { class: "mt-5 max-w-3xl text-lg leading-relaxed text-text-muted",
-                    "Inspect plugin graphs, preview capabilities, and let agents create, build, run, package, and distribute cross-platform applications from one environment."
-                }
-                div { class: "mt-8 grid gap-4 sm:grid-cols-3",
-                    DirectionPoint { title: "Plugin viewer", body: "See what each composition installs and exposes." }
-                    DirectionPoint { title: "Composition tools", body: "Create and reshape applications through typed plugins." }
-                    DirectionPoint { title: "Agent workflows", body: "Give ACP agents the same build and inspection surface." }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn DirectionPoint(title: String, body: String) -> Element {
-    rsx! {
-        div { class: "rounded-2xl border border-white/10 bg-black/20 p-5",
-            h3 { class: "font-semibold text-text", "{title}" }
-            p { class: "mt-2 text-sm leading-relaxed text-text-muted", "{body}" }
-        }
-    }
-}
-
-#[component]
-fn Explore() -> Element {
-    rsx! {
-        section { class: "px-6 py-24 text-center sm:py-32",
-            h2 { class: "text-4xl font-bold tracking-tight sm:text-6xl", "Build the whole app." }
-            p { class: "mx-auto mt-5 max-w-2xl text-lg text-text-muted",
-                "Vmux is the first application built on the framework—and the environment where the framework will be built."
-            }
             Link {
-                class: "mt-8 inline-flex rounded-xl border border-accent px-6 py-3 font-semibold text-accent no-underline hover:bg-accent hover:text-black",
-                to: Route::Home {},
-                "See Vmux in action"
+                class: "group grid gap-2 py-4 no-underline transition-colors hover:bg-surface/60 sm:grid-cols-[3rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3",
+                to: Route::DocPage { slug },
+                span { class: "font-mono text-xs text-text-faint", "{number}" }
+                span { class: "text-sm font-medium text-text group-hover:text-link", "{title}" }
+                span { class: "text-sm text-text-muted", "{description}" }
+                span { class: "hidden text-sm text-text-faint group-hover:text-link sm:inline", "→" }
             }
         }
     }

@@ -18,28 +18,28 @@ pub const DOCS: &[Doc] = &[
         slug: "book-a-flight",
         title: "Find and book a flight",
         group: "UX",
-        section: "Examples",
+        section: "Workflows",
         content: include_str!("../../docs/ux/book-a-flight.md"),
     },
     Doc {
         slug: "shopping",
         title: "Buy something",
         group: "UX",
-        section: "Examples",
+        section: "Workflows",
         content: include_str!("../../docs/ux/shopping.md"),
     },
     Doc {
         slug: "cooking",
         title: "Cook dinner",
         group: "UX",
-        section: "Examples",
+        section: "Workflows",
         content: include_str!("../../docs/ux/cooking.md"),
     },
     Doc {
         slug: "make-a-pr",
         title: "Fix a bug and make a PR",
         group: "UX",
-        section: "Examples",
+        section: "Workflows",
         content: include_str!("../../docs/ux/make-a-pr.md"),
     },
     Doc {
@@ -99,11 +99,25 @@ pub const DOCS: &[Doc] = &[
         content: include_str!("../../docs/ux/terminal.md"),
     },
     Doc {
+        slug: "containers",
+        title: "VM and Docker",
+        group: "UX",
+        section: "Features",
+        content: include_str!("../../docs/ux/containers.md"),
+    },
+    Doc {
         slug: "remote",
         title: "Remote access",
         group: "UX",
         section: "Features",
         content: include_str!("../../docs/ux/remote.md"),
+    },
+    Doc {
+        slug: "features",
+        title: "Feature flags",
+        group: "UX",
+        section: "Features",
+        content: include_str!("../../docs/ux/features.md"),
     },
     Doc {
         slug: "getting-started",
@@ -153,6 +167,13 @@ pub const DOCS: &[Doc] = &[
         group: "Framework",
         section: "Get started",
         content: include_str!("../../docs/dx/framework/framework-quickstart.md"),
+    },
+    Doc {
+        slug: "framework-examples",
+        title: "Examples",
+        group: "Framework",
+        section: "Get started",
+        content: include_str!("../../docs/dx/framework/framework-examples.md"),
     },
     Doc {
         slug: "framework-core-concepts",
@@ -255,7 +276,26 @@ impl Doc {
 
 #[cfg(test)]
 mod tests {
-    use super::Doc;
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use super::{DOCS, Doc};
+
+    fn collect_markdown_slugs(dir: &Path, out: &mut BTreeSet<String>) {
+        let entries = std::fs::read_dir(dir).expect("read docs directory");
+        for entry in entries {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                collect_markdown_slugs(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "md") {
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .expect("utf-8 markdown filename");
+                out.insert(stem.to_string());
+            }
+        }
+    }
 
     #[test]
     fn guide_links_resolve_across_categories_without_losing_fragments() {
@@ -280,5 +320,19 @@ mod tests {
         ] {
             assert_eq!(Doc::target(source), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn every_ux_and_dx_guide_in_docs_is_published() {
+        let docs_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs");
+        let mut expected = BTreeSet::new();
+        collect_markdown_slugs(&docs_root.join("ux"), &mut expected);
+        collect_markdown_slugs(&docs_root.join("dx"), &mut expected);
+
+        let published: BTreeSet<String> = DOCS.iter().map(|doc| doc.slug.to_string()).collect();
+        assert_eq!(
+            published, expected,
+            "website/src/docs.rs must publish every guide under docs/ux and docs/dx"
+        );
     }
 }
