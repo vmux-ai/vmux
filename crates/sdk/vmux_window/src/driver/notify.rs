@@ -1,85 +1,17 @@
-use bevy::prelude::*;
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::Bool;
+use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
+    UNNotificationSound, UNUserNotificationCenter,
+};
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(target_os = "macos")]
-use block2::RcBlock;
-#[cfg(target_os = "macos")]
-use objc2::rc::Retained;
-#[cfg(target_os = "macos")]
-use objc2::runtime::Bool;
-#[cfg(target_os = "macos")]
-use objc2_foundation::NSBundle;
-#[cfg(target_os = "macos")]
-use objc2_foundation::NSError;
-#[cfg(target_os = "macos")]
-use objc2_foundation::NSString;
-#[cfg(target_os = "macos")]
-use objc2_user_notifications::UNAuthorizationOptions;
-#[cfg(target_os = "macos")]
-use objc2_user_notifications::UNUserNotificationCenter;
-#[cfg(target_os = "macos")]
-use objc2_user_notifications::{
-    UNMutableNotificationContent, UNNotificationRequest, UNNotificationSound,
-};
+pub(crate) struct NativeNotifier;
 
-pub(crate) struct NotificationPlugin;
-
-impl Plugin for NotificationPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (spawn_sequence, request_notification_auth))
-            .add_systems(Update, post_os_notifications);
-    }
-}
-
-#[derive(Component, Default)]
-struct NotificationSequence(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] u64);
-
-impl NotificationSequence {
-    #[cfg(target_os = "macos")]
-    fn next_id(&mut self) -> String {
-        let seq = self.0;
-        self.0 = self.0.wrapping_add(1);
-        format!("vmux-{seq}")
-    }
-}
-
-fn spawn_sequence(mut commands: Commands) {
-    commands.spawn((
-        Name::new("OS notification sequence"),
-        NotificationSequence::default(),
-    ));
-}
-
-fn request_notification_auth() {
-    #[cfg(target_os = "macos")]
-    NativeNotifier::request_auth();
-}
-
-fn post_os_notifications(
-    mut reader: MessageReader<OsNotify>,
-    mut sequence: Single<&mut NotificationSequence>,
-) {
-    #[cfg(target_os = "macos")]
-    {
-        let events: Vec<OsNotify> = reader.read().cloned().collect();
-        if events.is_empty() {
-            return;
-        }
-        NativeNotifier::post(&events, &mut sequence);
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = &mut sequence;
-        for _ in reader.read() {}
-    }
-}
-
-#[cfg(target_os = "macos")]
-struct NativeNotifier;
-
-#[cfg(target_os = "macos")]
 impl NativeNotifier {
-    fn request_auth() {
+    pub(crate) fn request_auth() {
         let Some(center) = Self::current_center() else {
             return;
         };
@@ -95,7 +27,7 @@ impl NativeNotifier {
         Some(UNUserNotificationCenter::currentNotificationCenter())
     }
 
-    fn post(events: &[OsNotify], sequence: &mut NotificationSequence) {
+    pub(crate) fn post(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
         match Self::current_center() {
             Some(center) => {
                 for ev in events {
@@ -105,7 +37,7 @@ impl NativeNotifier {
                         content.setBody(&NSString::from_str(&ev.body));
                     }
                     content.setSound(Some(&UNNotificationSound::defaultSound()));
-                    let id = NSString::from_str(&sequence.next_id());
+                    let id = NSString::from_str(&next_id());
                     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
                         &id, &content, None,
                     );
@@ -114,6 +46,7 @@ impl NativeNotifier {
             }
             None => {
                 for ev in events {
+                    let _ = next_id();
                     Self::osascript_notify(&ev.title, &ev.body);
                 }
             }

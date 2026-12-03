@@ -42,6 +42,7 @@ bevy_reflect = { version = "0.20.1", default-features = true }
 bevy_app = { version = "0.20.1", default-features = false, features = ["bevy_reflect", "std"] }
 bevy_asset = "0.20.1"
 bevy_input = { version = "0.20.1", default-features = false, features = ["std"] }
+bevy_log = { version = "0.20.1", default-features = false }
 bevy_transform = { version = "0.20.1", default-features = false, features = ["std", "bevy-support"] }
 bevy_utils = "0.20.1"
 bevy_window = { version = "0.20.1", default-features = false, features = ["std"] }

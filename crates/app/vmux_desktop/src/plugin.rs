@@ -25,7 +25,7 @@ impl PluginGroup for DesktopPluginGroup {
 
         #[cfg(feature = "native-notifications")]
         {
-            builder = builder.add(crate::notify::NotificationPlugin);
+            builder = builder.add(vmux_window::notify::NotificationPlugin::default());
         }
 
         #[cfg(feature = "screenshots")]

@@ -26,13 +26,9 @@ mod disabled_features;
 mod driver;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod glass;
-mod log_forward;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(feature = "native-notifications")]
-mod notify;
 mod os_menu;
-pub mod panic_hook;
 mod permission;
 mod plugin;
 #[cfg(feature = "recording")]
@@ -65,8 +61,8 @@ impl Plugin for VmuxPlugin {
                 .set(Self::window())
                 .set(bevy::log::LogPlugin {
                     filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
-                    custom_layer: crate::log_forward::LogForward::file_layer,
-                    fmt_layer: crate::log_forward::LogForward::stderr_layer,
+                    custom_layer: vmux_window::diagnostics::LogForward::file_layer,
+                    fmt_layer: vmux_window::diagnostics::LogForward::stderr_layer,
                     ..default()
                 }),
             vmux_app::VmuxPlugin::builder().desktop().build(),
