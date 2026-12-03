@@ -10,7 +10,7 @@ use vmux_input::{
 
 use super::{RECORDING_MAX_EDGE, RecordingStatus};
 use crate::capture_output::{CaptureSize, CropRect, ResolvedCapture};
-use crate::driver::recording::CapturePorts;
+use crate::recording::ports::CapturePorts;
 use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
 

@@ -16,7 +16,7 @@ impl bevy::prelude::Plugin for ApprovalPlugin {
         if !app.is_plugin_added::<crate::approval::ApprovalPlugin>() {
             app.add_plugins(crate::approval::ApprovalPlugin);
         }
-        app.add_plugins(crate::driver::approval::ApprovalIoPlugin)
+        app.add_plugins(crate::approval::sync::ApprovalSyncPlugin)
             .add_message::<ServiceRequest>()
             .add_systems(Startup, spawn)
             .add_observer(receive)

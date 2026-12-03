@@ -7,11 +7,17 @@ use vmux_tui::{Theme, ThemePreset};
 use input::CockpitInputPlugin;
 use layout::CockpitLayoutPlugin;
 
+mod bars;
+mod cards;
 mod input;
 mod layout;
 mod panes;
+mod progress;
+mod prompt;
+mod summary;
 #[cfg(test)]
 mod tests;
+mod text;
 
 pub(crate) struct CockpitPlugin;
 

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-pub(super) struct FallbackBrowserPlugin;
+pub(crate) struct FallbackBrowserPlugin;
 
 impl Plugin for FallbackBrowserPlugin {
     fn build(&self, app: &mut App) {

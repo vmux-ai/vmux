@@ -5,6 +5,7 @@ pub(crate) use lifecycle::RecordingPlugin;
 pub(crate) mod lifecycle;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+pub(crate) mod ports;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_FPS: u32 = 12;

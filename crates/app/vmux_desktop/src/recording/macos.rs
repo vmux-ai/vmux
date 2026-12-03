@@ -22,10 +22,10 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::PERMISSION_MSG;
 use super::lifecycle::Source;
-use crate::driver::recording::{
+use crate::driver::recording_encode::{EncodeState, GifEncoder, GifMsg, SendCell};
+use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
 };
-use crate::driver::recording_encode::{EncodeState, GifEncoder, GifMsg, SendCell};
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
 

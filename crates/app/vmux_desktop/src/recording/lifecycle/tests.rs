@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use vmux_setting::AppSettings;
 
 use super::*;
-use crate::driver::recording::{
+use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
 };
 
