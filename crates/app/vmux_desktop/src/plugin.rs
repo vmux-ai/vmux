@@ -9,7 +9,7 @@ impl PluginGroup for DesktopPluginGroup {
         #[allow(unused_mut)]
         let mut builder = PluginGroupBuilder::start::<Self>()
             .add(crate::window::WindowPlugin)
-            .add(crate::tui_window::TuiWindowPlugin)
+            .add(vmux_tui::TuiWindowPlugin)
             .add(crate::boot_status::BootStatusPlugin)
             .add(RuntimePlugin)
             .add(PermissionsPlugin)

@@ -3,4 +3,3 @@ pub(crate) mod fs;
 pub(crate) mod macos_input;
 #[cfg(all(target_os = "macos", feature = "recording"))]
 pub(crate) mod recording_encode;
-pub(crate) mod tui_raster;

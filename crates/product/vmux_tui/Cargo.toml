@@ -47,8 +47,19 @@ runtime = [
     "dep:vmux_tui_dom",
     "dep:vmux_ui",
 ]
+window = [
+    "runtime",
+    "dep:ab_glyph",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-graphics",
+    "dep:objc2-quartz-core",
+    "dep:raw-window-handle",
+]
 
 [dependencies]
+ab_glyph = { version = "0.2", optional = true }
 libc = "0.2"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -92,6 +103,37 @@ vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", opt
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
 vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+    "NSColor",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+], optional = true }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFBase",
+    "CFCGTypes",
+], optional = true }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGImage",
+    "CGColorSpace",
+    "CGContext",
+    "CGBitmapContext",
+], optional = true }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+    "std",
+    "CALayer",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+], optional = true }
+raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

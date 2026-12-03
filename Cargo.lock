@@ -11054,7 +11054,6 @@ dependencies = [
 name = "vmux_desktop"
 version = "0.0.35"
 dependencies = [
- "ab_glyph",
  "async-io",
  "bevy",
  "bevy_utils",
@@ -12289,11 +12288,18 @@ dependencies = [
 name = "vmux_tui_core"
 version = "0.0.35"
 dependencies = [
+ "ab_glyph",
  "bevy",
  "bevy_app",
  "bevy_ecs",
  "dioxus",
  "libc",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-quartz-core 0.3.2",
+ "raw-window-handle 0.6.2",
  "rkyv",
  "serde",
  "serde_json",

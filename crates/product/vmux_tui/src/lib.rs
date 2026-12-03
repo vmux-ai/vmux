@@ -12,6 +12,8 @@ pub use framework::{
 pub use grid::{TuiCell, TuiGrid};
 #[cfg(feature = "runtime")]
 pub use vmux_api::protocol::AgentTuiWindowOpen;
+#[cfg(feature = "window")]
+pub use window::{OpenTuiWindowRequest, TuiWindowPlugin};
 
 #[cfg(feature = "framework")]
 pub mod prelude {
@@ -47,5 +49,7 @@ mod session;
 #[cfg(feature = "runtime")]
 mod settings;
 mod theme;
+#[cfg(feature = "window")]
+mod window;
 #[cfg(feature = "runtime")]
 mod world;
