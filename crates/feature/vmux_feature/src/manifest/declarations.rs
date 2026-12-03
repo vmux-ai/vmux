@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use vmux_api::JsonSchema;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -153,6 +153,16 @@ impl ToolAvailability {
     }
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolDisclosure {
+    #[default]
+    #[serde(alias = "Lazy")]
+    Lazy,
+    #[serde(alias = "Eager")]
+    Eager,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tool {
@@ -165,6 +175,45 @@ pub struct Tool {
     pub availability: ToolAvailability,
     #[serde(default)]
     pub shell_aware: bool,
+    #[serde(default)]
+    pub disclosure: ToolDisclosure,
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+impl Tool {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(group) = &self.group
+            && group.trim().is_empty()
+        {
+            return Err(format!("tool {} has empty group", self.name));
+        }
+        self.input_schema
+            .validate()
+            .map_err(|error| format!("invalid tool input schema: {error}"))
+    }
+
+    pub fn resolved_group(&self) -> String {
+        if let Some(group) = self
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return group.to_string();
+        }
+        Self::default_group(&self.name)
+    }
+
+    pub fn default_group(name: &str) -> String {
+        let trimmed = name.trim();
+        let candidate = trimmed.split('_').next().unwrap_or(trimmed);
+        if candidate.is_empty() {
+            "general".to_string()
+        } else {
+            candidate.to_string()
+        }
+    }
 }
 
 #[derive(Clone, Deserialize)]

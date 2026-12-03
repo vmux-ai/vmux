@@ -39,6 +39,7 @@
             (
                 name: "rename_profile",
                 description: "Rename the active profile display name without changing its storage.",
+                group: Some("team"),
                 input_schema: (
                     type: Object,
                     required: ["name"],

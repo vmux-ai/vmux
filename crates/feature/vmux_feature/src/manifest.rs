@@ -25,7 +25,7 @@ pub use crate::registry::Registry;
 use crate::registry::RegistryPlugin;
 pub use declarations::{
     Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer, SearchEngineManifest,
-    Shortcut, ShortcutKind, Tool, ToolAvailability, ToolProviderManifest,
+    Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure, ToolProviderManifest,
 };
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
@@ -219,9 +219,7 @@ impl FeatureManifest {
             }
         }
         for tool in &self.tools {
-            tool.input_schema
-                .validate()
-                .map_err(|error| format!("invalid tool input schema: {error}"))?;
+            tool.validate()?;
         }
         Ok(())
     }
@@ -538,5 +536,70 @@ mod tests {
         );
         assert_eq!(options[0].label_key, "start-title");
         assert_eq!(options[1].icon, Some(vmux_api::BuiltinIcon::GitBranch));
+    }
+
+    #[test]
+    fn tool_manifest_parses_disclosure_defaults_and_group_fallbacks() {
+        let manifest = FeatureManifest::try_parse(
+            r#"(
+                tools: [
+                    (
+                        name: "simulator_tap",
+                        description: "Tap simulator",
+                        input_schema: (type: Object),
+                    ),
+                    (
+                        name: "notify",
+                        description: "Notify user",
+                        input_schema: (type: Object),
+                        disclosure: eager,
+                        group: Some("command"),
+                    ),
+                    (
+                        name: "request_user_choice",
+                        description: "Ask user",
+                        input_schema: (type: Object),
+                        disclosure: Eager,
+                        group: Some("session"),
+                    ),
+                    (
+                        name: "read_layout",
+                        description: "Read layout",
+                        input_schema: (type: Object),
+                        disclosure: Lazy,
+                        group: Some("layout"),
+                    ),
+                ],
+            )"#,
+        )
+        .unwrap();
+
+        assert_eq!(manifest.tools[0].disclosure, ToolDisclosure::Lazy);
+        assert_eq!(manifest.tools[0].group, None);
+        assert_eq!(manifest.tools[0].resolved_group(), "simulator");
+
+        assert_eq!(manifest.tools[1].disclosure, ToolDisclosure::Eager);
+        assert_eq!(manifest.tools[1].group.as_deref(), Some("command"));
+        assert_eq!(manifest.tools[1].resolved_group(), "command");
+
+        assert_eq!(manifest.tools[2].disclosure, ToolDisclosure::Eager);
+        assert_eq!(manifest.tools[2].resolved_group(), "session");
+
+        assert_eq!(manifest.tools[3].disclosure, ToolDisclosure::Lazy);
+        assert_eq!(manifest.tools[3].resolved_group(), "layout");
+
+        assert!(
+            FeatureManifest::try_parse(
+                r#"(
+                    tools: [(
+                        name: "bad_tool",
+                        description: "Bad group",
+                        input_schema: (type: Object),
+                        group: Some("   "),
+                    )],
+                )"#,
+            )
+            .is_err()
+        );
     }
 }

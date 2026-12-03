@@ -194,10 +194,12 @@
                 ),
                 availability: without_acp_terminals,
                 shell_aware: true,
+                group: Some("terminal"),
             ),
             (
                 name: "read_terminal",
                 description: r#"Return the current visible scrollback text of a terminal (the same text the user sees). Pass `terminal` = a terminal id returned by run, or a terminal stack's process_id from read_layout."#,
+                group: Some("terminal"),
                 input_schema: (
                     type: Object,
                     required: ["terminal"],
@@ -208,6 +210,7 @@
             (
                 name: "terminal_send",
                 description: "Send text to a terminal. Target by terminal process ID or omit it to use the active terminal. Set enter to true to append a carriage return.",
+                group: Some("terminal"),
                 input_schema: (
                     type: Object,
                     required: ["text"],

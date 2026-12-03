@@ -1,0 +1,337 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use vmux_api::JsonSchema;
+use vmux_feature::manifest::ToolDisclosure;
+use vmux_tool::{ToolCatalog, ToolCatalogRequest, ToolDefinition};
+
+use crate::driver::AgentBridge;
+use crate::protocol::{McpExecution, McpRequestId, McpSet};
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) struct DisclosurePlugin;
+
+impl Plugin for DisclosurePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ToolDisclosureMode>().add_systems(
+            Update,
+            (start_discovery_list, start_discovery_describe).in_set(McpSet::PrepareTasks),
+        );
+    }
+}
+
+#[derive(Resource, Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum ToolDisclosureMode {
+    #[default]
+    Compact,
+    Full,
+}
+
+impl ToolDisclosureMode {
+    pub const LIST_TOOLS: &'static str = "vmux_list_tools";
+    pub const DESCRIBE_TOOLS: &'static str = "vmux_describe_tools";
+    pub const CALL_TOOL: &'static str = "vmux_call_tool";
+    pub const FULL_TOOLS_ENV: &'static str = "VMUX_MCP_FULL_TOOLS";
+
+    pub fn from_flag(full_flag: bool) -> Self {
+        let env_value = std::env::var(Self::FULL_TOOLS_ENV).ok();
+        Self::from_env_and_flag(full_flag, env_value.as_deref())
+    }
+
+    pub fn from_env_and_flag(full_flag: bool, env_value: Option<&str>) -> Self {
+        if full_flag {
+            return Self::Full;
+        }
+        let enabled = env_value.is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )
+        });
+        if enabled { Self::Full } else { Self::Compact }
+    }
+
+    pub fn compact_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
+        let mut tools = Vec::new();
+        for definition in definitions {
+            if definition.disclosure == ToolDisclosure::Eager {
+                tools.push(definition.clone());
+            }
+        }
+        tools.extend(Self::meta_tools());
+        tools
+    }
+
+    pub fn meta_tools() -> Vec<ToolDefinition> {
+        vec![
+            Self::meta_tool(
+                Self::LIST_TOOLS,
+                "List available Vmux tools with compact one-line summaries (no full schemas). Filter optionally by group or search query, then call vmux_describe_tools for schemas before invoking.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "group": { "type": "string", "description": "Optional tool group filter (e.g. browser, layout, terminal, space, bookmark, simulator, knowledge, settings, vault)." },
+                        "query": { "type": "string", "description": "Optional case-insensitive substring filter matching tool name, group, or description." }
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            Self::meta_tool(
+                Self::DESCRIBE_TOOLS,
+                "Return full descriptions and JSON inputSchema definitions for specific Vmux tool names returned by vmux_list_tools.",
+                json!({
+                    "type": "object",
+                    "required": ["names"],
+                    "properties": {
+                        "names": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Tool names to inspect." }
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            Self::meta_tool(
+                Self::CALL_TOOL,
+                "Invoke any Vmux tool by name with its JSON arguments. Use vmux_list_tools and vmux_describe_tools first to discover tool names and required parameters.",
+                json!({
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": { "type": "string", "description": "Name of the Vmux tool to invoke." },
+                        "arguments": { "type": "object", "description": "JSON object of arguments for the target tool.", "additionalProperties": true }
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+        ]
+    }
+
+    fn meta_tool(name: &str, description: &str, schema: Value) -> ToolDefinition {
+        ToolDefinition {
+            name: name.to_string(),
+            description: description.to_string(),
+            input_schema: JsonSchema::try_from(schema).expect("valid meta-tool schema"),
+            disclosure: ToolDisclosure::Eager,
+            group: "meta".to_string(),
+        }
+    }
+}
+
+#[derive(Component, Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListToolsQuery {
+    #[serde(default)]
+    group: Option<String>,
+    #[serde(default)]
+    query: Option<String>,
+}
+
+impl ListToolsQuery {
+    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
+        if !arguments.is_object() {
+            return Err("vmux_list_tools arguments must be a JSON object".to_string());
+        }
+        serde_json::from_value(arguments.clone())
+            .map_err(|error| format!("vmux_list_tools: invalid arguments: {error}"))
+    }
+
+    pub(crate) fn render(&self, definitions: &[ToolDefinition]) -> Value {
+        let group_filter = self
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_ascii_lowercase);
+        let query_filter = self
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_ascii_lowercase);
+
+        let mut available_groups = BTreeSet::new();
+        let mut grouped: BTreeMap<String, Vec<(String, Value)>> = BTreeMap::new();
+        let mut matched = 0usize;
+
+        for definition in definitions {
+            available_groups.insert(definition.group.clone());
+            if let Some(group) = &group_filter
+                && definition.group.to_ascii_lowercase() != *group
+            {
+                continue;
+            }
+            if let Some(query) = &query_filter {
+                let matches_name = definition.name.to_ascii_lowercase().contains(query);
+                let matches_group = definition.group.to_ascii_lowercase().contains(query);
+                let matches_description =
+                    definition.description.to_ascii_lowercase().contains(query);
+                if !matches_name && !matches_group && !matches_description {
+                    continue;
+                }
+            }
+            matched += 1;
+            grouped.entry(definition.group.clone()).or_default().push((
+                definition.name.clone(),
+                json!({
+                    "name": definition.name,
+                    "group": definition.group,
+                    "summary": Self::summary(&definition.description),
+                }),
+            ));
+        }
+
+        let mut groups = serde_json::Map::new();
+        for (group, mut entries) in grouped {
+            entries.sort_by(|left, right| left.0.cmp(&right.0));
+            let items = entries.into_iter().map(|(_, entry)| entry).collect();
+            groups.insert(group, Value::Array(items));
+        }
+
+        let payload = json!({
+            "total": definitions.len(),
+            "matched": matched,
+            "available_groups": available_groups.into_iter().collect::<Vec<_>>(),
+            "groups": groups,
+        });
+        json!({
+            "content": [{"type": "text", "text": payload.to_string()}]
+        })
+    }
+
+    fn summary(description: &str) -> String {
+        let first_line = description
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("");
+        if let Some(index) = first_line.find(". ") {
+            let sentence = &first_line[..=index];
+            if sentence.chars().count() <= 160 {
+                return sentence.to_string();
+            }
+        }
+        if first_line.chars().count() <= 160 {
+            return first_line.to_string();
+        }
+        let mut clipped = String::new();
+        for ch in first_line.chars().take(157) {
+            clipped.push(ch);
+        }
+        if let Some(space) = clipped.rfind(char::is_whitespace) {
+            clipped.truncate(space);
+        }
+        clipped.push_str("...");
+        clipped
+    }
+}
+
+#[derive(Component, Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DescribeToolsQuery {
+    names: Vec<String>,
+}
+
+impl DescribeToolsQuery {
+    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
+        if !arguments.is_object() {
+            return Err("vmux_describe_tools arguments must be a JSON object".to_string());
+        }
+        let parsed: Self = serde_json::from_value(arguments.clone())
+            .map_err(|error| format!("vmux_describe_tools: invalid arguments: {error}"))?;
+        if parsed.names.is_empty() {
+            return Err("vmux_describe_tools requires at least one tool name".to_string());
+        }
+        for name in &parsed.names {
+            if name.trim().is_empty() {
+                return Err("vmux_describe_tools tool names must be non-empty".to_string());
+            }
+        }
+        Ok(parsed)
+    }
+
+    pub(crate) fn render(&self, definitions: &[ToolDefinition]) -> Result<Value, String> {
+        let meta = ToolDisclosureMode::meta_tools();
+        let mut seen = BTreeSet::new();
+        let mut found = Vec::new();
+        let mut missing = Vec::new();
+
+        for requested in &self.names {
+            let trimmed = requested.trim();
+            let normalized = trimmed.strip_prefix("vmux_").unwrap_or(trimmed);
+            let tool = definitions
+                .iter()
+                .find(|entry| entry.name == trimmed || entry.name == normalized)
+                .or_else(|| meta.iter().find(|entry| entry.name == trimmed));
+            let Some(tool) = tool else {
+                missing.push(trimmed.to_string());
+                continue;
+            };
+            if !seen.insert(tool.name.clone()) {
+                continue;
+            }
+            found.push(json!({
+                "name": tool.name,
+                "group": tool.group,
+                "disclosure": tool.disclosure,
+                "description": tool.description,
+                "inputSchema": tool.input_schema.to_json(),
+            }));
+        }
+
+        if !missing.is_empty() {
+            return Err(format!("unknown tool(s): {}", missing.join(", ")));
+        }
+
+        let payload = json!({ "tools": found });
+        Ok(json!({
+            "content": [{"type": "text", "text": payload.to_string()}]
+        }))
+    }
+}
+
+fn start_discovery_list(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, &ToolCatalog, &ListToolsQuery),
+        (Added<ToolCatalog>, With<McpRequestId>),
+    >,
+) {
+    for (entity, catalog, query) in &requests {
+        let definitions = catalog.0.clone();
+        let query = query.clone();
+        commands
+            .entity(entity)
+            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalog>()
+            .remove::<ListToolsQuery>()
+            .insert(McpExecution::new(async move {
+                let definitions = AgentBridge::merge_live_commands(definitions).await?;
+                Ok(query.render(&definitions))
+            }));
+    }
+}
+
+fn start_discovery_describe(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, &ToolCatalog, &DescribeToolsQuery),
+        (Added<ToolCatalog>, With<McpRequestId>),
+    >,
+) {
+    for (entity, catalog, query) in &requests {
+        let definitions = catalog.0.clone();
+        let query = query.clone();
+        commands
+            .entity(entity)
+            .remove::<ToolCatalogRequest>()
+            .remove::<ToolCatalog>()
+            .remove::<DescribeToolsQuery>()
+            .insert(McpExecution::new(async move {
+                let definitions = AgentBridge::merge_live_commands(definitions).await?;
+                query.render(&definitions)
+            }));
+    }
+}

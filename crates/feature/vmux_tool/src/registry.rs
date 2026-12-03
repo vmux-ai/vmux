@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 use vmux_api::protocol::{AgentCommandTool, AgentRequest};
 use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder};
-use vmux_feature::manifest::{FeatureManifest, ToolAvailability};
+use vmux_feature::manifest::{FeatureManifest, Tool, ToolAvailability, ToolDisclosure};
 
 use vmux_api::JsonSchema;
 
@@ -117,6 +117,7 @@ fn register(
         for entry in feature.tools.iter().cloned() {
             let order = next_order.0;
             next_order.0 += 1;
+            let group = entry.resolved_group();
             let mut entity = commands.spawn((
                 RegisteredTool,
                 Name::new(entry.name),
@@ -127,6 +128,8 @@ fn register(
                         .expect("tool manifest input schema serializes"),
                 ),
                 ToolAccess(entry.availability),
+                ToolDisclosurePolicy(entry.disclosure),
+                ToolGroup(group),
                 RegistrationOrder(order),
             ));
             if entry.shell_aware {
@@ -204,6 +207,10 @@ pub struct ToolDefinition {
     pub name: String,
     pub description: String,
     pub input_schema: JsonSchema,
+    #[serde(skip)]
+    pub disclosure: ToolDisclosure,
+    #[serde(skip)]
+    pub group: String,
 }
 
 type RegisteredTools<'w, 's> = Query<
@@ -216,6 +223,8 @@ type RegisteredTools<'w, 's> = Query<
         &'static ToolDescription,
         &'static ToolInputSchema,
         &'static ToolAccess,
+        &'static ToolDisclosurePolicy,
+        &'static ToolGroup,
         &'static RegistrationOrder,
         Option<&'static ShellAware>,
     ),
@@ -258,7 +267,9 @@ fn catalogs(
 ) {
     for (request_entity, shell, acp_session, acp_terminals) in &requests {
         let mut definitions = Vec::new();
-        for (_, name, _, description, schema, access, order, shell_aware) in &tools {
+        for (_, name, _, description, schema, access, disclosure, group, order, shell_aware) in
+            &tools
+        {
             if !access.0.allows(acp_session, acp_terminals) {
                 continue;
             }
@@ -275,6 +286,8 @@ fn catalogs(
                     description,
                     input_schema: JsonSchema::try_from(schema.0.clone())
                         .expect("registered tool input schema is valid"),
+                    disclosure: disclosure.0,
+                    group: group.0.clone(),
                 },
             ));
         }
@@ -312,7 +325,7 @@ fn invocations(
             .strip_prefix("vmux_")
             .unwrap_or(requested_name.as_str());
         let mut matched = None;
-        for (tool_entity, name, aliases, _, _, access, _, _) in &tools {
+        for (tool_entity, name, aliases, _, _, access, _, _, _, _) in &tools {
             if name.as_str() != normalized && !aliases.0.iter().any(|alias| alias == normalized) {
                 continue;
             }
@@ -362,10 +375,13 @@ impl ToolDefinition {
                 .map_err(|error| format!("invalid command input schema: {error}"))?;
             let input_schema = JsonSchema::try_from(input_schema)
                 .map_err(|error| format!("invalid command input schema: {error}"))?;
+            let group = Tool::default_group(&command.name);
             definitions.push(Self {
                 name: command.name,
                 description: command.description,
                 input_schema,
+                disclosure: ToolDisclosure::Lazy,
+                group,
             });
         }
         definitions.sort_by(|left, right| left.name.cmp(&right.name));
@@ -430,6 +446,12 @@ struct ToolInputSchema(pub(crate) Value);
 
 #[derive(Component)]
 struct ToolAccess(pub(crate) ToolAvailability);
+
+#[derive(Component, Clone, Copy)]
+struct ToolDisclosurePolicy(ToolDisclosure);
+
+#[derive(Component)]
+struct ToolGroup(String);
 
 #[derive(Component)]
 struct ShellAware;
