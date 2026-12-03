@@ -1,5 +1,3 @@
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::Path;
 
 pub(crate) struct DesktopFsIo;
@@ -38,12 +36,5 @@ impl DesktopFsIo {
     #[cfg(feature = "tray")]
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
         std::fs::read_to_string(path)
-    }
-
-    pub(crate) fn append_crash(dir: &Path, file_path: &Path, record: &str) {
-        let _ = std::fs::create_dir_all(dir);
-        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(file_path) {
-            let _ = file.write_all(record.as_bytes());
-        }
     }
 }

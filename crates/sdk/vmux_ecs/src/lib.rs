@@ -51,7 +51,7 @@ pub use launcher::{
     RendersLauncherPanel, RestoreKeyboardToStack, StackInPaneChosen,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
@@ -136,7 +136,7 @@ mod job_wake;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod launcher;
 mod lease;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(feature = "contracts")]
 pub mod notify;
 mod operation;
 mod order;

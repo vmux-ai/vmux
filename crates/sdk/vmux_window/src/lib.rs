@@ -14,8 +14,14 @@ use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
 use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet};
 
 pub use display::DisplayRelocationPlugin;
+#[cfg(feature = "diagnostics")]
+pub use driver::diagnostics;
 
 mod display;
+#[cfg(any(feature = "diagnostics", feature = "notify"))]
+mod driver;
+#[cfg(feature = "notify")]
+pub mod notify;
 
 #[derive(Resource, Clone)]
 pub struct WindowHostConfig {

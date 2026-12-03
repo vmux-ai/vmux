@@ -9,7 +9,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     vmux_simulator::SimulatorPlugin::exit_helper_if_requested();
 
-    vmux_desktop::panic_hook::PanicHook::install();
+    vmux_window::diagnostics::PanicHook::install();
 
     #[cfg(not(target_os = "macos"))]
     early_exit_if_subprocess();

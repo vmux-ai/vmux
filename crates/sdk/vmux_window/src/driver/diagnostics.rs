@@ -1,4 +1,11 @@
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::panic::PanicHookInfo;
+use std::path::Path;
+
+use bevy_app::App;
+use bevy_log::{BoxedFmtLayer, BoxedLayer};
+use tracing_subscriber::Layer;
 use vmux_profile::ServicePaths;
 
 pub struct PanicHook;
@@ -34,11 +41,18 @@ impl PanicHook {
     }
 
     fn write_crash(record: &str) {
-        crate::driver::fs::DesktopFsIo::append_crash(
+        Self::append_crash(
             &ServicePaths::log_dir(),
             &ServicePaths::current().current_log(),
             record,
         );
+    }
+
+    fn append_crash(dir: &Path, file_path: &Path, record: &str) {
+        let _ = std::fs::create_dir_all(dir);
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(file_path) {
+            let _ = file.write_all(record.as_bytes());
+        }
     }
 
     fn format_crash_record(
@@ -49,6 +63,36 @@ impl PanicHook {
         backtrace: &str,
     ) -> String {
         format!("[{ts}] PANIC thread={thread} at {location}\n{message}\n{backtrace}\n")
+    }
+}
+
+pub struct LogForward;
+
+impl LogForward {
+    pub fn stderr_layer(_app: &mut App) -> Option<BoxedFmtLayer> {
+        let (writer, guard) = tracing_appender::non_blocking(std::io::stderr());
+        Box::leak(Box::new(guard));
+        Some(tracing_subscriber::fmt::layer().with_writer(writer).boxed())
+    }
+
+    pub fn file_layer(_app: &mut App) -> Option<BoxedLayer> {
+        let dir = ServicePaths::log_dir();
+        std::fs::create_dir_all(&dir).ok()?;
+        let appender = tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix(format!("vmux-{}", ServicePaths::build_profile()))
+            .filename_suffix("log")
+            .max_log_files(7)
+            .build(&dir)
+            .ok()?;
+        let (writer, guard) = tracing_appender::non_blocking(appender);
+        Box::leak(Box::new(guard));
+        Some(
+            tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(false)
+                .boxed(),
+        )
     }
 }
 

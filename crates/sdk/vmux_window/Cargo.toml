@@ -13,22 +13,48 @@ default = []
 native = ["dep:bevy_input", "dep:bevy_winit", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
+notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
+diagnostics = ["dep:bevy_log", "dep:chrono", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile"]
 
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
 bevy_window = { workspace = true }
+chrono = { workspace = true, optional = true }
 tracing = "0.1"
+tracing-appender = { version = "0.2", optional = true }
+tracing-subscriber = { version = "0.3", features = ["fmt"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"] }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", features = ["host"] }
+vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_input = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSBundle",
+    "NSError",
+    "NSString",
+], optional = true }
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "std",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+    "block2",
+], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }
