@@ -67,7 +67,7 @@ version = "=0.0.35"
 path = "../bevy_cef_core-0.5.2"
 
 [dependencies.cef]
-version = "152.1.0"
+version = "158.0.0"
 
 [dependencies.rkyv]
 workspace = true
