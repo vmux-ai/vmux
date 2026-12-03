@@ -178,15 +178,21 @@ printf 'CARGO|%s|%s|%s|%s|%s\n' "$PWD" "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}"
             app_root.display()
         )
     );
-    assert_eq!(
-        lines[1],
-        format!(
-            "WATCH|{}|-i assets/tailwind.css -o assets/tailwind.out.css --watch",
-            app_root.display()
-        )
+    let expected_watch = format!(
+        "WATCH|{}|-i assets/tailwind.css -o assets/tailwind.out.css --watch",
+        app_root.display()
+    );
+    let concurrent = &lines[1..];
+    assert!(
+        concurrent.contains(&expected_watch.as_str()),
+        "missing expected watch line `{expected_watch}` in:\n{recorded}"
     );
     let expected_tw = tw_path.canonicalize().unwrap();
-    let cargo_parts: Vec<&str> = lines[2].split('|').collect();
+    let cargo_line = concurrent
+        .iter()
+        .find(|line| line.starts_with("CARGO|"))
+        .unwrap_or_else(|| panic!("missing CARGO line in:\n{recorded}"));
+    let cargo_parts: Vec<&str> = cargo_line.split('|').collect();
     assert_eq!(cargo_parts.len(), 6, "{recorded}");
     assert_eq!(cargo_parts[0], "CARGO");
     assert_eq!(
