@@ -63,7 +63,14 @@ fn prepare_frontend(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
                     &checkout.root.join("website"),
                     settings
                         .0
-                        .get("TAILWINDCSS_BIN")
+                        .get("TAILWINDCSS")
+                        .filter(|value| !value.is_empty())
+                        .or_else(|| {
+                            settings
+                                .0
+                                .get("TAILWINDCSS_BIN")
+                                .filter(|value| !value.is_empty())
+                        })
                         .unwrap_or(OsStr::new("tailwindcss"))
                         .to_owned(),
                     arguments,

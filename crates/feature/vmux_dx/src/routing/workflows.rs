@@ -5,6 +5,7 @@ use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
+use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::CssStep;
 use crate::steps::DioxusStep;
@@ -98,6 +99,17 @@ fn plan_run(mut operations: Planning, mut plans: Plans) {
             }
             if platform == "ios" {
                 plans.step(entity, &mut tail, "Prepare simulator", SimulatorStep);
+            }
+            if platform == "ios" || platform == "android" {
+                plans.step(
+                    entity,
+                    &mut tail,
+                    "Build Tailwind stylesheet",
+                    AutoTailwindStep {
+                        platform: platform.into(),
+                        minify: profile != "dev",
+                    },
+                );
             }
         }
         if platform == "desktop" {

@@ -253,8 +253,16 @@ impl Native {
 
     pub fn tailwind(&mut self) -> Result<()> {
         let version = self.version("TAILWINDCSS_VERSION")?;
-        let binary = self.get("TAILWINDCSS_BIN", "tailwindcss");
+        let binary = self
+            .configured_tailwind()
+            .or_else(|| {
+                self.find_in_path("tailwindcss")
+                    .map(PathBuf::into_os_string)
+            })
+            .unwrap_or_else(|| OsString::from("tailwindcss"));
         if self.installed_with(&binary, &version, "--help") {
+            self.environment.set("TAILWINDCSS_BIN", binary.clone());
+            self.environment.set("TAILWINDCSS", binary);
             return Ok(());
         }
         let directory = PathBuf::from(self.get(
@@ -265,6 +273,7 @@ impl Native {
         if self.installed_with(destination.as_os_str(), &version, "--help") {
             self.environment
                 .set("TAILWINDCSS_BIN", destination.as_os_str());
+            self.environment.set("TAILWINDCSS", destination.as_os_str());
             self.expose_tool(&destination)?;
             return Ok(());
         }
@@ -281,6 +290,7 @@ impl Native {
         self.install_binary(&downloaded, &destination, &version, "--help")?;
         self.environment
             .set("TAILWINDCSS_BIN", destination.as_os_str());
+        self.environment.set("TAILWINDCSS", destination.as_os_str());
         self.expose_tool(&destination)?;
         Ok(())
     }
@@ -402,8 +412,18 @@ impl Native {
             .set("VMUX_BUILD_STORAGE_ROOT", self.checkout.root.as_os_str());
         self.environment
             .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
-        if let Some(binary) = self.environment.get("TAILWINDCSS_BIN") {
+        if let Some(binary) = self
+            .environment
+            .get("TAILWINDCSS_BIN")
+            .filter(|value| !value.is_empty())
+        {
             self.environment.set("TAILWINDCSS", binary.to_owned());
+        } else if let Some(binary) = self
+            .environment
+            .get("TAILWINDCSS")
+            .filter(|value| !value.is_empty())
+        {
+            self.environment.set("TAILWINDCSS_BIN", binary.to_owned());
         }
         let cache = match self.environment.get("VMUX_CEF_SDK_CACHE") {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),

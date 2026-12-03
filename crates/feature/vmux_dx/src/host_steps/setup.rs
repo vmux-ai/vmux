@@ -2,6 +2,7 @@ use super::NativeReady;
 use super::NativeRunner;
 use crate::ExecutionSet;
 use crate::driver;
+use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::ConfiguredToolPath;
 use crate::steps::DioxusStep;
@@ -13,6 +14,7 @@ use crate::steps::ReleaseIosStep;
 use crate::steps::ResourcesIosStep;
 use crate::steps::SeedStep;
 use crate::steps::TailwindStep;
+use crate::tailwind::TailwindPlan;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -31,6 +33,7 @@ impl bevy_app::Plugin for SetupPlugin {
                 run_dioxus,
                 run_binaryen,
                 run_tailwind,
+                run_auto_tailwind,
                 run_resources_ios,
                 run_release_ios,
             )
@@ -173,6 +176,47 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
                         path: native.tool_path("TAILWINDCSS_BIN", "tailwindcss"),
                     },
                 ));
+                Ok(())
+            },
+        ) {
+            break;
+        }
+    }
+}
+
+fn run_auto_tailwind(steps: NativeReady<AutoTailwindStep>, mut runner: NativeRunner) {
+    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+        let platform = step.platform.clone();
+        let minify = step.minify;
+        if runner.spawn(
+            entity,
+            parent,
+            attempt,
+            captured,
+            checkout,
+            settings,
+            "Build Tailwind stylesheet",
+            move |checkout, env, tool_paths, _, entity| {
+                let plans = TailwindPlan::detect_workspace(&checkout.root, &platform, minify);
+                if plans.is_empty() {
+                    return Ok(());
+                }
+                let mut native = driver::native::Native::new(checkout, env);
+                let mut resolved = None;
+                for plan in &plans {
+                    if let Some(path) = native.compile_tailwind(plan)? {
+                        resolved = Some(path);
+                    }
+                }
+                if let Some(path) = resolved {
+                    let _ = tool_paths.send((
+                        entity,
+                        ConfiguredToolPath {
+                            key: "TAILWINDCSS_BIN",
+                            path,
+                        },
+                    ));
+                }
                 Ok(())
             },
         ) {

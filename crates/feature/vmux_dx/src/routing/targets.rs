@@ -5,6 +5,7 @@ use super::Plans;
 use super::RouteStep;
 use crate::cargo;
 use crate::debug;
+use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::CssStep;
 use crate::steps::DesktopPackageStep;
@@ -164,8 +165,11 @@ fn plan_desktop_dev(mut operations: Planning, mut plans: Plans) {
         plans.step(
             entity,
             &mut tail,
-            "Prepare stylesheet compiler",
-            TailwindStep,
+            "Build Tailwind stylesheet",
+            AutoTailwindStep {
+                platform: "desktop".into(),
+                minify: false,
+            },
         );
         plans.request(
             entity,
@@ -248,8 +252,11 @@ fn plan_desktop_package(mut operations: Planning, mut plans: Plans) {
         plans.step(
             entity,
             &mut tail,
-            "Prepare stylesheet compiler",
-            TailwindStep,
+            "Build Tailwind stylesheet",
+            AutoTailwindStep {
+                platform: "desktop".into(),
+                minify: true,
+            },
         );
         plans.step(
             entity,
@@ -289,6 +296,15 @@ fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
             "Prepare Dioxus tools",
             DioxusStep("ios".into()),
         );
+        plans.step(
+            entity,
+            &mut tail,
+            "Build Tailwind stylesheet",
+            AutoTailwindStep {
+                platform: "ios".into(),
+                minify: true,
+            },
+        );
         plans.step(entity, &mut tail, "Sign and package iOS", ReleaseIosStep);
     }
 }
@@ -314,6 +330,15 @@ fn plan_mobile(mut operations: Planning, mut plans: Plans) {
             &mut tail,
             "Prepare Dioxus tools",
             DioxusStep(platform.into()),
+        );
+        plans.step(
+            entity,
+            &mut tail,
+            "Build Tailwind stylesheet",
+            AutoTailwindStep {
+                platform: platform.into(),
+                minify: profile != "dev",
+            },
         );
         let mut args = vec![
             "build".into(),

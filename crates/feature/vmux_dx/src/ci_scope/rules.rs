@@ -65,7 +65,8 @@ pub(super) fn framework(path: &Path) -> bool {
 }
 
 pub(super) fn documentation(path: &Path) -> bool {
-    path.starts_with("docs")
+    path == Path::new(".gitignore")
+        || path.starts_with("docs")
         || (!path.starts_with("crates")
             && path.extension().is_some_and(|extension| extension == "md"))
 }

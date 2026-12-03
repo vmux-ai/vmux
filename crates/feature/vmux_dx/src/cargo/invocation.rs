@@ -57,8 +57,20 @@ fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
             }
         };
         settings.0.set("VMUX_DX_BIN", executable.as_os_str());
-        if let Some(binary) = settings.0.get("TAILWINDCSS_BIN").map(OsStr::to_owned) {
+        if let Some(binary) = settings
+            .0
+            .get("TAILWINDCSS_BIN")
+            .filter(|value| !value.is_empty())
+            .map(OsStr::to_owned)
+        {
             settings.0.set("TAILWINDCSS", binary);
+        } else if let Some(binary) = settings
+            .0
+            .get("TAILWINDCSS")
+            .filter(|value| !value.is_empty())
+            .map(OsStr::to_owned)
+        {
+            settings.0.set("TAILWINDCSS_BIN", binary);
         }
         *phase = Phase::Cache;
         wake.0.wake_by_ref();

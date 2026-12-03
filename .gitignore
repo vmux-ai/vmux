@@ -18,6 +18,7 @@ crates/vmux_header/target/
 crates/util/vmux_ui/assets/ui_library.css
 crates/util/vmux_ui/target/
 crates/app/vmux_mobile/assets/tailwind.out.css
+**/tailwind.out.css
 
 .superpowers/
 .worktrees/
