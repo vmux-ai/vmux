@@ -18,12 +18,7 @@ impl Plugin for ScreenshotPlugin {
         app.add_message::<CaptureScreenshotRequest>()
             .add_message::<CaptureScreenshotResponse>()
             .add_systems(Startup, spawn_bridge)
-            .add_systems(
-                Update,
-                (start_screenshots, drain_screenshots)
-                    .chain()
-                    .in_set(ScreenshotSet),
-            );
+            .add_systems(Update, (start, drain).chain().in_set(ScreenshotSet));
     }
 }
 
@@ -68,7 +63,7 @@ fn spawn_bridge(mut commands: Commands) {
     commands.spawn((Name::new("Screenshot capture"), ScreenshotBridge::default()));
 }
 
-fn start_screenshots(
+fn start(
     _non_send: NonSendMarker,
     mut reader: MessageReader<CaptureScreenshotRequest>,
     bridge: Query<&ScreenshotBridge>,
@@ -96,10 +91,7 @@ fn start_screenshots(
     }
 }
 
-fn drain_screenshots(
-    bridge: Query<&ScreenshotBridge>,
-    mut writer: MessageWriter<CaptureScreenshotResponse>,
-) {
+fn drain(bridge: Query<&ScreenshotBridge>, mut writer: MessageWriter<CaptureScreenshotResponse>) {
     let Ok(bridge) = bridge.single() else {
         return;
     };

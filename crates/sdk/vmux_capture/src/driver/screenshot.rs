@@ -1,3 +1,4 @@
+#[cfg(any(target_os = "macos", test))]
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -10,8 +11,12 @@ use objc2_app_kit::NSView;
 #[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::screenshots::{CaptureScreenshotResponse, CapturedScreenshot};
-use crate::{CaptureSize, CropRect, WakeFn};
+#[cfg(any(target_os = "macos", test))]
+use crate::CaptureSize;
+use crate::screenshots::CaptureScreenshotResponse;
+#[cfg(target_os = "macos")]
+use crate::screenshots::CapturedScreenshot;
+use crate::{CropRect, WakeFn};
 
 pub(crate) struct NativeScreenshot;
 
