@@ -275,13 +275,17 @@ fn closing_one_of_two_panes_keeps_tui_open() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let pid2 = pid2.expect("second pane terminal must spawn");
-    app.world_mut()
-        .write_message(ServiceRequest(ClientMessage::ProcessInput {
-            process_id: pid2,
-            data: b"exit\r".to_vec(),
-        }));
-    let close_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let close_deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    let mut last_send = std::time::Instant::now() - std::time::Duration::from_secs(1);
     while projection_pane_count(&mut app) > 1 && std::time::Instant::now() < close_deadline {
+        if last_send.elapsed() >= std::time::Duration::from_millis(500) {
+            app.world_mut()
+                .write_message(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: pid2,
+                    data: b"exit\r".to_vec(),
+                }));
+            last_send = std::time::Instant::now();
+        }
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(15));
     }

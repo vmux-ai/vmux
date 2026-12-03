@@ -1,7 +1,6 @@
 #![allow(non_snake_case)]
 
 use std::path::Path;
-use std::rc::Rc;
 
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonVariant};
@@ -114,79 +113,91 @@ pub fn GitFooter(
 
 impl DiffViewState {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_section_header(
+    pub(super) fn toggle_viewed(
         &self,
-        file_path: &str,
-        identity: &str,
-        repo_root: ReadSignal<String>,
-        placeholder: bool,
-        collapsed: bool,
-        viewed: bool,
+        key: String,
         fingerprint: Option<DiffFingerprint>,
-        collapse_key: String,
-        height_element: String,
+        checked: bool,
+        height_element: &str,
+        identity: &str,
+        reveal_path: &str,
         onviewedchange: Option<EventHandler<usize>>,
-    ) -> Element {
-        let file_url = vmux_path::FileUrl::from_path(
-            &Path::new(&repo_root()).join(file_path),
-            None,
-            None,
-            None,
-        );
-        let (viewed_key, viewed_height) = (collapse_key.clone(), height_element.clone());
-        let (viewed_identity, collapse_identity) = (identity.to_string(), identity.to_string());
-        let (viewed_reveal, collapse_reveal) = (file_path.to_string(), file_path.to_string());
-        let (viewed_layout, collapse_layout) =
-            (Rc::clone(&self.layout_cache), Rc::clone(&self.layout_cache));
-        let (mut viewed_files, mut collapsed_files, mut collapse_toggle_files, render_window) = (
-            self.viewed_files,
-            self.collapsed_files,
-            self.collapsed_files,
+    ) {
+        vmux_ui::animation::Height::transition(height_element);
+        let mut viewed_files = self.viewed_files;
+        let mut collapsed_files = self.collapsed_files;
+        let mut viewed = viewed_files.write();
+        let mut collapsed = collapsed_files.write();
+        viewed.toggle(key, fingerprint, checked, &mut collapsed);
+        if let Some(handler) = onviewedchange {
+            handler.call(viewed.count(identity, self.layout_cache.borrow().layout.file_paths()));
+        }
+        self.layout_cache.borrow().layout.reveal(
+            identity,
+            &collapsed,
+            reveal_path,
             self.render_window,
         );
-        rsx! {
-            div {
-                id: crate::GitUrl::file_hash(file_path.as_bytes()),
-                class: "sticky left-0 top-0 z-10 flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-inherit px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
-                TypeIcon { path: file_path.to_string(), is_dir: false, class: "size-3.5 shrink-0" }
-                button {
-                    r#type: "button",
-                    class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
-                    title: file_path.to_string(),
-                    onclick: move |_| { PageNavigation::stack(file_url.clone()); },
-                    "{file_path}"
+    }
+
+    pub(super) fn toggle_collapsed(
+        &self,
+        key: &str,
+        height_element: &str,
+        identity: &str,
+        reveal_path: &str,
+    ) {
+        vmux_ui::animation::Height::transition(height_element);
+        let mut collapsed_files = self.collapsed_files;
+        let mut files = collapsed_files.write();
+        if !files.remove(key) {
+            files.insert(key.to_string());
+        }
+        self.layout_cache
+            .borrow()
+            .layout
+            .reveal(identity, &files, reveal_path, self.render_window);
+    }
+}
+
+#[component]
+pub(super) fn DiffSectionHeader(
+    file_path: String,
+    repo_root: ReadSignal<String>,
+    placeholder: bool,
+    collapsed: bool,
+    viewed: bool,
+    on_viewed_change: EventHandler<bool>,
+    on_toggle_collapse: EventHandler<()>,
+) -> Element {
+    let file_url =
+        vmux_path::FileUrl::from_path(&Path::new(&repo_root()).join(&file_path), None, None, None);
+    rsx! {
+        div {
+            id: crate::GitUrl::file_hash(file_path.as_bytes()),
+            class: "sticky left-0 top-0 z-10 flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-inherit px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
+            TypeIcon { path: file_path.clone(), is_dir: false, class: "size-3.5 shrink-0" }
+            button {
+                r#type: "button",
+                class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
+                title: file_path.clone(),
+                onclick: move |_| { PageNavigation::stack(file_url.clone()); },
+                "{file_path}"
+            }
+            if !placeholder {
+                label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 font-sans font-normal text-muted-foreground",
+                    Checkbox {
+                        checked: viewed,
+                        tone: CheckboxTone::Neutral,
+                        aria_label: translate("git-viewed"),
+                        on_checked_change: move |checked| on_viewed_change.call(checked),
+                    }
+                    {translate("git-viewed")}
                 }
-                if !placeholder {
-                    label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 font-sans font-normal text-muted-foreground",
-                        Checkbox {
-                            checked: viewed,
-                            tone: CheckboxTone::Neutral,
-                            aria_label: translate("git-viewed"),
-                            on_checked_change: move |checked| {
-                                vmux_ui::animation::Height::transition(&viewed_height);
-                                let mut viewed = viewed_files.write();
-                                let mut collapsed = collapsed_files.write();
-                                viewed.toggle(viewed_key.clone(), fingerprint, checked, &mut collapsed);
-                                if let Some(handler) = onviewedchange {
-                                    handler.call(viewed.count(&viewed_identity, viewed_layout.borrow().layout.file_paths()));
-                                }
-                                viewed_layout.borrow().layout.reveal(&viewed_identity, &collapsed, &viewed_reveal, render_window);
-                            },
-                        }
-                        {translate("git-viewed")}
-                    }
-                    SheetHeaderChevron {
-                        expanded: !collapsed,
-                        label: translate(if collapsed { "common-expand" } else { "common-collapse" }),
-                        onclick: move |_| {
-                            vmux_ui::animation::Height::transition(&height_element);
-                            let mut files = collapse_toggle_files.write();
-                            if !files.remove(&collapse_key) {
-                                files.insert(collapse_key.clone());
-                            }
-                            collapse_layout.borrow().layout.reveal(&collapse_identity, &files, &collapse_reveal, render_window);
-                        },
-                    }
+                SheetHeaderChevron {
+                    expanded: !collapsed,
+                    label: translate(if collapsed { "common-expand" } else { "common-collapse" }),
+                    onclick: move |_| on_toggle_collapse.call(()),
                 }
             }
         }

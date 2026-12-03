@@ -7,7 +7,6 @@ use vmux_ui::hooks::send;
 
 use crate::event::{DiffLine, GitDiffNextRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport};
 
-use super::DiffViewState;
 use super::geometry::DiffGeometry;
 use super::layout::DiffLayout;
 use super::layout_update::DiffFingerprint;
@@ -15,66 +14,63 @@ use super::section::{
     DiffGap, DiffLineRow, DiffPlaceholderLines, DiffPresentation, DiffVirtualRows,
 };
 
-impl DiffViewState {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_section_body(
-        &self,
-        section: VisibleDiffSection,
-        placeholder: bool,
-        collapsed: bool,
-        rows: &[DiffLine],
-        repo_root: ReadSignal<String>,
-        path: ReadSignal<String>,
-        path_bytes: &[u8],
-        generation: u64,
-        revision: u64,
-        total_rows: u32,
-        gutter_width: usize,
-    ) -> Element {
-        let show_hunk_actions = !path().is_empty();
-        rsx! {
-            div { "data-vmux-height-body": "",
-                if placeholder {
-                    DiffPlaceholderLines {}
-                } else if !collapsed {
-                    if section.top_spacer > 0.0 {
-                        DiffVirtualRows { height: section.top_spacer }
-                    }
-                    for display_row in section.rows {
-                        match display_row {
-                            GitDiffRow::Line(index) => {
-                                let index = index as usize;
-                                let line = &rows[index];
-                                let hunk = DiffPresentation::hunk_end(rows, index)
-                                    .filter(|_| show_hunk_actions);
-                                rsx! {
-                                    DiffLineRow {
-                                        key: "line-{index}-{line.kind:?}-{line.old_no:?}-{line.new_no:?}",
-                                        line: line.clone(),
-                                        gutter_width,
-                                        hunk,
-                                        repo_root,
-                                        path,
-                                        path_bytes: path_bytes.to_vec(),
-                                    }
+#[component]
+pub(super) fn DiffSectionBody(
+    section: VisibleDiffSection,
+    placeholder: bool,
+    collapsed: bool,
+    rows: Vec<DiffLine>,
+    repo_root: ReadSignal<String>,
+    path: ReadSignal<String>,
+    path_bytes: Vec<u8>,
+    generation: u64,
+    revision: u64,
+    total_rows: u32,
+    gutter_width: usize,
+) -> Element {
+    let show_hunk_actions = !path().is_empty();
+    rsx! {
+        div { "data-vmux-height-body": "",
+            if placeholder {
+                DiffPlaceholderLines {}
+            } else if !collapsed {
+                if section.top_spacer > 0.0 {
+                    DiffVirtualRows { height: section.top_spacer }
+                }
+                for display_row in section.rows {
+                    match display_row {
+                        GitDiffRow::Line(index) => {
+                            let index = index as usize;
+                            let line = &rows[index];
+                            let hunk = DiffPresentation::hunk_end(&rows, index)
+                                .filter(|_| show_hunk_actions);
+                            rsx! {
+                                DiffLineRow {
+                                    key: "line-{index}-{line.kind:?}-{line.old_no:?}-{line.new_no:?}",
+                                    line: line.clone(),
+                                    gutter_width,
+                                    hunk,
+                                    repo_root,
+                                    path,
+                                    path_bytes: path_bytes.clone(),
                                 }
                             }
-                            GitDiffRow::Gap { start, end, .. } => rsx! {
-                                DiffGap {
-                                    key: "gap-{start}-{end}",
-                                    generation,
-                                    revision,
-                                    start,
-                                    end,
-                                    total: total_rows,
-                                    gutter_width,
-                                }
-                            },
                         }
+                        GitDiffRow::Gap { start, end, .. } => rsx! {
+                            DiffGap {
+                                key: "gap-{start}-{end}",
+                                generation,
+                                revision,
+                                start,
+                                end,
+                                total: total_rows,
+                                gutter_width,
+                            }
+                        },
                     }
-                    if section.bottom_spacer > 0.0 {
-                        DiffVirtualRows { height: section.bottom_spacer }
-                    }
+                }
+                if section.bottom_spacer > 0.0 {
+                    DiffVirtualRows { height: section.bottom_spacer }
                 }
             }
         }
@@ -257,6 +253,7 @@ pub(super) struct VisibleDiffLayout {
     pub(super) sections: Vec<VisibleDiffSection>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct VisibleDiffSection {
     pub(super) index: usize,
     pub(super) file_path: Option<String>,

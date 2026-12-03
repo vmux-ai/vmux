@@ -14,7 +14,8 @@ use crate::event::{DiffKind, DiffLine, GitDiffRevealRequest, GitHunkRequest, Sty
 
 use super::DiffViewState;
 use super::layout_update::ViewedFiles;
-use super::section_body::VisibleDiffSection;
+use super::section_body::{DiffSectionBody, VisibleDiffSection};
+use super::section_header::DiffSectionHeader;
 
 pub(super) struct DiffPresentation(DiffKind);
 
@@ -134,32 +135,18 @@ impl DiffViewState {
         } else {
             format!("git-diff-scroll-anchor-{}", section.index)
         };
-        let header = file_path.as_ref().map(|file_path| {
-            self.render_section_header(
-                file_path,
-                identity,
-                repo_root,
-                placeholder,
-                collapsed,
-                viewed,
-                section.fingerprint,
-                collapse_key.unwrap_or_default(),
-                height_element,
-                onviewedchange,
-            )
-        });
-        let body = self.render_section_body(
-            section,
-            placeholder,
-            collapsed,
-            rows,
-            repo_root,
-            path,
-            path_bytes,
-            generation,
-            revision,
-            total_rows,
-            gutter_width,
+        let (fingerprint, header_key) = (section.fingerprint, collapse_key.unwrap_or_default());
+        let (viewed_key, viewed_height, viewed_identity, collapse_identity) = (
+            header_key.clone(),
+            height_element.clone(),
+            identity.to_string(),
+            identity.to_string(),
+        );
+        let (viewed_reveal, collapse_reveal, viewed_state, collapse_state) = (
+            reveal_path.clone(),
+            reveal_path.clone(),
+            self.clone(),
+            self.clone(),
         );
         rsx! {
             section {
@@ -169,10 +156,30 @@ impl DiffViewState {
                 aria_busy: placeholder,
                 style: "overflow-anchor:none;",
                 "data-vmux-scroll-anchor": reveal_path,
-                if let Some(header) = header {
-                    {header}
+                if let Some(header_path) = file_path {
+                    DiffSectionHeader {
+                        file_path: header_path,
+                        repo_root,
+                        placeholder,
+                        collapsed,
+                        viewed,
+                        on_viewed_change: move |checked| viewed_state.toggle_viewed(viewed_key.clone(), fingerprint, checked, &viewed_height, &viewed_identity, &viewed_reveal, onviewedchange),
+                        on_toggle_collapse: move |_| collapse_state.toggle_collapsed(&header_key, &height_element, &collapse_identity, &collapse_reveal),
+                    }
                 }
-                {body}
+                DiffSectionBody {
+                    section,
+                    placeholder,
+                    collapsed,
+                    rows: rows.to_vec(),
+                    repo_root,
+                    path,
+                    path_bytes: path_bytes.to_vec(),
+                    generation,
+                    revision,
+                    total_rows,
+                    gutter_width,
+                }
             }
         }
     }
