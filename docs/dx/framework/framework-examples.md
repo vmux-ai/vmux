@@ -67,7 +67,7 @@ All 16 feature examples launch CEF-free desktop windows via `vmux example featur
 
 Run any primitive visualizer with `vmux example <name>`.
 
-### ECS vocabulary & state
+### ECS vocabulary and state
 
 | Example | File | What it demonstrates |
 |---|---|---|

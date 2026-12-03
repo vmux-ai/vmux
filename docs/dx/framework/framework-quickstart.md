@@ -26,9 +26,9 @@ vmux example service
 
 Pass `--headless` (or `VMUX_EXAMPLE_HEADLESS=1`) to run interactive examples as a deterministic one-shot smoke check in CI or a terminal.
 
-## 2. Build a minimal desktop window app
+## 2. Build a minimal desktop window app (`vmux_sdk`)
 
-Enable `window-native` and `ui` on `vmux_app`, plus `dioxus` and `vmux_api`:
+For standalone `MIT OR Apache-2.0` applications without Vmux product features or Chromium, depend on `vmux_sdk` with `window-native` and `ui` (or use `vmux_app` when composing inside the GPL-3.0 product monorepo):
 
 ```toml
 [dependencies]
@@ -37,7 +37,7 @@ dioxus = "=0.7.9"
 rkyv = { version = "0.8", features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 vmux_api = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>" }
-vmux_app = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>", features = ["window-native", "ui"] }
+vmux_sdk = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>", features = ["window-native", "ui"] }
 ```
 
 Define one `#[ui_state]`, one `#[ui_event]`, one Dioxus `Page`, and compose them with `WindowHostPlugin`:
@@ -45,7 +45,7 @@ Define one `#[ui_state]`, one `#[ui_event]`, one Dioxus `Page`, and compose them
 ```rust
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::prelude::*;
+use vmux_sdk::prelude::*;
 
 #[ui_state(Default, Eq)]
 struct CounterUiState {
@@ -132,12 +132,11 @@ See the full runnable version in [`examples/apps/desktop/counter.rs`](https://gi
 Headless apps bootstrap with `MinimalPlugins` or `ServerPlugins` and omit `window` and `ui` completely so zero windowing, WebView, or Chromium crates compile:
 
 ```rust
-use vmux_app::prelude::*;
+use vmux_sdk::prelude::*;
 
 let mut app = App::new();
 app.add_plugins((
     MinimalPlugins,
-    LayoutPlugin,
     FlexPlugin,
 ));
 app.update();

@@ -292,7 +292,11 @@ mod tests {
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .expect("utf-8 markdown filename");
-                out.insert(stem.to_string());
+                assert!(
+                    out.insert(stem.to_string()),
+                    "duplicate markdown guide stem across docs/ux and docs/dx: {stem} ({})",
+                    path.display()
+                );
             }
         }
     }
@@ -329,10 +333,43 @@ mod tests {
         collect_markdown_slugs(&docs_root.join("ux"), &mut expected);
         collect_markdown_slugs(&docs_root.join("dx"), &mut expected);
 
-        let published: BTreeSet<String> = DOCS.iter().map(|doc| doc.slug.to_string()).collect();
+        let mut published = BTreeSet::new();
+        for doc in DOCS {
+            assert!(
+                published.insert(doc.slug.to_string()),
+                "duplicate slug in website/src/docs.rs: {}",
+                doc.slug
+            );
+        }
         assert_eq!(
             published, expected,
             "website/src/docs.rs must publish every guide under docs/ux and docs/dx"
         );
+    }
+
+    #[test]
+    fn internal_doc_fragments_match_target_heading_slugs() {
+        for doc in DOCS {
+            for heading in crate::markdown::headings(doc.content) {
+                assert!(!heading.id.is_empty(), "{}: empty heading id", doc.slug);
+            }
+            for target in [
+                "framework-examples.md#ecs-vocabulary-and-state",
+                "framework-reference.md#publishable-crates-licensing-and-publish-order",
+            ] {
+                let resolved = Doc::target(target);
+                let (route, fragment) = resolved
+                    .split_once('#')
+                    .expect("resolved doc link with fragment");
+                let slug = route.strip_prefix("/docs/").expect("docs route");
+                let target_doc = Doc::find(slug).expect("target doc exists");
+                let headings = crate::markdown::headings(target_doc.content);
+                assert!(
+                    headings.iter().any(|heading| heading.id == fragment),
+                    "{target} resolved to missing heading #{fragment} in {}",
+                    target_doc.slug
+                );
+            }
+        }
     }
 }

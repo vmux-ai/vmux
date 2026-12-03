@@ -34,6 +34,8 @@ pub enum Route {
     Home {},
     #[route("/_home")]
     HomeStatic {},
+    #[route("/use-cases")]
+    UseCasesRedirect {},
     #[route("/framework")]
     FrameworkPage {},
     #[layout(DocsLayout)]
@@ -48,6 +50,7 @@ async fn static_routes() -> Result<Vec<String>, ServerFnError> {
     let mut routes = vec![
         "/".to_string(),
         "/_home".to_string(),
+        "/use-cases".to_string(),
         "/framework".to_string(),
         "/docs".to_string(),
     ];
@@ -106,6 +109,30 @@ fn HomeStatic() -> Element {
 }
 
 #[component]
+fn UseCasesRedirect() -> Element {
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::DocsIndex {});
+    });
+    rsx! {
+        Metadata {
+            title: DOCS_TITLE.to_string(),
+            description: DOCS_DESCRIPTION.to_string(),
+            keywords: "vmux docs, workflows, UX".to_string(),
+            url: DOCS_URL.to_string(),
+        }
+        document::Meta { http_equiv: "refresh", content: "0;url=/docs" }
+        div { class: "flex min-h-screen items-center justify-center bg-bg px-6 text-sm text-text-muted",
+            p {
+                "Workflow guides now live in "
+                Link { class: "text-link underline", to: Route::DocsIndex {}, "Docs" }
+                "."
+            }
+        }
+    }
+}
+
+#[component]
 fn FrameworkPage() -> Element {
     rsx! {
         Metadata {
@@ -131,6 +158,13 @@ fn DocsLayout() -> Element {
         _ => String::new(),
     };
     let active_heading = use_signal(String::new);
+    let mut mobile_nav_open = use_signal(|| false);
+    let mobile_slug = active_slug.clone();
+
+    use_effect(use_reactive!(|mobile_slug| {
+        let _ = &mobile_slug;
+        mobile_nav_open.set(false);
+    }));
 
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
@@ -153,10 +187,21 @@ fn DocsLayout() -> Element {
                 main {
                     id: "doc-main",
                     class: "min-w-0 flex-1 overflow-y-auto px-6 py-8 sm:px-10",
-                    details { class: "mb-6 rounded-md border border-border bg-surface px-4 py-2.5 md:hidden",
-                        summary { class: "cursor-pointer text-sm font-medium text-text", "Documentation menu" }
-                        div { class: "mt-3 border-t border-border pt-3",
-                            Sidebar { active_slug: active_slug.clone(), active_heading }
+                    div { class: "mb-6 rounded-md border border-border bg-surface md:hidden",
+                        button {
+                            r#type: "button",
+                            aria_expanded: "{mobile_nav_open()}",
+                            class: "flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-text",
+                            onclick: move |_| mobile_nav_open.toggle(),
+                            span { "Documentation menu" }
+                            span { class: "font-mono text-xs text-text-faint",
+                                if mobile_nav_open() { "Close" } else { "Open" }
+                            }
+                        }
+                        if mobile_nav_open() {
+                            div { class: "border-t border-border px-2 py-3",
+                                Sidebar { active_slug: active_slug.clone(), active_heading }
+                            }
                         }
                     }
                     article { class: "mx-auto max-w-3xl",
