@@ -165,7 +165,7 @@ fn example_skips_tailwind_when_no_tailwind_directive_or_config_exists() {
 #[cfg(target_os = "macos")]
 fn build_auto_detects_tailwind_compiles_before_cargo_and_propagates_env() {
     let fixture = Fixture::new();
-    let ui_assets = fixture.root.join("crates/util/vmux_ui/assets");
+    let ui_assets = fixture.root.join("crates/sdk/vmux_ui/assets");
     std::fs::create_dir_all(&ui_assets).unwrap();
     std::fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
 
@@ -211,7 +211,7 @@ esac
     let expected_tw = fixture.root.join("bin/tailwindcss").canonicalize().unwrap();
     let expected_ui_root = fixture
         .root
-        .join("crates/util/vmux_ui")
+        .join("crates/sdk/vmux_ui")
         .canonicalize()
         .unwrap();
     let ui_out = ui_assets.join("tailwind.out.css");
@@ -271,7 +271,7 @@ fn build_skips_tailwind_when_no_tailwind_config_or_css_exists() {
     assert!(
         !fixture
             .root
-            .join("crates/util/vmux_ui/assets/tailwind.out.css")
+            .join("crates/sdk/vmux_ui/assets/tailwind.out.css")
             .exists()
     );
 }
@@ -280,7 +280,7 @@ fn build_skips_tailwind_when_no_tailwind_config_or_css_exists() {
 #[cfg(target_os = "macos")]
 fn desktop_auto_build_compiles_minified_tailwind_and_propagates_env() {
     let fixture = Fixture::new();
-    let ui_assets = fixture.root.join("crates/util/vmux_ui/assets");
+    let ui_assets = fixture.root.join("crates/sdk/vmux_ui/assets");
     std::fs::create_dir_all(&ui_assets).unwrap();
     std::fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
 

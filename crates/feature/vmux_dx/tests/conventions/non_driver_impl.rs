@@ -241,15 +241,24 @@ fn is_driver_source(rel: &Path) -> bool {
 }
 
 fn load_base_source(root: &Path, rel: &str) -> Option<String> {
-    let output = Command::new("git")
-        .args(["show", &format!("origin/main:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    let mut candidates = vec![rel.to_string()];
+    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+        candidates.push(format!("crates/util/{rest}"));
+        candidates.push(format!("crates/feature/{rest}"));
+    } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+        candidates.push(format!("crates/util/{rest}"));
     }
-    String::from_utf8(output.stdout).ok()
+    for candidate in candidates {
+        let output = Command::new("git")
+            .args(["show", &format!("origin/main:{candidate}")])
+            .current_dir(root)
+            .output()
+            .ok()?;
+        if output.status.success() {
+            return String::from_utf8(output.stdout).ok();
+        }
+    }
+    None
 }
 
 fn load_base_inherent_impls(root: &Path, rel: &str) -> BTreeMap<String, InherentImplStats> {

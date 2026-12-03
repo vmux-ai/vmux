@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn every_story_preset_has_a_bundled_display_label() {
-        let resource = parser::parse(include_str!("../../../util/vmux_ui/locales/en-US.ftl"))
+        let resource = parser::parse(include_str!("../../../sdk/vmux_ui/locales/en-US.ftl"))
             .expect("valid bundled Fluent catalog");
         let mut messages = HashSet::new();
         for entry in resource.body {

@@ -742,11 +742,11 @@ fn page_metadata_requires_the_actual_attribute_macro_and_a_typed_input() {
     ] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             &format!("pub struct MacroPackage; {macro_attribute} pub fn page() {{}}"),
         );
         inventory.source(
-            "crates/util/vmux_page/src/lib.rs",
+            "crates/sdk/vmux_page/src/lib.rs",
             "pub struct Page; pub use vmux_macro::page;",
         );
         inventory.source(

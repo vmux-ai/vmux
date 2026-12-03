@@ -30,9 +30,9 @@ impl BrandTerm {
 fn browser_brand_terms_stay_in_browser_compatibility_code() {
     let allowed_prefixes = ["crates/feature/vmux_extension/"];
     let allowed_files = [
-        "crates/util/vmux_mcp/src/tools/param.rs",
-        "crates/util/vmux_browser/src/lib.rs",
-        "crates/util/vmux_browser/src/page_life.rs",
+        "crates/product/vmux_mcp/src/tools/param.rs",
+        "crates/product/vmux_browser/src/lib.rs",
+        "crates/product/vmux_browser/src/page_life.rs",
     ];
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

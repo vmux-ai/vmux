@@ -54,11 +54,11 @@ Enable capabilities on `vmux_app` via Cargo features, then install only the plug
 
 Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
-- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 27 reusable SDK crates (`vmux_macro` through `vmux_sdk`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
-- **`GPL-3.0-or-later` (client applications & feature crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), all `crates/feature/*`, and product `crates/util/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`).
+- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 31 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, plus `vmux_feature`, `vmux_project`, `vmux_tui_dom`, `vmux_git`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
+- **`GPL-3.0-or-later` (client applications & product crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), `crates/feature/*` (including `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
-Exact topological SDK crates.io publish order (Layer 0–7):
+Exact topological SDK crates.io publish order (Layer 0–8):
 
 1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_task`, `vmux_flex`, `vmux_clipboard`, `vmux_path`, `vmux_markdown`, `vmux_syntax`, `vmux_spawn`
 2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_menu`, `vmux_store`, `vmux_watch`, `vmux_profile`
@@ -67,6 +67,7 @@ Exact topological SDK crates.io publish order (Layer 0–7):
 5. **Layer 4**: `vmux_job`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`
 6. **Layer 5**: `vmux_page`
 7. **Layer 6**: `vmux_window`
-8. **Layer 7**: `vmux_sdk`
+8. **Layer 7**: `vmux_sdk`, `vmux_feature`, `vmux_project`, `vmux_tui_dom`
+9. **Layer 8**: `vmux_git`
 
-Full 66-crate workspace publish order (including `vmux_cef_core`, `vmux_cef`, `crates/feature/*`, product `crates/util/*`, and `crates/app/*`) is defined in `crates/feature/vmux_dx/src/publish_audit/catalog.rs` and validated by `vmux dx test sdk --publish`.
+Full workspace publish order (all `crates/sdk/*`, `vmux_cef_core`, `vmux_cef`, `crates/feature/*`, and `crates/app/*`) is defined in `crates/feature/vmux_dx/src/publish_audit/catalog.rs` and validated by `vmux dx test sdk --publish`.

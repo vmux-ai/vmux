@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "website/**"
-      - "crates/util/vmux_markdown/**"
+      - "crates/sdk/vmux_markdown/**"
       - "docs/**"
       - "scripts/install.sh"
       - "rust-toolchain.toml"

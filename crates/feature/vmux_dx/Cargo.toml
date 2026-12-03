@@ -17,15 +17,15 @@ runtime-cli = []
 ci-syntax = ["dep:proc-macro2", "dep:syn"]
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
 syn = { version = "2", features = ["full", "visit"], optional = true }
 plist = "1"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["cli"] }
-vmux_job = { version = "=0.0.35", path = "../../util/vmux_job" }
-vmux_tui = { version = "=0.0.35", package = "vmux_tui_core", path = "../../util/vmux_tui", default-features = false }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli"] }
+vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
+vmux_tui = { version = "=0.0.35", package = "vmux_tui_core", path = "../../product/vmux_tui", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }

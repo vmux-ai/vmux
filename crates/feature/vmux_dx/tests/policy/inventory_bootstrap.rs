@@ -221,7 +221,7 @@ impl Inventory {
             else {
                 return false;
             };
-            if attribute.key != "crates/util/vmux_macro/src/lib.rs||fn:page"
+            if attribute.key != "crates/sdk/vmux_macro/src/lib.rs||fn:page"
                 || !attribute.reference_paths.contains("proc_macro_attribute")
             {
                 return false;
@@ -544,20 +544,20 @@ impl Inventory {
     pub(super) fn framework_default_plugin(&self, target: &Declaration) -> bool {
         matches!(
             target.key.as_str(),
-            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
-                | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
-                | "crates/feature/vmux_feature/src/manifest.rs||struct:FeaturePlugin"
-                | "crates/util/vmux_store/src/schema.rs||struct:SchemaPlugin"
-                | "crates/util/vmux_ecs/src/store.rs||struct:SchemaPlugin"
-                | "crates/util/vmux_ecs/src/identity.rs||struct:IdentityIndexPlugin"
-                | "crates/util/vmux_job/src/lib.rs||struct:JobPlugin"
-                | "crates/util/vmux_ecs/src/jobs.rs||struct:JobPlugin"
-                | "crates/util/vmux_ecs/src/operation.rs||struct:OperationPlugin"
-                | "crates/util/vmux_runner/src/lib.rs||struct:HeadlessRunnerPlugin"
-                | "crates/util/vmux_runner/src/winit.rs||struct:WinitWakePlugin"
-                | "crates/util/vmux_task/src/tokio_task.rs||struct:TokioRuntimePlugin"
-                | "crates/util/vmux_app/src/plugin.rs||struct:VmuxEcsPlugin"
-                | "crates/util/vmux_ecs/src/ui.rs||struct:UiIpcEventPlugin"
+            "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                | "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                | "crates/sdk/vmux_feature/src/manifest.rs||struct:FeaturePlugin"
+                | "crates/sdk/vmux_store/src/schema.rs||struct:SchemaPlugin"
+                | "crates/sdk/vmux_ecs/src/store.rs||struct:SchemaPlugin"
+                | "crates/sdk/vmux_ecs/src/identity.rs||struct:IdentityIndexPlugin"
+                | "crates/sdk/vmux_job/src/lib.rs||struct:JobPlugin"
+                | "crates/sdk/vmux_ecs/src/jobs.rs||struct:JobPlugin"
+                | "crates/sdk/vmux_ecs/src/operation.rs||struct:OperationPlugin"
+                | "crates/sdk/vmux_runner/src/lib.rs||struct:HeadlessRunnerPlugin"
+                | "crates/sdk/vmux_runner/src/winit.rs||struct:WinitWakePlugin"
+                | "crates/sdk/vmux_task/src/tokio_task.rs||struct:TokioRuntimePlugin"
+                | "crates/product/vmux_app/src/plugin.rs||struct:VmuxEcsPlugin"
+                | "crates/sdk/vmux_ecs/src/ui.rs||struct:UiIpcEventPlugin"
                 | "patches/bevy_cef-0.5.2/src/common/ipc/ui_event.rs||struct:UiEventPlugin"
         )
     }
@@ -665,8 +665,8 @@ impl Inventory {
             )
             && matches!(
                 owner.key.as_str(),
-                "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
-                    | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                    | "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
             )
         {
             return true;
@@ -679,7 +679,7 @@ impl Inventory {
         }
         if call.args.len() == 1
             && matches!(method.as_str(), "scheme" | "page")
-            && owner.key == "crates/util/vmux_ecs/src/host_spawn.rs||struct:HostSpawnRoute"
+            && owner.key == "crates/sdk/vmux_ecs/src/host_spawn.rs||struct:HostSpawnRoute"
             && matches!(
                 &call.args[0],
                 syn::Expr::Lit(syn::ExprLit {
@@ -692,7 +692,7 @@ impl Inventory {
         }
         if call.args.len() == 1
             && method == "new"
-            && owner.key == "crates/util/vmux_ecs/src/search.rs||struct:SearchPlugin"
+            && owner.key == "crates/sdk/vmux_ecs/src/search.rs||struct:SearchPlugin"
             && matches!(&call.args[0], syn::Expr::Path(_))
         {
             return true;
@@ -707,7 +707,7 @@ impl Inventory {
         }
         if call.args.len() == 2
             && matches!(method.as_str(), "page" | "subtree")
-            && owner.key == "crates/util/vmux_ecs/src/page.rs||struct:HostedPage"
+            && owner.key == "crates/sdk/vmux_ecs/src/page.rs||struct:HostedPage"
             && (matches!(
                 &call.args[1],
                 syn::Expr::Lit(syn::ExprLit {
@@ -814,7 +814,7 @@ impl Inventory {
                             &mut BTreeSet::new(),
                         )
                         .is_some_and(|owner| {
-                            owner.key == "crates/util/vmux_app/src/plugin.rs||enum:VmuxPlugin"
+                            owner.key == "crates/product/vmux_app/src/plugin.rs||enum:VmuxPlugin"
                         });
                 }
                 _ => return false,
@@ -884,7 +884,7 @@ impl Inventory {
                 self.function_reference(&owner.namespace, path, &mut BTreeSet::new())
                     .or_else(|| self.resolve_direct_import_function(&owner.namespace, path))
                     .is_some_and(|attr| {
-                        attr.key == "crates/util/vmux_macro/src/lib.rs||fn:page"
+                        attr.key == "crates/sdk/vmux_macro/src/lib.rs||fn:page"
                             && attr.reference_paths.contains("proc_macro_attribute")
                     })
             })

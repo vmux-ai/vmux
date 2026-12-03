@@ -482,8 +482,8 @@ impl Inventory {
                 if matches!(method, "with_post_update_flush" | "state" | "events")
                     && matches!(
                         owner.key.as_str(),
-                        "crates/util/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
-                            | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
+                        "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiPlugin"
+                            | "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiStatePlugin"
                     )
                 {
                     return true;

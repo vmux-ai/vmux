@@ -180,7 +180,7 @@ jobs:
               - '.github/workflows/build-cef.yml'
             website:
               - 'website/**'
-              - 'crates/util/vmux_markdown/**'
+              - 'crates/sdk/vmux_markdown/**'
               - 'docs/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/deploy-website.yml'
@@ -235,7 +235,7 @@ jobs:
               - '.env.*'
               - 'crates/app/vmux_cli/**'
               - 'crates/feature/vmux_dx/**'
-              - 'crates/util/vmux_profile/**'
+              - 'crates/sdk/vmux_profile/**'
               - 'crates/**/Cargo.toml'
               - 'crates/**/build.rs'
               - 'Cargo.toml'

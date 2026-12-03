@@ -293,7 +293,7 @@ fn bundle_cef(
                     "-R".into(),
                     checkout
                         .root
-                        .join("crates/util/vmux_ui/dist/.")
+                        .join("crates/sdk/vmux_ui/dist/.")
                         .into_os_string(),
                     bundle
                         .0

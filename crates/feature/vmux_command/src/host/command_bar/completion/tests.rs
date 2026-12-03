@@ -172,18 +172,18 @@ fn the_ranker_reports_how_many_matched_even_though_it_ships_only_the_best() {
 #[test]
 fn a_basename_hit_outranks_a_scattered_path_hit() {
     let walked =
-        RootWalkResult::files(&["crates/util/vmux_ecs/src/handler.rs", "docs/h/a/n/dler.md"]);
+        RootWalkResult::files(&["crates/sdk/vmux_ecs/src/handler.rs", "docs/h/a/n/dler.md"]);
     let ranked = CompletionIndex::rank(&[(Path::new("/root"), &walked)], None, &[], "handler", 1)
         .unwrap()
         .completions;
-    assert_eq!(ranked[0].name, "crates/util/vmux_ecs/src/handler.rs");
+    assert_eq!(ranked[0].name, "crates/sdk/vmux_ecs/src/handler.rs");
 }
 
 #[test]
 fn a_path_fragment_query_matches_across_separators() {
     let walked = RootWalkResult::files(&[
         "crates/feature/vmux_command/src/page.rs",
-        "crates/util/vmux_ui/src/page.rs",
+        "crates/sdk/vmux_ui/src/page.rs",
     ]);
     let ranked = CompletionIndex::rank(
         &[(Path::new("/root"), &walked)],

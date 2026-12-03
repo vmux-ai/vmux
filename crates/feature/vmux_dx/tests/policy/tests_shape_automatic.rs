@@ -88,7 +88,7 @@ fn ui_encoder_purposes_require_the_real_framework_attribute_and_exact_boundary()
     for fake in [false, true] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "crates/util/vmux_api/src/lib.rs",
+            "crates/sdk/vmux_api/src/lib.rs",
             "pub use vmux_macro::ui_event_variants;",
         );
         let local = if fake {
@@ -269,7 +269,7 @@ fn native_objc_class_references_require_the_real_macro_and_retained_target() {
             false,
         ),
     ];
-    let target_path = "crates/util/vmux_ecs/src/component.rs";
+    let target_path = "crates/sdk/vmux_ecs/src/component.rs";
     let target_source = std::fs::read_to_string(Workspace::current().0.join(target_path))
         .expect("the actual EntityTarget interface must exist");
     for (name, import, invocation, attributes, expected) in cases {
@@ -322,7 +322,7 @@ fn local_job_readers_keep_their_verified_framework_imports() {
         ("use bevy_ecs::prelude::*; use unknown::*;", false),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source(
             "crates/feature/receiver/src/lib.rs",
             "mod child; mod unrelated; pub use unrelated::*;",
@@ -453,15 +453,15 @@ fn automatic_renderers_follow_typed_pages_and_real_dioxus_components() {
     ] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {}",
         );
         inventory.source(
-            "crates/util/vmux_page/src/lib.rs",
+            "crates/sdk/vmux_page/src/lib.rs",
             "pub use vmux_macro::page;",
         );
         inventory.source(
-            "crates/util/vmux_api/src/lib.rs",
+            "crates/sdk/vmux_api/src/lib.rs",
             "pub use vmux_macro::ui_state;",
         );
         inventory.source(
@@ -486,15 +486,15 @@ fn automatic_renderers_follow_typed_pages_and_real_dioxus_components() {
     }
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
@@ -517,15 +517,15 @@ fn automatic_renderers_follow_typed_pages_and_real_dioxus_components() {
 fn automatic_renderer_helpers_enforce_ui_only_presentation_bounds() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
@@ -571,7 +571,7 @@ fn automatic_renderer_helpers_enforce_ui_only_presentation_bounds() {
 fn automatic_job_adapters_require_registered_job_plugin_and_concrete_struct() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_ecs/src/jobs.rs",
+        "crates/sdk/vmux_ecs/src/jobs.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; use bevy_ecs::prelude::*; pub trait Job { type Output; fn run(self) -> Self::Output; } pub struct JobPlugin<J: Job>(PhantomData<fn() -> J>); impl<J: Job> Default for JobPlugin<J> { fn default() -> Self { Self(PhantomData) } } impl<J: Job> Plugin for JobPlugin<J> { fn build(&self, app: &mut App) { let _ = app; } }",
     );
     inventory.source(
@@ -711,7 +711,7 @@ fn automatic_test_fixtures_prove_test_reachable_harnesses_and_preserve_isolation
 fn automatic_job_helpers_enforce_job_only_ownership_and_pre_world_bounds() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_ecs/src/jobs.rs",
+        "crates/sdk/vmux_ecs/src/jobs.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub trait Job { type Output; fn run(self) -> Self::Output; } pub struct JobPlugin<J: Job>(PhantomData<fn() -> J>); impl<J: Job> Default for JobPlugin<J> { fn default() -> Self { Self(PhantomData) } } impl<J: Job> Plugin for JobPlugin<J> { fn build(&self, app: &mut App) { let _ = app; } }",
     );
     inventory.source(
@@ -719,7 +719,7 @@ fn automatic_job_helpers_enforce_job_only_ownership_and_pre_world_bounds() {
         "use bevy_app::{App, Plugin}; use vmux_ecs::jobs::{Job, JobPlugin}; struct IoHelper { path: String } impl IoHelper { fn read(&self) -> usize { self.path.len() } } struct LeakedHelper { path: String } fn domain_caller(h: LeakedHelper) -> usize { h.path.len() } struct ReadJob { helper: IoHelper, leaked: LeakedHelper } impl Job for ReadJob { type Output = usize; fn run(self) -> usize { self.helper.read() + self.leaked.path.len() } } struct RootPlugin; impl Plugin for RootPlugin { fn build(&self, app: &mut App) { app.add_plugins(JobPlugin::<ReadJob>::default()); } }",
     );
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "pub struct MacroHelper; impl MacroHelper { pub fn emit() {} }",
     );
     inventory.source(
@@ -730,8 +730,8 @@ fn automatic_job_helpers_enforce_job_only_ownership_and_pre_world_bounds() {
     for key in [
         "crates/feature/worker/src/lib.rs||struct:IoHelper",
         "crates/feature/worker/src/lib.rs||impl:IoHelper",
-        "crates/util/vmux_macro/src/lib.rs||struct:MacroHelper",
-        "crates/util/vmux_macro/src/lib.rs||impl:MacroHelper",
+        "crates/sdk/vmux_macro/src/lib.rs||struct:MacroHelper",
+        "crates/sdk/vmux_macro/src/lib.rs||impl:MacroHelper",
     ] {
         assert!(
             inventory.automatic_boundary(&inventory.entries[key]),
@@ -753,19 +753,19 @@ fn automatic_job_helpers_enforce_job_only_ownership_and_pre_world_bounds() {
 fn extended_plugin_bootstrap_proves_ui_state_and_page_factories() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/ui_state.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct UiStatePlugin<S> { post_update: bool, state: PhantomData<fn() -> S> } impl<S> Default for UiStatePlugin<S> { fn default() -> Self { Self { post_update: false, state: PhantomData } } } impl<S> UiStatePlugin<S> { pub fn with_post_update_flush() -> Self { Self { post_update: true, state: PhantomData } } } impl<S> Plugin for UiStatePlugin<S> { fn build(&self, app: &mut App) { let _ = app; } }",
     );
     inventory.source(

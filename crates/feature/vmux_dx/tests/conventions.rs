@@ -40,37 +40,38 @@ impl Workspace {
 
 #[test]
 fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
-    let feature_dir = Workspace::current().0.join("crates").join("feature");
+    let root = Workspace::current().0.join("crates");
     let mut violations = Vec::new();
-    let entries = std::fs::read_dir(&feature_dir).expect("feature crates");
-
-    for entry in entries.flatten() {
-        let crate_dir = entry.path();
-        let manifest_path = crate_dir.join("src/feature.ron");
-        if !manifest_path.is_file() {
-            continue;
-        }
-        let source = std::fs::read_to_string(&manifest_path).expect("read feature manifest");
-        let manifest = FeatureManifest::try_parse(&source).expect("parse feature manifest");
-        if manifest.pages.is_empty() {
-            continue;
-        }
-        let permissions = manifest
-            .pages
-            .into_iter()
-            .flat_map(|page| page.permissions)
-            .collect::<BTreeSet<_>>();
-        let mut sends = UiSends::default();
-        for path in [crate_dir.join("src/ui.rs"), crate_dir.join("src/ui")] {
-            walk(&path, &mut |_, source| {
-                let Ok(file) = syn::parse_file(source) else {
-                    return;
-                };
-                sends.visit_file(&file);
-            });
-        }
-        for event in sends.0.difference(&permissions) {
-            violations.push(format!("{}: {event}", manifest_path.display()));
+    for group in ["feature", "product", "sdk"] {
+        let entries = std::fs::read_dir(root.join(group)).expect("feature/sdk crates");
+        for entry in entries.flatten() {
+            let crate_dir = entry.path();
+            let manifest_path = crate_dir.join("src/feature.ron");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let source = std::fs::read_to_string(&manifest_path).expect("read feature manifest");
+            let manifest = FeatureManifest::try_parse(&source).expect("parse feature manifest");
+            if manifest.pages.is_empty() {
+                continue;
+            }
+            let permissions = manifest
+                .pages
+                .into_iter()
+                .flat_map(|page| page.permissions)
+                .collect::<BTreeSet<_>>();
+            let mut sends = UiSends::default();
+            for path in [crate_dir.join("src/ui.rs"), crate_dir.join("src/ui")] {
+                walk(&path, &mut |_, source| {
+                    let Ok(file) = syn::parse_file(source) else {
+                        return;
+                    };
+                    sends.visit_file(&file);
+                });
+            }
+            for event in sends.0.difference(&permissions) {
+                violations.push(format!("{}: {event}", manifest_path.display()));
+            }
         }
     }
 
@@ -645,8 +646,8 @@ fn shared_contract_and_ecs_crates_do_not_export_loose_functions() {
     let mut violations = Vec::new();
 
     for root in [
-        workspace.join("crates/util/vmux_api/src"),
-        workspace.join("crates/util/vmux_ecs/src"),
+        workspace.join("crates/sdk/vmux_api/src"),
+        workspace.join("crates/sdk/vmux_ecs/src"),
     ] {
         walk(&root, &mut |path, source| {
             if test_source(path) {

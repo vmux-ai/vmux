@@ -41,8 +41,8 @@ Change the icon size to compare them at the sizes used in feature pages.
 Keep a component's metadata and conditions next to its implementation:
 
 ```text
-crates/util/vmux_ui/src/components/button.rs
-crates/util/vmux_ui/src/components/button.stories.ron
+crates/sdk/vmux_ui/src/components/button.rs
+crates/sdk/vmux_ui/src/components/button.stories.ron
 ```
 
 The RON file describes its category, title, Controls, defaults and named presets. `catalog.rs` in

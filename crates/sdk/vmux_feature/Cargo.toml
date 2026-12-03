@@ -1,0 +1,54 @@
+[package]
+name = "vmux_feature"
+description = "Feature manifest parsing, composition validation, and feature flags for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["feature-flags", "manifest", "bevy", "ecs", "vmux"]
+categories = ["config", "development-tools"]
+[features]
+default = ["ecs"]
+manifest = ["dep:ron", "dep:vmux_api", "dep:inventory"]
+ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
+cache = ["ecs", "dep:vmux_job", "dep:uuid", "dep:async-io"]
+hosting = ["ecs", "dep:url"]
+page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host"]
+http = ["cache", "dep:reqwest", "dep:async-io", "dep:getrandom", "dep:zeroize"]
+page = ["page-binding", "http", "dep:bevy", "dep:bevy_cef", "dep:vmux_api", "dep:vmux_macro", "dep:vmux_ui", "dep:dioxus", "dep:inventory", "dep:uuid", "dep:rkyv"]
+
+[dependencies]
+url = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
+semver = "1"
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_with = { version = "3", default-features = false, features = ["std"] }
+sha2 = "0.10"
+async-io = { version = "2", optional = true }
+getrandom = { version = "0.4", optional = true }
+zeroize = { version = "1", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+inventory = { version = "0.3", optional = true }
+rkyv = { workspace = true, optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+uuid = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
+vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+dioxus-ssr = "=0.7.9"

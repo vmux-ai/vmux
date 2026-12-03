@@ -457,7 +457,7 @@ fn adapter_owner_values_require_a_used_canonical_root_and_real_field_edges() {
 #[test]
 fn self_qualified_contracts_belong_to_the_contract_crate() {
     for (path, accepted) in [
-        ("crates/util/vmux_api/src/lib.rs", true),
+        ("crates/sdk/vmux_api/src/lib.rs", true),
         ("crates/feature/sample/src/lib.rs", false),
     ] {
         let mut inventory = Inventory::default();
@@ -650,7 +650,7 @@ fn inline_module_path_overrides_block_unproven_descendant_exports() {
 fn ui_projection_inputs_require_a_rendering_or_transport_boundary() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_ecs/src/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/ui_state.rs",
         "#[derive(Component)] pub struct UiState<T>(T);",
     );
     inventory.source("fixture.rs", "use vmux_ecs::ui_state::UiState; #[vmux_api::ui_state] struct View { allowed: bool } fn authorize(state: Query<&UiState<View>>) -> bool { true } struct Root; impl Plugin for Root { fn build(&self, app: &mut App) { app.add_systems(Update, authorize); } }");

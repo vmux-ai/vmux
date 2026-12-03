@@ -59,8 +59,8 @@ impl Inventory {
                 };
                 if matches!(
                     target.key.as_str(),
-                    "crates/util/vmux_job/src/lib.rs||trait:Job"
-                        | "crates/util/vmux_ecs/src/jobs.rs||trait:Job"
+                    "crates/sdk/vmux_job/src/lib.rs||trait:Job"
+                        | "crates/sdk/vmux_ecs/src/jobs.rs||trait:Job"
                 ) {
                     return true;
                 }
@@ -643,7 +643,7 @@ impl Inventory {
         for key in &parameters.outputs {
             let field = &self.entries[key];
             if field.projection
-                || field.path == "crates/util/vmux_ecs/src/ui_state.rs" && field.name == "UiState"
+                || field.path == "crates/sdk/vmux_ecs/src/ui_state.rs" && field.name == "UiState"
             {
                 return false;
             }
@@ -684,7 +684,7 @@ impl Inventory {
                     return false;
                 }
                 Some(field)
-                    if field.path == "crates/util/vmux_ecs/src/ui_state.rs"
+                    if field.path == "crates/sdk/vmux_ecs/src/ui_state.rs"
                         && field.name == "UiState" =>
                 {
                     return false;
@@ -722,8 +722,8 @@ impl Inventory {
     pub(super) fn indexed_result(&self, entry: &Declaration) -> bool {
         if !matches!(
             entry.key.as_str(),
-            "crates/util/vmux_job/src/lib.rs||struct:JobResult"
-                | "crates/util/vmux_ecs/src/jobs.rs||struct:JobResult"
+            "crates/sdk/vmux_job/src/lib.rs||struct:JobResult"
+                | "crates/sdk/vmux_ecs/src/jobs.rs||struct:JobResult"
         ) || !entry.production
             || !entry.ecs
             || entry.generic_parameters.len() != 1

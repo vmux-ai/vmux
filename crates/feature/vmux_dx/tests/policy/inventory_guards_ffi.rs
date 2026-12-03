@@ -264,7 +264,7 @@ impl Inventory {
         let is_projection_trait = self
             .resolve(&entry.namespace, interface, &mut BTreeSet::new())
             .is_some_and(|resolved| {
-                resolved.key == "crates/util/vmux_api/src/ui_state.rs||trait:UiStateProjection"
+                resolved.key == "crates/sdk/vmux_api/src/ui_state.rs||trait:UiStateProjection"
             });
         if !is_projection_trait {
             return false;

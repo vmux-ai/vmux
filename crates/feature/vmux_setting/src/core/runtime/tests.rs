@@ -16,7 +16,7 @@ impl AppSettings {
         include_str!("../../../../vmux_shortcut/src/feature.ron"),
         include_str!("../../../../vmux_space/src/feature.ron"),
         include_str!("../../../../vmux_terminal/src/feature.ron"),
-        include_str!("../../../../../util/vmux_browser/src/feature.ron"),
+        include_str!("../../../../../product/vmux_browser/src/feature.ron"),
     ];
 
     pub(super) fn test_embedded_defaults() -> AppSettings {

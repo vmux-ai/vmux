@@ -380,16 +380,15 @@ impl Profile {
             for path in [
                 "crates/app/vmux_cli/**",
                 "crates/feature/vmux_dx/**",
-                "crates/util/vmux_ecs/**",
-                "crates/util/vmux_api/**",
-                "crates/util/vmux_macro/**",
-                "crates/util/vmux_channel/**",
-                "crates/util/vmux_job/**",
-                "crates/util/vmux_store/**",
-                "crates/util/vmux_watch/**",
-                "crates/util/vmux_task/**",
-                "crates/util/vmux_time/**",
-                "crates/build_*.rs",
+                "crates/sdk/vmux_ecs/**",
+                "crates/sdk/vmux_api/**",
+                "crates/sdk/vmux_macro/**",
+                "crates/sdk/vmux_channel/**",
+                "crates/sdk/vmux_job/**",
+                "crates/sdk/vmux_store/**",
+                "crates/sdk/vmux_watch/**",
+                "crates/sdk/vmux_task/**",
+                "crates/sdk/vmux_time/**",
             ] {
                 paths.push(path.into());
             }

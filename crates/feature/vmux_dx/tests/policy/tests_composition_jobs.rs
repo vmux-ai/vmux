@@ -445,7 +445,7 @@ fn job_result_components_follow_registered_receivers_and_actual_associated_outpu
         ("Query<&OtherResult<Input>>", true, false),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         let installation = if registered {
             "app.add_systems(Update, receive);"
         } else {
@@ -508,7 +508,7 @@ fn job_output_inference_refuses_shadowed_queries_traits_and_result_envelopes() {
         ),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!(
             "use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::Component; {imports} {shadow} struct Input; #[derive(Component)] struct Bytes(Vec<u8>); impl Job for Input {{ type Output=Bytes; }} fn receive(input:Query<&JobResult<Input>>) {{}} struct RootPlugin; impl Plugin for RootPlugin {{ fn build(&self,app:&mut App) {{ app.add_systems(Update,receive); }} }}"
         ));
@@ -533,7 +533,7 @@ fn job_outputs_require_their_own_bevy_borrow_within_mixed_parameters() {
         "ParamSet<(Inputs<Input>, Query<&PhantomData<JobResult<Other>>>)>",
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use bevy_ecs::system::SystemParam; use std::marker::PhantomData; use vmux_ecs::jobs::{{Job,JobResult}}; struct Input; struct Other; #[derive(Component)] struct Bytes(Vec<u8>); #[derive(Component)] struct Unborrowed(Vec<u8>); impl Job for Input {{ type Output=Bytes; }} impl Job for Other {{ type Output=Unborrowed; }} type Inputs<T> = Query<&'static JobResult<T>>; #[derive(SystemParam)] struct Mixed<'w,'s> {{ input:Query<'w,'s,&'static JobResult<Input>>, ignored:Query<'w,'s,&'static PhantomData<JobResult<Other>>> }} fn receive(input:{parameter}) {{}} struct RootPlugin; impl Plugin for RootPlugin {{ fn build(&self,app:&mut App) {{ app.add_systems(Update,receive); }} }}"));
         inventory.resolve_usage();
         for (name, expected) in [("Bytes", true), ("Unborrowed", false)] {
@@ -573,7 +573,7 @@ fn job_result_consumers_audit_the_payload_without_approving_the_indexed_input() 
         ("Params<Input>", "Bytes", true),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>); #[derive(Component)] pub struct JobRequest<J:Job>(pub J);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job { type Output; } #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>); #[derive(Component)] pub struct JobRequest<J:Job>(pub J);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use bevy_ecs::system::SystemParam; use vmux_ecs::jobs::{{Job,JobResult,JobRequest}}; struct Input; struct Unowned; #[derive(Component)] struct Bytes(Vec<u8>); #[derive(Component)] struct OtherResult<T>(T); type OutputAlias=Result<Bytes,String>; type Callback=fn(); type Args<T>=Query<&'static JobResult<T>>; type Mixed<T>=Query<(&'static JobResult<T>,&'static T)>; #[derive(SystemParam)] struct Params<'w,'s,T:Job>{{ values:Query<'w,'s,&'static JobResult<T>> }} impl Job for Input{{ type Output={output}; }} fn receive(input:{parameter}){{}} struct RootPlugin; impl Plugin for RootPlugin{{ fn build(&self,app:&mut App){{app.add_systems(Update,receive);}} }}"));
         inventory.resolve_usage();
         let policy = Policy::default();
@@ -618,7 +618,7 @@ fn indexed_result_evidence_requires_an_output_projection_and_preserves_concrete_
         ("Result<J::Output,String>", "Mixed<Input>", false),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", &format!("use bevy_ecs::prelude::*; pub trait Job {{type Output;}} #[derive(Component)] pub struct JobResult<J:Job>({fields});"));
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", &format!("use bevy_ecs::prelude::*; pub trait Job {{type Output;}} #[derive(Component)] pub struct JobResult<J:Job>({fields});"));
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{{Job,JobResult}}; use crate::actual::Input; mod actual{{pub struct Input; impl vmux_ecs::jobs::Job for Input{{type Output=super::Bytes;}}}} #[derive(Component)] struct Bytes(Vec<u8>); type Mixed<T>=Query<(&'static JobResult<T>,&'static crate::actual::Input)>; fn receive(input:{parameter}){{}} struct RootPlugin; impl Plugin for RootPlugin{{fn build(&self,app:&mut App){{app.add_systems(Update,receive);}}}}"));
         inventory.resolve_usage();
         assert_eq!(
@@ -632,7 +632,7 @@ fn indexed_result_evidence_requires_an_output_projection_and_preserves_concrete_
         );
     }
     let mut inventory = Inventory::default();
-    inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+    inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
     inventory.source("crates/feature/receiver/src/lib.rs", "use bevy_app::{App,Plugin,Update}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{Job,JobResult}; struct Input<T>(std::marker::PhantomData<T>); struct End; impl<T> Job for Input<T>{type Output=JobResult<Input<Vec<T>>>;} fn receive(input:Query<&JobResult<Input<End>>>){} struct RootPlugin; impl Plugin for RootPlugin{fn build(&self,app:&mut App){app.add_systems(Update,receive);}}");
     inventory.resolve_usage();
     assert!(!inventory.canonical(
@@ -645,14 +645,14 @@ fn indexed_result_evidence_requires_an_output_projection_and_preserves_concrete_
 #[test]
 fn indexed_job_outputs_cannot_turn_ui_projections_into_domain_state() {
     let mut inventory = Inventory::default();
-    inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job {type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+    inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job {type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
     inventory.source(
-        "crates/util/vmux_ecs/src/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/ui_state.rs",
         "use bevy_ecs::prelude::*; #[derive(Component)] pub struct UiState{pub text:String}",
     );
     inventory.source("crates/feature/receiver/src/lib.rs", "use bevy_app::{App,Plugin,Update}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{Job,JobResult}; use vmux_ecs::ui_state::UiState; struct Input; impl Job for Input{type Output=UiState;} fn receive(input:Query<&JobResult<Input>>){} fn view(input:Query<&UiState>){} struct RootPlugin; impl Plugin for RootPlugin{fn build(&self,app:&mut App){app.add_systems(Update,(receive,view));}}");
     inventory.resolve_usage();
-    let output = &inventory.entries["crates/util/vmux_ecs/src/ui_state.rs||struct:UiState"];
+    let output = &inventory.entries["crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiState"];
     assert!(inventory.used(output));
     assert!(!inventory.canonical(
         &inventory.entries[&inventory.key("fn:receive")],
@@ -686,9 +686,9 @@ fn indexed_result_inference_does_not_bind_unresolved_parameters_to_shadow_types(
         ),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source(
-            "crates/util/vmux_ecs/src/ui_state.rs",
+            "crates/sdk/vmux_ecs/src/ui_state.rs",
             "use bevy_ecs::prelude::*; #[derive(Component)] pub struct UiState{pub text:String}",
         );
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{{Job,JobResult}}; use vmux_ecs::ui_state::UiState; #[derive(Component)] struct Bytes(Vec<u8>); {definition} {parameter} fn bytes(input:Query<&Bytes>){{}} struct RootPlugin; impl Plugin for RootPlugin{{fn build(&self,app:&mut App){{app.add_systems(Update,({registration},bytes));}}}}"));
@@ -712,7 +712,7 @@ fn canonical_job_inputs_cannot_hide_unowned_output_values() {
         ("Self", false, true),
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{{Job,JobResult}}; #[derive(Component)] struct Input; struct Unowned; impl Job for Input{{type Output={output};}} fn own(input:Query<&Input>){{}} fn receive(input:Query<&JobResult<Input>>){{}} struct RootPlugin; impl Plugin for RootPlugin{{fn build(&self,app:&mut App){{app.add_systems(Update,(own,receive));}}}}"));
         inventory.resolve_usage();
         let mut policy = Policy::default();
@@ -749,12 +749,11 @@ fn unit_job_outputs_do_not_turn_presence_filters_into_payload_reads() {
         "ParamSet<(Query<&JobResult<Other>>,Query<Entity,With<JobResult<Input>>>)>",
     ] {
         let mut inventory = Inventory::default();
-        inventory.source("crates/util/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
+        inventory.source("crates/sdk/vmux_ecs/src/jobs.rs", "use bevy_ecs::prelude::*; pub trait Job{type Output;} #[derive(Component)] pub struct JobResult<J:Job>(pub Result<J::Output,String>);");
         inventory.source("crates/feature/receiver/src/lib.rs", &format!("use bevy_app::{{App,Plugin,Update}}; use bevy_ecs::prelude::*; use vmux_ecs::jobs::{{Job,JobResult}}; struct Input; struct Other; impl Job for Input{{type Output=();}} impl Job for Other{{type Output=();}} fn receive(input:{parameter}){{}} fn payload(input:Query<&JobResult<Other>>){{}} struct RootPlugin; impl Plugin for RootPlugin{{fn build(&self,app:&mut App){{app.add_systems(Update,(receive,payload));}}}}"));
         inventory.resolve_usage();
         assert!(
-            inventory
-                .used(&inventory.entries["crates/util/vmux_ecs/src/jobs.rs||struct:JobResult"])
+            inventory.used(&inventory.entries["crates/sdk/vmux_ecs/src/jobs.rs||struct:JobResult"])
         );
         assert!(
             !inventory.canonical(

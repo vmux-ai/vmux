@@ -1,0 +1,100 @@
+[package]
+name = "vmux_tui_core"
+description = "Interactive terminal UI client and ECS TUI framework for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["tui", "terminal", "bevy", "ecs", "vmux"]
+categories = ["command-line-interface", "gui"]
+
+[lib]
+name = "vmux_tui"
+path = "src/lib.rs"
+[features]
+default = []
+framework = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+]
+runtime = [
+    "framework",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:dioxus",
+    "dep:rkyv",
+    "dep:tokio",
+    "dep:uuid",
+    "dep:vmux_acp",
+    "dep:vmux_api",
+    "dep:vmux_app",
+    "dep:vmux_command",
+    "dep:vmux_ecs",
+    "dep:vmux_flex",
+    "dep:vmux_git",
+    "dep:vmux_history",
+    "dep:vmux_input",
+    "dep:vmux_layout",
+    "dep:vmux_process",
+    "dep:vmux_profile",
+    "dep:vmux_project",
+    "dep:vmux_setting",
+    "dep:vmux_shortcut",
+    "dep:vmux_space",
+    "dep:vmux_terminal",
+    "dep:vmux_transport",
+    "dep:vmux_tui_dom",
+    "dep:vmux_ui",
+]
+
+[dependencies]
+libc = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+dioxus = { version = "=0.7.9", default-features = false, features = ["minimal"], optional = true }
+rkyv = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp", default-features = false, features = ["service"], optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true }
+vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
+    "ecs",
+    "jobs",
+    "flex",
+    "runtime",
+    "setting",
+    "command",
+    "history",
+    "layout",
+    "layout-runtime",
+    "space",
+    "shortcut",
+], optional = true }
+vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host"], optional = true }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, features = ["tui"], optional = true }
+vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"], optional = true }
+vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history", optional = true }
+vmux_process = { version = "=0.0.35", path = "../vmux_process", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
+vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"], optional = true }
+vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting", optional = true }
+vmux_shortcut = { version = "=0.0.35", path = "../../feature/vmux_shortcut", optional = true }
+vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space", optional = true }
+vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

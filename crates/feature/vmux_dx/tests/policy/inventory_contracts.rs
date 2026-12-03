@@ -661,9 +661,9 @@ impl Inventory {
                     .is_some_and(|attr| {
                         matches!(
                             attr.key.as_str(),
-                            "crates/util/vmux_macro/src/lib.rs||fn:store"
-                                | "crates/util/vmux_macro/src/lib.rs||fn:ecs_store"
-                                | "crates/util/vmux_macro/src/lib.rs||fn:types"
+                            "crates/sdk/vmux_macro/src/lib.rs||fn:store"
+                                | "crates/sdk/vmux_macro/src/lib.rs||fn:ecs_store"
+                                | "crates/sdk/vmux_macro/src/lib.rs||fn:types"
                         ) && attr.reference_paths.contains("proc_macro_attribute")
                     })
             });
@@ -681,8 +681,8 @@ impl Inventory {
                 .is_some_and(|target| {
                     matches!(
                         target.key.as_str(),
-                        "crates/util/vmux_store/src/schema.rs||struct:Types"
-                            | "crates/util/vmux_ecs/src/store.rs||struct:Types"
+                        "crates/sdk/vmux_store/src/schema.rs||struct:Types"
+                            | "crates/sdk/vmux_ecs/src/store.rs||struct:Types"
                     )
                 })
             && let Some(last) = path.path.segments.last()
@@ -732,7 +732,7 @@ impl Inventory {
         if entry.local {
             return false;
         }
-        path.starts_with("crates/util/vmux_macro/src/")
+        path.starts_with("crates/sdk/vmux_macro/src/")
             || path.starts_with("patches/cargo-packager/")
             || path == "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs"
                 && matches!(entry.kind, Kind::Function)

@@ -187,7 +187,7 @@ impl Fixture {
             "packaging/macos/usage-descriptions.plist",
             "packaging/macos/VmuxDev.entitlements",
             "packaging/macos/Vmux.entitlements",
-            "crates/util/vmux_vm/hypervisor.entitlements",
+            "crates/product/vmux_vm/hypervisor.entitlements",
             "packaging/macos/Vmux.icns",
             "packaging/macos/tray.png",
             "packaging/macos/dmg-background.png",
@@ -320,7 +320,7 @@ done
         ] {
             std::fs::create_dir_all(fixture.root.join("patches").join(name)).unwrap();
         }
-        let dist = fixture.root.join("crates/util/vmux_ui/dist");
+        let dist = fixture.root.join("crates/sdk/vmux_ui/dist");
         let mut stamp = String::new();
         for name in [
             "assets/index.css",
@@ -369,15 +369,16 @@ done
         for (group, name) in [
             ("feature", "vmux_dx"),
             ("app", "vmux_cli"),
-            ("util", "vmux_ecs"),
-            ("util", "vmux_api"),
-            ("util", "vmux_channel"),
-            ("util", "vmux_job"),
-            ("util", "vmux_store"),
-            ("util", "vmux_watch"),
-            ("util", "vmux_task"),
-            ("util", "vmux_time"),
-            ("util", "vmux_macro"),
+            ("sdk", "vmux_feature"),
+            ("sdk", "vmux_ecs"),
+            ("sdk", "vmux_api"),
+            ("sdk", "vmux_channel"),
+            ("sdk", "vmux_job"),
+            ("sdk", "vmux_store"),
+            ("sdk", "vmux_watch"),
+            ("sdk", "vmux_task"),
+            ("sdk", "vmux_time"),
+            ("sdk", "vmux_macro"),
         ] {
             let path = self.root.join("crates").join(group).join(name);
             std::fs::create_dir_all(path.join("src")).unwrap();

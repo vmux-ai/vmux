@@ -9,8 +9,8 @@ impl Inventory {
         }
         let mut jobs = BTreeSet::new();
         for job_plugin_key in [
-            "crates/util/vmux_job/src/lib.rs||struct:JobPlugin",
-            "crates/util/vmux_ecs/src/jobs.rs||struct:JobPlugin",
+            "crates/sdk/vmux_job/src/lib.rs||struct:JobPlugin",
+            "crates/sdk/vmux_ecs/src/jobs.rs||struct:JobPlugin",
         ] {
             if let Some(contexts) = self.generic_usage.owners.get(job_plugin_key) {
                 for (plugin_key, bindings) in contexts {
@@ -259,8 +259,8 @@ impl Inventory {
             .is_some_and(|target| {
                 matches!(
                     target.key.as_str(),
-                    "crates/util/vmux_job/src/lib.rs||trait:Job"
-                        | "crates/util/vmux_ecs/src/jobs.rs||trait:Job"
+                    "crates/sdk/vmux_job/src/lib.rs||trait:Job"
+                        | "crates/sdk/vmux_ecs/src/jobs.rs||trait:Job"
                 )
             })
             && implementation
@@ -294,8 +294,8 @@ impl Inventory {
                     .is_some_and(|target| {
                         matches!(
                             target.key.as_str(),
-                            "crates/util/vmux_job/src/lib.rs||trait:Job"
-                                | "crates/util/vmux_ecs/src/jobs.rs||trait:Job"
+                            "crates/sdk/vmux_job/src/lib.rs||trait:Job"
+                                | "crates/sdk/vmux_ecs/src/jobs.rs||trait:Job"
                         )
                     })
             })

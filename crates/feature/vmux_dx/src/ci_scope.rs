@@ -42,7 +42,15 @@ impl Scope {
         }
         matches!(
             directory.parent().and_then(Path::to_str),
-            Some("crates/app" | "crates/feature" | "crates/util" | "patches" | "examples")
+            Some(
+                "crates/app"
+                    | "crates/feature"
+                    | "crates/product"
+                    | "crates/sdk"
+                    | "crates/util"
+                    | "patches"
+                    | "examples"
+            )
         )
     }
 
@@ -410,20 +418,19 @@ impl Workspace {
         let lean = lean && selected.contains("vmux_desktop");
         let tooling = selected.contains("vmux_dx") || selected.contains("vmux_cli");
         let headless = selected.contains("vmux_app");
-        sdk |= selected.contains("vmux_app");
+        sdk |= headless;
         let render_free = selected.contains("vmux_session");
         let records = selected.contains("vmux_ecs")
             && files.iter().any(|file| {
-                file.starts_with("crates/util/vmux_ecs")
-                    && !file.starts_with("crates/util/vmux_ecs/src/cli")
-                    && file != Path::new("crates/util/vmux_ecs/src/cli.rs")
+                file.starts_with("crates/sdk/vmux_ecs")
+                    && !file.starts_with("crates/sdk/vmux_ecs/src/cli")
+                    && file != Path::new("crates/sdk/vmux_ecs/src/cli.rs")
                     && !Scope::policy(file)
             });
+        let (mut packages, mut lint) = (BTreeSet::new(), BTreeSet::new());
         if policy {
             selected.insert("vmux_dx".into());
         }
-        let mut packages = BTreeSet::new();
-        let mut lint = BTreeSet::new();
         for package in &self.packages {
             if selected.contains(&package.name) && package.name != "vmux_dx" {
                 packages.insert(package.name.clone());

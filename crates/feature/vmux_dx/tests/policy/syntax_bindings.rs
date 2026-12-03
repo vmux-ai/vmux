@@ -92,8 +92,8 @@ impl<'ast> Visit<'ast> for JobOutputs<'_> {
         {
             if matches!(
                 owner.key.as_str(),
-                "crates/util/vmux_job/src/lib.rs||struct:JobResult"
-                    | "crates/util/vmux_ecs/src/jobs.rs||struct:JobResult"
+                "crates/sdk/vmux_job/src/lib.rs||struct:JobResult"
+                    | "crates/sdk/vmux_ecs/src/jobs.rs||struct:JobResult"
             ) {
                 if !self.inside || !self.direct {
                     return;

@@ -736,7 +736,7 @@ fn pre_world_dom_fixtures_require_a_test_only_framework_component_edge() {
 #[test]
 fn current_crate_contracts_preserve_the_declaring_crate_identity() {
     let mut inventory = Inventory::default();
-    inventory.source("crates/util/vmux_api/src/address.rs", "#[crate::contract] pub struct Address { url:String } #[crate::ui_state] pub struct Snapshot { value:String }");
+    inventory.source("crates/sdk/vmux_api/src/address.rs", "#[crate::contract] pub struct Address { url:String } #[crate::ui_state] pub struct Snapshot { value:String }");
     inventory.source(
         "crates/feature/consumer/src/lib.rs",
         "#[crate::contract] struct Forged { value:String }",

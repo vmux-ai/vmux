@@ -5,15 +5,15 @@ use std::collections::BTreeSet;
 fn wave12_adapter_helpers_impl_propagation_and_ui_transport_projections_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state; pub mod page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/page.rs",
+        "crates/sdk/vmux_api/src/page.rs",
         "#[derive(bevy_ecs::prelude::Message)] pub struct UiStateEmit;",
     );
     inventory.source(
@@ -51,11 +51,11 @@ fn wave12_adapter_helpers_impl_propagation_and_ui_transport_projections_prove_sa
 fn wave13_io_calls_included_scripts_contract_traits_and_test_macro_fixtures_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.script("crates/feature/demo/src/guest.sh", "#!/bin/sh\necho hi\n");
@@ -94,19 +94,19 @@ fn wave13_io_calls_included_scripts_contract_traits_and_test_macro_fixtures_prov
 fn wave14_cef_plugins_props_signal_maps_schedule_labels_and_app_exts_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn page() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/lib.rs",
+        "crates/sdk/vmux_ecs/src/lib.rs",
         "use bevy_app::App; use bevy_ecs::schedule::ScheduleLabel; use bevy_reflect::FromType; #[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct BootStep; pub trait DemoAppExt { fn demo(&mut self) -> &mut Self; } impl DemoAppExt for App { fn demo(&mut self) -> &mut Self { self } } pub struct ReflectMarker; impl<T> FromType<T> for ReflectMarker {}",
     );
     inventory.source(
@@ -124,11 +124,11 @@ fn wave14_cef_plugins_props_signal_maps_schedule_labels_and_app_exts_prove_safel
     inventory.resolve_usage();
     let policy = Policy::default();
     for key in [
-        "crates/util/vmux_ecs/src/lib.rs||struct:BootStep",
-        "crates/util/vmux_ecs/src/lib.rs||trait:DemoAppExt",
-        "crates/util/vmux_ecs/src/lib.rs||impl:DemoAppExt for App",
-        "crates/util/vmux_ecs/src/lib.rs||struct:ReflectMarker",
-        "crates/util/vmux_ecs/src/lib.rs||impl:FromType < T > for ReflectMarker",
+        "crates/sdk/vmux_ecs/src/lib.rs||struct:BootStep",
+        "crates/sdk/vmux_ecs/src/lib.rs||trait:DemoAppExt",
+        "crates/sdk/vmux_ecs/src/lib.rs||impl:DemoAppExt for App",
+        "crates/sdk/vmux_ecs/src/lib.rs||struct:ReflectMarker",
+        "crates/sdk/vmux_ecs/src/lib.rs||impl:FromType < T > for ReflectMarker",
         "crates/feature/demo/src/lib.rs||struct:CardProps",
         "crates/feature/demo/src/lib.rs||struct:Cursor",
         "website/src/app.rs||fn:static_routes",
@@ -146,23 +146,23 @@ fn wave14_cef_plugins_props_signal_maps_schedule_labels_and_app_exts_prove_safel
 fn wave15_plugin_globs_is_unique_hook_state_and_shadowing_guards_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn app_plugin() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
-        "crates/util/vmux_flex/src/lib.rs",
+        "crates/sdk/vmux_flex/src/lib.rs",
         "use bevy_app::{App, Plugin}; pub struct Node; pub mod prelude { pub use crate::Node; }",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/lib.rs",
+        "crates/sdk/vmux_ecs/src/lib.rs",
         "use bevy_app::App; pub mod ext_a { use bevy_app::App; pub trait DemoAppExt { fn add_a(&mut self) -> &mut Self; } impl DemoAppExt for App { fn add_a(&mut self) -> &mut Self { self } } } pub mod ext_b { use bevy_app::App; pub trait DemoAppExt { fn add_b(&mut self) -> &mut Self; } impl DemoAppExt for App { fn add_b(&mut self) -> &mut Self { self } } }",
     );
     inventory.source(
@@ -186,8 +186,8 @@ fn wave15_plugin_globs_is_unique_hook_state_and_shadowing_guards_prove_safely() 
         "crates/feature/demo_ui/src/lib.rs||struct:ViewState",
         "crates/feature/demo_ui/src/lib.rs||struct:HookCache",
         "crates/feature/demo_ui/src/lib.rs|sub|fn:Leaf",
-        "crates/util/vmux_ecs/src/lib.rs|ext_a|trait:DemoAppExt",
-        "crates/util/vmux_ecs/src/lib.rs|ext_a|impl:DemoAppExt for App",
+        "crates/sdk/vmux_ecs/src/lib.rs|ext_a|trait:DemoAppExt",
+        "crates/sdk/vmux_ecs/src/lib.rs|ext_a|impl:DemoAppExt for App",
     ] {
         assert!(
             inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),
@@ -199,8 +199,8 @@ fn wave15_plugin_globs_is_unique_hook_state_and_shadowing_guards_prove_safely() 
         &policy,
     ));
     for key in [
-        "crates/util/vmux_ecs/src/lib.rs|ext_b|trait:DemoAppExt",
-        "crates/util/vmux_ecs/src/lib.rs|ext_b|impl:DemoAppExt for App",
+        "crates/sdk/vmux_ecs/src/lib.rs|ext_b|trait:DemoAppExt",
+        "crates/sdk/vmux_ecs/src/lib.rs|ext_b|impl:DemoAppExt for App",
         "crates/feature/demo_ui/src/lib.rs|shadow_server|fn:fake_rpc",
         "crates/feature/demo_ui/src/lib.rs|shadow_props|struct:FakeProps",
     ] {
@@ -215,11 +215,11 @@ fn wave15_plugin_globs_is_unique_hook_state_and_shadowing_guards_prove_safely() 
 fn wave16_async_lock_copy_impl_reflect_values_app_ext_helpers_and_component_jobs_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_ecs/src/jobs.rs",
+        "crates/sdk/vmux_ecs/src/jobs.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub trait Job { type Output; fn run(self) -> Self::Output; } pub struct JobPlugin<J: Job>(PhantomData<fn() -> J>); impl<J: Job> Default for JobPlugin<J> { fn default() -> Self { Self(PhantomData) } } impl<J: Job> Plugin for JobPlugin<J> { fn build(&self, app: &mut App) { let _ = app; } }",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/lib.rs",
+        "crates/sdk/vmux_ecs/src/lib.rs",
         "use bevy_app::{App, Update}; use bevy_ecs::prelude::*; pub trait RouteAppExt { fn add_route<T: Message>(&mut self) -> &mut Self; } fn route_one<T: Message>(mut reader: MessageReader<T>) { let _ = reader.read().count(); } #[derive(Resource, Default)] struct RouteRegistry; impl RouteAppExt for App { fn add_route<T: Message>(&mut self) -> &mut Self { self.init_resource::<RouteRegistry>().add_systems(Update, route_one::<T>) } }",
     );
     inventory.source(
@@ -229,8 +229,8 @@ fn wave16_async_lock_copy_impl_reflect_values_app_ext_helpers_and_component_jobs
     inventory.resolve_usage();
     let policy = Policy::default();
     for key in [
-        "crates/util/vmux_ecs/src/lib.rs||fn:route_one",
-        "crates/util/vmux_ecs/src/lib.rs||struct:RouteRegistry",
+        "crates/sdk/vmux_ecs/src/lib.rs||fn:route_one",
+        "crates/sdk/vmux_ecs/src/lib.rs||struct:RouteRegistry",
         "crates/feature/demo/src/lib.rs||struct:SemGuard",
         "crates/feature/demo/src/lib.rs||struct:StoredStep",
         "crates/feature/demo/src/lib.rs||struct:CompJob",
@@ -252,7 +252,7 @@ fn wave16_async_lock_copy_impl_reflect_values_app_ext_helpers_and_component_jobs
 fn tuple_job_plugin_proves_every_listed_job_adapter() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_job/src/lib.rs",
+        "crates/sdk/vmux_job/src/lib.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub trait Job { type Output; fn run(self) -> Self::Output; } pub trait JobList: 'static { fn register(app: &mut App); } pub struct JobPlugin<J: JobList>(PhantomData<fn() -> J>); impl<J: JobList> Default for JobPlugin<J> { fn default() -> Self { Self(PhantomData) } } impl<J: JobList> Plugin for JobPlugin<J> { fn build(&self, app: &mut App) { let _ = app; } }",
     );
     inventory.source(

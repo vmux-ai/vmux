@@ -308,7 +308,7 @@ impl Inventory {
             && entry.contract_paths.iter().any(|path| {
                 self.function_reference(&entry.namespace, path, &mut BTreeSet::new())
                     .is_some_and(|attr| {
-                        attr.key == "crates/util/vmux_macro/src/lib.rs||fn:story_catalog"
+                        attr.key == "crates/sdk/vmux_macro/src/lib.rs||fn:story_catalog"
                             && attr.reference_paths.contains("proc_macro_attribute")
                     })
             })

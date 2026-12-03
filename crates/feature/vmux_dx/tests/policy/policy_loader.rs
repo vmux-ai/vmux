@@ -149,6 +149,8 @@ impl Policy {
         for container in [
             "crates/app",
             "crates/feature",
+            "crates/product",
+            "crates/sdk",
             "crates/util",
             "examples",
             "patches",
