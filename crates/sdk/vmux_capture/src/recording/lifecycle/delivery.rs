@@ -1,5 +1,8 @@
-use bevy::prelude::*;
-use vmux_input::{RecordStopResponse, RecordingInfo};
+use std::io;
+
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use tracing::warn;
 
 use super::{
     Attempt, CleanupFailure, CurrentAttempt, EncodedDuration, Failure, FinishSubmitted,
@@ -7,9 +10,9 @@ use super::{
     ReservedTemporaryDirectory, Scope, Source, StopIntent, StopReceipt, TemporaryOutputs,
     TerminalResult,
 };
-use crate::capture_output::CaptureOutput;
-use crate::driver::fs::DesktopFsIo;
+use crate::driver::fs::CaptureFsIo;
 use crate::recording::ports::CaptureHandle;
+use crate::recording::{CaptureRecordingStopResponse, CapturedRecording};
 
 pub(super) struct RecordingDeliveryPlugin;
 
@@ -46,14 +49,14 @@ fn select_output(
             continue;
         }
         let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
-        let (mp4, gif) = CaptureOutput::paths(
+        let paths = OutputPaths::resolve(
             intent.directory.as_deref(),
             intent.name.as_deref(),
             temporary.gif.is_some(),
             &timestamp,
             &source.output_directory,
         );
-        commands.entity(entity).insert(OutputPaths { mp4, gif });
+        commands.entity(entity).insert(paths);
     }
 }
 
@@ -74,9 +77,9 @@ fn prepare_parent(
             continue;
         }
         let result = match paths.mp4.parent() {
-            Some(path) => DesktopFsIo::create_dir_all(path),
-            None => Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            Some(path) => CaptureFsIo::create_dir_all(path),
+            None => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
                 "recording output parent is unavailable",
             )),
         };
@@ -111,7 +114,7 @@ fn publish_mp4(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match DesktopFsIo::rename(&temporary.mp4, &paths.mp4) {
+        match CaptureFsIo::rename(&temporary.mp4, &paths.mp4) {
             Ok(()) => {
                 commands.entity(entity).insert(Mp4Published);
             }
@@ -143,7 +146,7 @@ fn publish_gif(
             continue;
         }
         let result = match (&temporary.gif, &paths.gif) {
-            (Some(source), Some(target)) => DesktopFsIo::rename(source, target),
+            (Some(source), Some(target)) => CaptureFsIo::rename(source, target),
             _ => Ok(()),
         };
         match result {
@@ -184,16 +187,13 @@ fn measure(
                 .insert(Failure("recording source was retired".into()));
             continue;
         }
-        match DesktopFsIo::file_size(&paths.mp4) {
+        match CaptureFsIo::file_size(&paths.mp4) {
             Ok(bytes) => {
                 commands
                     .entity(entity)
-                    .insert(TerminalResult(Ok(RecordingInfo {
-                        mp4_path: paths.mp4.to_string_lossy().into_owned(),
-                        gif_path: paths
-                            .gif
-                            .as_ref()
-                            .map(|path| path.to_string_lossy().into_owned()),
+                    .insert(TerminalResult(Ok(CapturedRecording {
+                        mp4_path: paths.mp4.clone(),
+                        gif_path: paths.gif.clone(),
                         duration_ms: duration.0,
                         bytes,
                         auto_stopped: intent.automatic,
@@ -236,16 +236,16 @@ fn cleanup(
                 let Some(path) = path else {
                     continue;
                 };
-                if let Err(error) = DesktopFsIo::remove_file(path)
-                    && error.kind() != std::io::ErrorKind::NotFound
+                if let Err(error) = CaptureFsIo::remove_file(path)
+                    && error.kind() != io::ErrorKind::NotFound
                 {
                     failure = Some(error);
                     break;
                 }
             }
             if failure.is_none()
-                && let Err(error) = DesktopFsIo::remove_dir(&paths.directory)
-                && error.kind() != std::io::ErrorKind::NotFound
+                && let Err(error) = CaptureFsIo::remove_dir(&paths.directory)
+                && error.kind() != io::ErrorKind::NotFound
             {
                 failure = Some(error);
             }
@@ -280,14 +280,14 @@ fn cleanup(
 fn respond(
     receipts: Query<(Entity, &StopReceipt)>,
     results: Query<&TerminalResult, With<Attempt>>,
-    mut responses: MessageWriter<RecordStopResponse>,
+    mut responses: MessageWriter<CaptureRecordingStopResponse>,
     mut commands: Commands,
 ) {
     for (entity, receipt) in &receipts {
         let Ok(result) = results.get(receipt.attempt) else {
             continue;
         };
-        responses.write(RecordStopResponse {
+        responses.write(CaptureRecordingStopResponse {
             request_id: receipt.request_id,
             result: result.0.clone(),
         });

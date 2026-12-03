@@ -13,6 +13,20 @@ pub use bevy_app::{
 pub use vmux_api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
 };
+#[cfg(feature = "capture-recording")]
+pub use vmux_capture::recording::{
+    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
+    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
+    CaptureRecordingStopRequest, CaptureRecordingStopResponse, CapturedRecording, RecordingPlugin,
+    RecordingSet, RecordingStatus,
+};
+#[cfg(feature = "capture-screenshots")]
+pub use vmux_capture::screenshots::{
+    CaptureScreenshotRequest, CaptureScreenshotResponse, CapturedScreenshot, ScreenshotPlugin,
+    ScreenshotSet,
+};
+#[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
+pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,

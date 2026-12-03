@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -18,7 +21,7 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
-use crate::capture_output::CaptureSize;
+use crate::CaptureSize;
 use crate::recording::{BgraFrame, GifSampling};
 
 pub(crate) struct SendCell<T>(pub(crate) T);
@@ -44,6 +47,7 @@ pub(crate) struct EncodeState {
 }
 
 impl EncodeState {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         temp_mp4: &Path,
         width: u32,
@@ -217,12 +221,12 @@ pub(crate) struct GifEncoder;
 
 impl GifEncoder {
     pub(crate) fn run(path: PathBuf, rx: Receiver<GifMsg>, fps: u32) -> Result<(), String> {
-        let mut encoder: Option<gif::Encoder<std::io::BufWriter<std::fs::File>>> = None;
+        let mut encoder: Option<gif::Encoder<BufWriter<File>>> = None;
         let delay = (100 / fps.max(1)) as u16;
         while let Ok((rgba, width, height)) = rx.recv() {
             if encoder.is_none() {
-                let file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
-                let writer = std::io::BufWriter::new(file);
+                let file = File::create(&path).map_err(|error| error.to_string())?;
+                let writer = BufWriter::new(file);
                 let mut value = gif::Encoder::new(writer, width as u16, height as u16, &[])
                     .map_err(|error| error.to_string())?;
                 value
@@ -244,7 +248,7 @@ impl GifEncoder {
                 delay,
                 ..Default::default()
             };
-            frame.buffer = std::borrow::Cow::Owned(indices);
+            frame.buffer = Cow::Owned(indices);
             frame.palette = Some(quantizer.color_map_rgb());
             encoder
                 .write_frame(&frame)

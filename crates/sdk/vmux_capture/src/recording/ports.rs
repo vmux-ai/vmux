@@ -1,12 +1,13 @@
-use bevy::prelude::*;
-use crossbeam_channel::Receiver;
-#[cfg(any(target_os = "macos", test))]
-use crossbeam_channel::Sender;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::capture_output::CropRect;
+use bevy_ecs::prelude::*;
+use crossbeam_channel::Receiver;
+#[cfg(any(target_os = "macos", test))]
+use crossbeam_channel::Sender;
+
+use crate::{CropRect, WakeFn};
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
@@ -18,11 +19,11 @@ pub(crate) struct CapturePorts {
 }
 
 impl CapturePorts {
-    pub(crate) fn new(wake: Option<crate::recording::WakeFn>) -> Self {
+    pub(crate) fn new(wake: Option<WakeFn>) -> Self {
         let (opened_tx, opened) = crossbeam_channel::unbounded();
         let (encoded_tx, encoded) = crossbeam_channel::unbounded();
         #[cfg(target_os = "macos")]
-        let backend: Arc<dyn OpenCapture> = Arc::new(crate::recording::macos::Backend);
+        let backend: Arc<dyn OpenCapture> = Arc::new(crate::driver::recording::Backend);
         #[cfg(not(target_os = "macos"))]
         let backend: Arc<dyn OpenCapture> = Arc::new(Backend);
         #[cfg(not(any(target_os = "macos", test)))]
@@ -100,7 +101,7 @@ pub(crate) struct Completion {
     #[cfg(any(target_os = "macos", test))]
     encoded: Sender<Encoded>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    wake: Option<crate::recording::WakeFn>,
+    wake: Option<WakeFn>,
 }
 
 impl Completion {

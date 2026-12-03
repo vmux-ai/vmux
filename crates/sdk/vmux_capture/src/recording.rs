@@ -1,28 +1,81 @@
-use bevy::prelude::*;
-use std::sync::Arc;
+use std::path::PathBuf;
 
-pub(crate) use lifecycle::RecordingPlugin;
+use bevy_ecs::prelude::*;
+
+pub use lifecycle::{RecordingPlugin, RecordingSet};
+
 pub(crate) mod lifecycle;
-#[cfg(target_os = "macos")]
-pub(crate) mod macos;
 pub(crate) mod ports;
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_FPS: u32 = 12;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_MAX_EDGE: u32 = 800;
-
-pub(crate) type WakeFn = Arc<dyn Fn() + Send + Sync>;
-
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
+pub(crate) const RECORDING_MAX_EDGE: u32 = 1280;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const RECORDING_BITRATE_BPS: i32 = 800_000;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum RecordingStatus {
+pub enum RecordingStatus {
     #[default]
     Idle,
     Recording,
     Paused,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct CaptureRecordingStartRequest {
+    pub request_id: [u8; 16],
+    pub target: crate::CaptureTarget,
+    pub output_dir: PathBuf,
+    pub temporary_root: PathBuf,
+    pub gif: bool,
+    pub max_secs: u32,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct CaptureRecordingStartResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<u32, String>,
+}
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CaptureRecordingPauseRequest;
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CaptureRecordingResumeRequest;
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CaptureRecordingFinishRequest;
+
+#[derive(Message, Clone, Debug)]
+pub struct CaptureRecordingCancelRequest {
+    pub reason: Option<String>,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct CaptureRecordingStopRequest {
+    pub request_id: [u8; 16],
+    pub dir: Option<PathBuf>,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedRecording {
+    pub mp4_path: PathBuf,
+    pub gif_path: Option<PathBuf>,
+    pub duration_ms: u64,
+    pub bytes: u64,
+    pub auto_stopped: bool,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct CaptureRecordingStopResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<CapturedRecording, String>,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -74,12 +127,6 @@ impl BgraFrame {
         output
     }
 }
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) const RECORDING_MAX_EDGE: u32 = 1280;
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) const RECORDING_BITRATE_BPS: i32 = 800_000;
 
 #[cfg(test)]
 mod tests {

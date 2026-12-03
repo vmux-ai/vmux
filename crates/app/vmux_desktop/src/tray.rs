@@ -2,11 +2,12 @@ use bevy::prelude::*;
 use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
-#[cfg(feature = "recording")]
-use crate::recording::RecordingStatus;
-#[cfg(feature = "recording")]
-use crate::recording::lifecycle::{FinishRecording, PauseRecording, ResumeRecording};
 use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
+#[cfg(feature = "recording")]
+use vmux_capture::recording::{
+    CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
+    RecordingStatus,
+};
 use vmux_menu::{Entry, MenuSet, Selection};
 use vmux_setting::AppSettings;
 use vmux_ui::i18n::Locale;
@@ -204,19 +205,19 @@ fn control_recording_from(
     #[cfg(feature = "recording")] pause: Query<(), With<PauseRecordingFromTray>>,
     #[cfg(feature = "recording")] resume: Query<(), With<ResumeRecordingFromTray>>,
     #[cfg(feature = "recording")] finish: Query<(), With<FinishRecordingFromTray>>,
-    #[cfg(feature = "recording")] mut pause_requests: MessageWriter<PauseRecording>,
-    #[cfg(feature = "recording")] mut resume_requests: MessageWriter<ResumeRecording>,
-    #[cfg(feature = "recording")] mut finish_requests: MessageWriter<FinishRecording>,
+    #[cfg(feature = "recording")] mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
+    #[cfg(feature = "recording")] mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
+    #[cfg(feature = "recording")] mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
 ) {
     #[cfg(feature = "recording")]
     for selection in selections.read() {
         let target = selection.target();
         if pause.contains(target) {
-            pause_requests.write(PauseRecording);
+            pause_requests.write(CaptureRecordingPauseRequest);
         } else if resume.contains(target) {
-            resume_requests.write(ResumeRecording);
+            resume_requests.write(CaptureRecordingResumeRequest);
         } else if finish.contains(target) {
-            finish_requests.write(FinishRecording);
+            finish_requests.write(CaptureRecordingFinishRequest);
         }
     }
     #[cfg(not(feature = "recording"))]

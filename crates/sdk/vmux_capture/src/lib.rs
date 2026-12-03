@@ -1,0 +1,115 @@
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+#[cfg(any(feature = "screenshots", feature = "recording"))]
+use std::sync::Arc;
+
+use bevy_ecs::prelude::Entity;
+
+#[cfg(any(feature = "screenshots", feature = "recording"))]
+pub(crate) mod driver;
+#[cfg(feature = "recording")]
+pub mod recording;
+#[cfg(feature = "screenshots")]
+pub mod screenshots;
+
+#[cfg(any(feature = "screenshots", feature = "recording"))]
+pub(crate) type WakeFn = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl CaptureSize {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+
+    pub fn downscaled(self, max_edge: u32) -> Self {
+        let long = self.width.max(self.height);
+        if long == 0 {
+            return Self::new(1, 1);
+        }
+        if long <= max_edge {
+            return Self::new(self.width.max(1), self.height.max(1));
+        }
+        let scale = max_edge as f64 / long as f64;
+        Self::new(
+            ((self.width as f64 * scale).round() as u32).max(1),
+            ((self.height as f64 * scale).round() as u32).max(1),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CropRect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl CropRect {
+    pub fn clamp(left: f32, top: f32, width: f32, height: f32, image: CaptureSize) -> Self {
+        let x = (left.round().max(0.0) as u32).min(image.width.saturating_sub(1));
+        let y = (top.round().max(0.0) as u32).min(image.height.saturating_sub(1));
+        let w = (width.round().max(1.0) as u32).min(image.width - x);
+        let h = (height.round().max(1.0) as u32).min(image.height - y);
+        Self { x, y, w, h }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaptureTarget {
+    pub window: Entity,
+    pub size: CaptureSize,
+    pub scale: f64,
+    pub crop: Option<CropRect>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downscale_caps_long_edge_without_upscaling() {
+        assert_eq!(
+            CaptureSize::new(800, 600).downscaled(800),
+            CaptureSize::new(800, 600)
+        );
+        assert_eq!(
+            CaptureSize::new(1600, 800).downscaled(800),
+            CaptureSize::new(800, 400)
+        );
+        assert_eq!(
+            CaptureSize::new(0, 0).downscaled(800),
+            CaptureSize::new(1, 1)
+        );
+    }
+
+    #[test]
+    fn crop_rect_clamps_to_image() {
+        let rect = CropRect::clamp(60.0, 70.0, 80.0, 60.0, CaptureSize::new(1000, 1000));
+        assert_eq!(
+            rect,
+            CropRect {
+                x: 60,
+                y: 70,
+                w: 80,
+                h: 60,
+            }
+        );
+
+        let rect = CropRect::clamp(970.0, 970.0, 40.0, 40.0, CaptureSize::new(1000, 1000));
+        assert_eq!(
+            rect,
+            CropRect {
+                x: 970,
+                y: 970,
+                w: 30,
+                h: 30,
+            }
+        );
+    }
+}

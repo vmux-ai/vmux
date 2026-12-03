@@ -22,12 +22,6 @@ full = [
     "updater",
 ]
 package = ["full"]
-screen-capture-backend = [
-    "dep:image",
-    "dep:objc2-screen-capture-kit",
-    "objc2-foundation/NSError",
-    "objc2-foundation/NSProcessInfo",
-]
 native-glass = [
     "dep:objc2-io-surface",
     "dep:objc2-metal",
@@ -47,18 +41,8 @@ native-glass = [
     "objc2-foundation/NSGeometry",
 ]
 native-notifications = ["vmux_window/notify"]
-recording = [
-    "screen-capture-backend",
-    "dep:color_quant",
-    "dep:gif",
-    "dep:objc2-av-foundation",
-    "dep:objc2-core-media",
-    "dep:objc2-core-video",
-    "objc2-foundation/NSDictionary",
-    "objc2-foundation/NSValue",
-    "objc2-foundation/NSURL",
-]
-screenshots = ["screen-capture-backend"]
+recording = ["dep:vmux_capture", "vmux_capture/recording"]
+screenshots = ["dep:vmux_capture", "vmux_capture/screenshots"]
 tray = ["dep:tray-icon", "dep:image"]
 updater = ["dep:vmux_update"]
 
@@ -87,6 +71,7 @@ url = { workspace = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["desktop"] }
 vmux_browser = { version = "=0.0.35", path = "../../product/vmux_browser" }
+vmux_capture = { version = "=0.0.35", path = "../../sdk/vmux_capture", optional = true }
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
@@ -115,8 +100,6 @@ vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = 
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-color_quant = { version = "2", optional = true }
-gif = { version = "0.14", optional = true }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
@@ -185,42 +168,6 @@ objc2-metal = { version = "0.3", default-features = false, features = [
     "MTLTexture",
     "MTLTypes",
     "objc2-io-surface",
-], optional = true }
-objc2-screen-capture-kit = { version = "0.3", default-features = false, features = [
-    "std",
-    "SCError",
-    "SCStream",
-    "SCShareableContent",
-    "SCScreenshotManager",
-    "dispatch2",
-    "objc2-core-foundation",
-    "objc2-core-graphics",
-    "objc2-core-media",
-    "block2",
-], optional = true }
-objc2-av-foundation = { version = "0.3", default-features = false, features = [
-    "std",
-    "AVAssetWriter",
-    "AVAssetWriterInput",
-    "AVMediaFormat",
-    "AVVideoSettings",
-    "block2",
-    "objc2-core-media",
-    "objc2-core-video",
-], optional = true }
-objc2-core-media = { version = "0.3", default-features = false, features = [
-    "std",
-    "CMSampleBuffer",
-    "CMTime",
-    "objc2-core-video",
-], optional = true }
-objc2-core-video = { version = "0.3", default-features = false, features = [
-    "std",
-    "CVBase",
-    "CVBuffer",
-    "CVImageBuffer",
-    "CVPixelBuffer",
-    "CVReturn",
 ], optional = true }
 dispatch2 = "0.3"
 block2 = "0.6"

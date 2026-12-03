@@ -1,23 +1,26 @@
-use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy::ecs::system::NonSendMarker;
-use bevy::prelude::*;
-use vmux_ecs::profile::CurrentProfile;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::NonSendMarker;
+use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_input::{RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse};
-use vmux_setting::AppSettings;
+use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
 
 use super::{
     Attempt, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration, ExitRequested,
-    Failure, FinishRecording, FinishSubmitted, OpenSubmitted, PauseRecording, Phase,
-    RecordingPhase, ReservedTemporaryDirectory, ResumeRecording, Scope, Source, StartResponded,
-    StopIntent, StopReceipt, TemporaryOutputs, TerminalResult, TimedOut,
+    Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase, ReservedTemporaryDirectory,
+    Scope, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs, TerminalResult,
+    TimedOut,
 };
-use crate::capture_output::CaptureSource;
-use crate::driver::fs::DesktopFsIo;
+use crate::driver::fs::CaptureFsIo;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
-use crate::recording::{GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS};
+use crate::recording::{
+    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
+    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
+    CaptureRecordingStopRequest, CaptureRecordingStopResponse, GIF_FPS, GIF_MAX_EDGE,
+    RECORDING_BITRATE_BPS,
+};
 
 pub(super) struct RecordingCapturePlugin;
 
@@ -46,13 +49,10 @@ impl Plugin for RecordingCapturePlugin {
 }
 
 fn start(
-    mut requests: MessageReader<RecordStartRequest>,
-    mut responses: MessageWriter<RecordStartResponse>,
+    mut requests: MessageReader<CaptureRecordingStartRequest>,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut runtime: Query<(&mut CurrentAttempt, Has<ExitRequested>)>,
     attempts: Query<&Phase, With<Attempt>>,
-    profile: CurrentProfile,
-    source: CaptureSource,
-    settings: Res<AppSettings>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -62,8 +62,6 @@ fn start(
     for request in requests.read() {
         let error = if exiting {
             Some("application is exiting".into())
-        } else if !vmux_profile::Product::screen() {
-            Some("Screen recording is disabled by this application.".into())
         } else if current
             .entity()
             .is_some_and(|entity| !attempts.get(entity).is_ok_and(|phase| phase.settled()))
@@ -73,47 +71,28 @@ fn start(
             None
         };
         if let Some(error) = error {
-            responses.write(RecordStartResponse {
+            responses.write(CaptureRecordingStartResponse {
                 request_id: request.request_id,
                 result: Err(error),
             });
             continue;
         }
-        let capture = match source.resolve(request.pane.as_deref()) {
-            Ok(capture) => capture,
-            Err(error) => {
-                responses.write(RecordStartResponse {
-                    request_id: request.request_id,
-                    result: Err(error),
-                });
-                continue;
-            }
-        };
-        let (Some(owner), Some(identity), Some(paths)) =
-            (profile.entity(), profile.profile(), profile.paths())
-        else {
-            responses.write(RecordStartResponse {
-                request_id: request.request_id,
-                result: Err("no active recording profile".into()),
-            });
-            continue;
-        };
         let entity = commands
-            .spawn(vmux_ecs::Operation::bundle("recording.capture").unwrap())
+            .spawn(Operation::bundle("recording.capture").unwrap())
             .id();
-        let output_directory = match settings.recording.output_dir.as_deref() {
-            Some(path) if !path.trim().is_empty() => PathBuf::from(path.trim()),
-            _ => paths.recording(),
-        };
         commands.entity(entity).insert((
             Name::new("Recording attempt"),
-            vmux_ecs::OperationRetained,
+            OperationRetained,
             Attempt(request.clone()),
-            Source::new(capture, owner, identity.clone(), paths, output_directory),
-            TemporaryOutputs::new(&paths.recording(), entity, request.gif),
+            Source::new(
+                request.target,
+                request.temporary_root.clone(),
+                request.output_dir.clone(),
+            ),
+            TemporaryOutputs::new(&request.temporary_root, entity, request.gif),
             Deadline::<CaptureTimeout>::after(&clock, Duration::from_secs(8)),
         ));
-        current.0 = Some(vmux_ecs::EntityTarget::new(entity));
+        current.0 = Some(EntityTarget::new(entity));
     }
 }
 
@@ -129,7 +108,7 @@ fn open(
         ),
     >,
     scope: Scope,
-    mut responses: MessageWriter<RecordStartResponse>,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
     attempts: Query<&Attempt>,
     mut commands: Commands,
 ) {
@@ -140,7 +119,7 @@ fn open(
         if !scope.valid(source) {
             let request = attempts.get(entity).unwrap();
             let error = "recording source was retired".to_string();
-            responses.write(RecordStartResponse {
+            responses.write(CaptureRecordingStartResponse {
                 request_id: request.0.request_id,
                 result: Err(error.clone()),
             });
@@ -155,11 +134,11 @@ fn open(
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
             continue;
         }
-        if let Err(error) = DesktopFsIo::create_dir_all(&source.temporary_root)
-            .and_then(|()| DesktopFsIo::create_dir(&paths.directory))
+        if let Err(error) = CaptureFsIo::create_dir_all(&source.temporary_root)
+            .and_then(|()| CaptureFsIo::create_dir(&paths.directory))
         {
             let request = attempts.get(entity).unwrap();
-            responses.write(RecordStartResponse {
+            responses.write(CaptureRecordingStartResponse {
                 request_id: request.0.request_id,
                 result: Err(error.to_string()),
             });
@@ -195,7 +174,7 @@ fn open(
             }
             Err(error) => {
                 let request = attempts.get(entity).unwrap();
-                responses.write(RecordStartResponse {
+                responses.write(CaptureRecordingStartResponse {
                     request_id: request.0.request_id,
                     result: Err(error.clone()),
                 });
@@ -211,7 +190,7 @@ fn open(
 fn receive_opened(
     ports: Query<&CapturePorts>,
     mut attempts: Query<(&Attempt, &mut Phase, Option<&StartResponded>), With<Attempt>>,
-    mut responses: MessageWriter<RecordStartResponse>,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
     for ports in &ports {
@@ -235,7 +214,7 @@ fn receive_opened(
                 continue;
             }
             if responded.is_none() {
-                responses.write(RecordStartResponse {
+                responses.write(CaptureRecordingStartResponse {
                     request_id: attempt.0.request_id,
                     result: receipt
                         .result
@@ -264,7 +243,7 @@ fn receive_opened(
 }
 
 fn stop(
-    mut requests: MessageReader<RecordStopRequest>,
+    mut requests: MessageReader<CaptureRecordingStopRequest>,
     current: Query<&CurrentAttempt>,
     attempts: Query<
         (
@@ -274,21 +253,21 @@ fn stop(
         ),
         With<Attempt>,
     >,
-    mut responses: MessageWriter<RecordStopResponse>,
+    mut responses: MessageWriter<CaptureRecordingStopResponse>,
     mut commands: Commands,
 ) {
     let entity = current.single().ok().and_then(|current| current.entity());
     let mut accepted = false;
     for request in requests.read() {
         let Some(entity) = entity else {
-            responses.write(RecordStopResponse {
+            responses.write(CaptureRecordingStopResponse {
                 request_id: request.request_id,
                 result: Err("no recording available".into()),
             });
             continue;
         };
         let Ok((intent, result, cleanup)) = attempts.get(entity) else {
-            responses.write(RecordStopResponse {
+            responses.write(CaptureRecordingStopResponse {
                 request_id: request.request_id,
                 result: Err("recording attempt is unavailable".into()),
             });
@@ -299,15 +278,15 @@ fn stop(
                 warn!("recording: retrying retained cleanup: {}", cleanup.0);
                 commands.entity(entity).remove::<CleanupFailure>();
             }
-            responses.write(RecordStopResponse {
+            responses.write(CaptureRecordingStopResponse {
                 request_id: request.request_id,
                 result: result.0.clone(),
             });
             continue;
         }
         commands.spawn((
-            vmux_ecs::Operation::bundle("recording.stop").unwrap(),
-            vmux_ecs::OperationRetained,
+            Operation::bundle("recording.stop").unwrap(),
+            OperationRetained,
             StopReceipt {
                 attempt: entity,
                 request_id: request.request_id,
@@ -324,24 +303,60 @@ fn stop(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn control(
     _non_send: NonSendMarker,
-    mut pause: MessageReader<PauseRecording>,
-    mut resume: MessageReader<ResumeRecording>,
-    mut done: MessageReader<FinishRecording>,
+    mut pause: MessageReader<CaptureRecordingPauseRequest>,
+    mut resume: MessageReader<CaptureRecordingResumeRequest>,
+    mut done: MessageReader<CaptureRecordingFinishRequest>,
+    mut cancel: MessageReader<CaptureRecordingCancelRequest>,
     current: Query<&CurrentAttempt>,
-    mut attempts: Query<(&mut Phase, Option<&CaptureHandle>, Option<&StopIntent>), With<Attempt>>,
+    mut attempts: Query<
+        (
+            &Attempt,
+            &mut Phase,
+            Option<&CaptureHandle>,
+            Option<&StopIntent>,
+            Option<&StartResponded>,
+        ),
+        With<Attempt>,
+    >,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
     let pause = pause.read().count() > 0;
     let resume = resume.read().count() > 0;
     let done = done.read().count() > 0;
+    let cancel_reason = cancel.read().last().map(|request| {
+        request
+            .reason
+            .clone()
+            .unwrap_or_else(|| "recording canceled".into())
+    });
     let Some(entity) = current.single().ok().and_then(|current| current.entity()) else {
         return;
     };
-    let Ok((mut phase, handle, intent)) = attempts.get_mut(entity) else {
+    let Ok((attempt, mut phase, handle, intent, responded)) = attempts.get_mut(entity) else {
         return;
     };
+    if let Some(reason) = cancel_reason
+        && !phase.settled()
+        && *phase != Phase::Canceled
+    {
+        if responded.is_none() {
+            responses.write(CaptureRecordingStartResponse {
+                request_id: attempt.0.request_id,
+                result: Err(reason.clone()),
+            });
+            commands.entity(entity).insert(StartResponded);
+        }
+        *phase = Phase::Canceled;
+        commands
+            .entity(entity)
+            .insert(Failure(reason))
+            .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
+        return;
+    }
     if pause
         && *phase == Phase::Capturing
         && let Some(handle) = handle
@@ -371,11 +386,11 @@ fn expire(
         Has<TimedOut>,
         Option<&StopIntent>,
         Option<&StartResponded>,
-        &vmux_ecs::OperationState,
+        &OperationState,
     )>,
     clock: Res<Clock>,
     scope: Scope,
-    mut responses: MessageWriter<RecordStartResponse>,
+    mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
     for (entity, attempt, source, mut phase, deadline, timed_out, intent, responded, operation) in
@@ -386,19 +401,17 @@ fn expire(
         }
         let owner = scope.valid(source);
         let expired = timed_out || deadline.is_some_and(|deadline| deadline.is_due(&clock));
-        if !owner
-            || *operation == vmux_ecs::OperationState::Canceled
-            || expired && *phase == Phase::Preparing
+        if !owner || *operation == OperationState::Canceled || expired && *phase == Phase::Preparing
         {
             let error = if !owner {
                 "recording source was retired"
-            } else if *operation == vmux_ecs::OperationState::Canceled {
+            } else if *operation == OperationState::Canceled {
                 "recording operation was canceled"
             } else {
                 "timed out preparing capture"
             };
             if responded.is_none() {
-                responses.write(RecordStartResponse {
+                responses.write(CaptureRecordingStartResponse {
                     request_id: attempt.0.request_id,
                     result: Err(error.into()),
                 });
