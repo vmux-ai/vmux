@@ -59,6 +59,11 @@ pub use vmux_store::{
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+#[cfg(feature = "update")]
+pub use vmux_update::{
+    CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePlugin, UpdatePolicy, UpdateSet,
+    UpdateStatus,
+};
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,

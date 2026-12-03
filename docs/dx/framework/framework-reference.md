@@ -45,7 +45,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
-- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 31 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, plus `vmux_feature`, `vmux_project`, `vmux_tui_dom`, `vmux_git`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
+- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 32 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, plus `vmux_feature`, `vmux_project`, `vmux_tui_dom`, `vmux_git`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
 - **`GPL-3.0-or-later` (client applications & product crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), `crates/feature/*` (including `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
@@ -55,7 +55,7 @@ Exact topological SDK crates.io publish order (Layer 0–8):
 2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_menu`, `vmux_store`, `vmux_watch`, `vmux_profile`
 3. **Layer 2**: `vmux_transport`
 4. **Layer 3**: `vmux_ecs`
-5. **Layer 4**: `vmux_job`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`
+5. **Layer 4**: `vmux_job`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`, `vmux_update`
 6. **Layer 5**: `vmux_page`
 7. **Layer 6**: `vmux_window`
 8. **Layer 7**: `vmux_sdk`, `vmux_feature`, `vmux_project`, `vmux_tui_dom`

@@ -1,24 +1,22 @@
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use std::time::Duration;
 
+use bevy::prelude::*;
 use vmux_git::GitCheckForUpdatesRequest;
 use vmux_layout::UpdateState;
 use vmux_setting::{
     AppSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
 };
+use vmux_update::{
+    CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePolicy, UpdateSet, UpdateStatus,
+};
 
-const DEFAULT_STABLE_ENDPOINT: &str = vmux_profile::Product::stable_endpoint();
-const DEFAULT_PREVIEW_ENDPOINT: &str = vmux_profile::Product::preview_endpoint();
+const STABLE_CHANNEL: &str = "stable";
+const PREVIEW_CHANNEL: &str = "preview";
 
 #[derive(Clone, Debug)]
 pub(super) struct UpdatePlugin {
-    stable_endpoint: String,
-    preview_endpoint: String,
-    pubkey: String,
-    initial_delay: Duration,
-    poll_interval: Duration,
+    config: UpdateConfig,
 }
 
 impl UpdatePlugin {
@@ -34,346 +32,106 @@ impl UpdatePlugin {
             .or_else(|| build_time.map(ToString::to_string))
             .unwrap_or_default()
     }
+
+    fn channel_name(channel: UpdateChannel) -> &'static str {
+        match channel {
+            UpdateChannel::Stable => STABLE_CHANNEL,
+            UpdateChannel::Preview => PREVIEW_CHANNEL,
+        }
+    }
 }
 
 impl Default for UpdatePlugin {
     fn default() -> Self {
-        Self {
-            stable_endpoint: DEFAULT_STABLE_ENDPOINT.to_string(),
-            preview_endpoint: DEFAULT_PREVIEW_ENDPOINT.to_string(),
-            pubkey: Self::default_pubkey(),
-            initial_delay: Duration::from_secs(5),
-            poll_interval: Duration::from_secs(3600),
-        }
+        let config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
+            .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
+            .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint())
+            .with_pubkey(Self::default_pubkey())
+            .with_initial_delay(Duration::from_secs(5))
+            .with_poll_interval(Duration::from_secs(3600));
+        Self { config }
     }
 }
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        let config = UpdateConfig {
-            stable_endpoint: self.stable_endpoint.clone(),
-            preview_endpoint: self.preview_endpoint.clone(),
-            pubkey: self.pubkey.clone(),
-            initial_delay: self.initial_delay,
-            poll_interval: self.poll_interval,
-        };
-        app.insert_resource(config)
-            .add_systems(Startup, spawn_checker)
+        app.add_plugins(vmux_update::UpdatePlugin::new(self.config.clone()))
             .add_systems(
                 Update,
-                (apply_update_progress, schedule_update_check).chain(),
-            );
+                (sync_policy, forward_requests).before(UpdateSet::Schedule),
+            )
+            .add_systems(Update, project_status.after(UpdateSet::Schedule));
     }
 }
 
-fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
-    commands.spawn((
-        Name::new("Update checker"),
-        UpdateChecker::new(config.initial_delay),
-    ));
-}
-
-#[derive(Resource, Clone)]
-struct UpdateConfig {
-    stable_endpoint: String,
-    preview_endpoint: String,
-    pubkey: String,
-    initial_delay: Duration,
-    poll_interval: Duration,
-}
-
-impl UpdateConfig {
-    fn endpoint(&self, channel: UpdateChannel) -> &str {
-        match channel {
-            UpdateChannel::Stable => &self.stable_endpoint,
-            UpdateChannel::Preview => &self.preview_endpoint,
-        }
+fn sync_policy(settings: Res<AppSettings>, mut policy: ResMut<UpdatePolicy>) {
+    let channel = UpdatePlugin::channel_name(settings.update_channel);
+    if policy.active_channel != channel {
+        policy.active_channel = channel.to_string();
+    }
+    if policy.auto_check != settings.auto_update {
+        policy.auto_check = settings.auto_update;
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum UpdateStage {
-    Downloading,
-    Installing,
-}
-
-struct UpdateProgress {
-    stage: UpdateStage,
-    version: String,
-    downloaded: u64,
-    total: u64,
-}
-
-#[derive(Component)]
-struct UpdateChecker {
-    progress_rx: crossbeam_channel::Receiver<UpdateProgress>,
-    progress_tx: crossbeam_channel::Sender<UpdateProgress>,
-    done_rx: crossbeam_channel::Receiver<Result<Option<String>, String>>,
-    done_tx: crossbeam_channel::Sender<Result<Option<String>, String>>,
-    timer: Timer,
-    done: bool,
-    in_flight: bool,
-    channel: Option<UpdateChannel>,
-}
-
-impl UpdateChecker {
-    fn new(initial_delay: Duration) -> Self {
-        let (progress_tx, progress_rx) = crossbeam_channel::unbounded();
-        let (done_tx, done_rx) = crossbeam_channel::unbounded();
-        Self {
-            progress_rx,
-            progress_tx,
-            done_rx,
-            done_tx,
-            timer: Timer::from_seconds(initial_delay.as_secs_f32(), TimerMode::Once),
-            done: false,
-            in_flight: false,
-            channel: None,
-        }
-    }
-
-    fn should_start(
-        manual_requested: bool,
-        auto_update: bool,
-        automatic_due: bool,
-        channel_changed: bool,
-    ) -> bool {
-        manual_requested || channel_changed || (auto_update && automatic_due)
-    }
-}
-
-fn apply_update_progress(
-    mut checker: Single<&mut UpdateChecker>,
-    mut state: Single<&mut UpdateState>,
-    mut status: Single<&mut CurrentUpdateCheckStatus>,
-) {
-    let mut progress_items = Vec::new();
-    while let Ok(progress) = checker.progress_rx.try_recv() {
-        progress_items.push(progress);
-    }
-    for progress in progress_items {
-        match progress.stage {
-            UpdateStage::Downloading => {
-                status.0 = UpdateCheckStatus::Downloading {
-                    version: progress.version.clone(),
-                };
-                **state =
-                    UpdateState::downloading(progress.version, progress.downloaded, progress.total);
-            }
-            UpdateStage::Installing => {
-                status.0 = UpdateCheckStatus::Installing {
-                    version: progress.version.clone(),
-                };
-                **state = UpdateState::installing(progress.version);
-            }
-        }
-    }
-    let mut completions = Vec::new();
-    while let Ok(done) = checker.done_rx.try_recv() {
-        completions.push(done);
-    }
-    for completion in completions {
-        checker.in_flight = false;
-        while checker.progress_rx.try_recv().is_ok() {}
-        match completion {
-            Ok(None) => {
-                status.0 = UpdateCheckStatus::UpToDate;
-                bevy::log::debug!("no update available");
-            }
-            Ok(Some(version)) => {
-                bevy::log::info!("update v{version} installed, will take effect on next launch");
-                status.0 = UpdateCheckStatus::Ready {
-                    version: version.clone(),
-                };
-                **state = UpdateState::ready(version);
-                checker.done = true;
-            }
-            Err(error) => {
-                status.0 = UpdateCheckStatus::Failed;
-                bevy::log::debug!("update check failed: {error}");
-                if !state.is_idle() && !state.is_ready() {
-                    **state = UpdateState::idle();
-                }
-            }
-        }
-    }
-}
-
-fn schedule_update_check(
-    mut checker: Single<&mut UpdateChecker>,
-    config: Res<UpdateConfig>,
-    settings: Res<AppSettings>,
-    time: Res<Time>,
-    mut status: Single<&mut CurrentUpdateCheckStatus>,
+fn forward_requests(
     mut manual_requests: MessageReader<CheckForUpdatesRequest>,
     mut git_requests: MessageReader<GitCheckForUpdatesRequest>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    mut update_requests: MessageWriter<CheckUpdatesRequest>,
 ) {
-    let manual_requested =
-        (manual_requests.read().count() + git_requests.read().count()) > 0 && !checker.in_flight;
-    let channel_changed = checker
-        .channel
-        .is_some_and(|channel| channel != settings.update_channel);
-    if channel_changed {
-        checker.done = false;
+    let requested = manual_requests.read().count() + git_requests.read().count();
+    if requested > 0 {
+        update_requests.write(CheckUpdatesRequest::default());
     }
-    if checker.channel.is_none() {
-        checker.channel = Some(settings.update_channel);
-    }
-    if checker.done || checker.in_flight {
-        return;
-    }
-    if config.endpoint(settings.update_channel).is_empty() {
-        checker.channel = Some(settings.update_channel);
-        status.0 = UpdateCheckStatus::Unavailable;
-        return;
-    }
-    let automatic_due = if settings.auto_update {
-        checker.timer.tick(time.delta());
-        checker.timer.just_finished()
-    } else {
-        false
-    };
-    if !UpdateChecker::should_start(
-        manual_requested,
-        settings.auto_update,
-        automatic_due,
-        channel_changed,
-    ) {
-        return;
-    }
-    checker.timer.set_duration(config.poll_interval);
-    checker.timer.set_mode(TimerMode::Repeating);
-    checker.timer.reset();
-    checker.in_flight = true;
-    checker.channel = Some(settings.update_channel);
-    status.0 = UpdateCheckStatus::Checking;
-    UpdateCheckJob::spawn(
-        config.endpoint(settings.update_channel).to_string(),
-        config.pubkey.clone(),
-        checker.progress_tx.clone(),
-        checker.done_tx.clone(),
-        proxy.as_deref(),
-    );
 }
 
-struct UpdateCheckJob;
-
-impl UpdateCheckJob {
-    fn spawn(
-        endpoint: String,
-        pubkey: String,
-        progress_tx: crossbeam_channel::Sender<UpdateProgress>,
-        done_tx: crossbeam_channel::Sender<Result<Option<String>, String>>,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) {
-        let wake = Self::make_wake(proxy);
-        std::thread::spawn(move || {
-            Self::run(&endpoint, &pubkey, &progress_tx, &done_tx, &*wake);
-        });
+fn project_status(
+    status: Res<UpdateStatus>,
+    mut state: Single<&mut UpdateState>,
+    mut check_status: Single<&mut CurrentUpdateCheckStatus>,
+) {
+    if !status.is_changed() {
+        return;
     }
-
-    fn make_wake(proxy: Option<&EventLoopProxyWrapper>) -> Box<dyn Fn() + Send> {
-        match proxy {
-            Some(p) => {
-                let proxy = (**p).clone();
-                Box::new(move || {
-                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
-                })
-            }
-            None => Box::new(|| {}),
+    match status.phase {
+        UpdatePhase::Idle => {
+            check_status.0 = UpdateCheckStatus::Idle;
         }
-    }
-
-    fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
-        let marker = match downloaded.saturating_mul(100).checked_div(total) {
-            Some(pct) => pct.min(100),
-            None => downloaded / (512 * 1024),
-        };
-        (marker > last_marker).then_some(marker)
-    }
-
-    fn run(
-        endpoint: &str,
-        pubkey: &str,
-        progress_tx: &crossbeam_channel::Sender<UpdateProgress>,
-        done_tx: &crossbeam_channel::Sender<Result<Option<String>, String>>,
-        wake: &(dyn Fn() + Send),
-    ) {
-        let current: semver::Version = match env!("CARGO_PKG_VERSION").parse() {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = done_tx.send(Err(format!("bad current version: {e}")));
-                wake();
-                return;
-            }
-        };
-        let url = match endpoint.parse() {
-            Ok(u) => u,
-            Err(e) => {
-                let _ = done_tx.send(Err(format!("bad endpoint URL: {e}")));
-                wake();
-                return;
-            }
-        };
-        let config = cargo_packager_updater::Config {
-            endpoints: vec![url],
-            pubkey: pubkey.to_string(),
-            ..Default::default()
-        };
-        let update = match cargo_packager_updater::check_update(current, config) {
-            Ok(Some(u)) => u,
-            Ok(None) => {
-                let _ = done_tx.send(Ok(None));
-                wake();
-                return;
-            }
-            Err(e) => {
-                let _ = done_tx.send(Err(format!("{e}")));
-                wake();
-                return;
-            }
-        };
-        let version = update.version.clone();
-        let downloaded = std::cell::Cell::new(0u64);
-        let total = std::cell::Cell::new(0u64);
-        let marker = std::cell::Cell::new(0u64);
-        let on_chunk = |chunk_len: usize, content_len: Option<u64>| {
-            if total.get() == 0
-                && let Some(t) = content_len
-            {
-                total.set(t);
-            }
-            downloaded.set(downloaded.get().saturating_add(chunk_len as u64));
-            if let Some(m) = Self::progress_step(downloaded.get(), total.get(), marker.get()) {
-                marker.set(m);
-                let _ = progress_tx.send(UpdateProgress {
-                    stage: UpdateStage::Downloading,
-                    version: version.clone(),
-                    downloaded: downloaded.get(),
-                    total: total.get(),
-                });
-                wake();
-            }
-        };
-        let on_finish = || {
-            let _ = progress_tx.send(UpdateProgress {
-                stage: UpdateStage::Installing,
+        UpdatePhase::Checking => {
+            check_status.0 = UpdateCheckStatus::Checking;
+        }
+        UpdatePhase::Downloading => {
+            let version = status.version.clone().unwrap_or_default();
+            check_status.0 = UpdateCheckStatus::Downloading {
                 version: version.clone(),
-                downloaded: total.get(),
-                total: total.get(),
-            });
-            wake();
-        };
-        match update.download_and_install_extended(on_chunk, on_finish) {
-            Ok(()) => {
-                let _ = done_tx.send(Ok(Some(version)));
-                wake();
+            };
+            **state = UpdateState::downloading(version, status.downloaded, status.total);
+        }
+        UpdatePhase::Installing => {
+            let version = status.version.clone().unwrap_or_default();
+            check_status.0 = UpdateCheckStatus::Installing {
+                version: version.clone(),
+            };
+            **state = UpdateState::installing(version);
+        }
+        UpdatePhase::ReadyToRestart => {
+            let version = status.version.clone().unwrap_or_default();
+            check_status.0 = UpdateCheckStatus::Ready {
+                version: version.clone(),
+            };
+            **state = UpdateState::ready(version);
+        }
+        UpdatePhase::UpToDate => {
+            check_status.0 = UpdateCheckStatus::UpToDate;
+        }
+        UpdatePhase::Failed => {
+            check_status.0 = UpdateCheckStatus::Failed;
+            if !state.is_idle() && !state.is_ready() {
+                **state = UpdateState::idle();
             }
-            Err(e) => {
-                let _ = done_tx.send(Err(format!("install failed: {e}")));
-                wake();
-            }
+        }
+        UpdatePhase::Unavailable => {
+            check_status.0 = UpdateCheckStatus::Unavailable;
         }
     }
 }
@@ -383,43 +141,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn progress_step_emits_on_percent_increase() {
-        assert_eq!(UpdateCheckJob::progress_step(50, 100, 0), Some(50));
-        assert_eq!(UpdateCheckJob::progress_step(50, 100, 50), None);
-        assert_eq!(UpdateCheckJob::progress_step(100, 100, 50), Some(100));
-    }
-
-    #[test]
-    fn progress_step_caps_at_100() {
-        assert_eq!(UpdateCheckJob::progress_step(250, 100, 0), Some(100));
-    }
-
-    #[test]
-    fn progress_step_unknown_total_buckets_by_512k() {
-        let bucket = 512 * 1024;
-        assert_eq!(UpdateCheckJob::progress_step(0, 0, 0), None);
-        assert_eq!(UpdateCheckJob::progress_step(bucket + 1, 0, 0), Some(1));
-        assert_eq!(UpdateCheckJob::progress_step(bucket + 1, 0, 1), None);
-    }
-
-    #[test]
     fn default_endpoints_match_release_channels() {
         let updater = UpdatePlugin::default();
-        let config = UpdateConfig {
-            stable_endpoint: updater.stable_endpoint,
-            preview_endpoint: updater.preview_endpoint,
-            pubkey: updater.pubkey,
-            initial_delay: updater.initial_delay,
-            poll_interval: updater.poll_interval,
-        };
 
         assert_eq!(
-            config.endpoint(UpdateChannel::Stable),
-            "https://vmux.ai/updates.json"
+            updater.config.endpoint(STABLE_CHANNEL),
+            Some("https://vmux.ai/updates.json")
         );
         assert_eq!(
-            config.endpoint(UpdateChannel::Preview),
-            "https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json"
+            updater.config.endpoint(PREVIEW_CHANNEL),
+            Some("https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json")
         );
     }
 
@@ -427,25 +158,8 @@ mod tests {
     fn default_updater_checks_after_launch_and_hourly() {
         let updater = UpdatePlugin::default();
 
-        assert_eq!(updater.initial_delay, Duration::from_secs(5));
-        assert_eq!(updater.poll_interval, Duration::from_secs(3600));
-    }
-
-    #[test]
-    fn manual_update_check_bypasses_auto_update_setting() {
-        assert!(UpdateChecker::should_start(true, false, false, false));
-    }
-
-    #[test]
-    fn automatic_update_check_requires_enabled_setting_and_due_timer() {
-        assert!(UpdateChecker::should_start(false, true, true, false));
-        assert!(!UpdateChecker::should_start(false, false, true, false));
-        assert!(!UpdateChecker::should_start(false, true, false, false));
-    }
-
-    #[test]
-    fn changing_release_channel_checks_immediately() {
-        assert!(UpdateChecker::should_start(false, false, false, true));
+        assert_eq!(updater.config.initial_delay, Duration::from_secs(5));
+        assert_eq!(updater.config.poll_interval, Duration::from_secs(3600));
     }
 
     #[test]
@@ -467,5 +181,72 @@ mod tests {
         let pubkey = UpdatePlugin::pubkey_from_env(None, None);
 
         assert_eq!(pubkey, "");
+    }
+
+    #[test]
+    fn bridge_syncs_settings_and_projects_status_transitions() {
+        let mut app = App::new();
+        app.insert_resource(AppSettings {
+            auto_update: false,
+            update_channel: UpdateChannel::Preview,
+            ..Default::default()
+        })
+        .add_message::<CheckForUpdatesRequest>()
+        .add_message::<GitCheckForUpdatesRequest>()
+        .add_plugins(UpdatePlugin {
+            config: UpdateConfig::new("1.0.0")
+                .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
+                .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
+        });
+        app.world_mut().spawn(UpdateState::idle());
+        app.world_mut().spawn(CurrentUpdateCheckStatus::default());
+
+        app.update();
+
+        let policy = app.world().resource::<UpdatePolicy>();
+        assert_eq!(policy.active_channel, PREVIEW_CHANNEL);
+        assert!(!policy.auto_check);
+
+        *app.world_mut().resource_mut::<UpdateStatus>() =
+            UpdateStatus::downloading("2.0.0".into(), 42, 100);
+        app.update();
+        let mut states = app.world_mut().query::<&UpdateState>();
+        assert_eq!(
+            *states.single(app.world()).unwrap(),
+            UpdateState::downloading("2.0.0".into(), 42, 100)
+        );
+        let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
+        assert_eq!(
+            statuses.single(app.world()).unwrap().0,
+            UpdateCheckStatus::Downloading {
+                version: "2.0.0".into(),
+            }
+        );
+
+        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus::failed("boom".into());
+        app.update();
+        let mut states = app.world_mut().query::<&UpdateState>();
+        assert!(states.single(app.world()).unwrap().is_idle());
+        let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
+        assert_eq!(
+            statuses.single(app.world()).unwrap().0,
+            UpdateCheckStatus::Failed
+        );
+
+        *app.world_mut().resource_mut::<UpdateStatus>() =
+            UpdateStatus::ready_to_restart("2.0.0".into());
+        app.update();
+        let mut states = app.world_mut().query::<&UpdateState>();
+        assert_eq!(
+            *states.single(app.world()).unwrap(),
+            UpdateState::ready("2.0.0".into())
+        );
+        let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
+        assert_eq!(
+            statuses.single(app.world()).unwrap().0,
+            UpdateCheckStatus::Ready {
+                version: "2.0.0".into(),
+            }
+        );
     }
 }
