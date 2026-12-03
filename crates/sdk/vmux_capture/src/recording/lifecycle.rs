@@ -1,16 +1,21 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::prelude::*;
-use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
+use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_window::Window;
 use vmux_ecs::time::{Deadline, DeadlinePlugin, DeadlineReached, TimeWake};
-use vmux_input::{
-    RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse, RecordingInfo,
-};
+use vmux_ecs::{EntityTarget, JobWake};
 
-use super::{RECORDING_MAX_EDGE, RecordingStatus};
-use crate::capture_output::{CaptureSize, CropRect, ResolvedCapture};
-use crate::recording::ports::CapturePorts;
+use super::ports::CapturePorts;
+use super::{
+    CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,
+    CaptureRecordingResumeRequest, CaptureRecordingStartRequest, CaptureRecordingStartResponse,
+    CaptureRecordingStopRequest, CaptureRecordingStopResponse, CapturedRecording,
+    RECORDING_MAX_EDGE, RecordingStatus,
+};
+use crate::{CaptureSize, CaptureTarget, CropRect, WakeFn};
 use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
 
@@ -19,7 +24,10 @@ mod delivery;
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct RecordingPlugin;
+pub struct RecordingPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RecordingSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum RecordingPhase {
@@ -39,14 +47,15 @@ impl Plugin for RecordingPlugin {
             RecordingDeliveryPlugin,
         ))
         .add_observer(on_timeout)
-        .add_message::<RecordStartRequest>()
         .add_message::<AppExit>()
-        .add_message::<RecordStartResponse>()
-        .add_message::<RecordStopRequest>()
-        .add_message::<RecordStopResponse>()
-        .add_message::<PauseRecording>()
-        .add_message::<ResumeRecording>()
-        .add_message::<FinishRecording>()
+        .add_message::<CaptureRecordingStartRequest>()
+        .add_message::<CaptureRecordingStartResponse>()
+        .add_message::<CaptureRecordingStopRequest>()
+        .add_message::<CaptureRecordingStopResponse>()
+        .add_message::<CaptureRecordingPauseRequest>()
+        .add_message::<CaptureRecordingResumeRequest>()
+        .add_message::<CaptureRecordingFinishRequest>()
+        .add_message::<CaptureRecordingCancelRequest>()
         .add_systems(Startup, spawn)
         .configure_sets(
             Update,
@@ -57,7 +66,7 @@ impl Plugin for RecordingPlugin {
                 RecordingPhase::Project,
             )
                 .chain()
-                .after(vmux_command::WriteCommandRequests),
+                .in_set(RecordingSet),
         )
         .add_systems(Update, sync_wake.in_set(RecordingPhase::Wake))
         .add_systems(Update, project.in_set(RecordingPhase::Project))
@@ -65,18 +74,9 @@ impl Plugin for RecordingPlugin {
     }
 }
 
-#[derive(Message)]
-pub(crate) struct PauseRecording;
-
-#[derive(Message)]
-pub(crate) struct ResumeRecording;
-
-#[derive(Message)]
-pub(crate) struct FinishRecording;
-
 #[derive(Component, Default)]
 #[require(RecordingStatus)]
-struct CurrentAttempt(Option<vmux_ecs::EntityTarget<Attempt>>);
+struct CurrentAttempt(Option<EntityTarget<Attempt>>);
 
 impl CurrentAttempt {
     fn entity(&self) -> Option<Entity> {
@@ -86,7 +86,7 @@ impl CurrentAttempt {
 
 #[derive(Component)]
 #[require(Phase)]
-struct Attempt(RecordStartRequest);
+struct Attempt(CaptureRecordingStartRequest);
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -108,11 +108,8 @@ impl Phase {
 }
 
 #[derive(Component)]
-pub(super) struct Source {
-    window: vmux_ecs::EntityTarget<Window>,
-    profile: vmux_ecs::EntityTarget<ActiveProfile>,
-    identity: vmux_profile::Profile,
-    namespace: PathBuf,
+pub(crate) struct Source {
+    window: EntityTarget<Window>,
     temporary_root: PathBuf,
     output_directory: PathBuf,
     width: u32,
@@ -122,24 +119,15 @@ pub(super) struct Source {
 }
 
 impl Source {
-    fn new(
-        capture: ResolvedCapture,
-        profile: Entity,
-        identity: vmux_profile::Profile,
-        paths: &vmux_profile::ProfilePaths,
-        output_directory: PathBuf,
-    ) -> Self {
+    fn new(capture: CaptureTarget, temporary_root: PathBuf, output_directory: PathBuf) -> Self {
         let size = match capture.crop {
             Some(crop) => CaptureSize::new(crop.w, crop.h),
             None => capture.size,
         }
         .downscaled(RECORDING_MAX_EDGE);
         Self {
-            window: vmux_ecs::EntityTarget::new(capture.window),
-            profile: vmux_ecs::EntityTarget::new(profile),
-            identity,
-            namespace: paths.shared_data(),
-            temporary_root: paths.recording(),
+            window: EntityTarget::new(capture.window),
+            temporary_root,
             output_directory,
             width: size.width,
             height: size.height,
@@ -149,21 +137,14 @@ impl Source {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(SystemParam)]
 struct Scope<'w, 's> {
     windows: Query<'w, 's, (), With<Window>>,
-    profiles: Query<'w, 's, (&'static ActiveProfile, &'static ProfileDirectories)>,
 }
 
 impl Scope<'_, '_> {
     fn valid(&self, source: &Source) -> bool {
         self.windows.contains(source.window.entity())
-            && self
-                .profiles
-                .get(source.profile.entity())
-                .is_ok_and(|(profile, paths)| {
-                    profile.0 == source.identity && paths.0.shared_data() == source.namespace
-                })
     }
 }
 
@@ -175,7 +156,7 @@ struct TemporaryOutputs {
 }
 
 impl TemporaryOutputs {
-    fn new(root: &std::path::Path, attempt: Entity, gif: bool) -> Self {
+    fn new(root: &Path, attempt: Entity, gif: bool) -> Self {
         let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S-%9f");
         let directory = root.join(format!(".vmux-recording-{stamp}-{}", attempt.to_bits()));
         Self {
@@ -222,7 +203,7 @@ struct StopReceipt {
 
 #[derive(Component)]
 struct StopIntent {
-    directory: Option<String>,
+    directory: Option<PathBuf>,
     name: Option<String>,
     automatic: bool,
 }
@@ -246,6 +227,27 @@ struct OutputPaths {
     gif: Option<PathBuf>,
 }
 
+impl OutputPaths {
+    fn resolve(
+        directory: Option<&Path>,
+        name: Option<&str>,
+        gif: bool,
+        timestamp: &str,
+        default_directory: &Path,
+    ) -> Self {
+        let directory = directory
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| default_directory.to_path_buf());
+        let name = name
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("vmux-{timestamp}"));
+        Self {
+            mp4: directory.join(format!("{name}.mp4")),
+            gif: gif.then(|| directory.join(format!("{name}.gif"))),
+        }
+    }
+}
+
 #[derive(Component)]
 struct ParentPrepared;
 
@@ -256,13 +258,13 @@ struct Mp4Published;
 struct GifPublished;
 
 #[derive(Component)]
-struct TerminalResult(Result<RecordingInfo, String>);
+struct TerminalResult(Result<CapturedRecording, String>);
 
-fn spawn(mut commands: Commands, wake: Option<Res<TimeWake>>) {
-    let wake = wake.map(|wake| {
-        let wake = wake.clone();
-        Arc::new(move || wake.wake()) as super::WakeFn
-    });
+fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Option<Res<TimeWake>>) {
+    let wake = time_wake
+        .map(|wake| wake.0.clone())
+        .or_else(|| job_wake.map(|wake| wake.0.clone()))
+        .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
     commands.spawn((
         Name::new("Recording capture"),
         CurrentAttempt::default(),
@@ -271,24 +273,31 @@ fn spawn(mut commands: Commands, wake: Option<Res<TimeWake>>) {
 }
 
 fn sync_wake(
-    wake: Option<Res<TimeWake>>,
+    job_wake: Option<Res<JobWake>>,
+    time_wake: Option<Res<TimeWake>>,
     runtime: Query<Entity, With<CapturePorts>>,
     attempts: Query<(), With<Attempt>>,
     mut commands: Commands,
 ) {
-    let Some(wake) = wake else {
-        return;
-    };
-    if !wake.is_changed() || !attempts.is_empty() {
+    let changed = time_wake.as_ref().is_some_and(|wake| wake.is_changed())
+        || job_wake.as_ref().is_some_and(|wake| wake.is_changed());
+    if !changed || !attempts.is_empty() {
         return;
     }
+    let Some(waker) = time_wake
+        .map(|wake| wake.0.clone())
+        .or_else(|| job_wake.map(|wake| wake.0.clone()))
+    else {
+        return;
+    };
     let Ok(entity) = runtime.single() else {
         return;
     };
-    let wake = wake.clone();
     commands
         .entity(entity)
-        .insert(CapturePorts::new(Some(Arc::new(move || wake.wake()))));
+        .insert(CapturePorts::new(Some(Arc::new(move || {
+            waker.wake_by_ref()
+        }))));
 }
 
 fn project(
@@ -311,7 +320,7 @@ fn exit(
     mut exits: ResMut<Messages<AppExit>>,
     runtime: Query<(Entity, &CapturePorts, Option<&ExitRequested>)>,
     mut attempts: Query<(Entity, &Attempt, &mut Phase, Has<StartResponded>), With<Attempt>>,
-    mut starts: MessageWriter<RecordStartResponse>,
+    mut starts: MessageWriter<CaptureRecordingStartResponse>,
     wake: Option<Res<TimeWake>>,
     mut commands: Commands,
 ) {
@@ -340,7 +349,7 @@ fn exit(
             .insert(Failure(error.into()))
             .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
         if !responded {
-            starts.write(RecordStartResponse {
+            starts.write(CaptureRecordingStartResponse {
                 request_id: attempt.0.request_id,
                 result: Err(error.into()),
             });

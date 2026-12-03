@@ -16,7 +16,7 @@ use crate::plugin::DesktopPluginGroup;
 mod archive_tests;
 mod boot_status;
 #[cfg(any(feature = "recording", feature = "screenshots"))]
-mod capture_output;
+mod capture;
 #[cfg(any(
     not(feature = "recording"),
     not(feature = "screenshots"),
@@ -31,12 +31,8 @@ mod macos;
 mod os_menu;
 mod permission;
 mod plugin;
-#[cfg(feature = "recording")]
-mod recording;
 mod relaunch;
 mod runtime;
-#[cfg(feature = "screenshots")]
-mod screenshot;
 #[cfg(all(target_os = "macos", feature = "native-glass"))]
 mod splash;
 #[cfg(target_os = "macos")]

@@ -10904,6 +10904,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_capture"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_window",
+ "bevy_winit",
+ "block2 0.6.2",
+ "chrono",
+ "color_quant 2.0.0",
+ "crossbeam-channel",
+ "dispatch2",
+ "gif",
+ "image",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-screen-capture-kit",
+ "raw-window-handle 0.6.2",
+ "tempfile",
+ "tracing",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_cef"
 version = "0.0.35"
 dependencies = [
@@ -11059,25 +11089,19 @@ dependencies = [
  "bevy_utils",
  "block2 0.6.2",
  "chrono",
- "color_quant 2.0.0",
  "crossbeam-channel",
  "dispatch2",
- "gif",
  "image",
  "libc",
  "notify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
- "objc2-av-foundation",
  "objc2-core-foundation",
  "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-io-surface",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
- "objc2-screen-capture-kit",
  "raw-window-handle 0.6.2",
  "rfd 0.15.4",
  "rkyv",
@@ -11093,6 +11117,7 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_browser",
+ "vmux_capture",
  "vmux_cef",
  "vmux_cef_core",
  "vmux_command",
@@ -11831,6 +11856,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "vmux_api",
+ "vmux_capture",
  "vmux_channel",
  "vmux_clipboard",
  "vmux_ecs",

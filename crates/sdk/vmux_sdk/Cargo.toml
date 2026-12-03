@@ -38,6 +38,9 @@ host = ["dep:vmux_profile"]
 markdown = ["dep:vmux_markdown"]
 syntax = ["dep:vmux_syntax"]
 clipboard = ["dep:vmux_clipboard"]
+capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
+capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
+capture = ["capture-screenshots", "capture-recording"]
 path = ["dep:vmux_path"]
 spawn = ["dep:vmux_spawn"]
 transport = ["dep:vmux_transport"]
@@ -47,6 +50,7 @@ update = ["ecs", "dep:vmux_update"]
 bevy_app = { workspace = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
+vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }

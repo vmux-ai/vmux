@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use bevy::prelude::Entity;
-use bevy::winit::WINIT_WINDOWS;
+use bevy_ecs::prelude::Entity;
+use bevy_winit::WINIT_WINDOWS;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
@@ -20,9 +20,9 @@ use objc2_screen_capture_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::PERMISSION_MSG;
-use super::lifecycle::Source;
 use crate::driver::recording_encode::{EncodeState, GifEncoder, GifMsg, SendCell};
+use crate::recording::PERMISSION_MSG;
+use crate::recording::lifecycle::Source;
 use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
 };
@@ -49,7 +49,7 @@ pub(crate) struct Backend;
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "VmuxStreamOutput"]
+    #[name = "VmuxCaptureStreamOutput"]
     #[ivars = (vmux_ecs::EntityTarget<Source>, Weak<RecordingState>)]
     struct StreamOutput;
 

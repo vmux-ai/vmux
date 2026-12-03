@@ -7,6 +7,8 @@ pub use groups::ServerPlugins;
 
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
+#[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
+pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
 pub use vmux_channel as channel;
 #[cfg(feature = "clipboard")]

@@ -28,19 +28,14 @@ impl PluginGroup for DesktopPluginGroup {
             builder = builder.add(vmux_window::notify::NotificationPlugin::default());
         }
 
-        #[cfg(feature = "screenshots")]
+        #[cfg(any(feature = "screenshots", feature = "recording"))]
         {
-            builder = builder.add(crate::screenshot::ScreenshotPlugin);
+            builder = builder.add(crate::capture::CapturePlugin);
         }
 
         #[cfg(not(feature = "screenshots"))]
         {
             builder = builder.add(crate::disabled_features::ScreenshotsDisabledPlugin);
-        }
-
-        #[cfg(feature = "recording")]
-        {
-            builder = builder.add(crate::recording::RecordingPlugin);
         }
 
         #[cfg(not(feature = "recording"))]

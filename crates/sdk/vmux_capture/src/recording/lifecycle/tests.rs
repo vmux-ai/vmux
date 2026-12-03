@@ -1,8 +1,10 @@
+use std::num::NonZeroU8;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use vmux_setting::AppSettings;
+use vmux_ecs::OperationState;
 
 use super::*;
 use crate::recording::ports::{
@@ -55,6 +57,7 @@ impl CaptureControl for HandleFixture {
 struct Fixture {
     app: App,
     directory: tempfile::TempDir,
+    output_dir: PathBuf,
     backend: Arc<NativeFixture>,
     native: Option<(OpenRequest, Completion, Arc<HandleFixture>)>,
     window: Entity,
@@ -63,30 +66,10 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let mut settings = AppSettings::default();
-        settings.recording.output_dir = Some(
-            directory
-                .path()
-                .join("output")
-                .to_string_lossy()
-                .into_owned(),
-        );
+        let output_dir = directory.path().join("output");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, RecordingPlugin))
-            .insert_resource(settings);
-        let window = app
-            .world_mut()
-            .spawn((Window::default(), vmux_ecs::Active))
-            .id();
-        let identity = vmux_profile::Profile::named("personal");
-        app.world_mut().spawn((
-            ActiveProfile(identity.clone()),
-            ProfileDirectories(vmux_profile::ProfilePaths::at(
-                identity,
-                directory.path().to_path_buf(),
-            )),
-            Name::new("Fixture profile"),
-        ));
+        app.add_plugins((vmux_ecs::time::TimePlugin, RecordingPlugin));
+        let window = app.world_mut().spawn(Window::default()).id();
         app.update();
         let backend = Arc::new(NativeFixture::default());
         let mut ports = app.world_mut().query::<&mut CapturePorts>();
@@ -97,19 +80,32 @@ impl Fixture {
         Self {
             app,
             directory,
+            output_dir,
             backend,
             native: None,
             window,
         }
     }
 
-    fn start(&mut self, request_id: [u8; 16], gif: bool) {
-        self.app.world_mut().write_message(RecordStartRequest {
+    fn start_request(&self, request_id: [u8; 16], gif: bool) -> CaptureRecordingStartRequest {
+        CaptureRecordingStartRequest {
             request_id,
+            target: CaptureTarget {
+                window: self.window,
+                size: CaptureSize::new(1280, 800),
+                scale: 1.0,
+                crop: None,
+            },
+            output_dir: self.output_dir.clone(),
+            temporary_root: self.directory.path().join("temp"),
             gif,
             max_secs: 30,
-            pane: None,
-        });
+        }
+    }
+
+    fn start(&mut self, request_id: [u8; 16], gif: bool) {
+        let request = self.start_request(request_id, gif);
+        self.app.world_mut().write_message(request);
         self.app.update();
     }
 
@@ -148,11 +144,13 @@ impl Fixture {
     }
 
     fn stop(&mut self, request_id: [u8; 16], name: &str) {
-        self.app.world_mut().write_message(RecordStopRequest {
-            request_id,
-            dir: None,
-            name: Some(name.into()),
-        });
+        self.app
+            .world_mut()
+            .write_message(CaptureRecordingStopRequest {
+                request_id,
+                dir: None,
+                name: Some(name.into()),
+            });
         self.app.update();
     }
 
@@ -169,27 +167,50 @@ impl Fixture {
         self.app.update();
     }
 
-    fn stop_responses(&mut self) -> Vec<RecordStopResponse> {
+    fn stop_responses(&mut self) -> Vec<CaptureRecordingStopResponse> {
         self.app
             .world_mut()
-            .resource_mut::<Messages<RecordStopResponse>>()
+            .resource_mut::<Messages<CaptureRecordingStopResponse>>()
             .drain()
             .collect()
     }
 
-    fn start_responses(&mut self) -> Vec<RecordStartResponse> {
+    fn start_responses(&mut self) -> Vec<CaptureRecordingStartResponse> {
         self.app
             .world_mut()
-            .resource_mut::<Messages<RecordStartResponse>>()
+            .resource_mut::<Messages<CaptureRecordingStartResponse>>()
             .drain()
             .collect()
     }
 
     fn automatic(&mut self) {
-        self.app.world_mut().write_message(FinishRecording);
+        self.app
+            .world_mut()
+            .write_message(CaptureRecordingFinishRequest);
         self.app.update();
         self.encoded(Ok(750), true);
     }
+}
+
+#[test]
+fn output_paths_use_defaults_and_custom_values() {
+    let default_directory = Path::new("/tmp/def");
+    let paths = OutputPaths::resolve(None, None, false, "20260623-101010-001", default_directory);
+    assert_eq!(
+        paths.mp4,
+        PathBuf::from("/tmp/def/vmux-20260623-101010-001.mp4")
+    );
+    assert!(paths.gif.is_none());
+
+    let paths = OutputPaths::resolve(
+        Some(Path::new("/tmp/out")),
+        Some("feature-x"),
+        true,
+        "ts",
+        default_directory,
+    );
+    assert_eq!(paths.mp4, PathBuf::from("/tmp/out/feature-x.mp4"));
+    assert_eq!(paths.gif, Some(PathBuf::from("/tmp/out/feature-x.gif")));
 }
 
 #[test]
@@ -274,7 +295,7 @@ fn stop_during_preparation_keeps_its_request_and_output_selection() {
     let result = responses[0].result.as_ref().unwrap();
     assert!(!result.auto_stopped);
     assert_eq!(
-        PathBuf::from(&result.mp4_path),
+        result.mp4_path,
         fixture.directory.path().join("output/prepared-stop.mp4")
     );
 }
@@ -285,11 +306,14 @@ fn same_frame_stop_receipts_share_the_first_accepted_destination() {
     fixture.start([8; 16], false);
     fixture.opened();
     for (request_id, name) in [([9; 16], "first"), ([10; 16], "second")] {
-        fixture.app.world_mut().write_message(RecordStopRequest {
-            request_id,
-            dir: None,
-            name: Some(name.into()),
-        });
+        fixture
+            .app
+            .world_mut()
+            .write_message(CaptureRecordingStopRequest {
+                request_id,
+                dir: None,
+                name: Some(name.into()),
+            });
     }
     fixture.app.update();
     fixture.encoded(Ok(50), false);
@@ -297,7 +321,7 @@ fn same_frame_stop_receipts_share_the_first_accepted_destination() {
     assert_eq!(responses.len(), 2);
     for response in responses {
         assert_eq!(
-            PathBuf::from(response.result.unwrap().mp4_path),
+            response.result.unwrap().mp4_path,
             fixture.directory.path().join("output/first.mp4")
         );
     }
@@ -447,12 +471,8 @@ fn gif_publication_failure_preserves_published_mp4_and_reports_failure() {
 fn two_same_frame_starts_submit_only_one_native_capture() {
     let mut fixture = Fixture::new();
     for request_id in [[20; 16], [21; 16]] {
-        fixture.app.world_mut().write_message(RecordStartRequest {
-            request_id,
-            gif: false,
-            max_secs: 30,
-            pane: None,
-        });
+        let request = fixture.start_request(request_id, false);
+        fixture.app.world_mut().write_message(request);
     }
     fixture.app.update();
     assert_eq!(fixture.backend.opens.load(Ordering::SeqCst), 1);
@@ -479,7 +499,10 @@ fn pause_keeps_the_deadline_and_expiry_finishes_the_current_attempt() {
     let mut fixture = Fixture::new();
     fixture.start([23; 16], false);
     fixture.opened();
-    fixture.app.world_mut().write_message(PauseRecording);
+    fixture
+        .app
+        .world_mut()
+        .write_message(CaptureRecordingPauseRequest);
     fixture.app.update();
     let entity = fixture.native.as_ref().unwrap().0.attempt;
     fixture
@@ -533,21 +556,16 @@ fn stop_without_an_attempt_replies_in_the_input_frame() {
 }
 
 #[test]
-fn default_output_uses_the_accepted_profile_directory() {
+fn default_output_uses_the_accepted_output_directory() {
     let mut fixture = Fixture::new();
-    fixture
-        .app
-        .world_mut()
-        .resource_mut::<AppSettings>()
-        .recording
-        .output_dir = None;
+    fixture.output_dir = fixture.directory.path().join("profile-recordings");
     fixture.start([26; 16], false);
     fixture.opened();
     fixture.stop([27; 16], "profile-local");
     fixture.encoded(Ok(450), false);
     let responses = fixture.stop_responses();
     let result = responses[0].result.as_ref().unwrap();
-    assert!(PathBuf::from(&result.mp4_path).starts_with(fixture.directory.path()));
+    assert!(result.mp4_path.starts_with(&fixture.output_dir));
     assert_eq!(
         std::fs::read(&result.mp4_path).unwrap(),
         b"independent MP4 fixture bytes"
@@ -605,7 +623,7 @@ fn canceled_operation_drains_without_publishing_its_output() {
         .app
         .world_mut()
         .entity_mut(attempt)
-        .insert(vmux_ecs::OperationState::Canceled);
+        .insert(OperationState::Canceled);
     fixture.app.update();
     fixture.encoded(Ok(600), false);
     let responses = fixture.stop_responses();
@@ -628,6 +646,35 @@ fn canceled_operation_drains_without_publishing_its_output() {
             .directory
             .path()
             .join("output/canceled.mp4")
+            .exists()
+    );
+    assert!(!fixture.native.as_ref().unwrap().0.temp_mp4.exists());
+}
+
+#[test]
+fn cancel_request_drains_without_publishing_its_output() {
+    let mut fixture = Fixture::new();
+    fixture.start([35; 16], false);
+    fixture.opened();
+    fixture.stop([36; 16], "cancel-req");
+    fixture
+        .app
+        .world_mut()
+        .write_message(CaptureRecordingCancelRequest {
+            reason: Some("profile retired".into()),
+        });
+    fixture.app.update();
+    fixture.encoded(Ok(600), false);
+    let responses = fixture.stop_responses();
+    assert_eq!(
+        responses[0].result.as_ref().err().unwrap(),
+        "profile retired"
+    );
+    assert!(
+        !fixture
+            .directory
+            .path()
+            .join("output/cancel-req.mp4")
             .exists()
     );
     assert!(!fixture.native.as_ref().unwrap().0.temp_mp4.exists());
@@ -691,7 +738,7 @@ fn graceful_exit_waits_for_capture_drain_and_temporary_cleanup() {
 fn graceful_exit_retains_late_open_and_preserves_the_original_error() {
     let mut fixture = Fixture::new();
     fixture.start([34; 16], false);
-    let requested = AppExit::Error(std::num::NonZeroU8::new(7).unwrap());
+    let requested = AppExit::Error(NonZeroU8::new(7).unwrap());
     fixture.app.world_mut().write_message(requested.clone());
     fixture.app.update();
     fixture.app.world_mut().write_message(AppExit::Success);
