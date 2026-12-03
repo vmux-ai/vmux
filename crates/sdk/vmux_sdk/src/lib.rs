@@ -49,6 +49,8 @@ pub use vmux_time as time;
 pub use vmux_transport as transport;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
+#[cfg(feature = "update")]
+pub use vmux_update as update;
 #[cfg(feature = "watch")]
 pub use vmux_watch as watch;
 #[cfg(feature = "window")]

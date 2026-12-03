@@ -11058,7 +11058,6 @@ dependencies = [
  "bevy",
  "bevy_utils",
  "block2 0.6.2",
- "cargo-packager-updater",
  "chrono",
  "color_quant 2.0.0",
  "crossbeam-channel",
@@ -11083,7 +11082,6 @@ dependencies = [
  "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
- "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -11121,6 +11119,7 @@ dependencies = [
  "vmux_tool",
  "vmux_tui_core",
  "vmux_ui",
+ "vmux_update",
  "vmux_window",
 ]
 
@@ -11855,6 +11854,7 @@ dependencies = [
  "vmux_time",
  "vmux_transport",
  "vmux_ui",
+ "vmux_update",
  "vmux_watch",
  "vmux_window",
 ]
@@ -12370,6 +12370,19 @@ dependencies = [
  "unic-langid",
  "vmux_api",
  "vmux_clipboard",
+ "vmux_ecs",
+]
+
+[[package]]
+name = "vmux_update"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "cargo-packager-updater",
+ "crossbeam-channel",
+ "semver",
+ "tracing",
  "vmux_ecs",
 ]
 
