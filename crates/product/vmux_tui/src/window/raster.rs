@@ -171,6 +171,7 @@ pub(super) fn render_grid(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_text_glyph(
     atlas: &mut TuiGlyphAtlas,
     metrics: &TuiCellMetrics,
@@ -233,6 +234,7 @@ fn blit_alpha(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_box_glyph(
     buf: &mut [u8],
     width: usize,
@@ -297,6 +299,7 @@ fn draw_box_glyph(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_underline(
     buf: &mut [u8],
     width: usize,
@@ -312,6 +315,7 @@ fn draw_underline(
     fill_rect(buf, width, height, px, y, cw, thickness, fg);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fill_rect(
     buf: &mut [u8],
     width: usize,
