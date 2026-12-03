@@ -95,13 +95,13 @@ struct WindowGeometryReceipt(WindowGeometryState);
 #[derive(Component)]
 struct WindowFocusReceipt(Option<Entity>);
 
-fn retire_window_geometry(removed: On<Remove, Window>, mut commands: Commands) {
+fn retire_window_geometry(removed: On<Remove<Window>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<WindowGeometryReceipt>();
 }
 
-fn retire_window_focus(removed: On<Remove, StateRevision>, mut commands: Commands) {
+fn retire_window_focus(removed: On<Remove<StateRevision>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<WindowFocusReceipt>();

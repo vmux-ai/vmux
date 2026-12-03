@@ -283,7 +283,7 @@ fn wake(mut requests: MessageReader<WakeRequested>, proxy: Option<Res<EventLoopP
 }
 
 fn retire<T: Component>(
-    removed: On<Remove, T>,
+    removed: On<Remove<T>>,
     mut owners: Query<&mut Receipt>,
     mut commands: Commands,
 ) {
@@ -298,7 +298,7 @@ fn retire<T: Component>(
 }
 
 fn retire_overlay(
-    added: On<Add, WindowOverlay>,
+    added: On<Add<WindowOverlay>>,
     mut owners: Query<&mut Receipt>,
     mut commands: Commands,
 ) {

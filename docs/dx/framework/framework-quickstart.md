@@ -38,7 +38,7 @@ Enable `window-native` and `ui` on `vmux_app`, plus `dioxus` and `vmux_api`:
 
 ```toml
 [dependencies]
-bevy_ecs = "0.19"
+bevy_ecs = "0.20"
 dioxus = "=0.7.9"
 rkyv = { version = "0.8", features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }

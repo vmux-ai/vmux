@@ -62,7 +62,7 @@ fn CounterPageView() -> Element {
 
 // Initializes per-page counter state once UI IPC is ready.
 fn attach_counter(
-    trigger: On<Add, UiIpcReady>,
+    trigger: On<Add<UiIpcReady>>,
     pages: Query<(), With<HostedPage>>,
     mut writer: UiStateWriter<CounterUiState>,
     mut commands: Commands,

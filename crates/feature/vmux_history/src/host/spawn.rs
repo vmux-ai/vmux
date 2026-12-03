@@ -249,7 +249,7 @@ mod system_tests {
         app.add_plugins((MinimalPlugins, PrimitivesPlugin, HistorySpawnPlugin))
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_observer(
-                |_: On<Add, Visit>, mut operations: Query<&mut OperationState, With<Recording>>| {
+                |_: On<Add<Visit>>, mut operations: Query<&mut OperationState, With<Recording>>| {
                     for mut state in &mut operations {
                         if *state == OperationState::Pending {
                             *state = OperationState::Canceled;

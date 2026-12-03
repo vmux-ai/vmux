@@ -693,13 +693,13 @@ impl Plugin for BinIpcRawEventPlugin {
     }
 }
 
-fn block_bin_ipc(trigger: On<Add, BinIpcBlocked>, browsers: Option<NonSend<Browsers>>) {
+fn block_bin_ipc(trigger: On<Add<BinIpcBlocked>>, browsers: Option<NonSend<Browsers>>) {
     if let Some(browsers) = browsers {
         browsers.set_bin_ipc_blocked(&trigger.entity, true);
     }
 }
 
-fn unblock_bin_ipc(trigger: On<Remove, BinIpcBlocked>, browsers: Option<NonSend<Browsers>>) {
+fn unblock_bin_ipc(trigger: On<Remove<BinIpcBlocked>>, browsers: Option<NonSend<Browsers>>) {
     if let Some(browsers) = browsers {
         browsers.set_bin_ipc_blocked(&trigger.entity, false);
     }

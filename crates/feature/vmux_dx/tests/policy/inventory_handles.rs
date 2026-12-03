@@ -372,10 +372,9 @@ impl Inventory {
             }
             if imports.modules.contains(part) {
                 current = format!("{current}::{part}");
-            } else if let Some(target) = imports.pub_aliases.get(part) {
-                current = Self::normalize_relative_path(&current, target);
             } else {
-                return None;
+                let target = imports.pub_aliases.get(part)?;
+                current = Self::normalize_relative_path(&current, target);
             }
         }
         Some(current)

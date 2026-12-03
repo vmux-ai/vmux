@@ -19,7 +19,7 @@ mod bookmark {
         true
     }
 
-    fn bookmark_observe(_: On<Add, Pending>) {}
+    fn bookmark_observe(_: On<Add<Pending>>) {}
 
     fn bookmark_once() {}
 

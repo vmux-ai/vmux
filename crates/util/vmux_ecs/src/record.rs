@@ -3,7 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_reflect::{
-    FromType, Reflect, ReflectDeserialize, ReflectSerialize, TypeRegistration, TypeRegistry, Typed,
+    CreateTypeData, Reflect, ReflectDeserialize, ReflectSerialize, TypeRegistration, TypeRegistry,
+    Typed,
 };
 use serde::{Deserialize, Serialize};
 use std::any::TypeId;
@@ -120,8 +121,8 @@ pub struct ReflectStored {
     insert: fn(&mut EntityWorldMut<'_>, Box<dyn Reflect>) -> Result<(), String>,
 }
 
-impl<T: Component + Typed> FromType<T> for ReflectStored {
-    fn from_type() -> Self {
+impl<T: Component + Typed> CreateTypeData<T> for ReflectStored {
+    fn create_type_data(_: ()) -> Self {
         let format = Format::of::<T>();
         Self::new::<T>(&format.key, format.version)
     }

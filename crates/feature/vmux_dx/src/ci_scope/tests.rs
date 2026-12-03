@@ -40,7 +40,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
         "crates/feature/vmux_dx/ecs-policy.ron",
         "crates/util/vmux_macro/ecs-policy.ron",
         "crates/app/vmux_desktop/ecs-policy.ron",
-        "patches/bevy_window-0.19.0/ecs-policy.ron",
+        "patches/bevy_window-0.20.1/ecs-policy.ron",
         "tests/sdk/core/ecs-policy.ron",
         "website/ecs-policy.ron",
         "scripts/ecs-policy.ron",

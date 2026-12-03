@@ -167,7 +167,7 @@ fn sync(
     }
 }
 
-fn retire(removed: On<Remove, vmux_layout::Browser>, mut commands: Commands) {
+fn retire(removed: On<Remove<vmux_layout::Browser>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<Installation>();

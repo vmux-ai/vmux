@@ -253,7 +253,7 @@ fn poll(
     }
 }
 
-fn cancel(trigger: On<Remove, ProcessAnchor>, mut commands: Commands) {
+fn cancel(trigger: On<Remove<ProcessAnchor>>, mut commands: Commands) {
     if let Ok(mut entity) = commands.get_entity(trigger.event_target()) {
         entity.remove::<(
             AcpInstallWaiter,

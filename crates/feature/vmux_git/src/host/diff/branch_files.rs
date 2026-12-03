@@ -82,7 +82,7 @@ impl GitBranchFilesQuery {
 }
 
 fn cleanup_continuations(
-    trigger: On<Remove, BranchDiffCursor>,
+    trigger: On<Remove<BranchDiffCursor>>,
     continuations: Query<(Entity, &BranchDiffContinuationOf)>,
     mut commands: Commands,
 ) {

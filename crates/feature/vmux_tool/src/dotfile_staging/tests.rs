@@ -295,7 +295,7 @@ fn failed_save_before_publication_returns_packages_without_configuration_retry()
     let input = fixture.input();
     let manifest = fixture.store.manifest_path();
     let blocked = manifest.clone();
-    fixture.app.add_observer(move |_: On<Add, Saving>| {
+    fixture.app.add_observer(move |_: On<Add<Saving>>| {
         std::fs::remove_file(&blocked).unwrap();
         std::fs::create_dir(&blocked).unwrap();
     });
@@ -344,7 +344,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
     let manifest = fixture.store.manifest_path();
     let before = ToolsManifest::read(&manifest).unwrap();
     fixture.app.add_observer(
-        |trigger: On<Add, Saving>, work: Query<&Work>, mut commands: Commands| {
+        |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
             commands
                 .entity(work.get(trigger.event_target()).unwrap().requester)
                 .insert(OperationState::Canceled);
@@ -353,7 +353,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
     let blocked = manifest.clone();
     fixture
         .app
-        .add_observer(move |_: On<Add, ConfigurationPublished>| {
+        .add_observer(move |_: On<Add<ConfigurationPublished>>| {
             std::fs::remove_file(&blocked).unwrap();
             std::fs::create_dir(&blocked).unwrap();
         });

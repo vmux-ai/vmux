@@ -61,7 +61,7 @@ fn project_visibility(
     }
 }
 
-fn retire_applied_visibility(removed: On<Remove, Window>, mut commands: Commands) {
+fn retire_applied_visibility(removed: On<Remove<Window>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<WindowButtonsApplied>();

@@ -314,7 +314,7 @@ fn on_expiry(
     }
 }
 
-fn cancel_expiry(removed: On<Remove, ExpiresAt>, mut commands: Commands) {
+fn cancel_expiry(removed: On<Remove<ExpiresAt>>, mut commands: Commands) {
     commands
         .entity(removed.entity)
         .try_remove::<Deadline<Expiry>>();

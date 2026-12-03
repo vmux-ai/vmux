@@ -69,7 +69,7 @@ impl Plugin for ActivationFaultPlugin {
 }
 
 fn cancel_after_backup(
-    trigger: On<Add, JobResult<Backup>>,
+    trigger: On<Add<JobResult<Backup>>>,
     activations: Query<(&Activation, &JobResult<Backup>)>,
     fault: Res<ActivationFault>,
     mut commands: Commands,
@@ -88,7 +88,7 @@ fn cancel_after_backup(
 }
 
 fn refuse_activation(
-    trigger: On<Add, JobRequest<Activate>>,
+    trigger: On<Add<JobRequest<Activate>>>,
     fault: Res<ActivationFault>,
     mut commands: Commands,
 ) {
@@ -118,7 +118,7 @@ impl Plugin for RestoreFaultPlugin {
 }
 
 fn obstruct_restore(
-    trigger: On<Add, JobRequest<Restore>>,
+    trigger: On<Add<JobRequest<Restore>>>,
     requests: Query<&JobRequest<Restore>>,
     mut fault: ResMut<RestoreObstruction>,
 ) {
@@ -188,7 +188,7 @@ impl Fixture {
     }
 }
 
-fn unexpected_checksum(trigger: On<Add, JobRequest<Get>>, mut commands: Commands) {
+fn unexpected_checksum(trigger: On<Add<JobRequest<Get>>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .remove::<JobRequest<Get>>()

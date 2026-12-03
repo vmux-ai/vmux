@@ -197,7 +197,7 @@ fn drain_retry_wakes(mut wakes: Query<(Entity, &mut RetryWake)>, mut commands: C
 }
 
 fn cancel(
-    event: On<Remove, Source>,
+    event: On<Remove<Source>>,
     requests: Query<(
         Entity,
         &EntityTarget<Source>,

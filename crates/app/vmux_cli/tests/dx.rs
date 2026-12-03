@@ -313,7 +313,7 @@ done
         for name in [
             "bevy_cef_core-0.5.2",
             "bevy_cef_debug_render_process-0.5.2",
-            "bevy_window-0.19.0",
+            "bevy_window-0.20.1",
         ] {
             std::fs::create_dir_all(fixture.root.join("patches").join(name)).unwrap();
         }

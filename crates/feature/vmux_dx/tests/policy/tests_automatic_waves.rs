@@ -353,24 +353,24 @@ fn patch_pre_world_and_required_relationship_targets_prove_safely() {
     inventory.script("scripts/install.sh", "#!/bin/sh\necho install\n");
     inventory.script("scripts/other.sh", "#!/bin/sh\necho other\n");
     inventory.source(
-        "patches/bevy_window-0.19.0/src/window.rs",
+        "patches/bevy_window-0.20.1/src/window.rs",
         "use bevy_ecs::prelude::*; #[derive(Component)] #[relationship(relationship_target = crate::monitor::HasWindows)] pub struct OnMonitor(pub Entity);",
     );
     inventory.source(
-        "patches/bevy_window-0.19.0/src/monitor.rs",
+        "patches/bevy_window-0.20.1/src/monitor.rs",
         "use bevy_ecs::prelude::*; #[derive(Component)] #[require(HasWindows)] pub struct Monitor; #[derive(Component, Default)] #[relationship_target(relationship = crate::window::OnMonitor)] pub struct HasWindows(Vec<Entity>); #[derive(Component, Default)] #[require(UnusedRequired)] pub struct Checked; #[derive(Component, Default)] pub struct UnusedRequired; fn read(monitors: Query<&Monitor>, checked: Query<&Checked>) { let _ = (monitors, checked); } struct RootPlugin; impl bevy_app::Plugin for RootPlugin { fn build(&self, app: &mut bevy_app::App) { app.add_systems(bevy_app::Update, read); } }",
     );
     inventory.source(
-        "patches/bevy_world_serialization-0.19.1/src/lib.rs",
+        "patches/bevy_world_serialization-0.20.1/src/lib.rs",
         "use bevy_ecs::prelude::*; pub struct WorldAsset; #[derive(Component)] pub struct WorldAssetRoot(pub WorldAsset); fn spawn(roots: Query<&WorldAssetRoot>) { let _ = roots; } struct WorldPlugin; impl bevy_app::Plugin for WorldPlugin { fn build(&self, app: &mut bevy_app::App) { app.add_systems(bevy_app::Update, spawn); } }",
     );
     inventory.resolve_usage();
-    let asset_key = "patches/bevy_world_serialization-0.19.1/src/lib.rs||struct:WorldAsset";
+    let asset_key = "patches/bevy_world_serialization-0.20.1/src/lib.rs||struct:WorldAsset";
     let asset_fp = inventory.entries[asset_key].fingerprint.clone();
     let policy = Policy {
         upstream: vec![Upstream {
             package: "bevy_world_serialization".into(),
-            version: "0.19.1".into(),
+            version: "0.20.1".into(),
             archive_sha256: "0".repeat(64),
             entries: BTreeMap::from([(asset_key.into(), asset_fp)]),
         }],
@@ -382,8 +382,8 @@ fn patch_pre_world_and_required_relationship_targets_prove_safely() {
         "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs||fn:main",
         "scripts/hooks/pre-push||script",
         "scripts/install.sh||script",
-        "patches/bevy_window-0.19.0/src/monitor.rs||struct:HasWindows",
-        "patches/bevy_world_serialization-0.19.1/src/lib.rs||struct:WorldAssetRoot",
+        "patches/bevy_window-0.20.1/src/monitor.rs||struct:HasWindows",
+        "patches/bevy_world_serialization-0.20.1/src/lib.rs||struct:WorldAssetRoot",
     ] {
         assert!(
             inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),
@@ -393,7 +393,7 @@ fn patch_pre_world_and_required_relationship_targets_prove_safely() {
     for key in [
         "patches/bevy_cef_debug_render_process-0.5.2/src/main.rs||fn:unrelated",
         "scripts/other.sh||script",
-        "patches/bevy_window-0.19.0/src/monitor.rs||struct:UnusedRequired",
+        "patches/bevy_window-0.20.1/src/monitor.rs||struct:UnusedRequired",
     ] {
         assert!(
             !inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),

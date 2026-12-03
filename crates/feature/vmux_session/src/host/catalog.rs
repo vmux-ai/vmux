@@ -94,7 +94,7 @@ struct RepositoriesSet;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PublishSet;
 
-fn unpublish(trigger: On<Remove, SessionManagerView>, mut commands: Commands) {
+fn unpublish(trigger: On<Remove<SessionManagerView>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .try_remove::<SessionCatalogUiStateComponent>();

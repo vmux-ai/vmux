@@ -173,7 +173,7 @@ type WaitingRequests<'w, 's, K> = Query<
 >;
 
 fn stamp<K: Send + Sync + 'static>(
-    trigger: On<Insert, LeaseRequest<K>>,
+    trigger: On<Insert<LeaseRequest<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
@@ -184,7 +184,7 @@ fn stamp<K: Send + Sync + 'static>(
 }
 
 fn discard_ticket<K: Send + Sync + 'static>(
-    trigger: On<Remove, LeaseRequest<K>>,
+    trigger: On<Remove<LeaseRequest<K>>>,
     mut commands: Commands,
 ) {
     commands
@@ -193,7 +193,7 @@ fn discard_ticket<K: Send + Sync + 'static>(
 }
 
 fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
-    trigger: On<Remove, LeaseGranted<K>>,
+    trigger: On<Remove<LeaseGranted<K>>>,
     granted: Query<(Entity, &LeaseGranted<K>)>,
     waiting: WaitingRequests<K>,
     mut clock: ResMut<LeaseClock<K>>,

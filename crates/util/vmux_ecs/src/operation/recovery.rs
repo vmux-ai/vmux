@@ -26,7 +26,7 @@ impl Plugin for OperationRecoveryPlugin {
 }
 
 fn arm_timeout(
-    trigger: On<Insert, OperationTimeout>,
+    trigger: On<Insert<OperationTimeout>>,
     clock: Res<Clock>,
     operations: Query<
         (
@@ -53,7 +53,7 @@ fn arm_timeout(
         .try_insert(Deadline::<TimeoutDeadline>::after(&clock, timeout.duration));
 }
 
-fn clear_timeout(trigger: On<Remove, OperationTimeout>, mut commands: Commands) {
+fn clear_timeout(trigger: On<Remove<OperationTimeout>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .try_remove::<Deadline<TimeoutDeadline>>();

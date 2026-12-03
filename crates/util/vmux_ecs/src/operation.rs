@@ -134,7 +134,7 @@ impl Supersede<'_, '_> {
 }
 
 fn stamp_policy(
-    trigger: On<Insert, OperationPolicy>,
+    trigger: On<Insert<OperationPolicy>>,
     supersede: Supersede,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
@@ -149,7 +149,7 @@ fn stamp_policy(
 }
 
 fn attach_target(
-    trigger: On<Insert, OperationTarget>,
+    trigger: On<Insert<OperationTarget>>,
     supersede: Supersede,
     mut commands: Commands,
 ) {
@@ -157,7 +157,7 @@ fn attach_target(
 }
 
 fn detach_target(
-    trigger: On<Remove, OperationTarget>,
+    trigger: On<Remove<OperationTarget>>,
     mut operations: Query<&mut OperationState, (With<Operation>, With<OperationPolicy>)>,
     mut commands: Commands,
 ) {

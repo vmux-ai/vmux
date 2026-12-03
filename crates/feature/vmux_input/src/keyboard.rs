@@ -109,7 +109,7 @@ fn initialize(
 }
 
 fn retire_streams(
-    removed: On<Remove, Keymap>,
+    removed: On<Remove<Keymap>>,
     streams: Query<(Entity, &ChildOf), With<KeyboardStream>>,
     mut commands: Commands,
 ) {

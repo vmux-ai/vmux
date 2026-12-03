@@ -83,25 +83,17 @@ struct Features<'w, 's> {
 
 impl Features<'_, '_> {
     fn metadata(&self, id: &str) -> Option<&Metadata> {
-        for manifest in &self.manifests {
-            if let Some(metadata) = &manifest.metadata
-                && metadata.id == id
-            {
-                return Some(metadata);
-            }
-        }
-        None
+        self.manifests
+            .iter()
+            .filter_map(|manifest| manifest.metadata.as_ref())
+            .find(|metadata| metadata.id == id)
     }
 
     fn provides(&self, capability: &str) -> bool {
-        for manifest in &self.manifests {
-            if let Some(metadata) = &manifest.metadata
-                && metadata.provides.iter().any(|value| value == capability)
-            {
-                return true;
-            }
-        }
-        false
+        self.manifests
+            .iter()
+            .filter_map(|manifest| manifest.metadata.as_ref())
+            .any(|metadata| metadata.provides.iter().any(|value| value == capability))
     }
 
     fn acyclic(&self, ids: &std::collections::BTreeSet<&str>) -> Result<(), String> {
@@ -119,18 +111,13 @@ impl Features<'_, '_> {
                 }
             }
             if before == ready.len() {
-                for id in ids {
-                    if !ready.contains(id) {
-                        return Err(format!("cyclic feature dependencies include {id}"));
-                    }
-                }
+                let id = ids.iter().find(|id| !ready.contains(**id)).unwrap();
+                return Err(format!("cyclic feature dependencies include {id}"));
             }
         }
         Ok(())
     }
-}
 
-impl Features<'_, '_> {
     fn check(&self, profile: &Profile) -> Result<(), String> {
         let sdk = Version::parse(env!("CARGO_PKG_VERSION")).expect("SDK has a package version");
         let mut ids = std::collections::BTreeSet::new();
@@ -145,59 +132,48 @@ impl Features<'_, '_> {
         }
         for id in &ids {
             let metadata = self.metadata(id).expect("feature IDs are registered");
-            if let Some(required) = &metadata.sdk {
-                let requirement = VersionReq::parse(required).map_err(|error| error.to_string())?;
-                if !requirement.matches(&sdk) {
-                    return Err(format!(
-                        "feature {} requires SDK {required}, running {sdk}",
-                        metadata.id
-                    ));
-                }
-            }
-            if let Some(bevy) = &metadata.bevy
-                && bevy != "0.19"
+            if let Some(required) = &metadata.sdk
+                && !VersionReq::parse(required)
+                    .map_err(|error| error.to_string())?
+                    .matches(&sdk)
             {
                 return Err(format!(
-                    "feature {} requires Bevy {bevy}, running 0.19",
-                    metadata.id
+                    "feature {id} requires SDK {required}, running {sdk}"
                 ));
+            }
+            if let Some(bevy) = &metadata.bevy
+                && bevy != "0.20"
+            {
+                return Err(format!("feature {id} requires Bevy {bevy}, running 0.20"));
             }
             if !metadata.targets.is_empty() && !metadata.targets.contains(&profile.target) {
                 return Err(format!(
-                    "feature {} does not support target {}",
-                    metadata.id, profile.target
+                    "feature {id} does not support target {}",
+                    profile.target
                 ));
             }
-            for dependency in &metadata.dependencies {
-                let Some(found) = self.metadata(&dependency.id) else {
-                    return Err(format!(
-                        "feature {} requires missing feature {}",
-                        metadata.id, dependency.id
-                    ));
+            for dep in &metadata.dependencies {
+                let Some(found) = self.metadata(&dep.id) else {
+                    return Err(format!("feature {id} requires missing feature {}", dep.id));
                 };
-                let version = Version::parse(&found.version).map_err(|error| error.to_string())?;
-                let requirement =
-                    VersionReq::parse(&dependency.version).map_err(|error| error.to_string())?;
-                if !requirement.matches(&version) {
+                let version = Version::parse(&found.version).map_err(|e| e.to_string())?;
+                let req = VersionReq::parse(&dep.version).map_err(|e| e.to_string())?;
+                if !req.matches(&version) {
                     return Err(format!(
-                        "feature {} requires {} {}, found {}",
-                        metadata.id, dependency.id, dependency.version, found.version
+                        "feature {id} requires {} {}, found {}",
+                        dep.id, dep.version, found.version
                     ));
                 }
             }
             for capability in &metadata.capabilities {
                 if !profile.capabilities.contains(capability) && !self.provides(capability) {
-                    return Err(format!(
-                        "feature {} requires capability {capability}",
-                        metadata.id
-                    ));
+                    return Err(format!("feature {id} requires capability {capability}"));
                 }
             }
             for permission in &metadata.permissions {
                 if !profile.permissions.contains(permission) {
                     return Err(format!(
-                        "feature {} requires host policy permission {permission}",
-                        metadata.id
+                        "feature {id} requires host policy permission {permission}"
                     ));
                 }
             }

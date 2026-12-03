@@ -597,7 +597,7 @@ mod tests {
     }
 
     fn cancel(
-        added: On<Add, Allocated>,
+        added: On<Add<Allocated>>,
         enabled: Option<Res<CancelOnAllocated>>,
         mut commands: Commands,
     ) {
@@ -610,7 +610,7 @@ mod tests {
     }
 
     fn disconnect(
-        added: On<Add, Allocated>,
+        added: On<Add<Allocated>>,
         enabled: Option<Res<DisconnectOnAllocated>>,
         pages: Query<(Entity, &RestoreBinding), With<vmux_ecs::ArchivedPage>>,
         mut commands: Commands,
@@ -627,7 +627,7 @@ mod tests {
     }
 
     fn occupy(
-        added: On<Add, Allocated>,
+        added: On<Add<Allocated>>,
         enabled: Option<Res<OccupyOnAllocated>>,
         pages: Query<&RestoreBinding, With<vmux_ecs::ArchivedPage>>,
         mut commands: Commands,

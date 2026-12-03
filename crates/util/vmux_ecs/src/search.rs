@@ -182,7 +182,7 @@ fn cancel<M: Send + Sync + 'static>(
     commands.entity(target).try_remove::<Pending<M>>();
 }
 
-fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove, State<M>>, mut commands: Commands) {
+fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove<State<M>>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
         .try_remove::<Pending<M>>();

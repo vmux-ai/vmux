@@ -330,7 +330,7 @@ fn retry(
 }
 
 fn cleanup_failed(
-    trigger: On<Add, CleanupFailed>,
+    trigger: On<Add<CleanupFailed>>,
     work: Query<(&Work, &CleanupFailed)>,
     mut commands: Commands,
 ) {
@@ -347,7 +347,7 @@ fn cleanup_failed(
 }
 
 fn configuration_failed(
-    trigger: On<Add, ConfigurationFailure>,
+    trigger: On<Add<ConfigurationFailure>>,
     work: Query<(&Work, &ConfigurationFailure)>,
     mut commands: Commands,
 ) {

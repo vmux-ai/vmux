@@ -279,7 +279,7 @@ fn project_activate(
 }
 
 fn selection_changed(
-    changed: On<Insert, PendingWorkspaceSelection>,
+    changed: On<Insert<PendingWorkspaceSelection>>,
     pending: Query<&PendingWorkspaceSelection>,
     operations: Query<
         (

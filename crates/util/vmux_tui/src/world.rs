@@ -246,7 +246,7 @@ fn watch_last_pane_exit(
 }
 
 fn apply_login_shell(
-    trigger: On<Add, TerminalLaunch>,
+    trigger: On<Add<TerminalLaunch>>,
     config: Res<BootConfig>,
     mut launches: Query<&mut TerminalLaunch>,
 ) {

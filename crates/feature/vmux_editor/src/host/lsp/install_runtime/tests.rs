@@ -39,7 +39,7 @@ impl Plugin for MetadataFixturePlugin {
 }
 
 fn metadata_endpoint(
-    trigger: On<Add, JobRequest<Get>>,
+    trigger: On<Add<JobRequest<Get>>>,
     requests: Query<&JobRequest<Get>, With<Resolving>>,
     endpoint: Res<MetadataEndpoint>,
     mut commands: Commands,
@@ -248,7 +248,7 @@ impl Plugin for HoldPlugin {
 }
 
 fn hold(
-    trigger: On<Add, TemporaryDirectory>,
+    trigger: On<Add<TemporaryDirectory>>,
     owners: Query<&TemporaryDirectory, With<Request>>,
     input: Res<HoldInput>,
     mut commands: Commands,
@@ -446,7 +446,7 @@ impl Plugin for ToolchainFixturePlugin {
 }
 
 fn toolchain_endpoint(
-    trigger: On<Add, JobRequest<Execute>>,
+    trigger: On<Add<JobRequest<Execute>>>,
     requests: Query<&JobRequest<Execute>, With<Toolchain>>,
     endpoint: Res<ToolchainEndpoint>,
     mut commands: Commands,

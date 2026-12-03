@@ -218,7 +218,7 @@ fn initialize(
     }
 }
 
-fn retire_history<T: Component>(removed: On<Remove, T>, mut commands: Commands) {
+fn retire_history<T: Component>(removed: On<Remove<T>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<SurfaceHistory>();

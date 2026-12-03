@@ -197,7 +197,7 @@ fn apply<Scope: Send + Sync + 'static>(
 }
 
 fn enforce<Scope: Send + Sync + 'static>(
-    trigger: On<Insert, Selected<Scope>>,
+    trigger: On<Insert<Selected<Scope>>>,
     parents: Query<&ChildOf>,
     selected: Query<(Entity, Option<&ChildOf>), With<Selected<Scope>>>,
     mut commands: Commands,
@@ -217,7 +217,7 @@ fn enforce<Scope: Send + Sync + 'static>(
 }
 
 fn reparent<Scope: Send + Sync + 'static>(
-    trigger: On<Insert, ChildOf>,
+    trigger: On<Insert<ChildOf>>,
     parents: Query<(&ChildOf, &SelectionParent<Scope>), With<Selected<Scope>>>,
     mut commands: Commands,
 ) {
@@ -233,7 +233,7 @@ fn reparent<Scope: Send + Sync + 'static>(
 }
 
 fn detach<Scope: Send + Sync + 'static>(
-    trigger: On<Remove, ChildOf>,
+    trigger: On<Remove<ChildOf>>,
     selected: Query<&SelectionParent<Scope>, With<Selected<Scope>>>,
     mut commands: Commands,
 ) {
@@ -249,7 +249,7 @@ fn detach<Scope: Send + Sync + 'static>(
 }
 
 fn clear_parent<Scope: Send + Sync + 'static>(
-    trigger: On<Remove, Selected<Scope>>,
+    trigger: On<Remove<Selected<Scope>>>,
     mut commands: Commands,
 ) {
     commands

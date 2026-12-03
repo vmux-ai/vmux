@@ -4,7 +4,6 @@
     html_favicon_url = "https://bevy.org/assets/icon.png"
 )]
 #![no_std]
-#![allow(clippy::all)]
 
 //! `bevy_window` provides a platform-agnostic interface for windowing in Bevy.
 //!
@@ -46,7 +45,7 @@ pub mod prelude {
 }
 
 use alloc::sync::Arc;
-use bevy_app::prelude::*;
+use bevy_app::{OnAppExitSystems, prelude::*};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_platform::sync::Mutex;
 
@@ -151,6 +150,8 @@ impl Plugin for WindowPlugin {
             // Need to run before `exit_on_*` systems
             app.add_systems(Last, close_when_requested.before(ExitSystems));
         }
+
+        app.configure_sets(Last, OnAppExitSystems.after(ExitSystems));
     }
 }
 

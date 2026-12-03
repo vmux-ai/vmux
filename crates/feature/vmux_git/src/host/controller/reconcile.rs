@@ -57,7 +57,7 @@ fn apply_location(
     }
 }
 
-fn reset_location(event: On<Add, GitState>, mut commands: Commands) {
+fn reset_location(event: On<Add<GitState>>, mut commands: Commands) {
     commands
         .entity(event.event_target())
         .insert(LocationCursor::default());

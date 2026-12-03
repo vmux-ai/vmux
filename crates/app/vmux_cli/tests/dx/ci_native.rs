@@ -136,7 +136,7 @@ fn portable_tests_and_their_policy_updates_skip_native_builds_but_production_edi
         "crates/ecs-policy.ron",
         "website/ecs-policy.ron",
         "scripts/ecs-policy.ron",
-        "patches/bevy_window-0.19.0/ecs-policy.ron",
+        "patches/bevy_window-0.20.1/ecs-policy.ron",
     ] {
         project.script(path, "updated local fixture policy\n");
     }

@@ -15,7 +15,7 @@ mod bookmark {
         true
     }
 
-    fn observe(_: On<Add, Pending>) {}
+    fn observe(_: On<Add<Pending>>) {}
 
     fn once() {}
 

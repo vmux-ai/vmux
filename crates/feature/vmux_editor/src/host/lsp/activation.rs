@@ -40,7 +40,7 @@ pub struct Retry {
     pub entity: Entity,
 }
 
-fn start(trigger: On<Add, Request>, requests: Query<&Request>, mut commands: Commands) {
+fn start(trigger: On<Add<Request>>, requests: Query<&Request>, mut commands: Commands) {
     let entity = trigger.event_target();
     if let Ok(request) = requests.get(entity) {
         commands.entity(entity).insert((

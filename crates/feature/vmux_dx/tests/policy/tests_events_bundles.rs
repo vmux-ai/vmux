@@ -242,18 +242,18 @@ fn bevy_window_reexports_bind_the_pinned_component_without_accepting_shadow_modu
     ] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "patches/bevy_window-0.19.0/src/lib.rs",
+            "patches/bevy_window-0.20.1/src/lib.rs",
             "pub mod window; pub use window::Window;",
         );
         inventory.source(
-            "patches/bevy_window-0.19.0/src/window.rs",
+            "patches/bevy_window-0.20.1/src/window.rs",
             "#[derive(Component)] pub struct Window;",
         );
         inventory.source("crates/app/example/src/lib.rs", &format!("{prefix} use bevy::window::Window as NativeWindow; pub struct Factory; impl Factory {{ pub fn create() -> NativeWindow {{ NativeWindow }} }} fn inspect(windows: Query<&NativeWindow>) {{}} struct Root; impl Plugin for Root {{ fn build(&self, app:&mut App) {{ app.add_systems(Update, inspect); }} }}"));
         inventory.resolve_usage();
         let mut boundary = Boundary::fixture(&inventory, "impl:Factory");
         boundary.input = "external: native window metadata".into();
-        boundary.output = "ECS: patches/bevy_window-0.19.0/src/window.rs||struct:Window".into();
+        boundary.output = "ECS: patches/bevy_window-0.20.1/src/window.rs||struct:Window".into();
         assert_eq!(boundary.references(&inventory), allowed, "{prefix}");
     }
 }
@@ -263,11 +263,11 @@ fn registered_systems_borrow_exact_upstream_components_without_approving_local_c
     for (target, expected) in [("NativeWindow", true), ("Model", false), ("Copy", false)] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "patches/bevy_window-0.19.0/src/lib.rs",
+            "patches/bevy_window-0.20.1/src/lib.rs",
             "pub mod window; pub use window::Window;",
         );
         inventory.source(
-            "patches/bevy_window-0.19.0/src/window.rs",
+            "patches/bevy_window-0.20.1/src/window.rs",
             "struct Handle; #[derive(Component)] pub struct Window { handle: Handle }",
         );
         inventory.source("crates/app/example/src/lib.rs", &format!("use bevy::window::Window as NativeWindow; struct Model {{ value: String }} #[derive(Component)] struct Copy {{ model: Model }} fn inspect(windows: Query<&{target}>) {{}} struct Root; impl Plugin for Root {{ fn build(&self, app:&mut App) {{ app.add_systems(Update, inspect); }} }}"));
@@ -276,7 +276,7 @@ fn registered_systems_borrow_exact_upstream_components_without_approving_local_c
         let mut policy = Policy {
             upstream: vec![Upstream {
                 package: "bevy_window".into(),
-                version: "0.19.0".into(),
+                version: "0.20.1".into(),
                 archive_sha256: String::new(),
                 entries: BTreeMap::from([(
                     window.clone(),

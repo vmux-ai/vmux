@@ -243,7 +243,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
     }
 }
 
-fn retire_receipts(removed: On<Remove, LayoutCef>, mut commands: Commands) {
+fn retire_receipts(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
     commands.entity(removed.event_target()).try_remove::<(
         ProjectionReceipt<LayoutGeometry>,
         ProjectionReceipt<StackNavigationState>,

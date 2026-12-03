@@ -22,13 +22,13 @@ impl Plugin for FixtureIoPlugin {
     }
 }
 
-fn native(trigger: On<Add, package::Request>, mut effects: ResMut<Effects>) {
+fn native(trigger: On<Add<package::Request>>, mut effects: ResMut<Effects>) {
     let entity = trigger.event_target();
     effects.native.push(entity);
 }
 
 fn configuration(
-    trigger: On<Add, ToolOperationRequest<ToolAdoptRequest>>,
+    trigger: On<Add<ToolOperationRequest<ToolAdoptRequest>>>,
     mut effects: ResMut<Effects>,
 ) {
     effects.configured.push(trigger.event_target());

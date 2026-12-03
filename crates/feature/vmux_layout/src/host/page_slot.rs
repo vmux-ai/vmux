@@ -78,7 +78,7 @@ pub(super) enum SlotStep {
 #[derive(Resource, Default)]
 struct ReadinessWake(bool);
 
-fn queue_wake<T: Component>(_: On<Add, T>, mut pending: ResMut<ReadinessWake>) {
+fn queue_wake<T: Component>(_: On<Add<T>>, mut pending: ResMut<ReadinessWake>) {
     pending.0 = true;
 }
 

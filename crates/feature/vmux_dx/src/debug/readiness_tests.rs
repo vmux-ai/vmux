@@ -292,7 +292,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
         fixture
             .app
             .add_observer(
-                move |added: On<Add, Target>, mut commands: Commands| match mutation {
+                move |added: On<Add<Target>>, mut commands: Commands| match mutation {
                     "attempt_changed" => {
                         commands.entity(added.entity).insert(crate::Attempt(2));
                     }

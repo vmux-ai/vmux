@@ -141,7 +141,7 @@ impl GitFsIo {
             .metadata()
             .map_err(|error| GitError(format!("failed to inspect diff spool: {error}")))?
             .len();
-        let mut last = [b'\n'];
+        let mut last = *b"\n";
         if len > 0 {
             output
                 .seek(SeekFrom::End(-1))

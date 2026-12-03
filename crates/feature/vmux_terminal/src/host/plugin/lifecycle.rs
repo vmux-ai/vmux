@@ -54,7 +54,7 @@ fn prewarm(settings: Res<AppSettings>, mut commands: Commands) {
 }
 
 fn seed_renderer(
-    added: On<Add, vmux_layout::warm_page::WarmPageSpare>,
+    added: On<Add<vmux_layout::warm_page::WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<Terminal>>,
     mut commands: Commands,
 ) {
@@ -97,7 +97,7 @@ fn spawn_placed(
 }
 
 fn removed(
-    trigger: On<Remove, ProcessId>,
+    trigger: On<Remove<ProcessId>>,
     pids: Query<&ProcessId>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {

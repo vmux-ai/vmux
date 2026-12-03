@@ -20,11 +20,11 @@ impl<C: Component> Plugin for PageDependencyPlugin<C> {
     }
 }
 
-fn mark_added<C: Component>(event: On<Add, C>, mut commands: Commands) {
+fn mark_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
     commands.entity(event.entity).try_insert(PageClaimDirty);
 }
 
-fn mark_removed<C: Component>(event: On<Remove, C>, mut commands: Commands) {
+fn mark_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
     commands.entity(event.entity).try_insert(PageClaimDirty);
 }
 

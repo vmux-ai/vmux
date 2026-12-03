@@ -220,7 +220,7 @@ fn attach(pages: NewPalettePages, mut commands: Commands) {
 }
 
 fn attach_launcher(
-    trigger: On<Add, HostsLauncher>,
+    trigger: On<Add<HostsLauncher>>,
     existing: Query<(), With<PaletteSnapshot>>,
     mut commands: Commands,
 ) {
@@ -232,7 +232,7 @@ fn attach_launcher(
 }
 
 fn attach_panel(
-    trigger: On<Add, RendersLauncherPanel>,
+    trigger: On<Add<RendersLauncherPanel>>,
     existing: Query<(), With<PaletteSnapshot>>,
     mut commands: Commands,
 ) {

@@ -168,7 +168,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
         let replacement = target.clone();
         fixture
             .app
-            .add_observer(move |trigger: On<Add, Changing>, files: Query<&Source>| {
+            .add_observer(move |trigger: On<Add<Changing>>, files: Query<&Source>| {
                 if files
                     .get(trigger.event_target())
                     .is_ok_and(|source| source.0.file_name().is_some_and(|name| name == "editor"))
@@ -250,7 +250,7 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
     fixture.finish(link);
     let manifest_path = fixture.store.manifest_path();
     let manifest = manifest_path.clone();
-    fixture.app.add_observer(move |_: On<Add, Saving>| {
+    fixture.app.add_observer(move |_: On<Add<Saving>>| {
         std::fs::remove_file(&manifest).unwrap();
         std::fs::create_dir(&manifest).unwrap();
     });
@@ -303,7 +303,7 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     let queued = waiter.clone();
     fixture
         .app
-        .add_observer(move |_: On<Add, Saving>, mut commands: Commands| {
+        .add_observer(move |_: On<Add<Saving>>, mut commands: Commands| {
             std::fs::remove_file(&manifest).unwrap();
             std::fs::create_dir(&manifest).unwrap();
             std::fs::write(&target, b"rollback obstruction").unwrap();
@@ -387,7 +387,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         let held = std::sync::Arc::new(std::sync::Mutex::new(None));
         let captured = held.clone();
         fixture.app.add_observer(
-            move |_: On<Add, JobRequest<CleanupPath>>, runtime: Res<vmux_job::BlockingRuntime>| {
+            move |_: On<Add<JobRequest<CleanupPath>>>, runtime: Res<vmux_job::BlockingRuntime>| {
                 let Some(receiver) = receiver.lock().unwrap().take() else {
                     return;
                 };
@@ -498,7 +498,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
     fixture.finish(link);
     let before = crate::ToolsManifest::read(&fixture.store.manifest_path()).unwrap();
     fixture.app.add_observer(
-        |trigger: On<Add, Saving>, work: Query<&Work>, mut commands: Commands| {
+        |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
             let owner = work.get(trigger.event_target()).unwrap();
             commands
                 .entity(owner.requester)
@@ -508,7 +508,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
     let manifest = fixture.store.manifest_path();
     fixture
         .app
-        .add_observer(move |_: On<Add, ConfigPublished>| {
+        .add_observer(move |_: On<Add<ConfigPublished>>| {
             std::fs::remove_file(&manifest).unwrap();
             std::fs::create_dir(&manifest).unwrap();
         });

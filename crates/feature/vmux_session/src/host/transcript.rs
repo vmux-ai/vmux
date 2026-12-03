@@ -114,7 +114,7 @@ fn attach(sessions: Query<Entity, (With<Session>, Without<PushState>)>, mut comm
 }
 
 fn unbind(
-    event: On<Remove, SessionView>,
+    event: On<Remove<SessionView>>,
     bindings: Query<(Entity, &ChildOf), With<Binding>>,
     mut commands: Commands,
 ) {
@@ -126,7 +126,7 @@ fn unbind(
 }
 
 fn retire_handoff_events(
-    event: On<Remove, ImportedConversation>,
+    event: On<Remove<ImportedConversation>>,
     handoffs: Query<(Entity, &ChildOf), With<HandoffEvent>>,
     mut commands: Commands,
 ) {

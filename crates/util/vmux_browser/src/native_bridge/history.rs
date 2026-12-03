@@ -403,7 +403,7 @@ fn publish(
 }
 
 fn retire_surface(
-    removed: On<Remove, vmux_layout::Browser>,
+    removed: On<Remove<vmux_layout::Browser>>,
     mut gestures: Query<&mut HistoryGesture>,
     mut commands: Commands,
 ) {
@@ -420,7 +420,7 @@ fn retire_surface(
     }
 }
 
-fn retire_window(removed: On<Remove, Window>, mut commands: Commands) {
+fn retire_window(removed: On<Remove<Window>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
         .try_remove::<HistoryGesture>();

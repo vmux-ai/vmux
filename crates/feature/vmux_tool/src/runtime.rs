@@ -207,7 +207,7 @@ fn cancel(
 }
 
 fn accept<R: Clone + Send + Sync + 'static>(
-    trigger: On<Add, ToolOperationRequest<R>>,
+    trigger: On<Add<ToolOperationRequest<R>>>,
     requests: Query<(
         &ToolOperationRequest<R>,
         Option<&ToolStoreTarget>,
@@ -235,7 +235,7 @@ fn accept<R: Clone + Send + Sync + 'static>(
 }
 
 fn completed(
-    trigger: On<Add, ToolOperationFinished>,
+    trigger: On<Add<ToolOperationFinished>>,
     outcomes: Query<(Option<&ToolOperationFailed>, Option<&OperationState>)>,
     mut commands: Commands,
 ) {

@@ -47,7 +47,7 @@ impl<'tcx> Ownership<'tcx> {
                 ("bevy_ecs", "Relationship" | "RelationshipTarget") => "relationship",
                 ("bevy_app", "Plugin") => "plugin",
                 ("bevy_app", "PluginGroup") => "plugin_group",
-                ("bevy_reflect", "FromType") => "from_type",
+                ("bevy_reflect", "FromType" | "CreateTypeData") => "from_type",
                 ("bevy_reflect", "Reflect") => "reflect",
                 ("vmux_job", "Job") => "job",
                 ("vmux_ecs" | "vmux_store", "Schema") => "schema",
@@ -416,9 +416,32 @@ impl<'tcx> Ownership<'tcx> {
                             }
                         }
                         "Res" | "ResMut" | "NonSend" | "NonSendMut" | "MessageReader"
-                        | "MessageWriter" | "MessageMutator" | "RemovedComponents" | "On" => {
+                        | "MessageWriter" | "MessageMutator" | "RemovedComponents" => {
                             if let Some(data) = arguments.types().next() {
                                 self.root(cx, data);
+                            }
+                        }
+                        "On" => {
+                            if let Some(data) = arguments.types().next() {
+                                if let TyKind::Adt(event, event_args) = data.kind()
+                                    && cx.tcx.crate_name(event.did().krate).as_str() == "bevy_ecs"
+                                    && matches!(
+                                        cx.tcx.item_name(event.did()).as_str(),
+                                        "Add" | "Insert" | "Remove" | "Replace" | "Despawn"
+                                    )
+                                {
+                                    for inner in event_args.types() {
+                                        if let TyKind::Tuple(values) = inner.kind() {
+                                            for value in values.iter() {
+                                                self.root(cx, value);
+                                            }
+                                        } else {
+                                            self.root(cx, inner);
+                                        }
+                                    }
+                                } else {
+                                    self.root(cx, data);
+                                }
                             }
                         }
                         "ParamSet" => {

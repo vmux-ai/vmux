@@ -261,7 +261,7 @@ pub(in crate::host) struct FileDiffRefresh {
 }
 
 fn seed(
-    event: On<Add, GitDiffQuery>,
+    event: On<Add<GitDiffQuery>>,
     queries: Query<(&GitDiffQuery, Option<&Generation>)>,
     mut commands: Commands,
 ) {
