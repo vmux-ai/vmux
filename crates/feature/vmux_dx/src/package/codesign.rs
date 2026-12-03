@@ -272,7 +272,7 @@ fn sign(
             let entitlements = if path.0.file_name() == Some(OsStr::new("vmux_vm")) {
                 checkout
                     .root
-                    .join("crates/util/vmux_vm/hypervisor.entitlements")
+                    .join("crates/product/vmux_vm/hypervisor.entitlements")
             } else {
                 product.value("VMUX_HOST_ENTITLEMENTS").into()
             };

@@ -91,7 +91,7 @@ impl Inventory {
                 )
                 .is_some_and(|interface| {
                     interface.key
-                        == "crates/feature/vmux_feature/src/manifest.rs||trait:FeatureManifestSource"
+                        == "crates/sdk/vmux_feature/src/manifest.rs||trait:FeatureManifestSource"
                 })
             {
                 return true;
@@ -316,7 +316,7 @@ impl Inventory {
                 else {
                     continue;
                 };
-                if attribute.key == "crates/util/vmux_macro/src/lib.rs||fn:page"
+                if attribute.key == "crates/sdk/vmux_macro/src/lib.rs||fn:page"
                     && attribute.reference_paths.contains("proc_macro_attribute")
                     && self
                         .resolve(&candidate.namespace, input, &mut BTreeSet::new())
@@ -530,7 +530,7 @@ impl Inventory {
                     let path = References::path(&field.path);
                     let target = self.resolve(&adapter.namespace, &path, &mut BTreeSet::new());
                     if target.is_none_or(|target| {
-                        target.key != "crates/util/vmux_ecs/src/component.rs||struct:EntityTarget"
+                        target.key != "crates/sdk/vmux_ecs/src/component.rs||struct:EntityTarget"
                     }) {
                         continue;
                     }

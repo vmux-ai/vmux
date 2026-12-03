@@ -1,4 +1,4 @@
-@import "../../../util/vmux_ui/assets/theme.css";
+@import "../../../sdk/vmux_ui/assets/theme.css";
 @import "tailwindcss";
 
 /* The whole feature bucket, not the pages this app names today.
@@ -11,4 +11,4 @@
  * Enumerating the bucket costs a larger stylesheet and buys never having to remember this. */
 @source "../src";
 @source "../../../feature";
-@source "../../../util/vmux_ui/src";
+@source "../../../sdk/vmux_ui/src";

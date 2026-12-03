@@ -18,6 +18,7 @@ impl Source {
         for name in [
             "vmux_dx",
             "vmux_cli",
+            "vmux_feature",
             "vmux_ecs",
             "vmux_api",
             "vmux_channel",
@@ -31,14 +32,14 @@ impl Source {
             let group = match name {
                 "vmux_dx" => "feature",
                 "vmux_cli" => "app",
-                _ => "util",
+                _ => "sdk",
             };
             let directory = root.join("crates").join(group).join(name);
             if !directory.is_dir() {
                 continue;
             }
             paths.push(directory.join("Cargo.toml"));
-            Self::files(
+            crate::driver::source::SourceFsIo::walk_source_files(
                 &directory.join("src"),
                 &mut paths,
                 0,
@@ -58,22 +59,6 @@ impl Source {
         }
         paths.sort();
         Ok(paths)
-    }
-
-    fn files(
-        path: &Path,
-        paths: &mut Vec<PathBuf>,
-        depth: usize,
-        directories: &mut usize,
-        canceled: &impl Fn() -> bool,
-    ) -> std::io::Result<()> {
-        crate::driver::source::SourceFsIo::walk_source_files(
-            path,
-            paths,
-            depth,
-            directories,
-            canceled,
-        )
     }
 
     pub fn key(root: &Path, canceled: impl Fn() -> bool) -> std::io::Result<String> {

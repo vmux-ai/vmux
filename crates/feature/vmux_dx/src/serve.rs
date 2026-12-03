@@ -277,14 +277,14 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
         fs::create_dir_all(root.join("crates/app/vmux_desktop")).unwrap();
-        fs::create_dir_all(root.join("crates/util/vmux_ui/assets")).unwrap();
+        fs::create_dir_all(root.join("crates/sdk/vmux_ui/assets")).unwrap();
         fs::write(
             root.join("crates/app/vmux_desktop/Cargo.toml"),
             "[package]\nname = \"vmux_desktop\"\nversion = \"0.1.0\"\n",
         )
         .unwrap();
         fs::write(
-            root.join("crates/util/vmux_ui/assets/index.css"),
+            root.join("crates/sdk/vmux_ui/assets/index.css"),
             "@import \"tailwindcss\";\n",
         )
         .unwrap();

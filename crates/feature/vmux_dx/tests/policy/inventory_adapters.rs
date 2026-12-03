@@ -89,7 +89,7 @@ impl Inventory {
             && entry.contract_paths.iter().any(|path| {
                 self.function_reference(&entry.namespace, path, &mut BTreeSet::new())
                     .is_some_and(|attr| {
-                        attr.key == "crates/util/vmux_macro/src/lib.rs||fn:app_plugin"
+                        attr.key == "crates/sdk/vmux_macro/src/lib.rs||fn:app_plugin"
                             && attr.reference_paths.contains("proc_macro_attribute")
                     })
             })
@@ -667,9 +667,9 @@ impl Inventory {
                     .is_some_and(|resolved| {
                         matches!(
                             resolved.key.as_str(),
-                            "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStateWrite"
-                                | "crates/util/vmux_ecs/src/ui_state.rs||struct:UiStateWriter"
-                                | "crates/util/vmux_api/src/page.rs||struct:UiStateEmit"
+                            "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiStateWrite"
+                                | "crates/sdk/vmux_ecs/src/ui_state.rs||struct:UiStateWriter"
+                                | "crates/sdk/vmux_api/src/page.rs||struct:UiStateEmit"
                         )
                     })
             })

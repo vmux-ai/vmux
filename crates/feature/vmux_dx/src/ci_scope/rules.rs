@@ -39,21 +39,21 @@ pub(super) fn mentions_macos_cfg(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn framework(path: &Path) -> bool {
-    if path == Path::new("crates/util/vmux_ecs/src/cli.rs")
-        || path.starts_with("crates/util/vmux_ecs/src/cli")
+    if path == Path::new("crates/sdk/vmux_ecs/src/cli.rs")
+        || path.starts_with("crates/sdk/vmux_ecs/src/cli")
     {
         return false;
     }
     for directory in [
-        "crates/util/vmux_api",
-        "crates/util/vmux_app",
-        "crates/util/vmux_ecs",
-        "crates/util/vmux_flex",
-        "crates/util/vmux_lsp",
-        "crates/util/vmux_macro",
-        "crates/util/vmux_profile",
-        "crates/feature/vmux_feature",
-        "crates/feature/vmux_project",
+        "crates/sdk/vmux_api",
+        "crates/product/vmux_app",
+        "crates/sdk/vmux_ecs",
+        "crates/sdk/vmux_flex",
+        "crates/sdk/vmux_lsp",
+        "crates/sdk/vmux_macro",
+        "crates/sdk/vmux_profile",
+        "crates/sdk/vmux_feature",
+        "crates/sdk/vmux_project",
         "crates/feature/vmux_extension",
         "crates/feature/vmux_layout",
     ] {

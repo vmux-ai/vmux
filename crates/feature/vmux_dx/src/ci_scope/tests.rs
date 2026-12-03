@@ -38,7 +38,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
         "crates/ecs-policy.ron",
         "crates/feature/leaf/ecs-policy.ron",
         "crates/feature/vmux_dx/ecs-policy.ron",
-        "crates/util/vmux_macro/ecs-policy.ron",
+        "crates/sdk/vmux_macro/ecs-policy.ron",
         "crates/app/vmux_desktop/ecs-policy.ron",
         "patches/bevy_window-0.20.1/ecs-policy.ron",
         "tests/sdk/core/ecs-policy.ron",
@@ -74,7 +74,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
     assert_eq!(feature.lint, lint);
     assert!(!feature.workspace);
     assert!(!feature.lean);
-    for path in ["crates/util/vmux_macro/src/lib.rs", "other-policy.ron"] {
+    for path in ["crates/sdk/vmux_macro/src/lib.rs", "other-policy.ron"] {
         assert!(
             workspace
                 .select(&["ecs-policy.ron".into(), path.into()])
@@ -168,13 +168,13 @@ fn member_manifests_build_scripts_and_core_sources_select_only_their_own_target(
     let mut workspace = Workspace::fixture();
     for package in &mut workspace.packages {
         if package.name == "leaf" {
-            package.directory = "crates/util/vmux_ecs".into();
+            package.directory = "crates/sdk/vmux_ecs".into();
         }
     }
     for path in [
-        "crates/util/vmux_ecs/src/lib.rs",
-        "crates/util/vmux_ecs/Cargo.toml",
-        "crates/util/vmux_ecs/build.rs",
+        "crates/sdk/vmux_ecs/src/lib.rs",
+        "crates/sdk/vmux_ecs/Cargo.toml",
+        "crates/sdk/vmux_ecs/build.rs",
     ] {
         let selection = workspace.select(&[path.into()]).unwrap();
         assert!(!selection.workspace, "{path}");
@@ -247,34 +247,34 @@ impl Scope {
             root: temporary.path().canonicalize().unwrap(),
             _temporary: Some(temporary),
         };
-        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/app/*', 'crates/feature/*', 'crates/util/*']\nresolver = '3'");
+        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/app/*', 'crates/feature/*', 'crates/product/*', 'crates/sdk/*']\nresolver = '3'");
         for (name, directory) in [
-            ("portable", "util"),
-            ("renderer", "util"),
-            ("unrelated", "util"),
-            ("vmux_mcp", "util"),
-            ("vmux_project", "feature"),
+            ("portable", "sdk"),
+            ("renderer", "sdk"),
+            ("unrelated", "sdk"),
+            ("vmux_mcp", "product"),
+            ("vmux_project", "sdk"),
             ("vmux_extension", "feature"),
             ("vmux_layout", "feature"),
-            ("vmux_flex", "util"),
-            ("vmux_api", "util"),
-            ("vmux_lsp", "util"),
-            ("vmux_macro", "util"),
-            ("vmux_profile", "util"),
-            ("vmux_feature", "feature"),
+            ("vmux_flex", "sdk"),
+            ("vmux_api", "sdk"),
+            ("vmux_lsp", "sdk"),
+            ("vmux_macro", "sdk"),
+            ("vmux_profile", "sdk"),
+            ("vmux_feature", "sdk"),
         ] {
             repository.package(name, directory, &[], &[]);
         }
         repository.package(
             "vmux_ecs",
-            "util",
+            "sdk",
             &[("store", &[]), ("records", &[])],
             &[("portable", "../portable", "")],
         );
         repository.write("crates/feature/vmux_extension/src/core.rs", "");
         repository.package(
             "vmux_app",
-            "util",
+            "product",
             &[
                 ("contracts", &["dep:vmux_ecs"]),
                 ("host", &["dep:portable"]),
@@ -285,9 +285,9 @@ impl Scope {
                 ("desktop", &["dep:renderer"]),
             ],
             &[
-                ("vmux_ecs", "../vmux_ecs", "optional = true"),
-                ("portable", "../portable", "optional = true"),
-                ("renderer", "../renderer", "optional = true"),
+                ("vmux_ecs", "../../sdk/vmux_ecs", "optional = true"),
+                ("portable", "../../sdk/portable", "optional = true"),
+                ("renderer", "../../sdk/renderer", "optional = true"),
                 (
                     "vmux_session",
                     "../../feature/vmux_session",
@@ -301,8 +301,8 @@ impl Scope {
             "feature",
             &[("default", &["dep:renderer"])],
             &[
-                ("vmux_ecs", "../../util/vmux_ecs", ""),
-                ("renderer", "../../util/renderer", "optional = true"),
+                ("vmux_ecs", "../../sdk/vmux_ecs", ""),
+                ("renderer", "../../sdk/renderer", "optional = true"),
             ],
         );
         repository.package(
@@ -310,18 +310,22 @@ impl Scope {
             "app",
             &[],
             &[
-                ("vmux_app", "../../util/vmux_app", "features = ['desktop']"),
-                ("vmux_ecs", "../../util/vmux_ecs", ""),
+                (
+                    "vmux_app",
+                    "../../product/vmux_app",
+                    "features = ['desktop']",
+                ),
+                ("vmux_ecs", "../../sdk/vmux_ecs", ""),
             ],
         );
         repository.package(
             "vmux_dx",
             "feature",
             &[],
-            &[("vmux_ecs", "../../util/vmux_ecs", "")],
+            &[("vmux_ecs", "../../sdk/vmux_ecs", "")],
         );
         for (consumer, feature) in [("core", "contracts"), ("host", "host")] {
-            repository.write(&format!("tests/sdk/{consumer}/Cargo.toml"), &format!("[workspace]\n[package]\nname = 'sdk-{consumer}'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nvmux_app = {{ path = '../../../crates/util/vmux_app', features = ['{feature}'] }}"));
+            repository.write(&format!("tests/sdk/{consumer}/Cargo.toml"), &format!("[workspace]\n[package]\nname = 'sdk-{consumer}'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nvmux_app = {{ path = '../../../crates/product/vmux_app', features = ['{feature}'] }}"));
             repository.write(&format!("tests/sdk/{consumer}/src/lib.rs"), "");
         }
         for manifest in [
@@ -416,7 +420,7 @@ impl Scope {
 fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets() {
     let repository = Scope::fixture();
     let root = repository.root.clone();
-    repository.write("crates/feature/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../util/portable' }");
+    repository.write("crates/feature/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../sdk/portable' }");
     repository.git(&["init"]);
     let base = repository.snapshot();
     repository.write(
@@ -463,23 +467,23 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
     let workspace = Workspace::load(&root).unwrap();
     for (file, expected) in [
         (
-            "crates/util/unrelated/src/lib.rs",
+            "crates/sdk/unrelated/src/lib.rs",
             [false, false, false, false, false, false],
         ),
         (
-            "crates/util/renderer/src/lib.rs",
+            "crates/sdk/renderer/src/lib.rs",
             [false, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_mcp/src/lib.rs",
+            "crates/product/vmux_mcp/src/lib.rs",
             [false, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_app/src/lib.rs",
+            "crates/product/vmux_app/src/lib.rs",
             [true, true, false, false, false, false],
         ),
         (
-            "crates/util/vmux_ecs/src/lib.rs",
+            "crates/sdk/vmux_ecs/src/lib.rs",
             [true, false, false, true, false, false],
         ),
         (
@@ -487,7 +491,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, false, false, false],
         ),
         (
-            "crates/feature/vmux_project/src/lib.rs",
+            "crates/sdk/vmux_project/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
@@ -495,31 +499,31 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, false, false, false],
         ),
         (
-            "crates/feature/vmux_feature/src/lib.rs",
+            "crates/sdk/vmux_feature/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_flex/src/lib.rs",
+            "crates/sdk/vmux_flex/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_lsp/src/lib.rs",
+            "crates/sdk/vmux_lsp/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_api/src/lib.rs",
+            "crates/sdk/vmux_api/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_profile/src/lib.rs",
+            "crates/sdk/vmux_profile/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
-            "crates/util/vmux_ecs/src/cli.rs",
+            "crates/sdk/vmux_ecs/src/cli.rs",
             [false, false, false, false, false, false],
         ),
         (
@@ -545,7 +549,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             expected,
             "{file}"
         );
-        if file == "crates/util/vmux_app/src/lib.rs" {
+        if file == "crates/product/vmux_app/src/lib.rs" {
             assert_eq!(
                 selection.inputs["test-features"],
                 BTreeSet::from([
@@ -557,7 +561,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
                 ])
             );
         }
-        if file == "crates/util/unrelated/src/lib.rs" {
+        if file == "crates/sdk/unrelated/src/lib.rs" {
             assert_eq!(
                 selection.inputs["test-rust"],
                 BTreeSet::from(["unrelated".into()])
@@ -580,9 +584,9 @@ fn pr_530_dx_cli_and_ecs_cli_changes_do_not_select_product_consumers_or_variants
         concat!(
             "vmux_cli\0/repo/crates/app/vmux_cli/Cargo.toml\0vmux_dx,vmux_ecs\0",
             "vmux_dx\0/repo/crates/feature/vmux_dx/Cargo.toml\0vmux_ecs\0",
-            "vmux_ecs\0/repo/crates/util/vmux_ecs/Cargo.toml\0\0",
+            "vmux_ecs\0/repo/crates/sdk/vmux_ecs/Cargo.toml\0\0",
             "vmux_desktop\0/repo/crates/app/vmux_desktop/Cargo.toml\0vmux_cli,vmux_ecs\0",
-            "vmux_app\0/repo/crates/util/vmux_app/Cargo.toml\0vmux_ecs\0",
+            "vmux_app\0/repo/crates/product/vmux_app/Cargo.toml\0vmux_ecs\0",
             "unrelated\0/repo/crates/feature/unrelated/Cargo.toml\0vmux_ecs\0",
         ),
     )
@@ -595,7 +599,7 @@ fn pr_530_dx_cli_and_ecs_cli_changes_do_not_select_product_consumers_or_variants
             "crates/feature/vmux_dx/Cargo.toml".into(),
             "crates/feature/vmux_dx/src/cargo.rs".into(),
             "crates/feature/vmux_dx/src/debug.rs".into(),
-            "crates/util/vmux_ecs/src/cli.rs".into(),
+            "crates/sdk/vmux_ecs/src/cli.rs".into(),
             "docs/dx/architecture.md".into(),
         ])
         .unwrap();
@@ -717,7 +721,7 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
     let base = repository.snapshot();
 
     repository.write(
-        "crates/util/unrelated/src/lib.rs",
+        "crates/sdk/unrelated/src/lib.rs",
         "pub fn value() -> u32 { 2 }\n",
     );
     repository.snapshot();
@@ -731,7 +735,7 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
     assert!(!selection.macos_lint);
 
     repository.write(
-        "crates/util/unrelated/src/macos.rs",
+        "crates/sdk/unrelated/src/macos.rs",
         "pub fn helper() -> u32 { 1 }\n",
     );
     let before_cfg = repository.snapshot();
@@ -743,7 +747,7 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
     assert!(selection.macos_lint);
 
     repository.write(
-        "crates/util/portable/src/lib.rs",
+        "crates/sdk/portable/src/lib.rs",
         "#[cfg(target_os = \"macos\")]\npub fn mac() -> u32 { 1 }\npub fn value() -> u32 { 1 }\n",
     );
     let with_cfg = repository.snapshot();
@@ -756,7 +760,7 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
     assert!(selection.macos_lint);
 
     repository.write(
-        "crates/util/portable/src/lib.rs",
+        "crates/sdk/portable/src/lib.rs",
         "pub fn value() -> u32 { 1 }\n",
     );
     repository.snapshot();

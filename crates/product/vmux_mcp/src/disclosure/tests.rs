@@ -198,7 +198,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::ToolDefinition> {
         .nth(2)
         .unwrap();
     let mut manifests = Vec::new();
-    for group in ["feature", "util", "app"] {
+    for group in ["feature", "product", "sdk", "app"] {
         let mut entries = std::fs::read_dir(crates_dir.join(group))
             .unwrap()
             .flatten()

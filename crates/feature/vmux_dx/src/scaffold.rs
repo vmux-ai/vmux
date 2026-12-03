@@ -50,7 +50,7 @@ fn HomeView() -> Element {
 }
 
 fn attach_home(
-    trigger: On<Add, UiIpcReady>,
+    trigger: On<Add<UiIpcReady>>,
     pages: Query<(), With<HostedPage>>,
     mut writer: UiStateWriter<HomeUiState>,
 ) {

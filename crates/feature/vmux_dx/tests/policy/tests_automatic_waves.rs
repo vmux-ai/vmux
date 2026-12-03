@@ -25,39 +25,36 @@ fn zero_policy_files_requires_zero_fragments_and_passes_with_automatic_proofs() 
 fn hosted_page_builders_store_schemas_and_app_extensions_prove_stateless_plugins() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn store() {} #[proc_macro_attribute] pub fn ui_state() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/page.rs",
+        "crates/sdk/vmux_ecs/src/page.rs",
         "pub struct HostedPage; impl HostedPage { pub fn page(_url: &str, _title: &str) -> Self { Self } pub fn subtree(_url: &str, _title: &str) -> Self { Self } }",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/lib.rs",
+        "crates/sdk/vmux_ecs/src/lib.rs",
         "pub mod page; pub mod store; pub mod ui_state; pub use vmux_macro::store;",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/store.rs",
+        "crates/sdk/vmux_ecs/src/store.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct SchemaPlugin<S>(PhantomData<fn() -> S>); impl<S> Default for SchemaPlugin<S> { fn default() -> Self { Self(PhantomData) } } impl<S> Plugin for SchemaPlugin<S> { fn build(&self, _app: &mut App) {} } pub struct Types<S>(PhantomData<fn() -> S>);",
     );
     inventory.source(
-        "crates/util/vmux_ecs/src/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/ui_state.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct UiStatePlugin<S>(PhantomData<fn() -> S>); impl<S> Default for UiStatePlugin<S> { fn default() -> Self { Self(PhantomData) } } impl<S> Plugin for UiStatePlugin<S> { fn build(&self, _app: &mut App) {} }",
     );
+    inventory.source("crates/sdk/vmux_feature/src/lib.rs", "pub mod manifest;");
     inventory.source(
-        "crates/feature/vmux_feature/src/lib.rs",
-        "pub mod manifest;",
-    );
-    inventory.source(
-        "crates/feature/vmux_feature/src/manifest.rs",
+        "crates/sdk/vmux_feature/src/manifest.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct FeaturePlugin<M>(PhantomData<fn() -> M>); impl<M> Default for FeaturePlugin<M> { fn default() -> Self { Self(PhantomData) } } impl<M> Plugin for FeaturePlugin<M> { fn build(&self, _app: &mut App) {} }",
     );
     inventory.source("crates/feature/vmux_layout/src/lib.rs", "pub mod host;");
@@ -104,15 +101,15 @@ fn hosted_page_builders_store_schemas_and_app_extensions_prove_stateless_plugins
 fn story_catalog_proves_referenced_dioxus_story_components_only() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn page() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn story_catalog() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::ui_state;",
     );
     inventory.source(
@@ -180,7 +177,7 @@ fn registered_compiler_helpers_moonshine_observers_and_git_test_fixtures_prove_s
 fn pre_world_unit_enums_build_scripts_and_integration_test_fixtures_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/kind.rs",
+        "crates/sdk/vmux_macro/src/kind.rs",
         "pub(crate) enum Direction { Host, Ui } pub(crate) enum Command { Run(String), Stop }",
     );
     inventory.source(
@@ -198,11 +195,11 @@ fn pre_world_unit_enums_build_scripts_and_integration_test_fixtures_prove_safely
     inventory.resolve_usage();
     let policy = Policy::default();
     assert!(inventory.automatic_enum_purpose(
-        &inventory.entries["crates/util/vmux_macro/src/kind.rs||enum:Direction"],
+        &inventory.entries["crates/sdk/vmux_macro/src/kind.rs||enum:Direction"],
         &policy
     ));
     assert!(!inventory.automatic_enum_purpose(
-        &inventory.entries["crates/util/vmux_macro/src/kind.rs||enum:Command"],
+        &inventory.entries["crates/sdk/vmux_macro/src/kind.rs||enum:Command"],
         &policy
     ));
     assert!(inventory.automatic_boundary(&inventory.entries["scripts/ui_build.rs||fn:main"]));
@@ -235,11 +232,11 @@ fn pre_world_unit_enums_build_scripts_and_integration_test_fixtures_prove_safely
 fn owned_consts_inventory_macros_contract_conversions_and_dioxus_launch_roots_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn contract() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::contract; #[contract] pub struct WireValue(pub u32);",
     );
     inventory.source(
@@ -293,11 +290,11 @@ fn owned_consts_inventory_macros_contract_conversions_and_dioxus_launch_roots_pr
 fn ecs_commands_and_serde_dtos_prove_used_boundaries_and_reject_dead_or_unsafe_models() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn contract() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::contract;",
     );
     inventory.source(
@@ -449,15 +446,15 @@ fn wave4_error_types_stateless_adapters_tokio_tests_and_entrypoints_prove_safely
 fn wave5_copy_handles_borrowed_parsers_and_renderer_contract_impls_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn contract() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn page() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::{contract, ui_state};",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
@@ -494,11 +491,11 @@ fn wave5_copy_handles_borrowed_parsers_and_renderer_contract_impls_prove_safely(
 fn wave6_drop_guards_cef_ffi_and_contract_enums_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn contract() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::contract;",
     );
     inventory.source(
@@ -548,15 +545,15 @@ fn wave6_drop_guards_cef_ffi_and_contract_enums_prove_safely() {
 fn wave7_ui_state_projections_tuple_event_lists_and_test_impls_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn ui_state_patch() {}",
     );
     inventory.source(
-        "crates/util/vmux_api/src/ui_state.rs",
+        "crates/sdk/vmux_api/src/ui_state.rs",
         "pub trait UiStateProjection<P> { fn apply(&mut self, patch: P); }",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub mod ui_state; pub use ui_state::UiStateProjection; pub use vmux_macro::{ui_state, ui_state_patch};",
     );
     inventory.source(
@@ -684,19 +681,19 @@ fn wave9_query_filter_aliases_and_libc_io_handles_prove_safely() {
 fn wave10_cross_crate_dtos_renderer_helpers_and_timer_plugins_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_macro/src/lib.rs",
+        "crates/sdk/vmux_macro/src/lib.rs",
         "#[proc_macro_attribute] pub fn contract() {} #[proc_macro_attribute] pub fn ui_state() {} #[proc_macro_attribute] pub fn page() {}",
     );
     inventory.source(
-        "crates/util/vmux_page/src/lib.rs",
+        "crates/sdk/vmux_page/src/lib.rs",
         "pub use vmux_macro::page;",
     );
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "pub use vmux_macro::{contract, ui_state}; use serde::{Deserialize, Serialize}; #[derive(Deserialize, Serialize)] pub struct WirePayload { pub label: String } #[vmux_api::contract] pub struct SharedCard { pub title: String } impl SharedCard { pub fn headline(&self) -> &str { &self.title } } #[vmux_api::ui_state] pub struct DemoState { pub count: u32 }",
     );
     inventory.source(
-        "crates/util/vmux_ui/src/lib.rs",
+        "crates/sdk/vmux_ui/src/lib.rs",
         "use dioxus::prelude::*; pub fn class_join(a: &str) -> String { a.to_string() } #[component] pub fn Badge() -> Element { rsx! { span { class: class_join(\"x\") } } }",
     );
     inventory.source(
@@ -706,10 +703,10 @@ fn wave10_cross_crate_dtos_renderer_helpers_and_timer_plugins_prove_safely() {
     inventory.resolve_usage();
     let policy = Policy::default();
     for key in [
-        "crates/util/vmux_api/src/lib.rs||struct:WirePayload",
-        "crates/util/vmux_api/src/lib.rs||impl:SharedCard",
-        "crates/util/vmux_ui/src/lib.rs||fn:Badge",
-        "crates/util/vmux_ui/src/lib.rs||fn:class_join",
+        "crates/sdk/vmux_api/src/lib.rs||struct:WirePayload",
+        "crates/sdk/vmux_api/src/lib.rs||impl:SharedCard",
+        "crates/sdk/vmux_ui/src/lib.rs||fn:Badge",
+        "crates/sdk/vmux_ui/src/lib.rs||fn:class_join",
         "crates/feature/demo/src/lib.rs||struct:TimedPlugin",
         "crates/feature/demo/src/lib.rs||impl:TimedPlugin",
         "crates/feature/demo/src/lib.rs||impl:Plugin for TimedPlugin",
@@ -725,7 +722,7 @@ fn wave10_cross_crate_dtos_renderer_helpers_and_timer_plugins_prove_safely() {
 fn wave11_rkyv_dtos_copy_scalar_enums_and_map_serde_fields_prove_safely() {
     let mut inventory = Inventory::default();
     inventory.source(
-        "crates/util/vmux_api/src/lib.rs",
+        "crates/sdk/vmux_api/src/lib.rs",
         "use serde::{Deserialize, Serialize}; use std::collections::BTreeMap; #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)] pub enum WireFrame { Ping, Data(Vec<u8>) } #[derive(Clone, Deserialize, Serialize)] pub struct MapSettings { pub entries: BTreeMap<String, String> }",
     );
     inventory.source(
@@ -735,8 +732,8 @@ fn wave11_rkyv_dtos_copy_scalar_enums_and_map_serde_fields_prove_safely() {
     inventory.resolve_usage();
     let policy = Policy::default();
     for key in [
-        "crates/util/vmux_api/src/lib.rs||enum:WireFrame",
-        "crates/util/vmux_api/src/lib.rs||struct:MapSettings",
+        "crates/sdk/vmux_api/src/lib.rs||enum:WireFrame",
+        "crates/sdk/vmux_api/src/lib.rs||struct:MapSettings",
         "crates/feature/demo/src/lib.rs||enum:UnitVal",
     ] {
         assert!(
@@ -745,7 +742,7 @@ fn wave11_rkyv_dtos_copy_scalar_enums_and_map_serde_fields_prove_safely() {
         );
     }
     assert!(inventory.automatic_enum_purpose(
-        &inventory.entries["crates/util/vmux_api/src/lib.rs||enum:WireFrame"],
+        &inventory.entries["crates/sdk/vmux_api/src/lib.rs||enum:WireFrame"],
         &policy
     ));
     assert!(inventory.automatic_enum_purpose(

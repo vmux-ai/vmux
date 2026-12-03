@@ -34,19 +34,19 @@ profile-sync = ["host", "vmux_account/profile-sync"]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../util/vmux_api", features = ["bevy"] }
-vmux_page = { version = "=0.0.35", path = "../../util/vmux_page", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"] }
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", features = ["host"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"], optional = true }
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
@@ -58,7 +58,7 @@ vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true, optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../util/vmux_ui", default-features = false, optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
 
 [lints]
 workspace = true

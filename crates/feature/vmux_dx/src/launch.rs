@@ -332,7 +332,7 @@ fn dispatch_internal_package(requests: WorkflowStepQuery<InternalStep>, mut comm
                         .arguments
                         .first()
                         .map(PathBuf::from)
-                        .unwrap_or_else(|| checkout.root.join("crates/util/vmux_ui/dist")),
+                        .unwrap_or_else(|| checkout.root.join("crates/sdk/vmux_ui/dist")),
                 },
             }),
             _ => continue,

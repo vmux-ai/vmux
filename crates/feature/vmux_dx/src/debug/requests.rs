@@ -312,7 +312,7 @@ impl Signature {
         if self.path.file_name() == Some(OsStr::new("vmux_vm")) {
             return checkout
                 .root
-                .join("crates/util/vmux_vm/hypervisor.entitlements");
+                .join("crates/product/vmux_vm/hypervisor.entitlements");
         }
         product.value("VMUX_HOST_DEV_ENTITLEMENTS").into()
     }

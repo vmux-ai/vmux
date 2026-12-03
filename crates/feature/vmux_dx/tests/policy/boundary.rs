@@ -210,7 +210,7 @@ impl Boundary {
             || inventory.manifest_source(adapter)
             || inventory.fixture_lock(adapter)
             || path == "fixture.rs"
-            || path.starts_with("crates/util/vmux_macro/")
+            || path.starts_with("crates/sdk/vmux_macro/")
             || path == "crates/feature/vmux_dx/tests/policy.rs"
             || path.starts_with("crates/feature/vmux_dx/tests/policy/")
             || path == "crates/feature/vmux_dx/tests/conventions.rs"

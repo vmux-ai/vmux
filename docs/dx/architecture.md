@@ -33,8 +33,9 @@ A page may keep a draft, caret or scroll position locally. Changes to shared wor
 | Directory | Responsibility |
 |---|---|
 | `crates/app/` | Desktop, mobile and CLI products. |
-| `crates/feature/` | User-facing capabilities, including their UI and behavior. |
-| `crates/util/` | Reusable infrastructure and composition. |
+| `crates/feature/` | Product capabilities and pages, including their UI and behavior. |
+| `crates/product/` | GPL product infrastructure and composition (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui`, `vmux_vm`). |
+| `crates/sdk/` | `MIT OR Apache-2.0` reusable framework crates and standalone features. |
 
 `feature.ron` declares a feature's contributions and optional public compatibility contract. `vmux_feature` owns their parsing, validation and registration. Page and command macros bind Rust types to those declarations; generic ECS infrastructure consumes derived metadata. The existing feature entities own dependencies, capabilities, requested permissions and lifecycle metadata; the registry freezes their contributions. Application composition selects a target and the host's capability/policy facts. Registered validation refuses unsupported compositions before Startup. Metadata cannot install plugins, call lifecycle callbacks or grant OS access; feature systems and platform adapters retain those responsibilities.
 

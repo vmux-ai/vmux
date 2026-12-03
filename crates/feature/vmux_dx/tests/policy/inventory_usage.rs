@@ -160,7 +160,7 @@ impl Inventory {
                 else {
                     continue;
                 };
-                if attribute.key == "crates/util/vmux_macro/src/lib.rs||fn:command"
+                if attribute.key == "crates/sdk/vmux_macro/src/lib.rs||fn:command"
                     && attribute.reference_paths.contains("proc_macro_attribute")
                 {
                     emitted_components.push(entry.key.clone());
@@ -614,10 +614,10 @@ impl Inventory {
     ) -> BTreeSet<String> {
         let Some(result) = self
             .entries
-            .get("crates/util/vmux_job/src/lib.rs||struct:JobResult")
+            .get("crates/sdk/vmux_job/src/lib.rs||struct:JobResult")
             .or_else(|| {
                 self.entries
-                    .get("crates/util/vmux_ecs/src/jobs.rs||struct:JobResult")
+                    .get("crates/sdk/vmux_ecs/src/jobs.rs||struct:JobResult")
             })
         else {
             return BTreeSet::new();
@@ -677,8 +677,8 @@ impl Inventory {
                             .is_some_and(|interface| {
                                 matches!(
                                     interface.key.as_str(),
-                                    "crates/util/vmux_job/src/lib.rs||trait:Job"
-                                        | "crates/util/vmux_ecs/src/jobs.rs||trait:Job"
+                                    "crates/sdk/vmux_job/src/lib.rs||trait:Job"
+                                        | "crates/sdk/vmux_ecs/src/jobs.rs||trait:Job"
                                 )
                             })
                     })

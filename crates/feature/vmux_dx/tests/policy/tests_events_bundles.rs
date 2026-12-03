@@ -209,8 +209,8 @@ fn boundary_records_require_current_code_and_a_real_lifetime() {
 fn shared_product_build_adapters_do_not_approve_runtime_configuration_models() {
     for (path, accepted) in [
         ("crates/app/vmux_desktop/build.rs", true),
-        ("crates/util/vmux_profile/build.rs", true),
-        ("crates/util/vmux_profile/src/product.rs", false),
+        ("crates/sdk/vmux_profile/build.rs", true),
+        ("crates/sdk/vmux_profile/src/product.rs", false),
         ("crates/feature/vmux_setting/src/product.rs", false),
     ] {
         let mut inventory = Inventory::default();

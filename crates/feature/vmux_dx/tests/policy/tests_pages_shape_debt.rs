@@ -57,17 +57,17 @@ fn typed_page_boundaries_require_real_macros_renderers_and_complete_inputs() {
             ""
         };
         inventory.source(
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             &format!(
                 "{attribute} pub fn page() {{}} #[proc_macro_attribute] pub fn ui_state() {{}}"
             ),
         );
         inventory.source(
-            "crates/util/vmux_page/src/lib.rs",
+            "crates/sdk/vmux_page/src/lib.rs",
             "pub use vmux_macro::page;",
         );
         inventory.source(
-            "crates/util/vmux_api/src/lib.rs",
+            "crates/sdk/vmux_api/src/lib.rs",
             "pub use vmux_macro::ui_state;",
         );
         inventory.source("crates/feature/example/src/lib.rs", &format!("#[vmux_api::ui_state] struct Metadata {{ id: u64 }} struct Other; {renderer} #[vmux_page::page(component = Root, states = [{input}])] struct Entry {fields}"));
@@ -126,7 +126,7 @@ fn command_components_require_the_actual_default_unit_binding_attribute() {
         } else {
             "pub fn command() {}"
         };
-        inventory.source("crates/util/vmux_macro/src/lib.rs", implementation);
+        inventory.source("crates/sdk/vmux_macro/src/lib.rs", implementation);
         inventory.source(
             "crates/feature/vmux_command/src/lib.rs",
             "pub use vmux_macro::command;",
@@ -159,11 +159,11 @@ fn page_subscriptions_prove_only_typed_inputs_of_the_actual_attribute_macro() {
             ""
         };
         inventory.source(
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             &format!("{attribute} pub fn page() {{}}"),
         );
         inventory.source(
-            "crates/util/vmux_page/src/lib.rs",
+            "crates/sdk/vmux_page/src/lib.rs",
             "pub use vmux_macro::page;",
         );
         inventory.source("crates/feature/example/src/lib.rs", &format!(
@@ -185,11 +185,11 @@ fn absolute_page_attributes_bind_the_external_macro_despite_local_globs() {
     for (prefix, expected) in [("::", true), ("", false)] {
         let mut inventory = Inventory::default();
         inventory.source(
-            "crates/util/vmux_macro/src/lib.rs",
+            "crates/sdk/vmux_macro/src/lib.rs",
             "#[proc_macro_attribute] pub fn page() {}",
         );
         inventory.source(
-            "crates/util/vmux_page/src/lib.rs",
+            "crates/sdk/vmux_page/src/lib.rs",
             "pub use vmux_macro::page;",
         );
         inventory.source("crates/feature/example/src/lib.rs", &format!(

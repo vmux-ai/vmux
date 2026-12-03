@@ -61,7 +61,7 @@ rkyv = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp", default-features = false, features = ["service"], optional = true }
-vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true }
 vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
     "ecs",
     "jobs",
@@ -76,22 +76,22 @@ vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
     "shortcut",
 ], optional = true }
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "host"], optional = true }
-vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
-vmux_git = { version = "=0.0.35", path = "../../feature/vmux_git", default-features = false, features = ["tui"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host"], optional = true }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, features = ["tui"], optional = true }
 vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"], optional = true }
 vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history", optional = true }
 vmux_process = { version = "=0.0.35", path = "../vmux_process", optional = true }
-vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
-vmux_project = { version = "=0.0.35", path = "../../feature/vmux_project", features = ["filesystem"], optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
+vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"], optional = true }
 vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting", optional = true }
 vmux_shortcut = { version = "=0.0.35", path = "../../feature/vmux_shortcut", optional = true }
 vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space", optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
-vmux_transport = { version = "=0.0.35", path = "../vmux_transport", optional = true }
-vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
+vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

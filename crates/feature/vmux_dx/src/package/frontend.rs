@@ -102,7 +102,7 @@ fn prepare_web(
                 io.commands
                     .entity(entity)
                     .insert(Bundle(request.app.clone()));
-                checkout.root.join("crates/util/vmux_ui/dist")
+                checkout.root.join("crates/sdk/vmux_ui/dist")
             } else {
                 continue;
             }
@@ -110,7 +110,7 @@ fn prepare_web(
             let Ok(checkout) = contexts.get(scope.context) else {
                 continue;
             };
-            checkout.root.join("crates/util/vmux_ui/dist")
+            checkout.root.join("crates/sdk/vmux_ui/dist")
         } else {
             continue;
         };

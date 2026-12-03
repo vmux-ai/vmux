@@ -3,7 +3,7 @@ name = "vmux_feature"
 description = "Feature manifest parsing, composition validation, and feature flags for Vmux"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
 keywords = ["feature-flags", "manifest", "bevy", "ecs", "vmux"]
@@ -32,8 +32,8 @@ async-io = { version = "2", optional = true }
 getrandom = { version = "0.4", optional = true }
 zeroize = { version = "1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../util/vmux_ecs", optional = true }
-vmux_job = { version = "=0.0.35", path = "../../util/vmux_job", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
@@ -41,10 +41,10 @@ inventory = { version = "0.3", optional = true }
 rkyv = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 uuid = { workspace = true, optional = true }
-vmux_api = { version = "=0.0.35", path = "../../util/vmux_api", optional = true }
-vmux_macro = { version = "=0.0.35", path = "../../util/vmux_macro", optional = true }
-vmux_page = { version = "=0.0.35", path = "../../util/vmux_page", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../util/vmux_ui", default-features = false, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
+vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [lints]
 workspace = true

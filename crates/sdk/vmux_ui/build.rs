@@ -69,8 +69,8 @@ struct Bundle;
 impl Bundle {
     const SKIP_ENV: &str = "VMUX_SKIP_DX_BUILD";
     const SCANNED: &[&str] = &[
-        "../vmux_browser/src",
-        "../../feature/vmux_git/src",
+        "../../product/vmux_browser/src",
+        "../vmux_git/src",
         "src",
         "../../feature/vmux_service/src",
     ];

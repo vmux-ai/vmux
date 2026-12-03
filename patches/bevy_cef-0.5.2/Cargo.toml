@@ -84,7 +84,7 @@ version = "1"
 
 [dependencies.vmux_api]
 version = "=0.0.35"
-path = "../../crates/util/vmux_api"
+path = "../../crates/sdk/vmux_api"
 features = ["bevy"]
 
 [dependencies.zeroize]

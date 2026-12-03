@@ -312,7 +312,7 @@ fn sign(
                         Input(
                             checkout
                                 .root
-                                .join("crates/util/vmux_vm/hypervisor.entitlements"),
+                                .join("crates/product/vmux_vm/hypervisor.entitlements"),
                         ),
                         Order(1),
                         ChildOf(signature),

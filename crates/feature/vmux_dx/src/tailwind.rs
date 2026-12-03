@@ -109,7 +109,7 @@ impl TailwindPlan {
 
     pub fn detect_workspace(root: &Path, platform: &str, minify: bool) -> Vec<Self> {
         let candidates: Vec<PathBuf> = match platform {
-            "desktop" => vec![root.to_path_buf(), root.join("crates/util/vmux_ui")],
+            "desktop" => vec![root.to_path_buf(), root.join("crates/sdk/vmux_ui")],
             "ios" | "android" => vec![root.to_path_buf(), root.join("crates/app/vmux_mobile")],
             "web" => vec![root.join("website"), root.to_path_buf()],
             "example" => vec![root.join("examples")],
@@ -289,9 +289,9 @@ mod tests {
     fn detects_workspace_targets_per_platform() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        fs::create_dir_all(root.join("crates/util/vmux_ui/assets")).unwrap();
+        fs::create_dir_all(root.join("crates/sdk/vmux_ui/assets")).unwrap();
         fs::write(
-            root.join("crates/util/vmux_ui/assets/index.css"),
+            root.join("crates/sdk/vmux_ui/assets/index.css"),
             "@import \"tailwindcss\";\n",
         )
         .unwrap();
@@ -304,7 +304,7 @@ mod tests {
 
         let desktop = TailwindPlan::detect_workspace(root, "desktop", true);
         assert_eq!(desktop.len(), 1);
-        assert_eq!(desktop[0].target.root, root.join("crates/util/vmux_ui"));
+        assert_eq!(desktop[0].target.root, root.join("crates/sdk/vmux_ui"));
         assert!(desktop[0].minify);
 
         let mobile = TailwindPlan::detect_workspace(root, "ios", false);

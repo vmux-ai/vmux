@@ -251,7 +251,7 @@ mod tests {
             .unwrap();
         let mut claims = Claims::default();
         let mut count = 0;
-        for group in ["feature", "util", "app"] {
+        for group in ["feature", "product", "sdk", "app"] {
             for entry in std::fs::read_dir(crates.join(group)).unwrap() {
                 let path = entry.unwrap().path().join("src/feature.ron");
                 if !path.is_file() {

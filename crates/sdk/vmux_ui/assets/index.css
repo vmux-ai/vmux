@@ -1,8 +1,8 @@
 @import "./theme.css";
 @import "tailwindcss";
 @source "../src";
-@source "../../vmux_browser/src";
-@source "../../../feature/vmux_git/src";
+@source "../../../product/vmux_browser/src";
+@source "../../vmux_git/src";
 @source "../../../feature/vmux_service/src";
 
 /* The whole feature bucket, not a list of the pages that existed when someone last edited this.

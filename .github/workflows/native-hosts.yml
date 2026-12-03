@@ -5,14 +5,14 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
-      - "crates/util/vmux_page/**"
-      - "crates/util/vmux_window/**"
-      - "crates/util/vmux_menu/**"
-      - "crates/util/vmux_ui/**"
-      - "crates/util/vmux_sdk/**"
-      - "crates/util/vmux_runner/**"
-      - "crates/util/vmux_flex/**"
-      - "crates/util/vmux_clipboard/**"
+      - "crates/sdk/vmux_page/**"
+      - "crates/sdk/vmux_window/**"
+      - "crates/sdk/vmux_menu/**"
+      - "crates/sdk/vmux_ui/**"
+      - "crates/sdk/vmux_sdk/**"
+      - "crates/sdk/vmux_runner/**"
+      - "crates/sdk/vmux_flex/**"
+      - "crates/sdk/vmux_clipboard/**"
       - ".github/workflows/native-hosts.yml"
   push:
     branches:
@@ -20,11 +20,11 @@ on:
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
-      - "crates/util/vmux_page/**"
-      - "crates/util/vmux_window/**"
-      - "crates/util/vmux_menu/**"
-      - "crates/util/vmux_ui/**"
-      - "crates/util/vmux_sdk/**"
+      - "crates/sdk/vmux_page/**"
+      - "crates/sdk/vmux_window/**"
+      - "crates/sdk/vmux_menu/**"
+      - "crates/sdk/vmux_ui/**"
+      - "crates/sdk/vmux_sdk/**"
       - ".github/workflows/native-hosts.yml"
   workflow_dispatch:
 
