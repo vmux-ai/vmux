@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::component::Component;
@@ -103,19 +104,29 @@ impl StreamHandle {
 }
 
 #[derive(Component, Clone, Default)]
-pub(crate) struct StreamCancel(Arc<Notify>);
+pub(crate) struct StreamCancel {
+    canceled: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+}
 
 impl StreamCancel {
     pub(crate) fn new() -> Self {
-        Self(Arc::new(Notify::new()))
+        Self::default()
     }
 
     pub(crate) fn cancel(&self) {
-        self.0.notify_one();
+        self.canceled.store(true, Ordering::Release);
+        self.notify.notify_waiters();
     }
 
     pub(crate) async fn wait(&self) {
-        self.0.notified().await;
+        loop {
+            let notified = self.notify.notified();
+            if self.canceled.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
     }
 }
 
