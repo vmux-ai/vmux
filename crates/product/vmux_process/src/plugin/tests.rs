@@ -98,7 +98,7 @@ impl ProcessFixture {
             .spawn(ProcessLaunch {
                 id,
                 command: "/bin/sh".into(),
-                args: Vec::new(),
+                args: vec!["-c".into(), "sleep 60".into()],
                 cwd: String::new(),
                 env: Vec::new(),
                 cols,
