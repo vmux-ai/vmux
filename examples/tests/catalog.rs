@@ -2,10 +2,17 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 #[test]
-fn catalog_matches_cargo_manifest_and_readme() {
+fn catalog_matches_cargo_manifest_and_docs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let catalog_doc =
+        std::fs::read_to_string(root.join("../docs/dx/framework/framework-examples.md")).unwrap();
+
+    assert!(
+        readme.contains("../docs/dx/framework/framework-examples.md"),
+        "examples/README.md must link to ../docs/dx/framework/framework-examples.md"
+    );
 
     let mut declared = BTreeSet::new();
     let mut declared_paths = BTreeSet::new();
@@ -52,22 +59,20 @@ fn catalog_matches_cargo_manifest_and_readme() {
     }
     assert_eq!(declared_paths, disk_paths);
 
+    for path in &declared_paths {
+        let expected = format!("examples/{path}");
+        assert!(
+            catalog_doc.contains(&expected),
+            "docs/dx/framework/framework-examples.md is missing `{expected}`"
+        );
+    }
+
     let mut listed = BTreeSet::new();
     for name in vmux_examples::EXAMPLES {
         listed.insert((*name).to_string());
-        let command = format!("cargo run -p vmux_examples --example {name}");
-        assert!(
-            readme.contains(&command),
-            "examples/README.md is missing `{command}`"
-        );
     }
-    for (feature, name) in vmux_examples::FEATURE_EXAMPLES {
+    for (_, name) in vmux_examples::FEATURE_EXAMPLES {
         listed.insert((*name).to_string());
-        let command = format!("cargo run -p vmux_examples --features {feature} --example {name}");
-        assert!(
-            readme.contains(&command),
-            "examples/README.md is missing `{command}`"
-        );
     }
     assert_eq!(declared, listed);
 }
