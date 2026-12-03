@@ -11,11 +11,9 @@ use vmux_tool::{
     UnclaimedToolInvocation,
 };
 
-use crate::disclosure::{
-    CallToolTarget, DescribeToolsQuery, DisclosurePlugin, ListToolsQuery, ToolDisclosureMode,
-};
+use crate::disclosure::{DescribeToolsQuery, DisclosurePlugin, ListToolsQuery, ToolDisclosureMode};
 use crate::driver::AgentBridge;
-pub(crate) use crate::request::{McpConfig, McpInput, McpOutput, McpRuntime};
+pub(crate) use crate::request::{McpConfig, McpInput, McpOutput, McpRuntime, RequestRouter};
 pub use crate::request::{McpExecution, McpFuture, McpRequest};
 
 pub struct McpPlugin;
@@ -228,8 +226,8 @@ fn receive_requests(
     }
 }
 
-fn route_request(mut commands: Commands, requests: PendingRequests, configs: Query<&McpConfig>) {
-    let Ok(config) = configs.single() else {
+fn route_request(mut router: RequestRouter, requests: PendingRequests) {
+    let Ok(config) = router.configs.single().cloned() else {
         return;
     };
     let Some((entity, method, params, _)) =
@@ -237,21 +235,22 @@ fn route_request(mut commands: Commands, requests: PendingRequests, configs: Que
     else {
         return;
     };
-    commands.entity(entity).insert(McpRouted);
+    router.commands.entity(entity).insert(McpRouted);
 
     match method.0.as_str() {
         "initialize" => {
-            commands
+            router
+                .commands
                 .entity(entity)
                 .insert(McpResult(Ok(McpResponse::initialize(&params.0))));
         }
         "tools/list" => {
-            let mut request = commands.entity(entity);
-            config.attach_catalog(&mut request);
+            router.attach_catalog(entity, &config);
         }
         "tools/call" => {
             let Some(name) = params.0.get("name").and_then(Value::as_str) else {
-                commands
+                router
+                    .commands
                     .entity(entity)
                     .insert(McpResult(Err("tools/call missing name".to_string())));
                 return;
@@ -263,41 +262,37 @@ fn route_request(mut commands: Commands, requests: PendingRequests, configs: Que
             match name {
                 ToolDisclosureMode::LIST_TOOLS => match ListToolsQuery::parse(&arguments) {
                     Ok(query) => {
-                        let mut request = commands.entity(entity);
-                        request.insert(query);
-                        config.attach_catalog(&mut request);
+                        router.commands.entity(entity).insert(query);
+                        router.attach_catalog(entity, &config);
                     }
                     Err(error) => {
-                        commands.entity(entity).insert(McpResult(Err(error)));
+                        router.commands.entity(entity).insert(McpResult(Err(error)));
                     }
                 },
                 ToolDisclosureMode::DESCRIBE_TOOLS => match DescribeToolsQuery::parse(&arguments) {
                     Ok(query) => {
-                        let mut request = commands.entity(entity);
-                        request.insert(query);
-                        config.attach_catalog(&mut request);
+                        router.commands.entity(entity).insert(query);
+                        router.attach_catalog(entity, &config);
                     }
                     Err(error) => {
-                        commands.entity(entity).insert(McpResult(Err(error)));
+                        router.commands.entity(entity).insert(McpResult(Err(error)));
                     }
                 },
-                ToolDisclosureMode::CALL_TOOL => match CallToolTarget::parse(&arguments) {
-                    Ok(target) => {
-                        let mut request = commands.entity(entity);
-                        config.attach_invocation(&mut request, target.name, target.arguments);
+                ToolDisclosureMode::CALL_TOOL => match RequestRouter::parse_call_tool(&arguments) {
+                    Ok((target_name, target_arguments)) => {
+                        router.attach_invocation(entity, &config, target_name, target_arguments);
                     }
                     Err(error) => {
-                        commands.entity(entity).insert(McpResult(Err(error)));
+                        router.commands.entity(entity).insert(McpResult(Err(error)));
                     }
                 },
                 _ => {
-                    let mut request = commands.entity(entity);
-                    config.attach_invocation(&mut request, name.to_string(), arguments);
+                    router.attach_invocation(entity, &config, name.to_string(), arguments);
                 }
             }
         }
         method => {
-            commands.entity(entity).insert(McpProtocolError {
+            router.commands.entity(entity).insert(McpProtocolError {
                 code: -32601,
                 message: format!("method not found: {method}"),
             });

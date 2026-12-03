@@ -6,12 +6,15 @@ use std::time::Duration;
 
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
-use serde_json::Value;
+use bevy_ecs::system::SystemParam;
+use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
     AcpSessionContext, AcpTerminalContext, ToolCatalogRequest, ToolCommandFallback, ToolInvocation,
 };
+
+use crate::disclosure::ToolDisclosureMode;
 
 #[derive(Component, Clone)]
 pub(crate) struct McpConfig {
@@ -22,39 +25,86 @@ pub(crate) struct McpConfig {
     pub(crate) shell: String,
 }
 
-impl McpConfig {
-    pub(crate) fn attach_catalog(&self, request: &mut EntityCommands<'_>) {
-        request.insert((ToolCatalogRequest, HostShell(self.shell.clone())));
-        if self.acp_session {
+#[derive(SystemParam)]
+pub(crate) struct RequestRouter<'w, 's> {
+    pub(crate) commands: Commands<'w, 's>,
+    pub(crate) configs: Query<'w, 's, &'static McpConfig>,
+}
+
+impl RequestRouter<'_, '_> {
+    pub(crate) fn attach_catalog(&mut self, entity: Entity, config: &McpConfig) {
+        let mut request = self.commands.entity(entity);
+        request.insert((ToolCatalogRequest, HostShell(config.shell.clone())));
+        if config.acp_session {
             request.insert(AcpSessionContext);
         }
-        if self.acp_terminals {
+        if config.acp_terminals {
             request.insert(AcpTerminalContext);
         }
     }
 
     pub(crate) fn attach_invocation(
-        &self,
-        request: &mut EntityCommands<'_>,
+        &mut self,
+        entity: Entity,
+        config: &McpConfig,
         name: String,
         arguments: Value,
     ) {
+        let mut request = self.commands.entity(entity);
         request.insert((
             Name::new(name),
             JsonArguments(arguments),
-            HostShell(self.shell.clone()),
+            HostShell(config.shell.clone()),
             ToolInvocation,
             ToolCommandFallback,
         ));
-        if let Some(anchor) = self.anchor {
+        if let Some(anchor) = config.anchor {
             request.insert(ProcessAnchor(anchor));
         }
-        if self.acp_session {
+        if config.acp_session {
             request.insert(AcpSessionContext);
         }
-        if self.acp_terminals {
+        if config.acp_terminals {
             request.insert(AcpTerminalContext);
         }
+    }
+
+    pub(crate) fn parse_call_tool(arguments: &Value) -> Result<(String, Value), String> {
+        let Some(object) = arguments.as_object() else {
+            return Err("vmux_call_tool arguments must be a JSON object".to_string());
+        };
+        for key in object.keys() {
+            if key != "name" && key != "arguments" {
+                return Err(format!("vmux_call_tool: unknown field `{key}`"));
+            }
+        }
+        let Some(name) = object
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            return Err("vmux_call_tool missing required string field `name`".to_string());
+        };
+        if matches!(
+            name,
+            ToolDisclosureMode::LIST_TOOLS
+                | ToolDisclosureMode::DESCRIBE_TOOLS
+                | ToolDisclosureMode::CALL_TOOL
+        ) {
+            return Err(format!(
+                "meta-tool {name} must be invoked directly, not via {}",
+                ToolDisclosureMode::CALL_TOOL
+            ));
+        }
+        let target_arguments = match object.get("arguments") {
+            None | Some(Value::Null) => json!({}),
+            Some(Value::Object(map)) => Value::Object(map.clone()),
+            Some(_) => {
+                return Err("vmux_call_tool field `arguments` must be a JSON object".to_string());
+            }
+        };
+        Ok((name.to_string(), target_arguments))
     }
 }
 

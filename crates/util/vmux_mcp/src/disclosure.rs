@@ -292,55 +292,6 @@ impl DescribeToolsQuery {
     }
 }
 
-#[derive(Component, Clone, Debug)]
-pub(crate) struct CallToolTarget {
-    pub(crate) name: String,
-    pub(crate) arguments: Value,
-}
-
-impl CallToolTarget {
-    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
-        let Some(object) = arguments.as_object() else {
-            return Err("vmux_call_tool arguments must be a JSON object".to_string());
-        };
-        for key in object.keys() {
-            if key != "name" && key != "arguments" {
-                return Err(format!("vmux_call_tool: unknown field `{key}`"));
-            }
-        }
-        let Some(name) = object
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
-            return Err("vmux_call_tool missing required string field `name`".to_string());
-        };
-        if matches!(
-            name,
-            ToolDisclosureMode::LIST_TOOLS
-                | ToolDisclosureMode::DESCRIBE_TOOLS
-                | ToolDisclosureMode::CALL_TOOL
-        ) {
-            return Err(format!(
-                "meta-tool {name} must be invoked directly, not via {}",
-                ToolDisclosureMode::CALL_TOOL
-            ));
-        }
-        let target_arguments = match object.get("arguments") {
-            None | Some(Value::Null) => json!({}),
-            Some(Value::Object(map)) => Value::Object(map.clone()),
-            Some(_) => {
-                return Err("vmux_call_tool field `arguments` must be a JSON object".to_string());
-            }
-        };
-        Ok(Self {
-            name: name.to_string(),
-            arguments: target_arguments,
-        })
-    }
-}
-
 fn start_discovery_list(
     mut commands: Commands,
     requests: Query<
