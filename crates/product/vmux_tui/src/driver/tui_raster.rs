@@ -1,19 +1,20 @@
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 use core::ffi::c_void;
 use std::fs;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 use objc2::runtime::AnyObject;
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 use objc2_app_kit::{NSColor, NSView};
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo,
 };
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use vmux_tui::Rgb;
+
+use crate::Rgb;
 
 pub(crate) struct TuiMonoFont(Option<FontVec>);
 
@@ -82,7 +83,7 @@ impl TuiMonoFont {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
+#[cfg(target_os = "macos")]
 pub(crate) fn present_to_window(
     entity: bevy::prelude::Entity,
     width: usize,
@@ -154,7 +155,7 @@ pub(crate) fn present_to_window(
     true
 }
 
-#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn present_to_window(
     _entity: bevy::prelude::Entity,
     _width: usize,

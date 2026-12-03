@@ -10,16 +10,16 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_tui::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
 
 use crate::driver::tui_raster::present_to_window;
+use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas, render_grid};
 
 mod input;
 mod raster;
 
-pub(crate) struct TuiWindowPlugin;
+pub struct TuiWindowPlugin;
 
 struct TuiWindowTick;
 
@@ -47,7 +47,7 @@ impl Plugin for TuiWindowPlugin {
 }
 
 #[derive(Message, Clone, Debug, Default)]
-pub(crate) struct OpenTuiWindowRequest {
+pub struct OpenTuiWindowRequest {
     pub cwd: Option<PathBuf>,
     pub theme: Option<ThemePreset>,
 }

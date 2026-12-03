@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_tui::{Rgb, TuiCell, TuiGrid};
 
 use crate::driver::tui_raster::TuiMonoFont;
+use crate::{Rgb, TuiCell, TuiGrid};
 
 const BASE_FONT_PT: f32 = 13.5;
 
