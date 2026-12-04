@@ -156,7 +156,8 @@ fn observed(
             }
         };
         commands.entity(entity).insert((
-            AdoptInput(facts.clone()),
+            AdoptInput,
+            facts.clone(),
             AdoptHomePath(home.clone()),
             AdoptStorePath(root.clone()),
         ));
@@ -168,21 +169,20 @@ fn selected(
         (
             Entity,
             &Captured<AdoptDotfile>,
-            &AdoptInput,
+            &crate::io::PathFacts,
             &AdoptHomePath,
             &AdoptStorePath,
             &OperationState,
         ),
-        (Without<Ready>, Without<Failure>),
+        (With<AdoptInput>, Without<Ready>, Without<Failure>),
     >,
     files: Query<&ChildOf, With<MovingFile>>,
     mut commands: Commands,
 ) {
-    for (entity, request, input, home, root, state) in &work {
+    for (entity, request, facts, home, root, state) in &work {
         if *state != OperationState::Running || files.iter().any(|owner| owner.parent() == entity) {
             continue;
         }
-        let facts = &input.0;
         let home = &home.0;
         let root = &root.0;
         let Some(metadata) = &facts.metadata else {

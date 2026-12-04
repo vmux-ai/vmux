@@ -72,8 +72,7 @@ enum Stage {
 struct Work {
     requester: Entity,
     source: Option<Entity>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    request: ImportDotfiles,
+    path: PathBuf,
     retained: bool,
 }
 
@@ -219,7 +218,7 @@ fn accept(
             Work {
                 requester: entity,
                 source: target.map(ToolStoreTarget::entity),
-                request: request.clone(),
+                path: request.path.clone(),
                 retained,
             },
             store.clone(),
@@ -249,7 +248,7 @@ fn cancel(
         let valid = requests
             .get(work.requester)
             .is_ok_and(|(request, target, direct, state)| {
-                request == Some(&work.request)
+                request.is_some_and(|request| request.path == work.path)
                     && state.is_none_or(|state| {
                         matches!(state, OperationState::Pending | OperationState::Running)
                     })

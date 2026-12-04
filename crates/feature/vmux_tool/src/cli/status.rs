@@ -97,8 +97,8 @@ fn execute(
             store.clone(),
             crate::dotfile_ops::SharedReadLease {
                 store: store.clone(),
-                lease: lease.clone(),
             },
+            lease.clone(),
             DiscoverDotfilePackages,
         ));
     }
@@ -183,8 +183,8 @@ fn discovered(
                     source.0.clone(),
                     crate::dotfile_ops::SharedReadLease {
                         store: source.0.clone(),
-                        lease: lease.clone(),
                     },
+                    lease.clone(),
                     PlanDotfilePackage::new(name),
                 ));
             }

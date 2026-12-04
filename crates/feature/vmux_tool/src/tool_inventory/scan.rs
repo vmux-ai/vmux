@@ -98,7 +98,7 @@ fn request(
             Name::new(format!("Observe {}", id.0.id())),
             ChildOf(scan),
             ToolProviderTarget::new(entity),
-            ScanProvider { id: id.clone() },
+            ScanProvider { id: id.0.clone() },
         ));
     }
     state.dirty = false;
@@ -180,7 +180,7 @@ fn select(
             }
             if selected
                 .as_ref()
-                .is_none_or(|(_, current)| provider.id.0 < current.id.0)
+                .is_none_or(|(_, current)| provider.id < current.id)
             {
                 selected = Some((child, provider));
             }
@@ -215,9 +215,11 @@ fn start(
                 .running(),
             OperationTarget::new(parent.parent()),
         ));
-        let Some(target) =
-            target.filter(|target| providers.get(target.entity()).ok() == Some(&accepted.id))
-        else {
+        let Some(target) = target.filter(|target| {
+            providers
+                .get(target.entity())
+                .is_ok_and(|provider| provider.0 == accepted.id)
+        }) else {
             commands.entity(child).insert(crate::observation::Finished {
                 error: Some("tool provider is unavailable".into()),
             });
@@ -280,8 +282,9 @@ fn commit(
             || store != current_store
             || pending.iter().any(|(_, parent, provider, target, _)| {
                 parent.parent() == entity
-                    && target.and_then(|target| providers.get(target.entity()).ok())
-                        != Some(&provider.id)
+                    && target
+                        .and_then(|target| providers.get(target.entity()).ok())
+                        .is_none_or(|current| current.0 != provider.id)
             })
         {
             registry.dirty = true;
@@ -345,8 +348,9 @@ fn finish_commits(
             || store != current_store
             || observed.iter().any(|(parent, provider, target)| {
                 parent.parent() == entity
-                    && target.and_then(|target| providers.get(target.entity()).ok())
-                        != Some(&provider.id)
+                    && target
+                        .and_then(|target| providers.get(target.entity()).ok())
+                        .is_none_or(|current| current.0 != provider.id)
             })
         {
             registry.dirty = true;

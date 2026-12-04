@@ -94,7 +94,7 @@ fn receive_fixture(
             }
             Ok(Ok(())) => {}
         }
-        let operations = match provider.id.0.id() {
+        let operations = match provider.id.id() {
             "dotfiles" => vec![ToolOperationKind::Link, ToolOperationKind::Unlink],
             "mcp" => vec![ToolOperationKind::Forget],
             _ => vec![ToolOperationKind::Uninstall],
@@ -113,7 +113,7 @@ fn receive_fixture(
                 ),
             ))
             .id();
-        if !matches!(provider.id.0.id(), "dotfiles" | "mcp") {
+        if !matches!(provider.id.id(), "dotfiles" | "mcp") {
             commands.entity(item).insert((
                 crate::observation::Package,
                 crate::observation::Removable(true),

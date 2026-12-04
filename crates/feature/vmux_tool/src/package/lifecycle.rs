@@ -84,7 +84,7 @@ fn retire<R: Clone + Send + Sync + 'static>(
                     && sources.current(change, captured, store, provider)
                     && request.is_some_and(|request| {
                         let key = ToolOperationKey::from(request.0.clone());
-                        key.item_id.trim() == change.item && key.provider == change.id.0
+                        key.item_id.trim() == change.item && key.provider == change.id
                     })
             }
             Err(_) => false,
@@ -149,7 +149,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
                     && sources.current(change, store, target, provider)
                     && request.is_some_and(|request| {
                         let key = ToolOperationKey::from(request.0.clone());
-                        key.item_id.trim() == change.item && key.provider == change.id.0
+                        key.item_id.trim() == change.item && key.provider == change.id
                     })
             });
         let success = valid && outcome.is_some_and(|outcome| outcome.0.is_ok());
@@ -181,7 +181,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
                     Ok(()) => {
                         notifications
                             .changed
-                            .write(ToolInventoryChanged(change.id.0.clone()));
+                            .write(ToolInventoryChanged(change.id.clone()));
                         requester
                             .insert((Published, ToolOperationSucceeded(change.message.clone())));
                     }

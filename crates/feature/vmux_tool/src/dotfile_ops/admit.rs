@@ -62,7 +62,7 @@ fn accept<R: Component + Clone + PartialEq>(
             Option<&ToolStore>,
             Option<&OperationState>,
             Has<OperationRetained>,
-            Option<&SharedReadLease>,
+            Option<(&SharedReadLease, &StoreLease)>,
         ),
         (Without<Accepted<R>>, Without<ToolOperationFinished>),
     >,
@@ -88,8 +88,8 @@ fn accept<R: Component + Clone + PartialEq>(
         };
         let read_only = std::any::TypeId::of::<R>() == std::any::TypeId::of::<PlanDotfilePackage>()
             || std::any::TypeId::of::<R>() == std::any::TypeId::of::<DiscoverDotfilePackages>();
-        if let Some(shared) = shared
-            && (!read_only || shared.store != *store || !shared.lease._lease.matches(store))
+        if let Some((shared, lease)) = shared
+            && (!read_only || shared.store != *store || !lease._lease.matches(store))
         {
             commands.entity(entity).insert((
                 ToolOperationFailed(
@@ -123,8 +123,8 @@ fn accept<R: Component + Clone + PartialEq>(
             Captured(request.clone()),
             EntryCount::default(),
         ));
-        if let Some(shared) = shared {
-            observation.insert(shared.lease.clone());
+        if let Some((_, lease)) = shared {
+            observation.insert(lease.clone());
         }
         commands
             .entity(entity)

@@ -468,14 +468,14 @@ impl DotfilesManifest {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DotfileLinkState {
     Linked,
     Missing,
     Conflict,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotfileLink {
     pub source: PathBuf,
     pub target: PathBuf,
@@ -485,7 +485,6 @@ pub struct DotfileLink {
 #[derive(EcsComponent, Clone, Debug, PartialEq, Eq)]
 pub struct DotfilePlan {
     pub package: String,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub links: Vec<DotfileLink>,
 }
 

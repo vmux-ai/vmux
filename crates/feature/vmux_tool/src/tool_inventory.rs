@@ -237,8 +237,7 @@ impl ScanSnapshot {
 
 #[derive(Component)]
 struct ScanProvider {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    id: ToolProviderId,
+    id: ToolProvider,
 }
 
 #[derive(Component)]
@@ -292,8 +291,7 @@ struct ImportSink {
     requester: Entity,
     store: Entity,
     provider: Entity,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    id: ToolProviderId,
+    id: ToolProvider,
 }
 
 #[derive(Component)]
@@ -347,7 +345,10 @@ impl ImportWitness<'_, '_> {
             && provider.is_some_and(|provider| provider.entity() == sink.provider)
             && target.is_some_and(|target| target.entity() == sink.store)
             && self.stores.get(sink.store).ok() == Some(captured)
-            && self.providers.get(sink.provider).ok() == Some(&sink.id)
+            && self
+                .providers
+                .get(sink.provider)
+                .is_ok_and(|provider| provider.0 == sink.id)
     }
 }
 

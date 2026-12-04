@@ -169,7 +169,7 @@ fn materialize(
             if parent.entity() == entity
                 && let Some(facts) = facts
             {
-                commands.entity(server.entity()).insert(facts.facts.clone());
+                commands.entity(server.entity()).insert(facts.facts);
             }
         }
         for old in &extras {

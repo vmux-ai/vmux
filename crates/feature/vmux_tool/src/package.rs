@@ -57,8 +57,7 @@ struct Change {
     release_requester: bool,
     store: Entity,
     provider: Entity,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    id: ToolProviderId,
+    id: ToolProvider,
     item: String,
     enabled: bool,
     message: String,
@@ -150,7 +149,10 @@ impl Sources<'_, '_> {
         store.is_some_and(|store| store.entity() == change.store)
             && provider.is_some_and(|provider| provider.entity() == change.provider)
             && self.stores.get(change.store).ok() == Some(captured)
-            && self.providers.get(change.provider).ok() == Some(&change.id)
+            && self
+                .providers
+                .get(change.provider)
+                .is_ok_and(|provider| provider.0 == change.id)
     }
 }
 
@@ -235,7 +237,7 @@ fn route<R: Clone + Send + Sync + 'static>(
                     release_requester: !retained,
                     store: store.entity(),
                     provider: provider.entity(),
-                    id: id.clone(),
+                    id: id.0.clone(),
                     item: item.into(),
                     enabled,
                     message,

@@ -6,6 +6,14 @@ pub use cli::ToolCliPlugin;
 #[cfg(not(target_os = "ios"))]
 pub use connection::McpConnectionPlugin;
 pub use dotfiles::*;
+#[cfg(host)]
+pub use driver::mcp_proxy;
+#[cfg(host)]
+pub use driver::mcp_proxy::McpProxy;
+#[cfg(host)]
+pub use driver::mcp_sync;
+#[cfg(host)]
+pub use driver::mcp_sync::{McpDoctor, McpSync, McpSyncAgent};
 pub use homebrew::*;
 pub use manifest::*;
 pub use mcp::*;
@@ -17,14 +25,10 @@ pub use mcp_config::{
 #[cfg(host)]
 pub use mcp_oauth::{McpOauthFlow, McpOauthStatus};
 #[cfg(host)]
-pub use mcp_proxy::McpProxy;
-#[cfg(host)]
 pub use mcp_registry::{
     McpApproveTrust, McpDeleteEntry, McpMutationResult, McpRegistryPlugin, McpResolveRequest,
     McpResolveResult, McpSaveEntry,
 };
-#[cfg(host)]
-pub use mcp_sync::{McpDoctor, McpSync, McpSyncAgent};
 pub use npm::*;
 #[cfg(host)]
 pub use package::ToolPackageDrain;
@@ -92,11 +96,7 @@ mod mcp_inventory;
 #[cfg(host)]
 pub mod mcp_oauth;
 #[cfg(host)]
-pub mod mcp_proxy;
-#[cfg(host)]
 pub mod mcp_registry;
-#[cfg(host)]
-pub mod mcp_sync;
 mod npm;
 #[cfg(host)]
 mod npm_inventory;

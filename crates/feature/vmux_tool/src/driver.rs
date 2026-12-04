@@ -9,6 +9,10 @@ pub(crate) mod http;
 #[cfg(host)]
 pub(crate) mod links;
 #[cfg(host)]
+pub mod mcp_proxy;
+#[cfg(host)]
+pub mod mcp_sync;
+#[cfg(host)]
 pub(crate) mod oauth;
 #[cfg(host)]
 pub(crate) mod proxy;
