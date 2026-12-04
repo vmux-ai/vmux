@@ -2,7 +2,8 @@ use std::sync::mpsc as std_mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::App;
+use bevy_ecs::prelude::Name;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CopyModeKey, ProcessId};
 use vmux_ecs::event::{TermCursor, TermSelectionRange};
