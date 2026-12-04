@@ -11,10 +11,10 @@ use bevy_ecs::system::{Commands, Query};
 use vmux_api::protocol::ApprovalDecision;
 use vmux_session::event::ChatComposerEffect;
 
-use crate::connection::{MobileRoot, SourceInvalidated};
-use crate::runtime::MountId;
-use crate::session::{SelectedSession, SessionGeneration};
-use crate::{AdmitSet, InvalidateSet};
+use crate::client::connection::{MobileRoot, SourceInvalidated};
+use crate::client::runtime::MountId;
+use crate::client::session::{SelectedSession, SessionGeneration};
+use crate::client::{AdmitSet, InvalidateSet};
 use composer::ActionsComposerPlugin;
 use polling::ActionsPollingPlugin;
 use receipts::ActionsReceiptsPlugin;

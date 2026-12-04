@@ -13,14 +13,14 @@ use super::{
     CredentialPersistence, CredentialRemoveOp, CredentialUpgradeOp, RefreshDeadline, SourceEpoch,
     SourceUnauthorized,
 };
-use crate::catalog::{ReconcileAgents, ReconcileSessions};
-use crate::credentials::CredentialsPath;
-use crate::io::{
+use crate::client::catalog::{ReconcileAgents, ReconcileSessions};
+use crate::client::credentials::CredentialsPath;
+use crate::client::io::{
     PersistCredentialsJob, PersistCredentialsReceipt, ReadAgentsReceipt, ReadSessionsJob,
     ReadSessionsReceipt, ReadUpgradedCredentialReceipt, RemoveCredentialsReceipt,
 };
-use crate::remote::ApiError;
-use crate::{DecideSet, MaterializeSet};
+use crate::client::{DecideSet, MaterializeSet};
+use crate::driver::remote::ApiError;
 
 pub(super) struct ConnectionSyncPlugin;
 

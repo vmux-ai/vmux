@@ -9,12 +9,12 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Query;
 use vmux_api::page::UiStateEmit;
 
-use crate::ProjectSet;
-use crate::connection::{
+use crate::client::ProjectSet;
+use crate::client::connection::{
     AuthStage, ConnectionNotice, ConnectionPairing, ConnectionReachable, ConnectionSource,
     MobileRoot, PairDraft,
 };
-use crate::session::{MobileRoute, SelectedSession, StreamConnected};
+use crate::client::session::{MobileRoute, SelectedSession, StreamConnected};
 
 pub(crate) struct MobilePresentationPlugin;
 
@@ -30,7 +30,7 @@ impl BevyPlugin for MobilePresentationPlugin {
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]
-pub(crate) enum MobileAuthStage {
+pub enum MobileAuthStage {
     #[default]
     Loading,
     Paired,
@@ -38,27 +38,38 @@ pub(crate) enum MobileAuthStage {
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]
-pub(crate) enum MobileScreenRoute {
+#[derive(Hash)]
+pub enum MobileScreenRoute {
     #[default]
     Start,
     Session,
     Team,
 }
 
-#[vmux_api::ui_state(Default, Eq)]
-pub(crate) struct MobileConnectionUiState {
-    pub(crate) auth: MobileAuthStage,
-    pub(crate) pair_url: String,
-    pub(crate) error: String,
-    pub(crate) reachable: bool,
-    pub(crate) pairing: bool,
+impl vmux_nav::Route for MobileScreenRoute {
+    fn title(&self) -> String {
+        match self {
+            Self::Start => "Start".to_string(),
+            Self::Session => "Session".to_string(),
+            Self::Team => "Team".to_string(),
+        }
+    }
 }
 
 #[vmux_api::ui_state(Default, Eq)]
-pub(crate) struct MobileSessionUiState {
-    pub(crate) route: MobileScreenRoute,
-    pub(crate) selected_sid: String,
-    pub(crate) connected: bool,
+pub struct MobileConnectionUiState {
+    pub auth: MobileAuthStage,
+    pub pair_url: String,
+    pub error: String,
+    pub reachable: bool,
+    pub pairing: bool,
+}
+
+#[vmux_api::ui_state(Default, Eq)]
+pub struct MobileSessionUiState {
+    pub route: MobileScreenRoute,
+    pub selected_sid: String,
+    pub connected: bool,
 }
 
 #[derive(Message)]

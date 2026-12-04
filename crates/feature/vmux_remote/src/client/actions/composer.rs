@@ -18,13 +18,13 @@ use super::{
     MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState, PromptSendOp,
     RemoveAttachmentIntent, ScopedActionOp, SelectModelIntent, SetEffortIntent, SubmitPromptIntent,
 };
-use crate::connection::{
+use crate::client::connection::{
     ActiveConnectionHandle, ClientOperationSequence, ConnectionSource, MobileRoot, SourceEpoch,
 };
-use crate::io::{
+use crate::client::io::{
     ApproveCallJob, CancelChatJob, SelectRemoteModelJob, SendPromptJob, SetRemoteEffortJob,
 };
-use crate::session::{SelectedSession, SessionGeneration};
+use crate::client::session::{SelectedSession, SessionGeneration};
 
 pub(super) struct ActionsComposerPlugin;
 

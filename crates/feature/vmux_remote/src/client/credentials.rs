@@ -7,8 +7,7 @@ use url::Url;
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::i18n::translate;
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use crate::driver::credentials::CredentialsFile;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
@@ -29,13 +28,12 @@ impl CredentialsPath {
         let Some(path) = self.0.as_ref() else {
             return Ok(None);
         };
-        match std::fs::read_to_string(path) {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map(Some)
-                .map_err(|error| error.to_string()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
+        let Some(raw) = CredentialsFile::read(path)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn save(&self, credentials: &Credentials) -> Result<(), String> {
@@ -44,25 +42,14 @@ impl CredentialsPath {
             .as_ref()
             .ok_or_else(|| "credentials path unavailable".to_string())?;
         let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        vmux_path::AtomicFile::write(path, body.as_bytes()).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|error| error.to_string())?;
-        Ok(())
+        CredentialsFile::write(path, body.as_bytes())
     }
 
     pub(crate) fn remove(&self) -> Result<(), String> {
         let Some(path) = self.0.as_ref() else {
             return Ok(());
         };
-        match std::fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
+        CredentialsFile::remove(path)
     }
 
     fn default_path() -> Option<PathBuf> {
@@ -70,7 +57,7 @@ impl CredentialsPath {
         Some(
             PathBuf::from(home)
                 .join("Library/Application Support")
-                .join(vmux_app::host::Product::remote_data_name())
+                .join(vmux_profile::Product::remote_data_name())
                 .join("pairing.json"),
         )
     }
@@ -92,7 +79,7 @@ pub(crate) struct Credentials {
 }
 
 impl Credentials {
-    pub(crate) fn endpoint(&self) -> Option<crate::quic::Endpoint> {
+    pub(crate) fn endpoint(&self) -> Option<crate::driver::quic::Endpoint> {
         if self.fingerprint.is_empty()
             || self.device.is_empty()
             || self.client_id.as_str().is_empty()
@@ -103,7 +90,7 @@ impl Credentials {
         let parsed = Url::parse(&self.base_url).ok()?;
         let host = parsed.host_str()?;
         let port = parsed.port().unwrap_or(443);
-        Some(crate::quic::Endpoint {
+        Some(crate::driver::quic::Endpoint {
             address: format!("{host}:{port}"),
             relay_token: self.relay_token.clone(),
             credential,
@@ -115,10 +102,60 @@ impl Credentials {
 
     pub(crate) fn parse(input: &str) -> Result<Self, String> {
         let input = input.trim();
-        if input.starts_with("vmux://") {
-            return Self::parse_deep_link(input);
+        let (mut base, params) = if input.starts_with("vmux://") {
+            let parsed = Url::parse(input).map_err(|_| translate("mobile-url-invalid"))?;
+            if parsed.scheme() != "vmux" || parsed.host_str() != Some("pair") {
+                return Err(translate("mobile-url-invalid"));
+            }
+            let params: HashMap<String, String> = parsed
+                .query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect();
+            let raw = params
+                .get("base")
+                .ok_or_else(|| translate("mobile-url-no-address"))?;
+            let base = Url::parse(raw).map_err(|_| translate("mobile-url-bad-address"))?;
+            (base, params)
+        } else {
+            let start = input
+                .find("https://")
+                .or_else(|| input.find("http://"))
+                .ok_or_else(|| translate("mobile-url-paste-full"))?;
+            let candidate = input[start..].split_whitespace().next().unwrap_or_default();
+            let parsed = Url::parse(candidate).map_err(|_| translate("mobile-url-invalid"))?;
+            let mut params = HashMap::new();
+            if let Some(fragment) = parsed.fragment() {
+                for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
+                    params
+                        .entry(name.into_owned())
+                        .or_insert_with(|| value.into_owned());
+                }
+            }
+            (parsed, params)
+        };
+        if !matches!(base.scheme(), "http" | "https") {
+            return Err(translate("mobile-url-scheme"));
         }
-        Self::parse_web_link(input)
+        let relay_token = Self::required_token(&params, "relay_token")?;
+        let pairing_token = Self::required_token(&params, "pairing_token")?;
+        base.set_fragment(None);
+        base.set_query(None);
+        let base_url = if base.origin().ascii_serialization() == "null" {
+            String::new()
+        } else {
+            base.to_string().trim_end_matches('/').to_string()
+        };
+        if base_url.is_empty() {
+            return Err(translate("mobile-url-no-address"));
+        }
+        Ok(Self {
+            base_url,
+            relay_token,
+            credential: Some(ClientCredential::Pairing(pairing_token)),
+            client_id: DeviceId::new(uuid::Uuid::new_v4().simple().to_string()),
+            fingerprint: params.get("fp").cloned().unwrap_or_default(),
+            device: params.get("device").cloned().unwrap_or_default(),
+        })
     }
 
     pub(crate) fn pairing_url(&self) -> String {
@@ -134,92 +171,18 @@ impl Credentials {
         format!("{base}/#{fragment}", base = self.base_url)
     }
 
-    fn parse_deep_link(input: &str) -> Result<Self, String> {
-        let parsed = Url::parse(input).map_err(|_| translate("mobile-url-invalid"))?;
-        if parsed.scheme() != "vmux" || parsed.host_str() != Some("pair") {
-            return Err(translate("mobile-url-invalid"));
-        }
-        let mut params = HashMap::new();
-        for (name, value) in parsed.query_pairs() {
-            params.insert(name.into_owned(), value.into_owned());
-        }
-        let base_url = params
-            .get("base")
-            .cloned()
-            .ok_or_else(|| translate("mobile-url-no-address"))?;
-        let base = Url::parse(&base_url).map_err(|_| translate("mobile-url-bad-address"))?;
-        if !matches!(base.scheme(), "http" | "https") {
-            return Err(translate("mobile-url-scheme"));
-        }
-        Self::from_parts(base, &params)
-    }
-
-    fn parse_web_link(input: &str) -> Result<Self, String> {
-        let start = input
-            .find("https://")
-            .or_else(|| input.find("http://"))
-            .ok_or_else(|| translate("mobile-url-paste-full"))?;
-        let candidate = input[start..].split_whitespace().next().unwrap_or_default();
-        let parsed = Url::parse(candidate).map_err(|_| translate("mobile-url-invalid"))?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(translate("mobile-url-scheme"));
-        }
-        let mut params = HashMap::new();
-        if let Some(fragment) = parsed.fragment() {
-            for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
-                params
-                    .entry(name.into_owned())
-                    .or_insert_with(|| value.into_owned());
-            }
-        }
-        Self::from_parts(parsed, &params)
-    }
-
-    fn from_parts(base: Url, params: &HashMap<String, String>) -> Result<Self, String> {
-        let relay_token = Self::required_token(params, "relay_token")?;
-        let pairing_token = Self::required_token(params, "pairing_token")?;
-        let fingerprint = params.get("fp").cloned().unwrap_or_default();
-        let device = params.get("device").cloned().unwrap_or_default();
-        let base_url = Self::normalized_base(base);
-        if base_url.is_empty() {
-            return Err(translate("mobile-url-no-address"));
-        }
-        Ok(Self {
-            base_url,
-            relay_token,
-            credential: Some(ClientCredential::Pairing(pairing_token)),
-            client_id: DeviceId::new(uuid::Uuid::new_v4().simple().to_string()),
-            fingerprint,
-            device,
-        })
-    }
-
     fn required_token(params: &HashMap<String, String>, key: &str) -> Result<String, String> {
-        let candidate = params.get(key).or_else(|| params.get("token"));
-        match candidate {
+        match params.get(key).or_else(|| params.get("token")) {
             Some(value) if !value.is_empty() => Ok(value.clone()),
             _ => Err(translate("mobile-url-no-token")),
         }
-    }
-
-    fn normalized_base(mut url: Url) -> String {
-        url.set_fragment(None);
-        url.set_query(None);
-        if url.origin().ascii_serialization() == "null" {
-            return String::new();
-        }
-        let mut value = url.to_string();
-        while value.ends_with('/') {
-            value.pop();
-        }
-        value
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote::Api;
+    use crate::driver::remote::Api;
 
     #[test]
     fn a_pairing_link_carries_the_certificate_fingerprint() {

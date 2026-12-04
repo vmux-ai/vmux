@@ -10,12 +10,12 @@ use vmux_api::session::{
 };
 use vmux_ui::i18n::translate;
 
-use crate::credentials::Credentials;
-use crate::quic::QuicError;
+use super::quic::{QuicApi, QuicError, Subscription};
+use crate::client::credentials::Credentials;
 
 #[derive(Clone)]
 pub(crate) struct Api {
-    quic: crate::quic::QuicApi,
+    quic: QuicApi,
     credentials: Credentials,
 }
 
@@ -68,7 +68,7 @@ impl Api {
             )));
         };
         Ok(Self {
-            quic: crate::quic::QuicApi::new(endpoint),
+            quic: QuicApi::new(endpoint),
             credentials,
         })
     }
@@ -146,7 +146,7 @@ impl Api {
         self.broker_json(SharedMessage::AgentListTeam).await
     }
 
-    pub(crate) async fn subscribe(&self, sid: &str) -> Result<crate::quic::Subscription, ApiError> {
+    pub(crate) async fn subscribe(&self, sid: &str) -> Result<Subscription, ApiError> {
         self.quic.subscribe(sid).await.map_err(Into::into)
     }
 

@@ -5,7 +5,7 @@ use bevy_ecs::message::Message;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use vmux_api::session::SessionId;
 
-use crate::AdmitSet;
+use crate::client::AdmitSet;
 use launch::SessionLaunchPlugin;
 use navigation::SessionNavigationPlugin;
 
@@ -18,6 +18,8 @@ impl BevyPlugin for MobileSessionPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenSession>()
             .add_message::<LeaveSession>()
+            .add_message::<SessionOpened>()
+            .add_message::<SessionClosed>()
             .add_message::<RestartSession>()
             .add_message::<OpenTeam>()
             .add_message::<CloseTeam>()
@@ -44,7 +46,7 @@ enum SessionAdmitPhase {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum MobileRoute {
+pub enum MobileRoute {
     #[default]
     Start,
     Session,
@@ -74,22 +76,28 @@ pub(crate) struct StreamConnected(pub(crate) bool);
 pub(crate) struct StreamRestartPending;
 
 #[derive(Message)]
-pub(crate) struct OpenSession(pub(crate) SessionId);
+pub struct OpenSession(pub SessionId);
 
 #[derive(Message)]
-pub(crate) struct LeaveSession;
+pub struct LeaveSession;
+
+#[derive(Message, Clone, Debug, Eq, PartialEq)]
+pub struct SessionOpened(pub SessionId);
+
+#[derive(Message, Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SessionClosed;
 
 #[derive(Message)]
-pub(crate) struct RestartSession;
+pub struct RestartSession;
 
 #[derive(Message)]
-pub(crate) struct OpenTeam;
+pub struct OpenTeam;
 
 #[derive(Message)]
-pub(crate) struct CloseTeam;
+pub struct CloseTeam;
 
 #[derive(Message)]
-pub(crate) struct LeaveScreen;
+pub struct LeaveScreen;
 
 #[derive(Message)]
 pub(crate) struct SwitchTabIntent {

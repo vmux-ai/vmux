@@ -11,7 +11,7 @@ use bevy_window::AppLifecycle;
 use vmux_api::page::UiStateEmit;
 use vmux_ui::hooks::transport::BytesListener;
 
-pub(crate) struct RuntimePlugin;
+pub struct RuntimePlugin;
 
 impl BevyPlugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
@@ -24,10 +24,10 @@ impl BevyPlugin for RuntimePlugin {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct MountId(pub(crate) u64);
+pub struct MountId(pub u64);
 
 #[derive(Clone)]
-pub(crate) struct RuntimeHandle(Rc<RuntimeInner>);
+pub struct RuntimeHandle(Rc<RuntimeInner>);
 
 #[allow(clippy::type_complexity)]
 struct RuntimeInner {
@@ -35,6 +35,65 @@ struct RuntimeInner {
     listeners: RefCell<ListenerRegistry>,
     deferred: RefCell<Vec<Box<dyn FnOnce(&mut bevy_ecs::world::World)>>>,
     next_mount: Cell<u64>,
+}
+
+impl RuntimeInner {
+    fn update(&self) {
+        let emits = {
+            let Ok(mut runtime) = self.state.try_borrow_mut() else {
+                tracing::error!("runtime: re-entered while ECS was running; turn dropped");
+                return;
+            };
+            if runtime.finished {
+                return;
+            }
+            if !matches!(
+                runtime.lifecycle,
+                AppLifecycle::Running | AppLifecycle::WillSuspend | AppLifecycle::WillResume
+            ) {
+                return;
+            }
+            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+                action(runtime.app.world_mut());
+            }
+            runtime.app.update();
+            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+                action(runtime.app.world_mut());
+            }
+            runtime.app.world_mut().run_schedule(CollectUiStateEmits);
+            let drained =
+                std::mem::take(&mut runtime.app.world_mut().resource_mut::<PendingUiEmits>().0);
+            if runtime.lifecycle == AppLifecycle::WillSuspend {
+                runtime.lifecycle = AppLifecycle::Suspended;
+            }
+            if runtime.app.should_exit().is_some() {
+                runtime.finished = true;
+            }
+            drained
+        };
+        for emit in emits {
+            self.deliver_emit(emit);
+        }
+    }
+
+    fn deliver_emit(&self, emit: UiStateEmit) {
+        let listeners = self.listeners.borrow_mut().take_for(&emit.id);
+        if listeners.is_empty() {
+            tracing::debug!(id = emit.id, "UI state emit had no listener");
+            return;
+        }
+        let mut surviving = Vec::with_capacity(listeners.len());
+        for (mount, mut listener) in listeners {
+            let live = self.listeners.borrow().live_mounts.contains(&mount);
+            if !live {
+                continue;
+            }
+            if listener(&emit.bytes) {
+                surviving.push((mount, listener));
+            }
+        }
+        self.listeners.borrow_mut().restore(emit.id, surviving);
+    }
 }
 
 struct MobileRuntime {
@@ -112,7 +171,7 @@ fn collect_ui_state(mut emitted: MessageReader<UiStateEmit>, mut pending: ResMut
 }
 
 impl RuntimeHandle {
-    pub(crate) fn from_app(mut app: App) -> Self {
+    pub fn from_app(mut app: App) -> Self {
         while app.plugins_state() == PluginsState::Adding {
             bevy_tasks::tick_global_task_pools_on_main_thread();
         }
@@ -132,7 +191,7 @@ impl RuntimeHandle {
         runtime
     }
 
-    pub(crate) fn ui() -> Self {
+    pub fn ui() -> Self {
         Self::with_ui_slot(|installed| {
             installed
                 .as_ref()
@@ -148,7 +207,7 @@ impl RuntimeHandle {
         UI_RUNTIME.with_borrow_mut(f)
     }
 
-    pub(crate) fn allocate_mount(&self) -> MountId {
+    pub fn allocate_mount(&self) -> MountId {
         let next = self.0.next_mount.get().wrapping_add(1).max(1);
         self.0.next_mount.set(next);
         let mount = MountId(next);
@@ -156,7 +215,7 @@ impl RuntimeHandle {
         mount
     }
 
-    pub(crate) fn send<M: Message>(&self, message: M) {
+    pub fn send<M: Message>(&self, message: M) {
         if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
             runtime.app.world_mut().write_message(message);
             return;
@@ -166,7 +225,7 @@ impl RuntimeHandle {
         }));
     }
 
-    pub(crate) fn listen<M: Message>(
+    pub fn listen<M: Message>(
         &self,
         mount: MountId,
         id: &str,
@@ -180,12 +239,12 @@ impl RuntimeHandle {
         self.send(refresh);
     }
 
-    pub(crate) fn unmount(&self, mount: MountId) {
+    pub fn unmount(&self, mount: MountId) {
         self.0.listeners.borrow_mut().unmount(mount);
-        self.send(crate::actions::MountRetired(mount));
+        self.send(crate::client::actions::MountRetired(mount));
     }
 
-    pub(crate) fn report_lifecycle(&self, lifecycle: AppLifecycle) {
+    pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
         if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
             runtime.lifecycle = lifecycle;
             runtime.app.world_mut().write_message(lifecycle);
@@ -196,64 +255,8 @@ impl RuntimeHandle {
         }));
     }
 
-    pub(crate) fn update(&self) {
-        let emits = {
-            let Ok(mut runtime) = self.0.state.try_borrow_mut() else {
-                tracing::error!("runtime: re-entered while ECS was running; turn dropped");
-                return;
-            };
-            if runtime.finished {
-                return;
-            }
-            if !matches!(
-                runtime.lifecycle,
-                AppLifecycle::Running | AppLifecycle::WillSuspend | AppLifecycle::WillResume
-            ) {
-                return;
-            }
-            self.flush_deferred(runtime.app.world_mut());
-            runtime.app.update();
-            self.flush_deferred(runtime.app.world_mut());
-            runtime.app.world_mut().run_schedule(CollectUiStateEmits);
-            let drained =
-                std::mem::take(&mut runtime.app.world_mut().resource_mut::<PendingUiEmits>().0);
-            if runtime.lifecycle == AppLifecycle::WillSuspend {
-                runtime.lifecycle = AppLifecycle::Suspended;
-            }
-            if runtime.app.should_exit().is_some() {
-                runtime.finished = true;
-            }
-            drained
-        };
-        for emit in emits {
-            self.deliver_emit(emit);
-        }
-    }
-
-    fn flush_deferred(&self, world: &mut bevy_ecs::world::World) {
-        let pending = std::mem::take(&mut *self.0.deferred.borrow_mut());
-        for action in pending {
-            action(world);
-        }
-    }
-
-    fn deliver_emit(&self, emit: UiStateEmit) {
-        let listeners = self.0.listeners.borrow_mut().take_for(&emit.id);
-        if listeners.is_empty() {
-            tracing::debug!(id = emit.id, "UI state emit had no listener");
-            return;
-        }
-        let mut surviving = Vec::with_capacity(listeners.len());
-        for (mount, mut listener) in listeners {
-            let live = self.0.listeners.borrow().live_mounts.contains(&mount);
-            if !live {
-                continue;
-            }
-            if listener(&emit.bytes) {
-                surviving.push((mount, listener));
-            }
-        }
-        self.0.listeners.borrow_mut().restore(emit.id, surviving);
+    pub fn update(&self) {
+        self.0.update();
     }
 
     #[cfg(test)]
@@ -301,7 +304,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(RuntimePlugin)
                 .add_message::<Ping>()
-                .add_message::<crate::actions::MountRetired>()
+                .add_message::<crate::client::actions::MountRetired>()
                 .init_resource::<Turns>()
                 .init_resource::<Pings>()
                 .add_systems(

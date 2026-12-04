@@ -12,8 +12,8 @@ use vmux_api::session::{
 use vmux_api::team::TeamMemberRow;
 
 use super::{ConnectionHandle, io_pool, poll_task};
-use crate::remote::ApiError;
-use crate::{CollectSet, SubmitSet};
+use crate::client::{CollectSet, SubmitSet};
+use crate::driver::remote::ApiError;
 
 pub(super) struct IoCommandsPlugin;
 

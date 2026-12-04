@@ -1,6 +1,6 @@
 [package]
 name = "vmux_remote"
-description = "Authenticated remote pairing and live host access server feature for Vmux"
+description = "Authenticated remote pairing, host access server, and cross-platform remote client feature for Vmux"
 version.workspace = true
 edition.workspace = true
 license = "GPL-3.0-or-later"
@@ -13,20 +13,66 @@ path = "src/lib.rs"
 
 [features]
 default = ["host"]
-host = ["dep:bevy", "dep:bevy_cef", "dep:vmux_account", "dep:vmux_clipboard", "dep:vmux_service", "dep:uuid", "vmux_ecs/host"]
+host = [
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:vmux_account",
+    "dep:vmux_clipboard",
+    "dep:vmux_service",
+    "dep:uuid",
+    "vmux_ecs/host",
+]
+client = [
+    "dep:bevy_tasks",
+    "dep:bevy_window",
+    "dep:quinn",
+    "dep:rkyv",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:tracing",
+    "dep:url",
+    "dep:uuid",
+    "dep:vmux_nav",
+    "dep:vmux_path",
+    "dep:vmux_profile",
+    "dep:vmux_session",
+    "dep:vmux_start",
+    "dep:vmux_team",
+    "dep:vmux_transport",
+    "dep:vmux_ui",
+    "vmux_ecs/host",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+quinn = { workspace = true, optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["time"], optional = true }
+tracing = { version = "0.1", optional = true }
+url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true, features = ["cloud", "profile-sync"] }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"] }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_clipboard = { version = "=0.0.35", path = "../../sdk/vmux_clipboard", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false }
+vmux_nav = { version = "=0.0.35", path = "../../sdk/vmux_nav", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_service = { version = "=0.0.35", path = "../vmux_service", optional = true }
+vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
+vmux_start = { version = "=0.0.35", path = "../vmux_start", optional = true }
+vmux_team = { version = "=0.0.35", path = "../vmux_team", default-features = false, optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

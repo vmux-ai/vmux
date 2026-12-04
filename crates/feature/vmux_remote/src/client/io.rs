@@ -7,8 +7,8 @@ use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use tokio::sync::Notify;
 use vmux_api::session::RemoteEvent;
 
-use crate::quic::Subscription;
-use crate::remote::{Api, ApiError};
+use crate::driver::quic::Subscription;
+use crate::driver::remote::{Api, ApiError};
 use catalog::IoCatalogPlugin;
 pub(crate) use catalog::{
     CreateChatJob, CreateChatReceipt, OpenStreamJob, OpenStreamReceipt, ReadAgentsJob,
@@ -33,9 +33,9 @@ mod catalog;
 mod commands;
 mod transport;
 
-pub(crate) struct MobileIoPlugin;
+pub struct RemoteClientIoPlugin;
 
-impl BevyPlugin for MobileIoPlugin {
+impl BevyPlugin for RemoteClientIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((IoTransportPlugin, IoCatalogPlugin, IoCommandsPlugin));
     }

@@ -13,14 +13,14 @@ use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
 use super::{OpenSession, SessionAdmitPhase, StartChatRequest};
-use crate::catalog::{ReconcileSessions, RemoteSessionItem};
-use crate::connection::{
+use crate::client::catalog::{ReconcileSessions, RemoteSessionItem};
+use crate::client::connection::{
     ActiveConnectionHandle, ClientOperationSequence, ConnectionNotice, ConnectionSource,
     MobileRoot, SourceEpoch, SourceUnauthorized,
 };
-use crate::io::{CreateChatJob, CreateChatReceipt, ReadSessionsJob, ReadSessionsReceipt};
-use crate::remote::ApiError;
-use crate::{DecideSet, MaterializeSet};
+use crate::client::io::{CreateChatJob, CreateChatReceipt, ReadSessionsJob, ReadSessionsReceipt};
+use crate::client::{DecideSet, MaterializeSet};
+use crate::driver::remote::ApiError;
 
 pub(super) struct SessionLaunchPlugin;
 

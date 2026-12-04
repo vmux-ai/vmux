@@ -25,15 +25,15 @@ use vmux_session::state::ChatUiState;
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::hooks::transport::HostBinding;
 
-use crate::MobileDomainPlugin;
-use crate::actions::MountInterestAdded;
-use crate::connection::{
+use crate::client::RemoteClientDomainPlugin;
+use crate::client::actions::MountInterestAdded;
+use crate::client::connection::{
     ActiveScan, AuthStage, CancelScan, CatalogRefresh, ConnectionNotice, ConnectionReachable,
     CredentialPersistence, DisconnectRequest, PairRequest, ScanCompleted, ScanRequest, SourceEpoch,
 };
-use crate::credentials::Credentials;
-use crate::host::{MobileHost, MountLease};
-use crate::io::{
+use crate::client::credentials::Credentials;
+use crate::client::host::{MobileHost, MountLease};
+use crate::client::io::{
     CloseConnectionJob, CloseConnectionReceipt, ConnectionHandle, CreateChatJob, CreateChatReceipt,
     LoadCredentialsJob, LoadCredentialsReceipt, OpenConnectionJob, OpenConnectionReceipt,
     OpenStreamJob, OpenStreamReceipt, PersistCredentialsJob, PersistCredentialsReceipt,
@@ -43,17 +43,17 @@ use crate::io::{
     RemoveCredentialsJob, ResetConnectionJob, ResetConnectionReceipt, SendPromptJob,
     SendPromptReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
 };
-use crate::presentation::{
+use crate::client::presentation::{
     MobileAuthStage, MobileConnectionUiState, MobileScreenRoute, MobileSessionUiState,
 };
-use crate::remote::ApiError;
-use crate::runtime::RuntimeHandle;
-use crate::session::{
+use crate::client::runtime::RuntimeHandle;
+use crate::client::session::{
     LeaveSession, OpenSession, RestartSession, SelectedSession, StartChatRequest, StreamConnected,
 };
-use crate::stream::{
+use crate::client::stream::{
     StreamReconnect, StreamReconnectDeadline, StreamSession, StreamTerminalRefusal,
 };
+use crate::driver::remote::ApiError;
 
 struct MobileChatSinkPlugin;
 
@@ -132,9 +132,10 @@ impl MobileFixture {
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone()).add_plugins((
-            vmux_app::VmuxMobilePlugin,
+            vmux_start::roster::RosterPlugin,
+            vmux_team::roster::RosterPlugin,
             MobileChatSinkPlugin,
-            MobileDomainPlugin,
+            RemoteClientDomainPlugin,
         ));
         let runtime = RuntimeHandle::from_app(app);
         runtime.report_lifecycle(AppLifecycle::Running);
@@ -934,7 +935,7 @@ fn stale_or_canceled_scanner_callback_refuses_old_pair_and_failure_results() {
 
     let stale_ticket = fixture.runtime.with_world_mut(|world| {
         let epoch = world.query::<&SourceEpoch>().single(world).unwrap().0;
-        let ticket = crate::connection::ScanTicket {
+        let ticket = crate::client::connection::ScanTicket {
             source_epoch: epoch,
             scan_generation: 9,
         };
@@ -975,7 +976,7 @@ fn stale_or_canceled_scanner_callback_refuses_old_pair_and_failure_results() {
     fixture.runtime.send(ScanRequest);
     fixture.tick();
     let _ = MountInterestAdded {
-        mount: crate::runtime::MountId(0),
-        kind: crate::actions::MountInterestKind::Chat,
+        mount: crate::client::runtime::MountId(0),
+        kind: crate::client::actions::MountInterestKind::Chat,
     };
 }
