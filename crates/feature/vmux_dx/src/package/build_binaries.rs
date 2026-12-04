@@ -264,7 +264,7 @@ fn compile(
         let mut arguments = match *phase {
             Phase::Start => {
                 *phase = Phase::Cli;
-                vec![
+                [
                     "build",
                     "-p",
                     "vmux_cli",
@@ -273,10 +273,11 @@ fn compile(
                     "runtime",
                     "--release",
                 ]
+                .as_slice()
             }
-            Phase::Vm => vec!["build", "-p", "vmux_vm", "--release"],
-            Phase::Desktop => vec!["build", "-p", "vmux_desktop", "--release"],
-            Phase::ServiceBuild => vec![
+            Phase::Vm => ["build", "-p", "vmux_vm", "--release"].as_slice(),
+            Phase::Desktop => ["build", "-p", "vmux_desktop", "--release"].as_slice(),
+            Phase::ServiceBuild => [
                 "build",
                 "-p",
                 "vmux_app",
@@ -285,17 +286,19 @@ fn compile(
                 "--release",
                 "--features",
                 "service-daemon",
-            ],
-            Phase::Helper => vec![
+            ]
+            .as_slice(),
+            Phase::Helper => [
                 "build",
                 "-p",
                 "bevy_cef_debug_render_process",
                 "--profile",
                 "cef-helper",
-            ],
+            ]
+            .as_slice(),
             _ => continue,
         }
-        .into_iter()
+        .iter()
         .map(OsString::from)
         .collect::<Vec<_>>();
         if *phase == Phase::Desktop {
