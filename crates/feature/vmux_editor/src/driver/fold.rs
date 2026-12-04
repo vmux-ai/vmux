@@ -5,7 +5,7 @@ use std::task::Waker;
 
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::prelude::*;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 use vmux_job::blocking::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
 use crate::host::fold_preferences::{
@@ -101,7 +101,7 @@ fn queue_loads(
             continue;
         }
         commands.spawn((
-            Operation::bundle("editor.fold.load").unwrap(),
+            OperationBundle::named("editor.fold.load"),
             Name::new("Load fold preferences"),
             FileId(path),
             Load(ticket.clone()),
@@ -124,7 +124,7 @@ fn queue_saves(
         }
         let path = vmux_path::PathIdentity::resolve(&ticket.path).into_path_buf();
         commands.spawn((
-            Operation::bundle("editor.fold.save").unwrap(),
+            OperationBundle::named("editor.fold.save"),
             Name::new("Save fold preferences"),
             FileId(path),
             Save(request.clone()),

@@ -378,6 +378,7 @@ fn guard<Tag: Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OperationBundle;
 
     struct DocumentTag;
     struct OtherTag;
@@ -417,7 +418,7 @@ mod tests {
         let child_op = app
             .world_mut()
             .spawn((
-                Operation::bundle("doc.child").unwrap().running(),
+                OperationBundle::named("doc.child").running(),
                 ChildOf(owner),
                 AtGeneration::<DocumentTag>::new(1),
             ))
@@ -425,7 +426,7 @@ mod tests {
         let targeted_op = app
             .world_mut()
             .spawn((
-                Operation::bundle("doc.targeted").unwrap(),
+                OperationBundle::named("doc.targeted"),
                 OperationTarget::new(owner),
                 AtGeneration::<DocumentTag>::new(1),
             ))
@@ -449,7 +450,7 @@ mod tests {
         let other_tag_op = app
             .world_mut()
             .spawn((
-                Operation::bundle("other.op").unwrap().running(),
+                OperationBundle::named("other.op").running(),
                 ChildOf(owner),
                 AtGeneration::<OtherTag>::new(1),
             ))
@@ -512,7 +513,7 @@ mod tests {
         let late = app
             .world_mut()
             .spawn((
-                Operation::bundle("doc.late").unwrap().running(),
+                OperationBundle::named("doc.late").running(),
                 OperationTarget::new(owner),
                 AtGeneration::<DocumentTag>::new(4),
             ))

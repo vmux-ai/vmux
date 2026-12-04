@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::NonSendMarker;
 use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 
 use super::{
     Attempt, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration, ExitRequested,
@@ -78,7 +78,7 @@ fn start(
             continue;
         }
         let entity = commands
-            .spawn(Operation::bundle("recording.capture").unwrap())
+            .spawn(OperationBundle::named("recording.capture"))
             .id();
         commands.entity(entity).insert((
             Name::new("Recording attempt"),
@@ -285,7 +285,7 @@ fn stop(
             continue;
         }
         commands.spawn((
-            Operation::bundle("recording.stop").unwrap(),
+            OperationBundle::named("recording.stop"),
             OperationRetained,
             StopReceipt {
                 attempt: entity,

@@ -18,7 +18,8 @@ use crate::event::{
 };
 #[cfg(test)]
 use crate::event::{ChatAttachment, ChatAttachments, ChatItem, ChatSnapshot, ChatTranscriptState};
-use vmux_ecs::Cwd;
+use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
+use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
 mod attachments;
 mod hydration;
@@ -29,6 +30,7 @@ pub struct ChatMediaPlugin;
 impl Plugin for ChatMediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            NativeDialogPlugin,
             UiEventPlugin::<(
                 ChatPickFiles,
                 ChatPasteMedia,
@@ -44,8 +46,20 @@ impl Plugin for ChatMediaPlugin {
         .add_observer(query_request)
         .add_observer(query)
         .add_observer(list_request)
-        .add_systems(Update, (drain_list_tasks, drain_preview_tasks));
+        .add_systems(
+            Update,
+            (
+                finish_pick_files.after(NativeDialogSet::Collect),
+                drain_list_tasks,
+                drain_preview_tasks,
+            ),
+        );
     }
+}
+
+#[derive(Component)]
+struct PendingFilePick {
+    webview: Entity,
 }
 
 #[derive(Component)]
@@ -290,15 +304,42 @@ fn query(
     commands.spawn(ChatMediaListTask { webview, task });
 }
 
-fn pick_files(trigger: On<UiInput<ChatPickFiles>>, mut tasks: AttachmentTasks) {
-    let mut dialog = rfd::FileDialog::new();
+fn pick_files(trigger: On<UiInput<ChatPickFiles>>, mut commands: Commands) {
+    let webview = trigger.event().webview;
+    let mut request = FilePickRequest::default().multiple(true);
     if let Some(home) = std::env::var_os("HOME") {
-        dialog = dialog.set_directory(PathBuf::from(home));
+        request = request.in_directory(PathBuf::from(home));
     }
-    let Some(paths) = dialog.pick_files() else {
-        return;
-    };
-    tasks.selected(trigger.event().webview, paths);
+    commands.spawn((
+        OperationBundle::named("session.pick_files"),
+        OperationTarget::new(webview),
+        PendingFilePick { webview },
+        request,
+    ));
+}
+
+fn finish_pick_files(
+    picks: Query<(
+        Entity,
+        &PendingFilePick,
+        Option<&FilePickResult>,
+        &OperationState,
+    )>,
+    mut tasks: AttachmentTasks,
+    mut commands: Commands,
+) {
+    for (entity, pick, result, state) in &picks {
+        if let Some(result) = result {
+            if !result.0.is_empty() {
+                tasks.selected(pick.webview, result.0.clone());
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
+        }
+    }
 }
 
 fn tiff_to_png(bytes: &[u8]) -> Option<Vec<u8>> {

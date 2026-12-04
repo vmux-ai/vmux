@@ -1,6 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     ApplyPhase, Assign, AssignmentCapacity, Binding, CacheLimits, LastOperation, Phase, Plan,
@@ -69,7 +69,7 @@ fn receive_assignment(
         }
         batch.push((request.store, assignment.clone()));
         commands.spawn((
-            Operation::bundle("flags.cache.assignment").expect("experiment assignment operation"),
+            OperationBundle::named("flags.cache.assignment"),
             ChildOf(request.store),
             Assign(assignment.clone()),
         ));
@@ -207,8 +207,7 @@ fn receive_retirement(
             continue;
         }
         commands.spawn((
-            Operation::bundle("flags.cache.retire_assignments")
-                .expect("assignment retirement operation"),
+            OperationBundle::named("flags.cache.retire_assignments"),
             ChildOf(request.store),
             request.clone(),
         ));

@@ -3,18 +3,20 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiInput;
 use vmux_command::{ResolvedLocale, WriteCommandRequests};
 use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
 use vmux_ecs::profile::Projects;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::tab::Tab;
 use vmux_session::event::ChatChoiceSelected;
 use vmux_session::host::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_ui::i18n::Locale;
+use vmux_window::dialog::{
+    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+};
 
 use super::super::agent_workspace::AgentWorkspaceRequestSet;
 use super::AgentWorkspaceState;
@@ -23,13 +25,16 @@ pub(super) struct WorkspaceSelectionPlugin;
 
 impl Plugin for WorkspaceSelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(initialize_git_agent_choice).add_systems(
-            Update,
-            drain_picker_tasks
-                .after(AgentWorkspaceRequestSet)
-                .in_set(WriteCommandRequests)
-                .after(ServiceMessageSet),
-        );
+        app.add_plugins(NativeDialogPlugin)
+            .add_observer(initialize_git_agent_choice)
+            .add_systems(
+                Update,
+                drain_picker_tasks
+                    .after(NativeDialogSet::Collect)
+                    .after(AgentWorkspaceRequestSet)
+                    .in_set(WriteCommandRequests)
+                    .after(ServiceMessageSet),
+            );
     }
 }
 
@@ -49,7 +54,6 @@ pub(crate) struct PendingWorkspacePicker {
     tab_entity: Entity,
     agent_entity: Entity,
     session_entity: Entity,
-    task: Task<Option<PathBuf>>,
 }
 
 impl PendingWorkspacePicker {
@@ -57,17 +61,11 @@ impl PendingWorkspacePicker {
 
     pub(crate) const SELECTION_PENDING: &'static str = "Project selection is already pending. Stop this turn and wait. vmux will resume this same conversation after the user chooses or cancels.";
 
-    pub(crate) fn new(
-        tab_entity: Entity,
-        agent_entity: Entity,
-        session_entity: Entity,
-        task: Task<Option<PathBuf>>,
-    ) -> Self {
+    pub(crate) fn new(tab_entity: Entity, agent_entity: Entity, session_entity: Entity) -> Self {
         Self {
             tab_entity,
             agent_entity,
             session_entity,
-            task,
         }
     }
 
@@ -112,7 +110,7 @@ pub(in crate::host) struct AgentWorkspacePicker<'w, 's> {
     choices: Query<'w, 's, &'static PendingAgentChoice>,
     session_roots: Query<'w, 's, (), With<AgentSessionRoot>>,
     projects: Projects<'w, 's>,
-    proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, JobWake>>,
 }
 
 impl AgentWorkspacePicker<'_, '_> {
@@ -141,8 +139,14 @@ impl AgentWorkspacePicker<'_, '_> {
         }
     }
 
-    pub(in crate::host) fn choose(&self, requested: Option<PathBuf>) -> Task<Option<PathBuf>> {
-        let wake = self.proxy.as_deref().map(|proxy| (**proxy).clone());
+    pub(in crate::host) fn spawn_choose(
+        &self,
+        tab: Entity,
+        agent: Entity,
+        session: Entity,
+        requested: Option<PathBuf>,
+        commands: &mut Commands,
+    ) {
         let initial_dir = requested
             .filter(|path| path.is_dir())
             .or_else(|| self.projects.path().ok().map(Path::to_path_buf))
@@ -150,28 +154,33 @@ impl AgentWorkspacePicker<'_, '_> {
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| PathBuf::from("/"));
-        IoTaskPool::get().spawn(async move {
-            let selected = rfd::AsyncFileDialog::new()
-                .set_title("Choose existing project")
-                .set_directory(initial_dir)
-                .pick_folder()
-                .await
-                .map(|handle| handle.path().to_path_buf());
-            if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
-            }
-            selected
-        })
+        commands.spawn((
+            OperationBundle::named("space.workspace_picker"),
+            OperationTarget::new(tab),
+            PendingWorkspacePicker::new(tab, agent, session),
+            FolderPickRequest::default()
+                .titled("Choose existing project")
+                .in_directory(initial_dir),
+        ));
     }
 
-    pub(in crate::host) fn accept(&self, path: PathBuf) -> Task<Option<PathBuf>> {
-        let wake = self.proxy.as_deref().map(|proxy| (**proxy).clone());
-        IoTaskPool::get().spawn(async move {
-            if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
-            }
-            Some(path)
-        })
+    pub(in crate::host) fn spawn_accept(
+        &self,
+        tab: Entity,
+        agent: Entity,
+        session: Entity,
+        path: PathBuf,
+        commands: &mut Commands,
+    ) {
+        commands.spawn((
+            OperationBundle::named("space.workspace_accept").running(),
+            OperationTarget::new(tab),
+            PendingWorkspacePicker::new(tab, agent, session),
+            FolderPickResult(Some(path)),
+        ));
+        if let Some(wake) = self.wake.as_deref() {
+            wake.wake();
+        }
     }
 
     pub(in crate::host) fn trusted(&self, path: &Path) -> bool {
@@ -217,7 +226,12 @@ fn initialize_git_agent_choice(
 }
 
 fn drain_picker_tasks(
-    mut pickers: Query<(Entity, &mut PendingWorkspacePicker)>,
+    pickers: Query<(
+        Entity,
+        &PendingWorkspacePicker,
+        Option<&FolderPickResult>,
+        &OperationState,
+    )>,
     chat_views: Query<(), With<SessionView>>,
     mut workspace: AgentWorkspaceState,
     mut commands: Commands,
@@ -229,9 +243,11 @@ fn drain_picker_tasks(
         .as_deref()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
-    for (picker_entity, mut picker) in &mut pickers {
-        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
-            continue;
+    for (picker_entity, picker, result, state) in &pickers {
+        let selected = match result {
+            Some(result) => result.0.clone(),
+            None if !matches!(state, OperationState::Pending | OperationState::Running) => None,
+            None => continue,
         };
         let continuation = match selected {
             None => Some(PendingWorkspacePicker::failed_continuation(

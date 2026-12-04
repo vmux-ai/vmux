@@ -1,18 +1,19 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::Activity;
 use vmux_ecs::{
-    KeyboardOwner, PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget, UiStatePlugin,
-    UiStateWrite,
+    KeyboardOwner, OperationBundle, OperationState, OperationTarget, PageMetadata, PageOpenRequest,
+    PageOpenSet, PageOpenTarget, UiStatePlugin, UiStateWrite,
 };
 use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
+use vmux_window::dialog::{
+    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+};
 
 use actions::ActionsPlugin;
 use publish::PublishPlugin;
@@ -45,7 +46,12 @@ impl Plugin for CatalogPlugin {
             .init_resource::<DirectoryRevision>()
             .init_resource::<CatalogSnapshot>()
             .init_resource::<SessionRepositories>()
-            .add_plugins((super::manager::ManagerPlugin, ActionsPlugin, PublishPlugin))
+            .add_plugins((
+                NativeDialogPlugin,
+                super::manager::ManagerPlugin,
+                ActionsPlugin,
+                PublishPlugin,
+            ))
             .add_plugins(UiStatePlugin::<SessionCatalogUiState>::default())
             .add_plugins(UiStatePlugin::<SessionDetailUiState>::default())
             .add_plugins(UiStatePlugin::<SessionScopeUiState>::default())
@@ -72,7 +78,10 @@ impl Plugin for CatalogPlugin {
             .add_observer(open_created)
             .add_observer(unpublish)
             .add_systems(Update, cleanup_inactive_views.in_set(CleanupViewsSet))
-            .add_systems(Update, finish_directory_pickers)
+            .add_systems(
+                Update,
+                finish_directory_pickers.after(NativeDialogSet::Collect),
+            )
             .add_systems(
                 PostUpdate,
                 sync_repositories
@@ -116,7 +125,6 @@ impl DirectoryRevision {
 #[derive(Component)]
 struct PendingDirectoryPicker {
     webview: Entity,
-    task: Task<Option<PathBuf>>,
 }
 
 struct DirectoryPicker;
@@ -235,7 +243,6 @@ fn choose_directory(
     views: CatalogViews,
     pending: Query<&PendingDirectoryPicker>,
     projects: vmux_ecs::profile::Projects,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
@@ -247,43 +254,45 @@ fn choose_directory(
         &trigger.event().payload.current_dir,
         project_root.as_deref(),
     );
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let selected = rfd::AsyncFileDialog::new()
-            .set_title(vmux_ui::i18n::translate("sessions-directory-choose"))
-            .set_directory(initial)
-            .pick_folder()
-            .await
-            .map(|folder| folder.path().to_path_buf());
-        if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
-        selected
-    });
-    commands.spawn(PendingDirectoryPicker { webview, task });
+    commands.spawn((
+        OperationBundle::named("session.directory_picker"),
+        OperationTarget::new(webview),
+        PendingDirectoryPicker { webview },
+        FolderPickRequest::default()
+            .titled(vmux_ui::i18n::translate("sessions-directory-choose"))
+            .in_directory(initial),
+    ));
 }
 
 fn finish_directory_pickers(
-    mut pending: Query<(Entity, &mut PendingDirectoryPicker)>,
+    pending: Query<(
+        Entity,
+        &PendingDirectoryPicker,
+        Option<&FolderPickResult>,
+        &OperationState,
+    )>,
     mut revision: ResMut<DirectoryRevision>,
     mut commands: Commands,
 ) {
-    for (entity, mut picker) in &mut pending {
-        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
+    for (entity, picker, result, state) in &pending {
+        if let Some(result) = result {
+            if let Some(path) = result.0.as_ref().and_then(|path| path.canonicalize().ok())
+                && path.is_dir()
+            {
+                commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+                    picker.webview,
+                    &SessionDirectorySelection {
+                        revision: revision.next(),
+                        path: path.to_string_lossy().into_owned(),
+                    },
+                ));
+            }
+            commands.entity(entity).despawn();
             continue;
-        };
-        if let Some(path) = selected.and_then(|path| path.canonicalize().ok())
-            && path.is_dir()
-        {
-            commands.trigger(UiStateWrite::<ChatUiState>::from_event(
-                picker.webview,
-                &SessionDirectorySelection {
-                    revision: revision.next(),
-                    path: path.to_string_lossy().into_owned(),
-                },
-            ));
         }
-        commands.entity(entity).despawn();
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
+        }
     }
 }
 

@@ -68,7 +68,7 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        let ticket = clock.next(owner, &root.0);
+        let ticket = clock.issue(owner, root.0.clone());
         let mut state = State::default();
         state.materialize();
         commands

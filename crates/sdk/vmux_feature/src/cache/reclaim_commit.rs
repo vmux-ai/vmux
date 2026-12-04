@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 use vmux_job::Job;
 
 use super::reclaim::{Clear, ClearAuthority, ClearCommitted, ClearRecords};
@@ -251,7 +251,7 @@ fn apply_clear(
         } else {
             let revision = committed.revision(clear.record, clear.retained_revision);
             commands.spawn((
-                Operation::bundle("flags.cache.disable").expect("restore retained off kind"),
+                OperationBundle::named("flags.cache.disable"),
                 ChildOf(store),
                 Disable {
                     evaluation: clear.evaluation,

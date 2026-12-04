@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, With, World};
@@ -10,11 +10,19 @@ use vmux_api::{
     UiEvent as UiEventContract, UiEventPermissions, UiState as UiStateContract, UiStateFrame,
 };
 use vmux_ecs::{
-    Operation, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin, UiEmitEvent,
+    OperationBundle, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin, UiEmitEvent,
     UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
     UiPageReady, UiReceiveRaw,
 };
 use vmux_time::Clock;
+
+pub use driver::MockHttpServer;
+pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
+pub use wake::TestJobWake;
+
+mod driver;
+mod ui_recorder;
+mod wake;
 
 pub struct TestPagePlugin;
 
@@ -113,6 +121,12 @@ pub trait TestAppExt {
     fn tick_until(
         &mut self,
         max_ticks: usize,
+        predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, String>;
+
+    fn drive_until(
+        &mut self,
+        timeout: Duration,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, String>;
 
@@ -222,6 +236,28 @@ impl TestAppExt for App {
         Err(format!("condition not satisfied within {max_ticks} ticks"))
     }
 
+    fn drive_until(
+        &mut self,
+        timeout: Duration,
+        mut predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, String> {
+        let deadline = Instant::now() + timeout;
+        let mut ticks = 0usize;
+        loop {
+            self.update();
+            ticks += 1;
+            if predicate(self.world()) {
+                return Ok(ticks);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "condition not satisfied within {timeout:?} ({ticks} ticks)"
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn spawn_test_page(
         &mut self,
         url: &'static str,
@@ -323,9 +359,7 @@ impl TestAppExt for App {
     }
 
     fn spawn_test_operation(&mut self, kind: &'static str) -> Entity {
-        self.world_mut()
-            .spawn(Operation::bundle(kind).expect("valid operation kind"))
-            .id()
+        self.world_mut().spawn(OperationBundle::named(kind)).id()
     }
 
     fn operation_state(&self, operation: Entity) -> Option<OperationState> {

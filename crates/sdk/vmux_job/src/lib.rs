@@ -2,10 +2,13 @@ use std::any::Any;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{
-    Active, Operation, OperationAdmitted, OperationPlugin, OperationPolicy, OperationSet,
-    OperationState, OperationTarget,
+    Active, Operation, OperationAdmitted, OperationBundle, OperationPlugin, OperationPolicy,
+    OperationSet, OperationState, OperationTarget,
 };
 
 pub use blocking::{
@@ -83,8 +86,14 @@ pub enum JobSet {
 }
 
 #[derive(Component)]
-#[component(immutable)]
+#[component(immutable, on_insert = wake_request::<J>)]
 pub struct JobRequest<J: Job>(pub J);
+
+fn wake_request<J: Job>(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.wake();
+    }
+}
 
 #[derive(Component)]
 pub struct JobResult<J: Job>(pub Result<J::Output, String>);
@@ -120,6 +129,27 @@ struct CapturedJob<J: Job> {
 
 #[derive(Component)]
 pub struct JobCapture;
+
+#[derive(SystemParam)]
+pub struct ActiveJobCaptures<'w, 's> {
+    captures: Query<'w, 's, &'static OperationTarget, With<JobCapture>>,
+}
+
+impl ActiveJobCaptures<'_, '_> {
+    pub fn contains(&self, operation: Entity) -> bool {
+        self.captures
+            .iter()
+            .any(|target| target.entity() == operation)
+    }
+
+    pub fn count(&self) -> usize {
+        self.captures.iter().count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.captures.is_empty()
+    }
+}
 
 #[derive(Component)]
 #[component(immutable)]
@@ -245,7 +275,7 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
         }
         let native = commands
             .spawn((
-                Operation::bundle("native-blocking-job").expect("fixed native job operation kind"),
+                OperationBundle::named("native-blocking-job"),
                 Name::new("Native blocking job"),
                 Active,
                 OperationTarget::new(entity),

@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
@@ -11,7 +12,7 @@ use vmux_setting::AppSettings;
 use super::renderer::PageRenderer;
 use super::surface_state::{
     AppliedSurfacePresentation, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory, SurfacePresentation,
-    SurfaceSettleWake, SurfaceWakeRequested,
+    SurfaceSettleDeadline,
 };
 use crate::host::LayoutPointerCapture;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -21,15 +22,11 @@ pub(super) struct SurfacePresentationPlugin;
 
 impl Plugin for SurfacePresentationPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DeadlinePlugin<SurfaceSettleDeadline>>() {
+            app.add_plugins(DeadlinePlugin::<SurfaceSettleDeadline>::default());
+        }
         app.add_message::<vmux_layout::presentation::NativeSurfaceReused>()
             .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
-            .init_resource::<SurfaceSettleWake>()
-            .add_message::<SurfaceWakeRequested>()
-            .add_systems(
-                PostUpdate,
-                wake.after(vmux_layout::presentation::NativePresentationSet::Place)
-                    .after(vmux_layout::presentation::NativePresentationSet::Finalize),
-            )
             .add_observer(confirm)
             .add_observer(retire_history::<HostedSurface>)
             .add_observer(retire_history::<HostedSurfaceGeneration>)
@@ -192,16 +189,6 @@ impl Placement<'_, '_> {
     }
 }
 
-fn wake(
-    mut requests: MessageReader<SurfaceWakeRequested>,
-    service: Res<SurfaceSettleWake>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-) {
-    for request in requests.read() {
-        service.schedule(request.deadline, proxy.as_deref());
-    }
-}
-
 fn initialize(
     surfaces: Query<
         Entity,
@@ -221,7 +208,7 @@ fn initialize(
 fn retire_history<T: Component>(removed: On<Remove<T>>, mut commands: Commands) {
     commands
         .entity(removed.event_target())
-        .try_remove::<SurfaceHistory>();
+        .try_remove::<(SurfaceHistory, Deadline<SurfaceSettleDeadline>)>();
 }
 
 fn collect(
@@ -262,7 +249,7 @@ fn place(
     renderer: Option<NonSend<PageRenderer>>,
     mut hosted: HostedPresentations,
     lookup: Placement,
-    mut wakes: MessageWriter<SurfaceWakeRequested>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let Some(renderer) = renderer else {
@@ -325,6 +312,9 @@ fn place(
         history.record(generation.0, next, settled);
         if settled {
             history.attempt = None;
+            commands
+                .entity(entity)
+                .try_remove::<Deadline<SurfaceSettleDeadline>>();
             commands.trigger(PresentationCompleted {
                 surface: entity,
                 generation: generation.0,
@@ -340,14 +330,18 @@ fn place(
             vmux_layout::hosted_page::SurfaceTransitionReady,
         )>();
         if history.retry(generation.0, next, now) {
-            wakes.write(SurfaceWakeRequested {
-                deadline: std::time::Instant::now() + SURFACE_SETTLE_RETRY_INTERVAL,
-            });
+            commands
+                .entity(entity)
+                .try_insert(Deadline::<SurfaceSettleDeadline>::after(
+                    &clock,
+                    SURFACE_SETTLE_RETRY_INTERVAL,
+                ));
             continue;
         }
         surface.set_visible(false);
         commands
             .entity(entity)
+            .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
         history.record(generation.0, SurfacePresentation::Hidden, true);
         history.attempt = None;

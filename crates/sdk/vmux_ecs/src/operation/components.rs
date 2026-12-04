@@ -39,9 +39,27 @@ pub struct OperationBundle {
 }
 
 impl OperationBundle {
+    pub fn named(kind: &'static str) -> Self {
+        assert!(!kind.trim().is_empty(), "operation kind must not be empty");
+        Self {
+            operation: Operation,
+            id: Uuid(uuid::Uuid::new_v4().to_string()),
+            kind: OperationKind(kind.to_string()),
+            state: OperationState::Pending,
+        }
+    }
+
     pub fn running(mut self) -> Self {
         self.state = OperationState::Running;
         self
+    }
+
+    pub fn retained(self) -> (Self, OperationRetained) {
+        (self, OperationRetained)
+    }
+
+    pub fn target(self, entity: Entity) -> (Self, OperationTarget) {
+        (self, OperationTarget::new(entity))
     }
 }
 
@@ -144,6 +162,20 @@ pub struct OperationCompleted {
 }
 
 impl OperationCompleted {
+    pub fn ok(entity: Entity) -> Self {
+        Self {
+            entity,
+            result: Ok(()),
+        }
+    }
+
+    pub fn err(entity: Entity, message: impl Into<String>) -> Self {
+        Self {
+            entity,
+            result: Err(message.into()),
+        }
+    }
+
     pub fn from_result<T>(entity: Entity, result: &Result<T, String>) -> Self {
         let result = match result {
             Ok(_) => Ok(()),

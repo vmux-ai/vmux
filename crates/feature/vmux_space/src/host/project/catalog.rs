@@ -2,13 +2,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
-use vmux_ecs::Operation;
 use vmux_ecs::event::space::{ProjectActivateRequest, ProjectPickerRequest};
 use vmux_ecs::profile::Projects;
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_layout::window::WindowScope;
 use vmux_project::{
     ProjectChanged, ProjectId, ProjectRoute, ProjectSaved, Registrations, RemoveProjectRequest,
@@ -16,22 +14,28 @@ use vmux_project::{
 };
 use vmux_setting::{AppSettings, SettingsSaveRequest};
 use vmux_ui::i18n::translate;
+use vmux_window::dialog::{
+    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+};
 
 pub(super) struct ProjectCatalogPlugin;
 
 impl Plugin for ProjectCatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default())
-            .add_observer(rename)
-            .add_observer(remove)
-            .add_observer(pick)
-            .add_systems(
-                Update,
-                (
-                    associate.after(StoreSet::Load).before(StoreSet::Write),
-                    finish_picks,
-                ),
-            );
+        app.add_plugins((
+            NativeDialogPlugin,
+            UiEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
+        ))
+        .add_observer(rename)
+        .add_observer(remove)
+        .add_observer(pick)
+        .add_systems(
+            Update,
+            (
+                associate.after(StoreSet::Load).before(StoreSet::Write),
+                finish_picks.after(NativeDialogSet::Collect),
+            ),
+        );
     }
 }
 
@@ -53,7 +57,7 @@ fn rename(
         return;
     };
     commands.spawn((
-        Operation::bundle("project.save").unwrap().running(),
+        OperationBundle::named("project.save").running(),
         SaveProjectRequest {
             root: root.to_path_buf(),
             expected: revision.0,
@@ -87,7 +91,7 @@ fn remove(
         return;
     }
     commands.spawn((
-        Operation::bundle("project.delete").unwrap().running(),
+        OperationBundle::named("project.delete").running(),
         RemoveProjectRequest {
             root: root.to_path_buf(),
             url: id.clone(),
@@ -146,7 +150,6 @@ fn associate(
 pub(super) struct PendingProjectPicker {
     webview: Entity,
     pane_id: Option<u64>,
-    task: Task<Option<PathBuf>>,
 }
 
 impl PendingProjectPicker {
@@ -171,40 +174,34 @@ fn pick(
     trigger: On<UiInput<ProjectPickerRequest>>,
     pending: Query<&PendingProjectPicker>,
     catalog: Projects,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     if pending.iter().any(|picker| picker.webview == event.webview) {
         return;
     }
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-    let current_dir = event.payload.current_dir.clone();
     let projects = catalog.path().map(PathBuf::from).unwrap_or_default();
-    let task = IoTaskPool::get().spawn(async move {
-        let initial = PendingProjectPicker::initial_directory(&current_dir, &projects);
-        let selected = rfd::AsyncFileDialog::new()
-            .set_title(translate("agent-project-choose"))
-            .set_directory(initial)
-            .pick_folder()
-            .await
-            .map(|folder| folder.path().to_path_buf())
-            .and_then(|path| path.canonicalize().ok())
-            .filter(|path| path.is_dir());
-        if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
-        selected
-    });
-    commands.spawn(PendingProjectPicker {
-        webview: event.webview,
-        pane_id: event.payload.pane_id,
-        task,
-    });
+    let initial = PendingProjectPicker::initial_directory(&event.payload.current_dir, &projects);
+    commands.spawn((
+        OperationBundle::named("space.project_picker"),
+        OperationTarget::new(event.webview),
+        PendingProjectPicker {
+            webview: event.webview,
+            pane_id: event.payload.pane_id,
+        },
+        FolderPickRequest::default()
+            .titled(translate("agent-project-choose"))
+            .in_directory(initial),
+    ));
 }
 
 fn finish_picks(
-    mut pending: Query<(Entity, &mut PendingProjectPicker)>,
+    pending: Query<(
+        Entity,
+        &PendingProjectPicker,
+        Option<&FolderPickResult>,
+        &OperationState,
+    )>,
     projects: Projects,
     registrations: Registrations,
     settings: Option<ResMut<AppSettings>>,
@@ -212,10 +209,18 @@ fn finish_picks(
     mut commands: Commands,
 ) {
     let mut settings = settings;
-    for (entity, mut picker) in &mut pending {
-        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
+    for (entity, picker, result, state) in &pending {
+        let Some(result) = result else {
+            if !matches!(state, OperationState::Pending | OperationState::Running) {
+                commands.entity(entity).despawn();
+            }
             continue;
         };
+        let selected = result
+            .0
+            .as_ref()
+            .and_then(|path| path.canonicalize().ok())
+            .filter(|path| path.is_dir());
         if let Some(path) = selected {
             if let Ok(root) = projects.path()
                 && registrations.ready(root) == Ok(true)
@@ -236,7 +241,7 @@ fn finish_picks(
                                 .into_owned()
                         });
                     commands.spawn((
-                        Operation::bundle("project.save").unwrap().running(),
+                        OperationBundle::named("project.save").running(),
                         SaveProjectRequest {
                             root: root.to_path_buf(),
                             expected: 0,

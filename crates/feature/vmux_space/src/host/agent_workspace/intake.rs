@@ -72,11 +72,14 @@ fn choose(
                 .as_ref()
                 .and_then(|path| Path::new(path).canonicalize().ok())
                 .filter(|path| path.is_dir());
-            let task = match selected {
-                Some(path) if picker.trusted(&path) => picker.accept(path),
-                path => picker.choose(path),
-            };
-            commands.spawn(PendingWorkspacePicker::new(tab, agent, session, task));
+            match selected {
+                Some(path) if picker.trusted(&path) => {
+                    picker.spawn_accept(tab, agent, session, path, &mut commands);
+                }
+                path => {
+                    picker.spawn_choose(tab, agent, session, path, &mut commands);
+                }
+            }
             AgentCommandResult::Text(PendingWorkspacePicker::SELECTION_REQUESTED.into())
         };
         commands

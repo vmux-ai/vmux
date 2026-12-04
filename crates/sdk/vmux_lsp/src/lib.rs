@@ -9,7 +9,7 @@ use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
+    OperationBundle, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
     OperationTargetRevision,
 };
 
@@ -359,7 +359,7 @@ impl Default for RequestPolicy {
 impl Request {
     pub fn bundle(self) -> impl Bundle {
         (
-            Operation::bundle("lsp.request").unwrap(),
+            OperationBundle::named("lsp.request"),
             OperationTarget::new(self.stamp.document),
             OperationTargetRevision(self.stamp.version as u64),
             self.stamp,

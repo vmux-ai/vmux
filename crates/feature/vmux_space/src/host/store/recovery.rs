@@ -16,6 +16,7 @@ use vmux_ecs::{CreatedAt, EntityTarget};
 use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStoreSet};
 use vmux_session::Session;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_window::dialog::{DialogLevel, MessageDialogRequest};
 
 use super::LoadStoreSet;
 use super::hydration::{DecodeSnapshot, RestoreFailure};
@@ -58,11 +59,9 @@ impl Command for Warning {
         let path = self.path.to_string_lossy();
         let description =
             translate_with(self.message, &[("path", TranslationValue::String(&path))]);
-        rfd::MessageDialog::new()
-            .set_title(translate("workspace-store-title"))
-            .set_description(description)
-            .set_level(rfd::MessageLevel::Warning)
-            .show();
+        MessageDialogRequest::new(translate("workspace-store-title"), description)
+            .level(DialogLevel::Warning)
+            .show_blocking();
     }
 }
 

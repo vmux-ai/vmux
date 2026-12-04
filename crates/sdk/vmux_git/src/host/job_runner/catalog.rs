@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
 use vmux_path::PathIdentity;
 
@@ -226,7 +226,7 @@ fn start_jobs(
         }
         let mut entity_commands = commands.entity(entity);
         if !jobs.has_operation(entity) {
-            entity_commands.insert(Operation::bundle("git.read").expect("valid git read kind"));
+            entity_commands.insert(OperationBundle::named("git.read"));
         }
         if job.catalog == GitCatalog::Commits {
             entity_commands.insert((

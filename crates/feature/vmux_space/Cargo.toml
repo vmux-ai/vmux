@@ -31,7 +31,7 @@ bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }
 moonshine-save = { workspace = true }
-rfd = { workspace = true }
+vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["dialog"] }
 ron = { workspace = true }
 serde_json = { workspace = true }
 uuid.workspace = true

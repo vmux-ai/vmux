@@ -23,9 +23,12 @@ pub use shutdown_signal::ShutdownSignalPlugin;
 
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
+#[cfg(feature = "dialog")]
+pub mod dialog;
 mod display;
 #[cfg(any(
     feature = "diagnostics",
+    feature = "dialog",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",

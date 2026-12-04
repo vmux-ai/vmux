@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{Operation, Revision, UiStatePlugin};
+use vmux_ecs::{OperationBundle, Revision, UiStatePlugin};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 
 use crate::administration::{Capabilities, Publication, Snapshot};
@@ -241,7 +241,7 @@ struct Pending {
 impl Pending {
     fn read(page: Entity, endpoint: Entity, context: &Context) -> impl Bundle {
         (
-            Operation::bundle("feature.inspect").unwrap(),
+            OperationBundle::named("feature.inspect"),
             ChildOf(page),
             Self {
                 endpoint,
@@ -255,7 +255,7 @@ impl Pending {
 
     fn write(page: Entity, context: &Context) -> impl Bundle {
         (
-            Operation::bundle("feature.admin").unwrap(),
+            OperationBundle::named("feature.admin"),
             ChildOf(page),
             Self {
                 endpoint: context.endpoint.unwrap(),

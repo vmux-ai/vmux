@@ -4,7 +4,7 @@ use super::renderer::PageRenderer;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_TIMEOUT, SurfaceHistory,
-    SurfacePresentation, SurfaceSettleWake,
+    SurfacePresentation, SurfaceSettleDeadline,
 };
 use super::{MacosBrowserPlugin, sync_surface_interaction};
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -150,14 +150,31 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
 }
 
 #[test]
-fn surface_settle_worker_releases_ownership_on_teardown() {
-    let wake = SurfaceSettleWake::default();
-    wake.shared.0.lock().unwrap().deadline =
-        Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-    let lifetime = std::sync::Arc::downgrade(&wake.shared);
-    wake.start();
-    drop(wake);
-    assert!(lifetime.upgrade().is_none());
+fn surface_settle_deadline_is_canceled_on_surface_teardown() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, SurfacePresentationPlugin))
+        .init_resource::<vmux_setting::AppSettings>();
+    let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
+    let entity = app
+        .world_mut()
+        .spawn(vmux_ecs::time::Deadline::<SurfaceSettleDeadline>::after(
+            &clock,
+            std::time::Duration::from_secs(60),
+        ))
+        .id();
+    assert_eq!(
+        app.world()
+            .resource::<vmux_ecs::time::DeadlineScheduler>()
+            .pending_count(),
+        1
+    );
+    app.world_mut().despawn(entity);
+    assert_eq!(
+        app.world()
+            .resource::<vmux_ecs::time::DeadlineScheduler>()
+            .pending_count(),
+        0
+    );
 }
 
 struct HistoryFixture {

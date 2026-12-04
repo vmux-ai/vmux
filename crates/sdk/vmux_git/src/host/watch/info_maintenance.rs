@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::PagePresented;
+use vmux_ecs::time::Deadline;
 use vmux_path::PathIdentity;
 
 use super::super::runtime::GitRuntime;
 use super::super::worktree::RepoInfo;
-use super::deadline::{GitWatchDeadline, GitWatchDeadlineOwner};
+use super::deadline::RepoInfoMaintenanceDeadline;
 use super::info::RepoInfoCache;
 use super::{GitWatch, WatchPhaseSet};
 
@@ -200,12 +201,12 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
 
 fn sync_leases(
     watch: Option<NonSendMut<GitWatch>>,
-    mut repo_info: Single<&mut RepoInfoCache>,
+    mut repo_info: Single<(Entity, &mut RepoInfoCache)>,
     entities: Query<(), ()>,
     active_owners: Query<(), ActiveOwner>,
-    deadline: Option<Res<GitWatchDeadline>>,
-    proxy: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
+    let (cache_entity, ref mut repo_info) = *repo_info;
     let repo_info = repo_info.bypass_change_detection();
     let now = Instant::now();
     repo_info.leases.retain(|owner, lease| {
@@ -222,7 +223,7 @@ fn sync_leases(
         }
         repo_info.schedule_next_gc(&active, now);
         repo_info.maintenance_dirty = false;
-        schedule_deadline(deadline.as_deref(), proxy.as_deref(), repo_info);
+        schedule_deadline(cache_entity, repo_info, &mut commands);
         return;
     };
     watch.release_inactive_repo_info(repo_info, &active);
@@ -263,22 +264,21 @@ fn sync_leases(
         repo_info.next_gc = repo_info.next_gc.min(now + Duration::from_millis(16));
     }
     repo_info.maintenance_dirty = false;
-    schedule_deadline(deadline.as_deref(), proxy.as_deref(), repo_info);
+    schedule_deadline(cache_entity, repo_info, &mut commands);
 }
 
-fn schedule_deadline(
-    deadline: Option<&GitWatchDeadline>,
-    proxy: Option<&vmux_ecs::JobWake>,
-    repo_info: &RepoInfoCache,
-) {
-    let Some(deadline) = deadline else {
-        return;
-    };
+fn schedule_deadline(cache_entity: Entity, repo_info: &RepoInfoCache, commands: &mut Commands) {
     if repo_info.entries.is_empty() {
-        deadline.cancel(GitWatchDeadlineOwner::RepoInfo);
+        commands
+            .entity(cache_entity)
+            .try_remove::<Deadline<RepoInfoMaintenanceDeadline>>();
         return;
     }
-    deadline.schedule(GitWatchDeadlineOwner::RepoInfo, repo_info.next_gc, proxy);
+    commands
+        .entity(cache_entity)
+        .try_insert(Deadline::<RepoInfoMaintenanceDeadline>::at(
+            repo_info.next_gc,
+        ));
 }
 
 #[cfg(test)]

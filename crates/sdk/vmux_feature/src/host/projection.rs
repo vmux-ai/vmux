@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
-use vmux_ecs::{Revision, UiStateWrite};
+use vmux_ecs::{Revision, UiStateWriter};
 
 use super::{
     AuditReceived, Context, Declarations, Draft, Flag, History, HostPhase, OwnedPageValues,
@@ -40,9 +40,6 @@ struct PageValues<'w, 's> {
     history: Query<'w, 's, (&'static ChildOf, &'static History)>,
 }
 
-#[derive(Component)]
-struct LastEmittedUiState(FeaturesUiState);
-
 type EmittedContexts<'w, 's> = Query<
     'w,
     's,
@@ -51,7 +48,6 @@ type EmittedContexts<'w, 's> = Query<
         &'static Context,
         &'static Selection,
         Option<&'static crate::inspection::OverrideOutcome>,
-        Option<&'static LastEmittedUiState>,
     ),
 >;
 
@@ -217,10 +213,10 @@ fn emit(
     values: PageValues,
     declarations: Declarations,
     inspection: crate::inspection::Inspection,
-    mut commands: Commands,
+    mut writer: UiStateWriter<FeaturesUiState>,
     access: crate::access::Access,
 ) {
-    for (page, context, selection, outcome, previous) in &contexts {
+    for (page, context, selection, outcome) in &contexts {
         let environment = context.environment.clone();
         let valid = context
             .endpoint
@@ -311,10 +307,7 @@ fn emit(
             });
             prior = entry.flags.clone();
         }
-        if previous.map(|last| &last.0) != Some(&state) {
-            commands.trigger(UiStateWrite::<FeaturesUiState>::from_event(page, &state));
-            commands.entity(page).insert(LastEmittedUiState(state));
-        }
+        writer.push_if_changed(page, state);
     }
 }
 

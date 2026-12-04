@@ -1,5 +1,7 @@
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
+#[cfg(feature = "dialog")]
+pub(crate) mod dialog;
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub(crate) mod glass;
 #[cfg(all(feature = "notify", target_os = "macos"))]

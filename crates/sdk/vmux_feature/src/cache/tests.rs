@@ -280,7 +280,7 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(1));
         }
         let request = server
-            .requests
+            .requests()
             .recv_timeout(Duration::from_secs(1))
             .unwrap();
         assert!(

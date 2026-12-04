@@ -5,14 +5,15 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::watch::FileWatchPlugin;
 use vmux_path::PathIdentity;
 
 use super::GitUpdateSet;
 use super::runtime::GitRuntime;
 use deadline::{
-    GitWatchBatch, GitWatchDeadline, GitWatchDeadlineOwner, GitWatchEvents, GitWatchSender,
-    SharedWake,
+    GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline, SharedWake,
+    SubscriptionDeadline, SubscriptionRetryDeadline,
 };
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
@@ -37,18 +38,21 @@ pub(super) struct WatchPlugin;
 
 impl Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FileWatchPlugin)
-            .init_resource::<GitRuntime>()
-            .init_resource::<GitWatchDeadline>()
-            .add_systems(Startup, (initialize, spawn_repo_info_cache))
-            .add_systems(Update, sync_wake.before(WatchPhaseSet::Events))
-            .configure_sets(
-                Update,
-                (WatchPhaseSet::Events, WatchPhaseSet::RepoInfo)
-                    .chain()
-                    .in_set(GitUpdateSet::Watch),
-            )
-            .add_plugins((WatchPipelinePlugin, RepoInfoPlugin));
+        app.add_plugins((
+            FileWatchPlugin,
+            DeadlinePlugin::<SubscriptionRetryDeadline>::default(),
+            DeadlinePlugin::<RepoInfoMaintenanceDeadline>::default(),
+        ))
+        .init_resource::<GitRuntime>()
+        .add_systems(Startup, (initialize, spawn_repo_info_cache))
+        .add_systems(Update, sync_wake.before(WatchPhaseSet::Events))
+        .configure_sets(
+            Update,
+            (WatchPhaseSet::Events, WatchPhaseSet::RepoInfo)
+                .chain()
+                .in_set(GitUpdateSet::Watch),
+        )
+        .add_plugins((WatchPipelinePlugin, RepoInfoPlugin));
     }
 }
 
@@ -61,8 +65,11 @@ fn initialize(world: &mut World) {
             .get_resource::<vmux_ecs::JobWake>()
             .map(|wrapper| wrapper.0.clone()),
     );
-    let retry_deadline = Some(world.resource::<GitWatchDeadline>().clone());
     let events = GitWatchEvents::start(wake.clone());
+    world.spawn((
+        Name::new("Git watch subscription deadline"),
+        SubscriptionDeadline,
+    ));
     world.insert_non_send(GitWatch {
         tx: Some(events.sender),
         rx: events.receiver,
@@ -73,7 +80,7 @@ fn initialize(world: &mut World) {
         repo_info_subscriptions: HashMap::new(),
         repo_info_owners: HashMap::new(),
         wake,
-        retry_deadline,
+        dirty_retry_deadline: false,
     });
 }
 
@@ -126,7 +133,7 @@ pub(super) struct GitWatch {
     repo_info_subscriptions: HashMap<PathBuf, Vec<GitWatchTarget>>,
     repo_info_owners: HashMap<GitWatchTarget, HashSet<PathBuf>>,
     wake: SharedWake,
-    retry_deadline: Option<GitWatchDeadline>,
+    dirty_retry_deadline: bool,
 }
 
 #[derive(Default)]
@@ -199,7 +206,7 @@ impl GitWatch {
             self.add_subscription_owner(entity, &targets);
         }
         if !complete {
-            self.schedule_retry(retry_at);
+            self.dirty_retry_deadline = true;
         }
         Ok(repo_root)
     }
@@ -237,6 +244,8 @@ impl GitWatch {
         if subscription.complete {
             self.remove_subscription_owner(entity, &subscription.targets);
             self.release_targets(&subscription.targets);
+        } else {
+            self.dirty_retry_deadline = true;
         }
         Some(GitWatchSubscription {
             repo_root: subscription.repo_root,
@@ -262,6 +271,8 @@ impl GitWatch {
         if subscription.complete {
             self.remove_subscription_owner(entity, &subscription.targets);
             self.release_targets(&subscription.targets);
+        } else {
+            self.dirty_retry_deadline = true;
         }
     }
 
@@ -271,10 +282,12 @@ impl GitWatch {
             .any(|subscription| !subscription.complete && now >= subscription.retry_at)
     }
 
-    fn schedule_retry(&self, retry_at: Instant) {
-        if let Some(deadline) = self.retry_deadline.as_ref() {
-            deadline.schedule_shared(GitWatchDeadlineOwner::Subscriptions, retry_at, &self.wake);
-        }
+    fn next_retry_at(&self) -> Option<Instant> {
+        self.subscriptions
+            .values()
+            .filter(|subscription| !subscription.complete)
+            .map(|subscription| subscription.retry_at)
+            .min()
     }
 
     fn retry_subscription(&mut self, entity: Entity, now: Instant) {
@@ -294,13 +307,10 @@ impl GitWatch {
         };
         subscription.complete = complete;
         subscription.retry_at = now + RepoInfoCache::WATCH_RETRY_DELAY;
-        let retry_at = subscription.retry_at;
         if complete {
             self.add_subscription_owner(entity, &targets);
         }
-        if !complete {
-            self.schedule_retry(retry_at);
-        }
+        self.dirty_retry_deadline = true;
     }
 
     fn acquire_targets(&mut self, targets: &[GitWatchTarget]) -> bool {
@@ -357,15 +367,11 @@ impl GitWatch {
 
     fn remove_subscription_owner(&mut self, entity: Entity, targets: &[GitWatchTarget]) {
         for target in targets {
-            let remove = self
-                .subscription_owners
-                .get_mut(target)
-                .is_some_and(|owners| {
-                    owners.remove(&entity);
-                    owners.is_empty()
-                });
-            if remove {
-                self.subscription_owners.remove(target);
+            if let Some(owners) = self.subscription_owners.get_mut(target) {
+                owners.remove(&entity);
+                if owners.is_empty() {
+                    self.subscription_owners.remove(target);
+                }
             }
         }
     }
@@ -381,12 +387,11 @@ impl GitWatch {
 
     fn remove_repo_info_owner(&mut self, path: &Path, targets: &[GitWatchTarget]) {
         for target in targets {
-            let remove = self.repo_info_owners.get_mut(target).is_some_and(|owners| {
+            if let Some(owners) = self.repo_info_owners.get_mut(target) {
                 owners.remove(path);
-                owners.is_empty()
-            });
-            if remove {
-                self.repo_info_owners.remove(target);
+                if owners.is_empty() {
+                    self.repo_info_owners.remove(target);
+                }
             }
         }
     }
@@ -465,7 +470,7 @@ impl GitWatch {
             repo_info_subscriptions: HashMap::new(),
             repo_info_owners: HashMap::new(),
             wake: SharedWake::default(),
-            retry_deadline: None,
+            dirty_retry_deadline: false,
         }
     }
 

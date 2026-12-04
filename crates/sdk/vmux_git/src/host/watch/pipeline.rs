@@ -6,6 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::PagePresented;
+use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchMode};
 
 use super::super::job::RepositoryJob;
@@ -14,7 +15,7 @@ use super::super::read::RepositoryRequestIdentity;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
 use super::super::status::{FileGit, FileGitStates};
-use super::deadline::{GitWatchDeadline, GitWatchDeadlineOwner};
+use super::deadline::{SubscriptionDeadline, SubscriptionRetryDeadline};
 use super::info::RepoInfoCache;
 use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
 use super::{GitSubscriptionKind, GitWatch, GitWatchOwners, WatchPhaseSet};
@@ -33,6 +34,7 @@ impl Plugin for WatchPipelinePlugin {
             Update,
             (
                 sync_page_subscriptions.run_if(page_subscriptions_changed),
+                sync_retry_deadline,
                 forward_events,
                 drain,
                 start_relevance_tasks,
@@ -96,8 +98,6 @@ impl GitWatchRefreshes<'_, '_> {
 #[derive(SystemParam)]
 struct WatchRuntime<'w> {
     watch: Option<NonSendMut<'w, GitWatch>>,
-    deadline: Option<Res<'w, GitWatchDeadline>>,
-    proxy: Option<Res<'w, vmux_ecs::JobWake>>,
 }
 
 type SubscriptionPages<'w, 's> = Query<
@@ -211,26 +211,34 @@ fn sync_page_subscriptions(
     for entity in retry {
         watch_handle.retry_subscription(entity, now);
     }
-    if let Some(deadline) = runtime.deadline.as_deref() {
-        let next_retry = watch_handle
-            .subscriptions
-            .iter()
-            .filter_map(|(entity, subscription)| {
-                (!subscription.complete
-                    && match subscription.kind {
-                        GitSubscriptionKind::Page => active_pages.contains(entity),
-                        GitSubscriptionKind::File => files.contains(*entity),
-                    })
-                .then_some(subscription.retry_at)
-            })
-            .min();
-        match next_retry {
-            Some(next_retry) => deadline.schedule(
-                GitWatchDeadlineOwner::Subscriptions,
-                next_retry,
-                runtime.proxy.as_deref(),
-            ),
-            None => deadline.cancel(GitWatchDeadlineOwner::Subscriptions),
+    watch_handle.dirty_retry_deadline = true;
+}
+
+fn sync_retry_deadline(
+    watch: Option<NonSendMut<GitWatch>>,
+    deadlines: Query<Entity, With<SubscriptionDeadline>>,
+    mut commands: Commands,
+) {
+    let Some(mut watch) = watch else {
+        return;
+    };
+    if !watch.dirty_retry_deadline {
+        return;
+    }
+    watch.dirty_retry_deadline = false;
+    let Ok(deadline_entity) = deadlines.single() else {
+        return;
+    };
+    match watch.next_retry_at() {
+        Some(next_retry) => {
+            commands
+                .entity(deadline_entity)
+                .try_insert(Deadline::<SubscriptionRetryDeadline>::at(next_retry));
+        }
+        None => {
+            commands
+                .entity(deadline_entity)
+                .try_remove::<Deadline<SubscriptionRetryDeadline>>();
         }
     }
 }

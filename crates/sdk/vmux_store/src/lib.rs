@@ -11,12 +11,17 @@ pub use autosave::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
+pub use file_store::{
+    FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
+    FileStoreError, FileStorePlugin, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
+};
 pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
 pub use track::StoreAppExt;
 pub use validate::{RestoreValidator, StoreValidator, StoreValidators};
 
 mod autosave;
+mod file_store;
 mod schema;
 mod state;
 #[cfg(test)]

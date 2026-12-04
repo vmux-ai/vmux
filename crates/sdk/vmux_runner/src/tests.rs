@@ -6,7 +6,7 @@ use bevy_app::{PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{IoTask, IoTaskPlugin, Operation, ShutdownPhase, ShutdownRequest};
+use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::*;
@@ -186,7 +186,7 @@ fn on_ping(
         state.ping = Some(ping.0);
         commands.spawn(IoTask::<LoadedValue>::spawn(async { Ok(LoadedValue(42)) }));
         commands.spawn((
-            Operation::bundle("runner-job").unwrap(),
+            OperationBundle::named("runner-job"),
             JobRequest(ComputeJob(21)),
         ));
     }

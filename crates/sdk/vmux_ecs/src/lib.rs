@@ -177,8 +177,10 @@ pub mod store {
         WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored,
     };
     pub use vmux_store::{
-        App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Phase,
-        RestoreValidator, Save, Schema, SchemaPlugin, State, StoreDomain, StorePath,
+        App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
+        FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
+        FileStoreError, FileStorePlugin, FileStoreSet, Phase, RestoreValidator, Save, Schema,
+        SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket, StoreTicketClock,
         StoreValidator, StoreValidators, StoreWriteRequest, StoreWriteResult, TypeRegistry, Types,
         With, WorldFilter,
     };

@@ -1,9 +1,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiInput;
-use vmux_ecs::{Operation, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationTarget};
+use vmux_window::dialog::FolderPickRequest;
 
 use super::{Feedback, FolderTask, SaveDraft, SelectedFolder};
 use crate::project::{ProjectFolderPickRequest, ProjectRoute, ProjectSaveRequest};
@@ -20,7 +19,6 @@ fn pick(
     trigger: On<UiInput<ProjectFolderPickRequest>>,
     pages: Query<&vmux_ecs::PageMetadata>,
     mut feedback: Feedback,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -31,32 +29,20 @@ fn pick(
     {
         return;
     }
-    let directory = event.payload.directory.clone();
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let mut dialog =
-            rfd::AsyncFileDialog::new().set_title(vmux_ui::i18n::translate("project-import"));
-        if !directory.is_empty() {
-            dialog = dialog.set_directory(directory);
-        }
-        let result = match dialog.pick_folder().await {
-            Some(folder) => folder
-                .path()
-                .canonicalize()
-                .map(Some)
-                .map_err(|error| error.to_string()),
-            None => Ok(None),
-        };
-        if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
-        result
-    });
-    commands.spawn(FolderTask {
-        webview: event.webview,
-        request_id: event.payload.request_id.clone(),
-        task,
-    });
+    let mut request =
+        FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import"));
+    if !event.payload.directory.is_empty() {
+        request = request.in_directory(event.payload.directory.clone());
+    }
+    commands.spawn((
+        OperationBundle::named("editor.project_folder_picker"),
+        OperationTarget::new(event.webview),
+        FolderTask {
+            webview: event.webview,
+            request_id: event.payload.request_id.clone(),
+        },
+        request,
+    ));
 }
 
 #[derive(SystemParam)]
@@ -95,7 +81,7 @@ fn save(
         .filter(|selected| selected.request_id == event.payload.request_id)
         .map(|selected| selected.directory.clone());
     commands
-        .spawn(Operation::bundle("project.save").unwrap())
+        .spawn(OperationBundle::named("project.save"))
         .insert((
             OperationTarget::new(event.webview),
             SaveDraft {

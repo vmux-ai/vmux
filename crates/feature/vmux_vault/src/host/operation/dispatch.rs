@@ -6,8 +6,9 @@ use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
 use parking_lot::Mutex;
 use vmux_ecs::{
-    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
+use vmux_window::dialog::FolderPickRequest;
 
 use crate::state::{
     VaultAuthorization, VaultConnectCloudRequest, VaultConnectGithubRequest,
@@ -101,7 +102,7 @@ fn connect_github(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.connect_github").unwrap().running(),
+                OperationBundle::named("vault.connect_github").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -196,9 +197,7 @@ fn generate_recovery_key(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.generate_recovery_key")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.generate_recovery_key").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -285,9 +284,7 @@ fn create_recovery_key(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.create_recovery_key")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.create_recovery_key").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -373,7 +370,7 @@ fn connect_cloud(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.connect_cloud").unwrap().running(),
+                OperationBundle::named("vault.connect_cloud").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -413,17 +410,14 @@ async fn connect_cloud_storage(provider: &str) -> Result<String, String> {
                 .first()
                 .and_then(|root| root.parent())
                 .unwrap_or_else(|| roots[0].as_path());
-            let Some(folder) = rfd::AsyncFileDialog::new()
-                .set_directory(initial)
-                .pick_folder()
+            let Some(folder) = FolderPickRequest::default()
+                .in_directory(initial)
+                .pick()
                 .await
             else {
                 return Err(String::new());
             };
-            let selected = folder
-                .path()
-                .canonicalize()
-                .map_err(|error| error.to_string())?;
+            let selected = folder.canonicalize().map_err(|error| error.to_string())?;
             if roots.iter().any(|root| {
                 root.canonicalize()
                     .is_ok_and(|root| selected == root || selected.starts_with(root))

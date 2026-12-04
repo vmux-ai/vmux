@@ -1,6 +1,4 @@
 use bevy::prelude::*;
-#[cfg(feature = "tray")]
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy::window::{Monitor, Window};
 use bevy::winit::{EventLoopProxyWrapper, UpdateMode, WinitSettings, WinitUserEvent};
 use bevy_cef_core::prelude::{
@@ -10,7 +8,14 @@ use std::time::Duration;
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
 #[cfg(feature = "tray")]
+use vmux_ecs::{OperationBundle, OperationState};
+#[cfg(feature = "tray")]
 use vmux_terminal::{PtyExited, Terminal};
+#[cfg(feature = "tray")]
+use vmux_window::dialog::{
+    DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin,
+    NativeDialogSet,
+};
 
 pub struct RuntimePlugin;
 
@@ -26,14 +31,17 @@ impl Plugin for RuntimePlugin {
             .add_systems(Update, hide_all_windows)
             .add_systems(Update, keep_awake_while_revealing);
         #[cfg(feature = "tray")]
-        app.add_message::<ShowAllWindowsRequest>()
+        app.add_plugins(NativeDialogPlugin)
+            .add_message::<ShowAllWindowsRequest>()
             .add_message::<QuitRequest>()
             .add_systems(Update, show_all_windows.after(hide_all_windows))
             .add_systems(Update, request_quit.after(show_all_windows))
             .add_systems(Update, start_quit_confirmation.after(request_quit))
             .add_systems(
                 Update,
-                resolve_quit_confirmation.after(start_quit_confirmation),
+                resolve_quit_confirmation
+                    .after(start_quit_confirmation)
+                    .after(NativeDialogSet::Collect),
             )
             .add_systems(Update, sync_winit_power_mode.after(request_quit));
         #[cfg(not(feature = "tray"))]
@@ -56,12 +64,7 @@ pub struct QuitRequest;
 #[derive(Component)]
 struct QuitConfirmation {
     count: usize,
-    wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
 }
-
-#[cfg(feature = "tray")]
-#[derive(Component)]
-struct QuitConfirmationTask(Task<bool>);
 
 #[cfg(feature = "tray")]
 fn start_quit_confirmation(
@@ -69,27 +72,20 @@ fn start_quit_confirmation(
     mut commands: Commands,
 ) {
     for (entity, confirmation) in &confirmations {
-        let count = confirmation.count;
-        let wake = confirmation.wake.clone();
-        let task = IoTaskPool::get().spawn(async move {
-            let description = if count == 1 {
-                "A terminal is still running. Quit anyway?".to_string()
-            } else {
-                format!("{count} terminals are still running. Quit anyway?")
-            };
-            let result = rfd::AsyncMessageDialog::new()
-                .set_level(rfd::MessageLevel::Warning)
-                .set_title("Quit Vmux?")
-                .set_description(description)
-                .set_buttons(rfd::MessageButtons::OkCancel)
-                .show()
-                .await;
-            if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
-            }
-            matches!(result, rfd::MessageDialogResult::Ok)
-        });
-        commands.entity(entity).insert(QuitConfirmationTask(task));
+        let description = if confirmation.count == 1 {
+            "A terminal is still running. Quit anyway?".to_string()
+        } else {
+            format!(
+                "{} terminals are still running. Quit anyway?",
+                confirmation.count
+            )
+        };
+        commands.entity(entity).insert((
+            OperationBundle::named("desktop.quit_confirmation"),
+            MessageDialogRequest::new("Quit Vmux?", description)
+                .level(DialogLevel::Warning)
+                .buttons(DialogButtons::OkCancel),
+        ));
     }
 }
 
@@ -272,7 +268,6 @@ fn request_quit(
     mut requests: MessageReader<QuitRequest>,
     terminals: Query<(), (With<Terminal>, With<ProcessId>, Without<PtyExited>)>,
     confirmation: Query<(), With<QuitConfirmation>>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
@@ -281,10 +276,7 @@ fn request_quit(
     }
     let live = terminals.iter().count();
     if live > 0 {
-        commands.spawn(QuitConfirmation {
-            count: live,
-            wake: wake.map(|proxy| (**proxy).clone()),
-        });
+        commands.spawn(QuitConfirmation { count: live });
         return;
     }
     exits.write(AppExit::Success);
@@ -292,17 +284,23 @@ fn request_quit(
 
 #[cfg(feature = "tray")]
 fn resolve_quit_confirmation(
-    mut confirmations: Query<(Entity, &mut QuitConfirmationTask)>,
+    confirmations: Query<
+        (Entity, Option<&MessageDialogResult>, &OperationState),
+        With<QuitConfirmation>,
+    >,
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
-    for (entity, mut confirmation) in &mut confirmations {
-        let Some(confirmed) = future::block_on(future::poll_once(&mut confirmation.0)) else {
+    for (entity, result, state) in &confirmations {
+        if let Some(result) = result {
+            commands.entity(entity).despawn();
+            if result.0 {
+                exits.write(AppExit::Success);
+            }
             continue;
-        };
-        commands.entity(entity).despawn();
-        if confirmed {
-            exits.write(AppExit::Success);
+        }
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
         }
     }
 }

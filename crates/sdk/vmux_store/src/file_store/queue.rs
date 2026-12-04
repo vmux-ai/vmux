@@ -1,0 +1,336 @@
+use std::collections::HashSet;
+use std::marker::PhantomData;
+use std::path::PathBuf;
+
+use bevy_ecs::prelude::*;
+use vmux_path::PathIdentity;
+use vmux_task::{IoTask, TaskError, TaskWake};
+
+use crate::autosave::StorePath;
+
+use super::types::{
+    FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
+    FileStoreError, LoadedSnapshot, QueueOrder, SavedSnapshot, StoreScope, StoreTicket,
+};
+
+#[derive(Component, Clone)]
+pub(super) struct CanonicalStorePath(PathBuf);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct QueuedOrder(u64);
+
+#[derive(Component)]
+pub(super) struct QueuedLoad<S: FileStoreCodec> {
+    ticket: StoreTicket,
+    marker: PhantomData<fn() -> S>,
+}
+
+#[derive(Component)]
+pub(super) struct QueuedSave<S: FileStoreCodec> {
+    ticket: StoreTicket,
+    revision: u64,
+    snapshot: S::Snapshot,
+}
+
+#[derive(Component)]
+pub(super) struct ActiveLoad<S: FileStoreCodec> {
+    ticket: StoreTicket,
+    marker: PhantomData<fn() -> S>,
+}
+
+#[derive(Component)]
+pub(super) struct ActiveSave<S: FileStoreCodec> {
+    ticket: StoreTicket,
+    revision: u64,
+    marker: PhantomData<fn() -> S>,
+}
+
+type ActivePaths<'w, 's, S> = Query<
+    'w,
+    's,
+    &'static CanonicalStorePath,
+    Or<(
+        With<IoTask<LoadedSnapshot<S>>>,
+        With<IoTask<SavedSnapshot<S>>>,
+    )>,
+>;
+
+type QueuedLoads<'w, 's, S> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CanonicalStorePath,
+        &'static QueuedOrder,
+        &'static QueuedLoad<S>,
+    ),
+>;
+
+type QueuedSaves<'w, 's, S> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CanonicalStorePath,
+        &'static QueuedOrder,
+        &'static QueuedSave<S>,
+    ),
+>;
+
+type CompletedLoads<'w, 's, S> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ActiveLoad<S>,
+        Option<&'static LoadedSnapshot<S>>,
+        Option<&'static TaskError<LoadedSnapshot<S>>>,
+    ),
+    Or<(
+        Added<LoadedSnapshot<S>>,
+        Added<TaskError<LoadedSnapshot<S>>>,
+    )>,
+>;
+
+type CompletedSaves<'w, 's, S> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ActiveSave<S>,
+        Option<&'static SavedSnapshot<S>>,
+        Option<&'static TaskError<SavedSnapshot<S>>>,
+    ),
+    Or<(Added<SavedSnapshot<S>>, Added<TaskError<SavedSnapshot<S>>>)>,
+>;
+
+pub(super) fn release_scope<S: FileStoreCodec>(
+    trigger: On<Remove<StoreScope>>,
+    scopes: Query<&StoreScope>,
+    loads: Query<(Entity, &QueuedLoad<S>)>,
+    saves: Query<(Entity, &QueuedSave<S>)>,
+    mut save_results: MessageWriter<FileSaveResult<S>>,
+    mut commands: Commands,
+) {
+    let owner = trigger.event_target();
+    let ticket = scopes.get(owner).ok().map(|scope| &scope.0);
+    for (entity, load) in &loads {
+        if load.ticket.owner == owner && ticket.is_none_or(|current| load.ticket == *current) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (entity, save) in &saves {
+        if save.ticket.owner == owner && ticket.is_none_or(|current| save.ticket == *current) {
+            save_results.write(FileSaveResult::new(
+                save.ticket.clone(),
+                save.revision,
+                Err(FileStoreError::StaleTicket),
+            ));
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+pub(super) fn admit_loads<S: FileStoreCodec>(
+    mut requests: MessageReader<FileLoadRequest<S>>,
+    roots: Query<(Entity, &StorePath, &StoreScope)>,
+    mut order: ResMut<QueueOrder<S>>,
+    mut results: MessageWriter<FileLoadResult<S>>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(_, path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+        {
+            continue;
+        }
+        let canonical = PathIdentity::resolve(&ticket.path).into_path_buf();
+        if roots.iter().any(|(owner, path, _)| {
+            owner != ticket.owner && PathIdentity::resolve(&path.0).as_path() == canonical
+        }) {
+            results.write(FileLoadResult {
+                ticket: ticket.clone(),
+                result: Err(FileStoreError::DuplicateOwner),
+            });
+            if let Some(wake) = wake.as_deref() {
+                wake.wake();
+            }
+            continue;
+        }
+        commands.spawn((
+            CanonicalStorePath(canonical),
+            QueuedOrder(order.next()),
+            QueuedLoad::<S> {
+                ticket: ticket.clone(),
+                marker: PhantomData,
+            },
+        ));
+    }
+}
+
+pub(super) fn admit_saves<S: FileStoreCodec>(
+    mut requests: MessageReader<FileSaveRequest<S>>,
+    roots: Query<(&StorePath, &StoreScope)>,
+    mut order: ResMut<QueueOrder<S>>,
+    mut results: MessageWriter<FileSaveResult<S>>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let ticket = &request.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+        {
+            results.write(FileSaveResult::new(
+                ticket.clone(),
+                request.revision,
+                Err(FileStoreError::StaleTicket),
+            ));
+            if let Some(wake) = wake.as_deref() {
+                wake.wake();
+            }
+            continue;
+        }
+        let canonical = PathIdentity::resolve(&ticket.path).into_path_buf();
+        commands.spawn((
+            CanonicalStorePath(canonical),
+            QueuedOrder(order.next()),
+            QueuedSave::<S> {
+                ticket: ticket.clone(),
+                revision: request.revision,
+                snapshot: request.snapshot.clone(),
+            },
+        ));
+    }
+}
+
+pub(super) fn dispatch<S: FileStoreCodec>(
+    loads: QueuedLoads<S>,
+    saves: QueuedSaves<S>,
+    active: ActivePaths<S>,
+    roots: Query<(&StorePath, &StoreScope)>,
+    mut save_results: MessageWriter<FileSaveResult<S>>,
+    wake: Option<Res<TaskWake>>,
+    mut commands: Commands,
+) {
+    let mut occupied: HashSet<PathBuf> = active.iter().map(|path| path.0.clone()).collect();
+    let mut entries: Vec<(u64, Entity, bool)> = Vec::new();
+    for (entity, _, order, _) in &loads {
+        entries.push((order.0, entity, true));
+    }
+    for (entity, _, order, _) in &saves {
+        entries.push((order.0, entity, false));
+    }
+    entries.sort_by_key(|(order, _, _)| *order);
+
+    for (_, entity, is_load) in entries {
+        if is_load {
+            let Ok((_, canonical, _, queued)) = loads.get(entity) else {
+                continue;
+            };
+            let ticket = &queued.ticket;
+            if !roots
+                .get(ticket.owner)
+                .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+            {
+                commands.entity(entity).despawn();
+                continue;
+            }
+            if !occupied.insert(canonical.0.clone()) {
+                continue;
+            }
+            let path = canonical.0.clone();
+            commands
+                .entity(entity)
+                .remove::<(QueuedOrder, QueuedLoad<S>)>()
+                .insert((
+                    ActiveLoad::<S> {
+                        ticket: ticket.clone(),
+                        marker: PhantomData,
+                    },
+                    IoTask::spawn(async move { S::read(&path).map(LoadedSnapshot::<S>) }),
+                ));
+            continue;
+        }
+        let Ok((_, canonical, _, queued)) = saves.get(entity) else {
+            continue;
+        };
+        let ticket = &queued.ticket;
+        if !roots
+            .get(ticket.owner)
+            .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+        {
+            save_results.write(FileSaveResult::new(
+                ticket.clone(),
+                queued.revision,
+                Err(FileStoreError::StaleTicket),
+            ));
+            if let Some(wake) = wake.as_deref() {
+                wake.wake();
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !occupied.insert(canonical.0.clone()) {
+            continue;
+        }
+        let path = canonical.0.clone();
+        let snapshot = queued.snapshot.clone();
+        commands
+            .entity(entity)
+            .remove::<(QueuedOrder, QueuedSave<S>)>()
+            .insert((
+                ActiveSave::<S> {
+                    ticket: ticket.clone(),
+                    revision: queued.revision,
+                    marker: PhantomData,
+                },
+                IoTask::spawn(async move {
+                    S::write(&path, &snapshot).map(|()| SavedSnapshot::<S>(PhantomData))
+                }),
+            ));
+    }
+}
+
+pub(super) fn collect_loads<S: FileStoreCodec>(
+    completed: CompletedLoads<S>,
+    mut results: MessageWriter<FileLoadResult<S>>,
+    mut commands: Commands,
+) {
+    for (entity, active, snapshot, error) in &completed {
+        let result = match (snapshot, error) {
+            (Some(snapshot), _) => Ok(snapshot.0.clone()),
+            (None, Some(error)) => Err(FileStoreError::Io(error.to_string())),
+            (None, None) => continue,
+        };
+        results.write(FileLoadResult {
+            ticket: active.ticket.clone(),
+            result,
+        });
+        commands.entity(entity).despawn();
+    }
+}
+
+pub(super) fn collect_saves<S: FileStoreCodec>(
+    completed: CompletedSaves<S>,
+    mut results: MessageWriter<FileSaveResult<S>>,
+    mut commands: Commands,
+) {
+    for (entity, active, saved, error) in &completed {
+        let result = match (saved, error) {
+            (Some(_), _) => Ok(()),
+            (None, Some(error)) => Err(FileStoreError::Io(error.to_string())),
+            (None, None) => continue,
+        };
+        results.write(FileSaveResult::new(
+            active.ticket.clone(),
+            active.revision,
+            result,
+        ));
+        commands.entity(entity).despawn();
+    }
+}

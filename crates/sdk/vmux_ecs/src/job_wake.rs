@@ -1,4 +1,6 @@
-use std::task::Waker;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -10,6 +12,17 @@ use crate::channel::ChannelWake;
 #[derive(Resource, Clone)]
 #[component(on_insert = sync_wake, on_remove = clear_task_wake)]
 pub struct JobWake(pub Waker);
+
+impl JobWake {
+    pub fn wake(&self) {
+        self.0.wake_by_ref();
+    }
+
+    pub fn poll_once<F: Future + Unpin>(&self, future: &mut F) -> Poll<F::Output> {
+        let mut context = Context::from_waker(&self.0);
+        Pin::new(future).poll(&mut context)
+    }
+}
 
 fn sync_wake(mut world: DeferredWorld, context: HookContext) {
     let Some(wake) = world.get::<JobWake>(context.entity) else {
