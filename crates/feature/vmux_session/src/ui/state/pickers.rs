@@ -108,17 +108,11 @@ impl Handoff {
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct ComposerDraft {
-    pub effect_revision: Signal<u64>,
-    pub focus_revision: Signal<u64>,
     pub attachments: ChatValue<ChatAttachments>,
 }
 
 pub fn use_composer_draft(attachments: ChatValue<ChatAttachments>) -> ComposerDraft {
-    ComposerDraft {
-        effect_revision: use_signal(|| 0),
-        focus_revision: use_signal(|| 0),
-        attachments,
-    }
+    ComposerDraft { attachments }
 }
 
 #[derive(Clone, Copy, PartialEq)]

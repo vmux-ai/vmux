@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_ui::components::kbd::Kbd;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -103,7 +104,7 @@ fn ShortcutGroup(title: String, shortcuts: Vec<(String, String)>) -> Element {
                 for (keycap, label) in shortcuts {
                     div { class: "flex min-h-8 items-center justify-between gap-3 px-3 py-1.5 text-xs",
                         span { class: "text-muted-foreground", "{label}" }
-                        kbd { class: "shrink-0 rounded-md border border-foreground/10 bg-background/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground", "{keycap}" }
+                        Kbd { label: keycap, class: "shrink-0 bg-background/70".to_string() }
                     }
                 }
             }

@@ -1,8 +1,9 @@
 use dioxus::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
-use vmux_ui::components::dropdown::{Dropdown, DropdownPopup};
+use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::components::manager::ManagerSearchRow;
 use vmux_ui::components::page::PageToolbarRow;
+use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::components::tree_row::FileTreeSkeleton;
 use vmux_ui::hooks::send;
@@ -183,62 +184,32 @@ pub(super) fn EmptyRepository() -> Element {
                         span { class: "min-w-0 flex-1 truncate font-medium", "{current_label}" }
                     }
                     if open() {
-                        DropdownPopup { match_width: true, class: "p-1.5 text-left outline-none",
-                            if rows.is_empty() {
-                                div { class: "px-2 py-2 text-ui text-muted-foreground", {translate("agent-project-none")} }
-                            }
-                            for project in rows.into_iter() {
-                                {
-                                    let path = project.path.clone();
-                                    let pick_path = project.path.clone();
-                                    let pick_label = project.label.clone();
-                                    let pick_branch = project.branch.clone();
-                                    let label = project.label.clone();
-                                    let active = project.is_active;
-                                    rsx! {
-                                        button {
-                                            key: "git-project-{path}",
-                                            r#type: "button",
-                                            disabled: project.missing,
-                                            class: if active {
-                                                "flex h-9 w-full items-center gap-2 rounded-md bg-foreground/[0.065] px-2 text-ui text-foreground outline-none hover:bg-foreground/[0.09] disabled:opacity-40"
-                                            } else {
-                                                "flex h-9 w-full items-center gap-2 rounded-md px-2 text-ui text-muted-foreground outline-none hover:bg-foreground/[0.055] hover:text-foreground disabled:opacity-40"
-                                            },
-                                            onclick: move |_| {
-                                                open.set(false);
-                                                let request = GitRepositoryRequest::project(
-                                                    pick_path.clone(),
-                                                    pick_label.clone(),
-                                                    pick_branch.clone(),
-                                                );
-                                                page.request_repository(request);
-                                                let _ = send(&ProjectActivateRequest {
-                                                    path: pick_path.clone(),
-                                                    branch: String::new(),
-                                                    checkout: String::new(),
-                                                    pane_id: None,
-                                                });
-                                            },
-                                            span { class: "min-w-0 flex-1 truncate text-left font-medium", "{label}" }
-                                            if active {
-                                                LineIconView { icon: LineIcon::Check, class: "size-3.5 shrink-0" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "my-1 h-px bg-foreground/[0.08]" }
-                            button {
-                                r#type: "button",
-                                class: "flex h-9 w-full items-center gap-2 border-0 px-2 text-ui text-muted-foreground outline-none hover:text-foreground",
-                                onclick: move |_| {
-                                    open.set(false);
-                                    let _ = send(&GitRepositoryPickerRequest { path: workspace.clone() });
-                                },
-                                LineIconView { icon: LineIcon::Plus, class: "size-4 shrink-0" }
-                                span { {translate("agent-project-choose-another")} }
-                            }
+                        ProjectSelectPopup {
+                            projects: rows,
+                            selected_path: current.as_ref().map(|project| project.path.clone()).unwrap_or_default(),
+                            match_width: true,
+                            class: "text-left outline-none".to_string(),
+                            add_label: Some(translate("agent-project-choose-another")),
+                            empty_label: Some(translate("agent-project-none")),
+                            on_pick: move |project: vmux_api::space::ProjectRow| {
+                                open.set(false);
+                                let request = GitRepositoryRequest::project(
+                                    project.path.clone(),
+                                    project.label,
+                                    project.branch,
+                                );
+                                page.request_repository(request);
+                                let _ = send(&ProjectActivateRequest {
+                                    path: project.path,
+                                    branch: String::new(),
+                                    checkout: String::new(),
+                                    pane_id: None,
+                                });
+                            },
+                            on_add: move |_| {
+                                open.set(false);
+                                let _ = send(&GitRepositoryPickerRequest { path: workspace.clone() });
+                            },
                         }
                     }
                 }

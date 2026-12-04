@@ -2,7 +2,7 @@
 
 use search::SearchInput;
 use std::rc::Rc;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_versioned_effect};
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
 use dioxus::prelude::*;
@@ -45,7 +45,6 @@ pub fn ExplorerPanel(
         generation: use_signal(|| 0u32),
     };
     let focus_generation = use_signal(|| 0u32);
-    let mut focus_revision = use_signal(|| 0u64);
     let scroller = use_signal(|| None::<Rc<MountedData>>);
     let files_sticky = StickySection::new(scroller);
     let outline_sticky = StickySection::new(scroller);
@@ -69,19 +68,19 @@ pub fn ExplorerPanel(
     use_effect(move || {
         tree_event.for_each(|e| tree.reconcile(e.rows));
     });
-    let focus_event = FileUi::current().use_field(|state| state.explorer.explorer_focus.as_ref());
-    use_effect(move || {
-        focus_event.for_each(|e| {
-            if e.revision <= *focus_revision.peek() {
-                return;
-            }
-            focus_revision.set(e.revision);
+    let focus_event = FileUi::current().use_value(|state| state.explorer.explorer_focus.as_ref());
+    use_versioned_effect(
+        move || {
+            let focus = focus_event()?;
+            Some((focus.revision, (focus.path, focus.reveal)))
+        },
+        move |(path, reveal)| {
             if visible() {
-                tree_focus.at(e.path.clone());
-                TreeFocus::schedule(e.path, focus_generation, e.reveal);
+                tree_focus.at(path.clone());
+                TreeFocus::schedule(path, focus_generation, reveal);
             }
-        });
-    });
+        },
+    );
 
     rsx! {
         div { class: "group/panel relative flex h-full w-full flex-col overflow-hidden bg-background font-sans text-xs text-foreground select-none",

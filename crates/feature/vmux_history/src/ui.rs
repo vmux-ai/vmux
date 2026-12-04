@@ -16,7 +16,7 @@ use vmux_ui::components::tooltip::Tooltip;
 use vmux_ui::favicon::Favicon;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::icon::LineIcon;
+use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
 
 #[vmux_page::page(
@@ -111,9 +111,7 @@ pub fn Page() -> Element {
                                                         let _ = send(&HistoryDeleteRequest { url_entity_bits: url_bits });
                                                     }
                                                 },
-                                                svg { class: "size-3.5", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8",
-                                                    path { d: "M18 6 6 18M6 6l12 12" }
-                                                }
+                                                LineIconView { icon: LineIcon::X, class: "size-3.5".to_string() }
                                             }
                                         }
                                     }

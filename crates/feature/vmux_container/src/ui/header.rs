@@ -7,10 +7,10 @@ use vmux_ui::icon::LineIcon;
 
 use crate::event::ContainerChangeOperation;
 
+use super::VmPage;
 use super::controls::Controls;
 use super::details::StateLabel;
 use super::navigation::{Level, Location};
-use super::{ContainerPage, DockerPage, VmPage};
 
 #[component]
 pub(super) fn Header(
@@ -55,8 +55,8 @@ pub(super) fn Header(
                 intent: Some(AddressIntent::Navigate {
                     url: match value {
                         Level::Vm => VmPage::url(),
-                        Level::Docker => DockerPage::url(),
-                        Level::Containers => ContainerPage::url(),
+                        Level::Docker => VmPage::url_for("docker"),
+                        Level::Containers => VmPage::url_for("containers"),
                     }
                     .into(),
                 }),

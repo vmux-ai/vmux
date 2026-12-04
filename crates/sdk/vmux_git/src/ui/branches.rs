@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::dialog::{DialogContent, DialogRoot, DialogTitle};
+use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::manager::ManagerSearch;
 use vmux_ui::components::tree_row::{FileTree, FileTreeScroller, FileTreeSkeleton};
@@ -29,64 +29,41 @@ pub(super) fn BranchPromptDialog() -> Element {
     let Some(prompt) = controller.branch_prompt else {
         return rsx! {};
     };
-    let title = match &prompt {
-        GitBranchPrompt::Create { .. } => translate("git-new-branch"),
-        GitBranchPrompt::Delete { .. } => translate("git-delete-branch"),
-    };
-    let is_create = matches!(prompt, GitBranchPrompt::Create { .. });
-    let submit_ready = !draft.trim().is_empty();
-    rsx! {
-        DialogRoot {
-            open: true,
-            on_open_change: move |open: bool| {
-                if !open {
-                    let _ = send(&GitBranchPromptCloseRequest);
-                }
-            },
-            attributes: vec![],
-            DialogContent { class: "max-w-[360px] p-4", attributes: vec![],
-                DialogTitle { attributes: vec![], "{title}" }
-                if is_create {
-                    input {
-                        class: "w-full rounded-md border border-border bg-foreground/[0.04] px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary/50",
-                        autofocus: true,
-                        value: "{draft}",
-                        placeholder: translate("git-new-branch"),
-                        oninput: move |event: Event<FormData>| {
-                            let _ = send(&GitBranchDraftRequest { draft: event.value() });
-                        },
-                        onkeydown: move |event: KeyboardEvent| {
-                            event.stop_propagation();
-                            if event.key() == Key::Enter && submit_ready {
-                                event.prevent_default();
-                                let _ = send(&GitBranchSubmitRequest);
-                            }
-                        },
-                    }
-                } else if let GitBranchPrompt::Delete { branch } = &prompt {
-                    code { class: "rounded-md bg-foreground/[0.05] px-2 py-1 text-sm text-foreground", "{branch}" }
-                }
-                div { class: "flex justify-end gap-2",
-                    Button {
-                        size: ButtonSize::Xs,
-                        variant: ButtonVariant::Ghost,
-                        onclick: move |_| {
-                            let _ = send(&GitBranchPromptCloseRequest);
-                        },
-                        {translate("common-cancel")}
-                    }
-                    Button {
-                        size: ButtonSize::Xs,
-                        variant: if is_create { ButtonVariant::Primary } else { ButtonVariant::Destructive },
-                        disabled: is_create && !submit_ready,
-                        onclick: move |_| {
-                            let _ = send(&GitBranchSubmitRequest);
-                        },
-                        {if is_create { translate("common-save") } else { translate("common-delete") }}
-                    }
+    match prompt {
+        GitBranchPrompt::Create { .. } => {
+            let submit_disabled = draft.trim().is_empty();
+            rsx! {
+                PromptDialog {
+                    open: true,
+                    title: translate("git-new-branch"),
+                    value: draft,
+                    placeholder: translate("git-new-branch"),
+                    submit_disabled,
+                    on_input: move |draft| {
+                        let _ = send(&GitBranchDraftRequest { draft });
+                    },
+                    on_submit: move |_| {
+                        let _ = send(&GitBranchSubmitRequest);
+                    },
+                    on_dismiss: move |_| {
+                        let _ = send(&GitBranchPromptCloseRequest);
+                    },
                 }
             }
         }
+        GitBranchPrompt::Delete { branch } => rsx! {
+            ConfirmDialog {
+                open: true,
+                title: translate("git-delete-branch"),
+                on_confirm: move |_| {
+                    let _ = send(&GitBranchSubmitRequest);
+                },
+                on_dismiss: move |_| {
+                    let _ = send(&GitBranchPromptCloseRequest);
+                },
+                code { class: "rounded-md bg-foreground/[0.05] px-2 py-1 text-sm text-foreground", "{branch}" }
+            }
+        },
     }
 }
 

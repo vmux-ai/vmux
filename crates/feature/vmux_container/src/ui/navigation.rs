@@ -11,7 +11,7 @@ use vmux_ui::i18n::translate;
 
 use crate::event::ContainerEntry;
 
-use super::{ContainerPage, DockerPage, VmPage};
+use super::VmPage;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Group {
@@ -83,8 +83,8 @@ impl Level {
     pub(super) fn open(self) -> Result<(), EventListenerError> {
         let url = match self {
             Self::Vm => VmPage::url(),
-            Self::Docker => DockerPage::url(),
-            Self::Containers => ContainerPage::url(),
+            Self::Docker => VmPage::url_for("docker"),
+            Self::Containers => VmPage::url_for("containers"),
         };
         send(&OpenRequest {
             value: url.into(),

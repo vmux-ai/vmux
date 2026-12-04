@@ -7,8 +7,8 @@ use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::components::manager::{
-    ManagerAddButton, ManagerCollection, ManagerEmpty, ManagerGridSize, ManagerList, ManagerPage,
-    ManagerSidebarItem, ManagerSkeleton, ManagerView, WorkspaceLayout,
+    ManagerAddButton, ManagerCollection, ManagerEmpty, ManagerFilterSearch, ManagerGridSize,
+    ManagerList, ManagerPage, ManagerSidebarItem, ManagerSkeleton, ManagerView, WorkspaceLayout,
 };
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::components::tooltip::Tooltip;
@@ -124,30 +124,25 @@ fn ProjectSearch(
     controls: CollectionController<ProjectFilter>,
 ) -> Element {
     rsx! {
-        Dropdown { open: presentation.filter_requested, keyboard_navigation: true, on_dismiss: move |_| controls.dismiss_filter(),
-            vmux_ui::components::manager::ManagerSearchRow {
-                vmux_ui::components::manager::ManagerSearch {
-                    value: controls.query(), placeholder: translate("layout-projects"),
-                    onsearch: move |query| controls.set_query(query),
-                    onkeydown: move |event: KeyboardEvent| {
-                        if event.key() == Key::Backspace && controls.query().is_empty() { controls.pop_filter(); }
-                    },
-                    suffix: rsx! { vmux_ui::components::filter::FilterTrigger {
-                        active: presentation.filter_requested, label: translate("common-filter"),
-                        onclick: move |_| controls.toggle_filter(),
-                    } },
+        ManagerFilterSearch {
+            value: controls.query(),
+            placeholder: translate("layout-projects"),
+            filter_open: presentation.filter_requested,
+            onsearch: move |query| controls.set_query(query),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Backspace && controls.query().is_empty() {
+                    controls.pop_filter();
                 }
-            }
-            if presentation.filter_requested {
-            DropdownPopup { class: "w-72 p-0",
-                ProjectFilterMenu {
-                    entries, needle: presentation.filter_needle,
-                    onselect: move |filter| {
-                        controls.update_filters(|filters| ProjectFilter::select(filters, Some(filter)));
-                        controls.dismiss_filter();
-                    },
-                }
-            }
+            },
+            on_filter_toggle: move |_| controls.toggle_filter(),
+            on_filter_dismiss: move |_| controls.dismiss_filter(),
+            ProjectFilterMenu {
+                entries,
+                needle: presentation.filter_needle,
+                onselect: move |filter| {
+                    controls.update_filters(|filters| ProjectFilter::select(filters, Some(filter)));
+                    controls.dismiss_filter();
+                },
             }
         }
     }

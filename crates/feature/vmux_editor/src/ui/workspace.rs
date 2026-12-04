@@ -116,14 +116,10 @@ fn EditorWorkspace() -> Element {
         div {
             id: PAGE_ID,
             class: "relative flex h-full w-full flex-col overflow-hidden bg-background",
-            onmousemove: move |e: Event<MouseData>| {
-                ws.explorer.resize_to(e.client_coordinates().x);
-            },
             onmouseup: move |_| {
                 note_dragging.set(false);
                 editor_dragging.set(false);
                 editor_drag_origin.set(None);
-                ws.explorer.finish_resize();
             },
 
             PaneWidth {}

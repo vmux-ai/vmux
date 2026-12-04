@@ -26,6 +26,7 @@ use vmux_ui::favicon::{Favicon, GlobeIcon};
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::LineIcon;
 use vmux_ui::matrix_rain::{MatrixLoader, MatrixRain};
 use vmux_ui::prompt_ghost::PromptGhost;
 
@@ -292,7 +293,7 @@ fn Buttons(state: GalleryUiState) -> Element {
     rsx! {
         div { class: "flex w-full flex-col gap-5",
             div { class: "flex flex-wrap items-center gap-3",
-                IconButton { label: "IconButton", paths: vec!["M12 5v14M5 12h14".into()], disabled,
+                IconButton { label: "IconButton", icon: LineIcon::Plus, disabled,
                     onclick: move |_| { let _ = send(&GalleryClickRequest { revision, label: "IconButton".into() }); },
                 }
                 Button { size: ButtonSize::Icon, disabled, "I" }

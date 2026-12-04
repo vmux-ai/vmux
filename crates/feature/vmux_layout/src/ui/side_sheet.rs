@@ -1,5 +1,8 @@
-use crate::event::StackRevealTarget;
+use crate::event::{
+    SIDE_SHEET_MAX_WIDTH_PX, SIDE_SHEET_MIN_WIDTH_PX, SideSheetResizeEvent, StackRevealTarget,
+};
 use dioxus::prelude::*;
+use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::ScrollIntoView;
@@ -16,20 +19,14 @@ mod space;
 
 #[component]
 fn SideSheetGrab(mut resizing: Signal<bool>) -> Element {
-    let handle_class = if resizing() {
-        "h-9 w-1 scale-110 rounded-full bg-foreground/45 opacity-100"
-    } else {
-        "h-8 w-1 rounded-full bg-foreground/35 opacity-0 transition-[background-color,opacity,transform] duration-150 group-hover:opacity-100"
-    };
     rsx! {
-        div {
-            class: "group absolute inset-y-0 z-20 flex w-4 cursor-col-resize items-center justify-center",
-            style: "right:-12px;",
-            onmousedown: move |event: Event<MouseData>| {
-                event.prevent_default();
-                resizing.set(true);
-            },
-            div { class: "{handle_class}" }
+        ColumnResizeHandle {
+            active: resizing(),
+            class: "group absolute inset-y-0 z-20 flex w-4 cursor-col-resize items-center justify-center".to_string(),
+            style: "right:-12px;".to_string(),
+            indicator_class: "h-8 w-1 rounded-full bg-foreground/35 opacity-0 transition-[background-color,opacity,transform] duration-150 group-hover:opacity-100".to_string(),
+            active_indicator_class: "h-9 w-1 scale-110 rounded-full bg-foreground/45 opacity-100".to_string(),
+            on_start: move |_| resizing.set(true),
         }
     }
 }
@@ -213,18 +210,19 @@ fn SideSheetContent() -> Element {
             }
         }
         if sheet_resizing() {
-            div {
-                class: "pointer-events-auto fixed inset-0 z-[900] cursor-col-resize",
-                onmousemove: move |event: Event<MouseData>| {
-                    let x = event.client_coordinates().x as f32 - sheet_left;
-                    let width = crate::event::SideSheetResizeEvent::live(x).clamped();
-                    let _ = send(&crate::event::SideSheetResizeEvent::live(width));
+            ResizeDragOverlay {
+                origin_x: 0.0,
+                origin_width: f64::from(host_sheet_width),
+                min_width: f64::from(SIDE_SHEET_MIN_WIDTH_PX),
+                max_width: f64::from(SIDE_SHEET_MAX_WIDTH_PX),
+                absolute_x: true,
+                offset_x: f64::from(sheet_left),
+                on_resize: move |width| {
+                    let _ = send(&SideSheetResizeEvent::live(width as f32));
                 },
-                onmouseup: move |event: Event<MouseData>| {
-                    let x = event.client_coordinates().x as f32 - sheet_left;
-                    let width = crate::event::SideSheetResizeEvent::settled(x).clamped();
+                on_commit: move |width| {
                     sheet_resizing.set(false);
-                    let _ = send(&crate::event::SideSheetResizeEvent::settled(width));
+                    let _ = send(&SideSheetResizeEvent::settled(width as f32));
                 },
             }
         }

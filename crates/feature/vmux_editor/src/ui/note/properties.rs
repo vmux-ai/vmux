@@ -4,9 +4,9 @@ use vmux_ecs::event::{
     FilePropertyEdit,
 };
 use vmux_knowledge::{KnowledgeProperty, KnowledgePropertyKind};
-use vmux_ui::components::icon::Icon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::ime::use_ime_guard;
 
 use crate::event::DocumentPropertyInput;
@@ -70,7 +70,7 @@ pub(in crate::ui) fn NoteProperties(
                     onclick: move |_| {
                         let _ = send(&FileNotePropertiesToggleRequest);
                     },
-                    Icon { class: if open { "h-3.5 w-3.5 rotate-90 transition-transform" } else { "h-3.5 w-3.5 transition-transform" }, path { d: "m9 18 6-6-6-6" } }
+                    LineIconView { icon: LineIcon::ChevronRight, class: if open { "h-3.5 w-3.5 rotate-90 transition-transform" } else { "h-3.5 w-3.5 transition-transform" } }
                     span { {translate("editor-properties")} }
                     if !properties.is_empty() {
                         span { class: "text-[10px] text-muted-foreground", "{properties.len()}" }
@@ -111,7 +111,7 @@ pub(in crate::ui) fn NoteProperties(
                             false,
                         );
                     },
-                    Icon { class: "h-3.5 w-3.5", path { d: "M12 5v14" } path { d: "M5 12h14" } }
+                    LineIconView { icon: LineIcon::Plus, class: "h-3.5 w-3.5".to_string() }
                 }
             }
             if open {
@@ -327,7 +327,7 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                 title: translate("editor-delete-property"),
                 class: "invisible shrink-0 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive group-hover:visible",
                 onclick: move |_| DocumentPropertyInput::submit(document_revision, key_for_delete.clone(), String::new(), kind, Vec::new(), true),
-                Icon { class: "h-3.5 w-3.5", path { d: "M18 6 6 18" } path { d: "m6 6 12 12" } }
+                LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
             }
         }
     }

@@ -3,6 +3,7 @@ use vmux_api::BuiltinIcon;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::manager::{ManagerDetailField, ManagerDetailFieldLayout};
 use vmux_ui::components::progress::LoadingIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -156,7 +157,13 @@ fn PortLinks(ports: Vec<ContainerPort>) -> Element {
 
 #[component]
 fn Info(label: String, children: Element) -> Element {
-    rsx! { div { dt { class: "mb-1.5 text-[10px] text-muted-foreground/60", "{label}" } dd { class: "text-xs text-foreground/85", {children} } } }
+    rsx! {
+        ManagerDetailField {
+            label,
+            layout: ManagerDetailFieldLayout::Definition,
+            {children}
+        }
+    }
 }
 
 #[component]

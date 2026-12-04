@@ -1,5 +1,8 @@
 use crate::cn::cn;
+use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::popup::Dismissal;
+use crate::i18n::translate;
+use crate::ime::use_ime_guard;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
@@ -277,6 +280,157 @@ pub fn PositionedModal(
                 style: "{panel_style}",
                 onclick: move |event| event.stop_propagation(),
                 {children}
+            }
+        }
+    }
+}
+
+#[component]
+pub fn PromptDialog(
+    open: bool,
+    title: String,
+    value: String,
+    #[props(default)] placeholder: String,
+    #[props(default)] submit_label: String,
+    #[props(default)] cancel_label: String,
+    #[props(default)] submit_disabled: bool,
+    #[props(default = "max-w-[360px] p-4".to_string())] content_class: String,
+    on_input: EventHandler<String>,
+    on_submit: EventHandler<()>,
+    on_dismiss: EventHandler<()>,
+) -> Element {
+    let ime = use_ime_guard();
+    if !open {
+        return rsx! {};
+    }
+    let cancel_text = if cancel_label.is_empty() {
+        translate("common-cancel")
+    } else {
+        cancel_label
+    };
+    let submit_text = if submit_label.is_empty() {
+        translate("common-save")
+    } else {
+        submit_label
+    };
+    rsx! {
+        DialogRoot {
+            open: true,
+            on_open_change: Callback::new(move |next: bool| {
+                if !next {
+                    on_dismiss.call(());
+                }
+            }),
+            attributes: vec![],
+            DialogContent { class: content_class, attributes: vec![],
+                DialogTitle { attributes: vec![], "{title}" }
+                input {
+                    class: "w-full rounded-md border border-border bg-foreground/[0.04] px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary/50",
+                    autofocus: true,
+                    value: "{value}",
+                    placeholder: "{placeholder}",
+                    oninput: move |event: FormEvent| on_input.call(event.value()),
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
+                    onkeydown: move |event: KeyboardEvent| {
+                        event.stop_propagation();
+                        if ime.swallows(&event) {
+                            return;
+                        }
+                        if event.key() == Key::Enter {
+                            if !submit_disabled {
+                                event.prevent_default();
+                                on_submit.call(());
+                            }
+                        } else if event.key() == Key::Escape {
+                            event.prevent_default();
+                            on_dismiss.call(());
+                        }
+                    },
+                }
+                div { class: "flex justify-end gap-2",
+                    Button {
+                        size: ButtonSize::Xs,
+                        variant: ButtonVariant::Ghost,
+                        onclick: move |_| on_dismiss.call(()),
+                        "{cancel_text}"
+                    }
+                    Button {
+                        size: ButtonSize::Xs,
+                        variant: ButtonVariant::Primary,
+                        disabled: submit_disabled,
+                        onclick: move |_| on_submit.call(()),
+                        "{submit_text}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn ConfirmDialog(
+    open: bool,
+    title: String,
+    #[props(default)] description: String,
+    #[props(default)] description_class: String,
+    #[props(default)] confirm_label: String,
+    #[props(default)] cancel_label: String,
+    #[props(default = true)] destructive: bool,
+    #[props(default = ButtonSize::Xs)] button_size: ButtonSize,
+    #[props(default = ButtonVariant::Ghost)] cancel_variant: ButtonVariant,
+    #[props(default = "max-w-[360px] p-4".to_string())] content_class: String,
+    #[props(default = rsx! {})] children: Element,
+    on_confirm: EventHandler<()>,
+    on_dismiss: EventHandler<()>,
+) -> Element {
+    if !open {
+        return rsx! {};
+    }
+    let cancel_text = if cancel_label.is_empty() {
+        translate("common-cancel")
+    } else {
+        cancel_label
+    };
+    let confirm_text = if confirm_label.is_empty() {
+        translate("common-delete")
+    } else {
+        confirm_label
+    };
+    let confirm_variant = if destructive {
+        ButtonVariant::Destructive
+    } else {
+        ButtonVariant::Primary
+    };
+    rsx! {
+        DialogRoot {
+            open: true,
+            on_open_change: Callback::new(move |next: bool| {
+                if !next {
+                    on_dismiss.call(());
+                }
+            }),
+            attributes: vec![],
+            DialogContent { class: content_class, attributes: vec![],
+                DialogTitle { attributes: vec![], "{title}" }
+                if !description.is_empty() {
+                    DialogDescription { class: description_class, attributes: vec![], "{description}" }
+                }
+                {children}
+                div { class: "flex justify-end gap-2",
+                    Button {
+                        size: button_size,
+                        variant: cancel_variant,
+                        onclick: move |_| on_dismiss.call(()),
+                        "{cancel_text}"
+                    }
+                    Button {
+                        size: button_size,
+                        variant: confirm_variant,
+                        onclick: move |_| on_confirm.call(()),
+                        "{confirm_text}"
+                    }
+                }
             }
         }
     }

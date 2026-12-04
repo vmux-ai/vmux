@@ -7,6 +7,7 @@ use crate::{
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
 use vmux_ecs::CollectionView;
+use vmux_ui::components::kbd::KeySequence;
 use vmux_ui::components::manager::{
     ManagerCollection, ManagerGridSize, ManagerList, ManagerRow, ManagerSection, ManagerView,
 };
@@ -279,10 +280,10 @@ fn ShortcutSequence(strokes: Vec<ShortcutStroke>) -> Element {
 
 #[component]
 fn ShortcutKeycaps(stroke: ShortcutStroke, emphasized: bool) -> Element {
-    let class = if emphasized {
-        "inline-flex min-w-6 items-center justify-center rounded-md bg-foreground/[0.09] px-1.5 py-1 font-mono text-[11px] font-semibold leading-none text-foreground"
+    let key_class = if emphasized {
+        "min-w-6 border-0 bg-foreground/[0.09] px-1.5 py-1 text-[11px]".to_string()
     } else {
-        "inline-flex min-w-6 items-center justify-center rounded-md bg-foreground/[0.06] px-1.5 py-1 font-mono text-[11px] font-semibold leading-none text-foreground"
+        "min-w-6 border-0 bg-foreground/[0.06] px-1.5 py-1 text-[11px]".to_string()
     };
     let mut keycaps = Vec::new();
     if stroke.ctrl {
@@ -299,8 +300,10 @@ fn ShortcutKeycaps(stroke: ShortcutStroke, emphasized: bool) -> Element {
     }
     keycaps.push(stroke.label);
     rsx! {
-        for keycap in keycaps {
-            kbd { class: "{class}", "{keycap}" }
+        KeySequence {
+            keys: keycaps,
+            emphasized,
+            key_class,
         }
     }
 }

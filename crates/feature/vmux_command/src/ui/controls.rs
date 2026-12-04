@@ -6,12 +6,11 @@ use vmux_api::command_bar::{
     CommandPaletteProjection, InvokeRequest, OpenId, PaletteGlyph, PaletteMode,
 };
 use vmux_api::prompt_media::PromptMediaOption;
-use vmux_ui::components::icon::Icon;
 use vmux_ui::components::prompt_box::{PromptPopup, PromptPopupPlacement};
 use vmux_ui::components::prompt_media_options::PromptMediaOptions;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::icon::BuiltinIconView;
+use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
 #[component]
 pub(super) fn PaletteResultsPopup(
@@ -118,30 +117,14 @@ pub(super) fn PaletteModeChip(mode: PaletteMode, label: String) -> Element {
 
 #[component]
 pub(super) fn PaletteGlyphIcon(glyph: PaletteGlyph) -> Element {
-    let class = "h-4 w-4 shrink-0 text-muted-foreground";
+    let class = "h-4 w-4 shrink-0 text-muted-foreground".to_string();
     match glyph {
         PaletteGlyph::Command => rsx! {
             span { class: "select-none font-mono text-base text-muted-foreground", ">_" }
         },
-        PaletteGlyph::Path => rsx! {
-            Icon { class,
-                path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
-                path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
-            }
-        },
-        PaletteGlyph::Url => rsx! {
-            Icon { class,
-                path { d: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z" }
-                path { d: "M2 12h20" }
-                path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" }
-            }
-        },
-        PaletteGlyph::Search => rsx! {
-            Icon { class,
-                circle { cx: "11", cy: "11", r: "8" }
-                path { d: "m21 21-4.3-4.3" }
-            }
-        },
+        PaletteGlyph::Path => rsx! { LineIconView { icon: LineIcon::File, class } },
+        PaletteGlyph::Url => rsx! { LineIconView { icon: LineIcon::Globe, class } },
+        PaletteGlyph::Search => rsx! { LineIconView { icon: LineIcon::Search, class } },
     }
 }
 

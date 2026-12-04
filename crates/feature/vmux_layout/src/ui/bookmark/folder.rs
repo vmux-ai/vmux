@@ -6,10 +6,10 @@ use vmux_api::bookmark::{
 };
 use vmux_ecs::PageMetadata;
 use vmux_ui::components::context_menu::ContextMenuItem;
-use vmux_ui::components::icon::Icon;
 use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::drag::{
     BookmarkDragItem, BookmarkDragState, BookmarkDragTarget, bookmark_drop_targeted,
@@ -48,13 +48,13 @@ pub(super) fn BookmarkFolder(
             onpointerleave: move |_| clear_bookmark_drop_target(drag_state, &leave_target),
             if editing {
                 div { class: "flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
-                    Icon {
+                    LineIconView {
+                        icon: LineIcon::ChevronRight,
                         class: if collapsed {
                             "h-4 w-4 shrink-0 rotate-0 text-muted-foreground transition-transform duration-200 ease-out"
                         } else {
                             "h-4 w-4 shrink-0 rotate-90 text-muted-foreground transition-transform duration-200 ease-out"
                         },
-                        path { d: "m9 18 6-6-6-6" }
                     }
                     BookmarkEditInput {
                         draft: edit.rename.draft.clone(),
@@ -232,9 +232,7 @@ pub(super) fn BookmarkFolder(
             }
             if creating_child {
                 div { class: "ml-3 flex h-9 items-center gap-2 rounded-md border border-transparent px-2",
-                    Icon { class: "h-4 w-4 shrink-0 text-muted-foreground",
-                        path { d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" }
-                    }
+                    LineIconView { icon: LineIcon::Folder, class: "h-4 w-4 shrink-0 text-muted-foreground" }
                     BookmarkEditInput {
                         draft: edit.create.draft.clone(),
                         class: "min-w-0 flex-1 bg-transparent text-ui font-medium text-foreground outline-none".to_string(),

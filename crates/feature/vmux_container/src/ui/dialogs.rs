@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
+use vmux_ui::components::dialog::{ConfirmDialog, DialogContent, DialogRoot, DialogTitle};
 use vmux_ui::components::input::Input;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -79,15 +79,20 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
 pub(super) fn DeleteDialog(ids: Vec<String>, onclose: EventHandler<()>) -> Element {
     let controls = Controls::current();
     rsx! {
-        DialogRoot { open: true, on_open_change: move |next: bool| { if !next { onclose.call(()); } }, attributes: vec![],
-            DialogContent { class: "max-w-[420px] p-5", attributes: vec![],
-                DialogTitle { attributes: vec![], {translate("container-delete-title")} }
-                DialogDescription { attributes: vec![], {translate("container-delete-description")} }
-                div { class: "flex justify-end gap-2",
-                    Button { size: ButtonSize::Sm, variant: ButtonVariant::Secondary, onclick: move |_| onclose.call(()), {translate("container-cancel")} }
-                    Button { size: ButtonSize::Sm, variant: ButtonVariant::Destructive, onclick: move |_| { controls.containers(ids.clone(), ContainerChangeOperation::Remove); onclose.call(()); }, {translate("container-delete")} }
-                }
-            }
+        ConfirmDialog {
+            open: true,
+            title: translate("container-delete-title"),
+            description: translate("container-delete-description"),
+            cancel_label: translate("container-cancel"),
+            confirm_label: translate("container-delete"),
+            button_size: ButtonSize::Sm,
+            cancel_variant: ButtonVariant::Secondary,
+            content_class: "max-w-[420px] p-5".to_string(),
+            on_confirm: move |_| {
+                controls.containers(ids.clone(), ContainerChangeOperation::Remove);
+                onclose.call(());
+            },
+            on_dismiss: move |_| onclose.call(()),
         }
     }
 }

@@ -5,6 +5,7 @@ use crate::state::{
     VaultRecoveryInputRequest, VaultSnapshot, VaultWorkflowState,
 };
 use dioxus::prelude::*;
+use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::manager::{ManagerButton, ManagerButtonVariant};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -45,42 +46,37 @@ pub(super) fn RecoveryCard(
             }
             if !generated.is_empty() {
                 div { class: "mt-4 space-y-3 transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0",
-                    button {
-                        r#type: "button",
-                        title: translate("vault-recovery-key-copy-hint"),
+                    CopyButton {
+                        text: copy_value,
+                        label: translate("vault-recovery-key-copy-hint"),
+                        feedback_ms: 0,
+                        stop_propagation: false,
                         class: if recovery_key_copied() {
                             "flex w-full cursor-pointer items-center gap-3 rounded-xl bg-success/[0.08] px-3 py-3 text-left ring-1 ring-inset ring-success/25 transition-colors hover:bg-success/[0.12]"
                         } else {
                             "flex w-full cursor-pointer items-center gap-3 rounded-xl bg-foreground/[0.04] px-3 py-3 text-left ring-1 ring-inset ring-foreground/10 transition-colors hover:bg-foreground/[0.07]"
                         },
-                        onclick: move |_| {
-                            recovery_key_copied.set(false);
-                            let value = copy_value.clone();
-                            let mut copied = recovery_key_copied;
-                            spawn(async move {
-                                if vmux_ui::platform::Platform::copy(value).await {
-                                    copied.set(true);
+                        on_copied: move |_| recovery_key_copied.set(true),
+                        children: Some(rsx! {
+                            code { class: "min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-foreground",
+                                if recovery_key_copied() {
+                                    "vmux-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••"
+                                } else {
+                                    "{generated}"
                                 }
-                            });
-                        },
-                        code { class: "min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-foreground",
-                            if recovery_key_copied() {
-                                "vmux-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••"
-                            } else {
-                                "{generated}"
                             }
-                        }
-                        span { class: if recovery_key_copied() {
-                                "shrink-0 text-[11px] font-medium text-success"
-                            } else {
-                                "shrink-0 text-[11px] text-muted-foreground/60"
-                            },
-                            if recovery_key_copied() {
-                                {translate("vault-recovery-key-copied")}
-                            } else {
-                                {translate("vault-recovery-key-copy-hint")}
+                            span { class: if recovery_key_copied() {
+                                    "shrink-0 text-[11px] font-medium text-success"
+                                } else {
+                                    "shrink-0 text-[11px] text-muted-foreground/60"
+                                },
+                                if recovery_key_copied() {
+                                    {translate("vault-recovery-key-copied")}
+                                } else {
+                                    {translate("vault-recovery-key-copy-hint")}
+                                }
                             }
-                        }
+                        }),
                     }
                     if recovery_key_copied() {
                         div { class: "space-y-2 transition-[opacity,transform] duration-300 ease-out starting:translate-y-1 starting:opacity-0",

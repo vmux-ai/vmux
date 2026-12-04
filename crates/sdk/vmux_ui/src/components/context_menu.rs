@@ -1,3 +1,4 @@
+use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface};
 use dioxus::prelude::*;
 
@@ -291,6 +292,77 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
             },
             ..props.attributes,
             {props.children}
+        }
+    }
+}
+
+#[component]
+pub fn FloatingContextMenu(
+    open: bool,
+    x: f64,
+    y: f64,
+    #[props(default)] clamp_x: Option<f64>,
+    #[props(default)] clamp_y: Option<f64>,
+    #[props(default)] class: String,
+    #[props(default = 998)] z_index: u32,
+    on_dismiss: EventHandler<()>,
+    children: Element,
+) -> Element {
+    Dismissal::use_listener(open, on_dismiss);
+    if !open {
+        return rsx! {};
+    }
+    let panel_z = z_index.saturating_add(1);
+    let left = match clamp_x {
+        Some(limit) => format!("clamp(8px, {x}px, 100dvw - {limit}px)"),
+        None => format!("{x}px"),
+    };
+    let top = match clamp_y {
+        Some(limit) => format!("clamp(8px, {y}px, 100dvh - {limit}px)"),
+        None => format!("{y}px"),
+    };
+    let panel_style = format!(
+        "left:{left};top:{top};z-index:{panel_z};{}",
+        Surface::style()
+    );
+    let scrim_style = format!("z-index:{z_index};");
+    let panel_class = cn([
+        "fixed min-w-[180px] origin-top-left rounded-lg bg-background p-1 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28),inset_0_0_0_1px_var(--border)]",
+        Surface::ENTER,
+        class.as_str(),
+    ]);
+    rsx! {
+        div {
+            class: "fixed inset-0",
+            style: "{scrim_style}",
+            onpointerdown: move |event| {
+                event.prevent_default();
+                on_dismiss.call(());
+            },
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                on_dismiss.call(());
+            },
+        }
+        div {
+            role: "menu",
+            aria_orientation: "vertical",
+            tabindex: "-1",
+            class: panel_class,
+            style: "{panel_style}",
+            onpointerdown: move |event| event.stop_propagation(),
+            onclick: move |event| event.stop_propagation(),
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                event.stop_propagation();
+            },
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    on_dismiss.call(());
+                }
+            },
+            {children}
         }
     }
 }

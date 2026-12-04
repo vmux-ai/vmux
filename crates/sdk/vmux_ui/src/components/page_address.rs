@@ -2,7 +2,7 @@ use crate::clipboard::Clipboard;
 use crate::components::icon::Icon;
 use crate::components::manager::ManagerView;
 use crate::components::page::PageToolbarRow;
-use crate::hooks::use_ui_state;
+use crate::hooks::{use_keyed_versioned_effect, use_ui_state};
 use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressIntent, PageAddress, PageAddressPublish, PageAddressUiState};
@@ -22,40 +22,32 @@ pub fn PageBreadcrumbs(
         .send();
     }));
     let source = use_ui_state::<PageAddressUiState>().state;
-    let mut observed = use_signal(move || {
+    let initial = {
         let state = source.peek();
-        let effect = state.effect.as_ref()?;
-        let address = state.address.as_ref()?;
-        if effect.matches(address) {
-            Some((effect.owner, effect.revision))
-        } else {
-            None
-        }
-    });
-    use_effect(move || {
-        let effect = source.read().effect.clone();
-        let Some(effect) = effect else {
-            return;
-        };
-        if source
-            .read()
-            .address
+        state
+            .effect
             .as_ref()
-            .is_none_or(|address| !effect.matches(address))
-        {
-            return;
-        }
-        if observed
-            .peek()
-            .is_some_and(|(owner, revision)| owner == effect.owner && effect.revision <= revision)
-        {
-            return;
-        }
-        observed.set(Some((effect.owner, effect.revision)));
-        if let Some(onintent) = onintent {
-            onintent.call(effect.intent);
-        }
-    });
+            .zip(state.address.as_ref())
+            .filter(|(effect, address)| effect.matches(address))
+            .map(|(effect, _)| (effect.owner, effect.revision))
+    };
+    use_keyed_versioned_effect(
+        initial,
+        move || {
+            let state = source.read();
+            let effect = state.effect.as_ref()?;
+            let address = state.address.as_ref()?;
+            if !effect.matches(address) {
+                return None;
+            }
+            Some((effect.owner, effect.revision, effect.intent.clone()))
+        },
+        move |intent| {
+            if let Some(onintent) = onintent {
+                onintent.call(intent);
+            }
+        },
+    );
     rsx! {}
 }
 

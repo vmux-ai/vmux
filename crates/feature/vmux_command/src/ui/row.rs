@@ -3,11 +3,10 @@ use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection};
 use vmux_ui::cn::cn;
 use vmux_ui::components::avatar::AgentThumbnail;
 use vmux_ui::components::badge::Badge;
-use vmux_ui::components::icon::Icon;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::favicon::Favicon;
 use vmux_ui::i18n::translate;
-use vmux_ui::icon::PageIconView;
+use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 #[component]
 pub fn ResultRow(
@@ -77,19 +76,13 @@ pub fn ResultRow(
 #[component]
 fn RowIcon(item: CommandBarResultItem) -> Element {
     if !item.file_path.is_empty() {
-        return if item.directory {
-            rsx! {
-                Icon { class: "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground",
-                    path { d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" }
-                }
-            }
+        let icon = if item.directory {
+            LineIcon::Folder
         } else {
-            rsx! {
-                Icon { class: "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground",
-                    path { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" }
-                    path { d: "M14 2v4a2 2 0 0 0 2 2h4" }
-                }
-            }
+            LineIcon::File
+        };
+        return rsx! {
+            LineIconView { icon, class: "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground".to_string() }
         };
     }
     let is_agent_row = vmux_api::VmuxRoute::parse(&item.url)

@@ -3,6 +3,7 @@ use vmux_session::{SessionSummary, StageSummary};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{Dropdown, DropdownPopup};
 use vmux_ui::components::inline_edit::EditableText;
+use vmux_ui::components::manager::{ManagerDetailField, ManagerDetailFieldLayout};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::navigation::PageNavigation;
@@ -127,8 +128,9 @@ fn SessionPropertyLink(url: String, children: Element) -> Element {
 #[component]
 fn SessionDetailField(label: String, children: Element) -> Element {
     rsx! {
-        div { class: "grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-3",
-            span { class: "text-[10px] font-medium text-muted-foreground/70", "{label}" }
+        ManagerDetailField {
+            label,
+            layout: ManagerDetailFieldLayout::Inline,
             {children}
         }
     }

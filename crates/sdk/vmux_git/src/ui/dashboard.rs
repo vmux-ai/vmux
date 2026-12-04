@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
+use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::scroll::SectionNavigation;
 
 use super::branches::BranchesCard;
@@ -42,18 +42,15 @@ pub(super) fn GitDashboard() -> Element {
                 width: list_width(),
                 sidebar: rsx! { GitListPane { navigation, file_query } },
                 separator: rsx! {
-                div {
-                    class: "group relative z-30 hidden h-full w-full cursor-col-resize items-center justify-center sm:flex",
-                    onpointerdown: move |event: Event<PointerData>| {
-                        if event.trigger_button() != Some(MouseButton::Primary) {
-                            return;
-                        }
-                        event.prevent_default();
-                        resize_origin.set(Some((event.client_coordinates().x, list_width())));
-                        resizing.set(true);
-                    },
-                    div { class: "pointer-events-none h-10 w-1 rounded-full bg-foreground/20 opacity-0 transition-opacity duration-150 group-hover:opacity-100" }
-                }
+                    ColumnResizeHandle {
+                        active: resizing(),
+                        class: "group relative z-30 hidden h-full w-full cursor-col-resize items-center justify-center sm:flex".to_string(),
+                        indicator_class: "pointer-events-none h-10 w-1 rounded-full bg-foreground/20 opacity-0 transition-opacity duration-150 group-hover:opacity-100".to_string(),
+                        on_start: move |x| {
+                            resize_origin.set(Some((x, list_width())));
+                            resizing.set(true);
+                        },
+                    }
                 },
                 div { class: "flex min-h-0 min-w-0 flex-col",
                     GitHeader { viewed_count }
@@ -65,31 +62,19 @@ pub(super) fn GitDashboard() -> Element {
             }
             }
         }
-        if resizing() {
-            div {
-                class: "fixed inset-0 z-[900] cursor-col-resize select-none touch-none",
-                onpointermove: move |event: Event<PointerData>| {
-                    let Some((start, width)) = resize_origin() else {
-                        return;
-                    };
-                    if !event.held_buttons().contains(MouseButton::Primary) {
-                        resize_origin.set(None);
-                        resizing.set(false);
-                        return;
-                    }
-                    let width = (width + event.client_coordinates().x - start).clamp(f64::from(vmux_api::editor::TreeWidth::MIN), f64::from(vmux_api::editor::TreeWidth::MAX));
+        if let Some((origin_x, origin_width)) = resize_origin().filter(|_| resizing()) {
+            ResizeDragOverlay {
+                origin_x,
+                origin_width,
+                min_width: f64::from(vmux_api::editor::TreeWidth::MIN),
+                max_width: f64::from(vmux_api::editor::TreeWidth::MAX),
+                on_resize: move |width| list_width.set(width),
+                on_commit: move |width| {
                     list_width.set(width);
-                },
-                onpointerup: move |event: Event<PointerData>| {
-                    if let Some((start, width)) = resize_origin() {
-                        list_width.set(
-                            (width + event.client_coordinates().x - start).clamp(f64::from(vmux_api::editor::TreeWidth::MIN), f64::from(vmux_api::editor::TreeWidth::MAX)),
-                        );
-                    }
                     resize_origin.set(None);
                     resizing.set(false);
                 },
-                onpointercancel: move |_| {
+                on_cancel: move |_| {
                     resize_origin.set(None);
                     resizing.set(false);
                 },

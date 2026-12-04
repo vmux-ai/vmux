@@ -4,9 +4,9 @@ use dioxus::prelude::*;
 use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
 use vmux_ui::cn::cn;
 use vmux_ui::components::context_menu::{ContextMenuContent, ContextMenuItem, ContextMenuTrigger};
-use vmux_ui::components::icon::Icon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::{TabCloseRequest, TabCreateRequest, TabStripRow};
 use crate::ui::bookmark::LayoutContextMenu;
@@ -180,10 +180,7 @@ pub(super) fn Tab(
                             tab_id: Some(id_close.clone()),
                         });
                     },
-                    Icon { class: "h-2.5 w-2.5",
-                        path { d: "M18 6 6 18" }
-                        path { d: "m6 6 12 12" }
-                    }
+                    LineIconView { icon: LineIcon::X, class: "h-2.5 w-2.5".to_string() }
                 }
             }
         }
@@ -274,10 +271,7 @@ pub(super) fn NewTabButton() -> Element {
                     if pressed() { pressed.set(false); return; }
                     let _ = send(&TabCreateRequest);
                 },
-                Icon { class: "h-4 w-4",
-                    path { d: "M12 5v14" }
-                    path { d: "M5 12h14" }
-                }
+                LineIconView { icon: LineIcon::Plus, class: "h-4 w-4".to_string() }
             }
         }
     }

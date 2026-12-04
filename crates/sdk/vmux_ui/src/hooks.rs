@@ -12,6 +12,9 @@ pub use use_optimistic::{OptimisticMap, use_optimistic_map};
 pub use use_selector::use_selector;
 pub use use_theme::use_theme;
 pub use use_ui_state::{UiStateBinding, UiStateSnapshots, use_ui_state};
+pub use use_versioned_effect::{
+    use_keyed_versioned_effect, use_versioned_effect, use_versioned_effect_from_current,
+};
 pub use vmux_api::UiStatePatch;
 
 #[cfg(ui)]
@@ -23,3 +26,4 @@ mod use_optimistic;
 mod use_selector;
 mod use_theme;
 mod use_ui_state;
+mod use_versioned_effect;

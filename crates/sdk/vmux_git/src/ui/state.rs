@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{UiStateBinding, send, use_versioned_effect};
 use vmux_ui::scroll::{ScrollIntoView, ScrollRetention};
 
 use crate::event::{GitDiffRow, GitDiffViewport, GitRepositoryRequest};
@@ -19,7 +19,6 @@ pub(crate) struct GitPageState {
     #[cfg_attr(not(all(ui, feature = "desktop")), allow(dead_code))]
     pub(crate) active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
-    handled_selection_reveal: Signal<u64>,
 }
 
 impl GitPageState {
@@ -36,7 +35,6 @@ impl GitPageState {
                 .state,
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),
-            handled_selection_reveal: use_signal(|| 0),
         };
         state.subscribe(root);
         state
@@ -64,18 +62,16 @@ impl GitPageState {
             };
             self.diff.append_new(&updates);
         });
-        use_effect(move || {
-            let root = root.read();
-            let Some(request) = root.selection_reveal.as_ref() else {
-                return;
-            };
-            if request.revision <= (self.handled_selection_reveal)() {
-                return;
-            }
-            let mut handled = self.handled_selection_reveal;
-            handled.set(request.revision);
-            ScrollIntoView::nearest(&request.id);
-        });
+        use_versioned_effect(
+            move || {
+                let root = root.read();
+                let request = root.selection_reveal.as_ref()?;
+                Some((request.revision, request.id.clone()))
+            },
+            move |id| {
+                ScrollIntoView::nearest(&id);
+            },
+        );
     }
 }
 

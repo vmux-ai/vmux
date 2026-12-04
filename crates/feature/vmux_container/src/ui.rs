@@ -28,14 +28,8 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 
-#[vmux_page::page(page = "vm", component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState])]
+#[vmux_page::page(page = "vm", aliases = ["docker", "containers"], component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState])]
 pub(crate) struct VmPage;
-
-#[vmux_page::page(page = "docker", component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState])]
-pub(crate) struct DockerPage;
-
-#[vmux_page::page(page = "containers", component = Page, document_url = "vmux://vm/docker/containers", dom_group = "vm", no_favicon, stylesheet = "/assets/index.css", states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::event::ContainerUiState])]
-pub(crate) struct ContainerPage;
 
 #[component]
 pub fn Page() -> Element {

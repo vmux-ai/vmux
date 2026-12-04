@@ -1,13 +1,12 @@
 use dioxus::prelude::*;
 use std::collections::HashMap;
-use vmux_ui::hooks::{OptimisticMap, send, use_optimistic_map, use_ui_state};
+use vmux_ui::hooks::{OptimisticMap, UiStateBinding, send, use_optimistic_map, use_ui_state};
 
 use crate::state::LayoutUiState;
 
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutUi {
-    state: Signal<LayoutUiState>,
-    error: Signal<Option<String>>,
+    binding: UiStateBinding<LayoutUiState>,
     selected_stacks: OptimisticMap<u64, Option<u64>>,
 }
 
@@ -26,8 +25,7 @@ impl LayoutUi {
             }
         }
         Self {
-            state: root.state,
-            error: root.error,
+            binding: root,
             selected_stacks: use_optimistic_map(observed),
         }
     }
@@ -44,11 +42,11 @@ impl LayoutUi {
     where
         S: Clone + PartialEq + 'static,
     {
-        use_memo(move || select(&self.state.read()))
+        self.binding.use_selector(select)
     }
 
     pub(crate) fn error(self) -> Option<String> {
-        (self.error)()
+        (self.binding.error)()
     }
 
     pub(crate) fn selected_stack(self, pane_id: u64, observed: Option<u64>) -> Option<u64> {
@@ -57,7 +55,7 @@ impl LayoutUi {
 
     pub(crate) fn select_stack(self, pane_id: u64, stack_id: u64) {
         let observed = {
-            let state = self.state.read();
+            let state = self.binding.state.read();
             let Some(sheet) = &state.side_sheet else {
                 return;
             };

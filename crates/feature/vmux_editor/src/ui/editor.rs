@@ -10,6 +10,7 @@ use vmux_ecs::event::{
 use vmux_git::event::GitLineStatus;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
 
 use super::diagnostic::DiagnosticPresentation;
@@ -441,15 +442,9 @@ fn FoldMarker(line: u32, collapsed: bool, revealed: bool) -> Element {
                 e.prevent_default();
                 let _ = send(&FileFoldToggle { line });
             },
-            svg {
+            LineIconView {
+                icon: LineIcon::ChevronDown,
                 class: if collapsed { "h-3 w-3 -rotate-90" } else { "h-3 w-3" },
-                view_box: "0 0 24 24",
-                fill: "none",
-                stroke: "currentColor",
-                stroke_width: "2.5",
-                stroke_linecap: "round",
-                stroke_linejoin: "round",
-                path { d: "m6 9 6 6 6-6" }
             }
         }
     }

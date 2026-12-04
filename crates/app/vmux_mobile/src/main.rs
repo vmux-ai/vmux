@@ -10,7 +10,8 @@ use vmux_remote::client::{
     MobileHost, MobileScreenRoute, MobileSessionUiState, OpenTeam, PairLinkChanged, PairRequest,
     RemoteClientDomainPlugin, RemoteClientIoPlugin, RestartSession, RuntimeHandle, ScanRequest,
 };
-use vmux_ui::back::PageBack;
+use vmux_ui::back::{BackButton, PageBack};
+use vmux_ui::components::badge::Badge;
 use vmux_ui::components::start_hero::{START_BACKDROP_CLASS, StartBackdrop, StartHero};
 use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::translate;
@@ -204,15 +205,11 @@ fn AppBody() -> Element {
 
 #[component]
 fn TeamScreen(on_back: EventHandler<()>) -> Element {
+    use_context_provider(move || PageBack::new(on_back));
     rsx! {
         div { class: "flex h-dvh flex-col bg-background text-foreground",
-            div { class: "flex items-center gap-1 border-b border-border px-2 pt-[env(safe-area-inset-top)]",
-                button {
-                    class: "rounded-lg px-3 py-2 text-sm text-muted-foreground active:bg-accent",
-                    r#type: "button",
-                    onclick: move |_| on_back.call(()),
-                    {translate("mobile-chat-back")}
-                }
+            div { class: "flex items-center gap-1 border-b border-border px-2 py-1 pt-[env(safe-area-inset-top)]",
+                BackButton {}
             }
             div { class: "min-h-0 flex-1", vmux_team::ui::Page {} }
         }
@@ -228,13 +225,13 @@ fn StartScreen(
     let (dot, pill, label) = if reachable {
         (
             "h-1.5 w-1.5 rounded-full bg-success",
-            "flex items-center gap-1.5 rounded-full border border-success/20 bg-success/[0.08] px-2.5 py-1 text-[10px] font-medium text-success",
+            "gap-1.5 rounded-full border border-success/20 bg-success/[0.08] px-2.5 py-1 text-[10px] font-medium text-success",
             translate("mobile-status-connected"),
         )
     } else {
         (
             "h-1.5 w-1.5 rounded-full bg-muted-foreground",
-            "flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-[10px] font-medium text-muted-foreground",
+            "gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-[10px] font-medium text-muted-foreground",
             translate("mobile-status-reaching"),
         )
     };
@@ -245,7 +242,7 @@ fn StartScreen(
             }
             header { class: "pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6",
                 span { class: "text-sm font-semibold tracking-tight text-foreground", {vmux_app::host::Product::name()} }
-                span { class: "pointer-events-auto ml-auto {pill}",
+                Badge { class: "pointer-events-auto ml-auto {pill}",
                     span { class: "{dot}" }
                     {label}
                 }

@@ -1,6 +1,7 @@
 use crate::cn::cn;
 use crate::components::button::IconButton;
 use crate::components::popup::Dismissal;
+use crate::icon::LineIcon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
@@ -112,7 +113,7 @@ pub fn PromptPopup(
                         IconButton {
                             class: "pointer-events-auto m-1 bg-foreground/[0.05]",
                             label: crate::i18n::translate("common-close"),
-                            paths: vec!["M18 6 6 18".to_string(), "m6 6 12 12".to_string()],
+                            icon: LineIcon::X,
                             onmousedown: move |event: MouseEvent| event.prevent_default(),
                             onclick: move |_| on_dismiss.call(()),
                         }

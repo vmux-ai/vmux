@@ -13,6 +13,7 @@ mod entry;
 
 pub struct PagePlugin {
     registration: PageRegistration,
+    aliases: Vec<&'static Page>,
     dependencies: Vec<fn(&mut App)>,
 }
 
@@ -22,13 +23,26 @@ impl Plugin for PagePlugin {
             dependency(app);
         }
         let registration = self.registration;
+        let aliases = self.aliases.clone();
         app.add_systems(PreStartup, move |mut commands: Commands| {
-            commands.spawn((registration, registration.page.page_permissions()));
-            if registration.page.document_url() != registration.page.url {
-                commands.spawn(vmux_api::UiEventPermissions {
-                    url: registration.page.document_url(),
-                    owns_subtree: registration.page.owns_subtree,
-                    permissions: registration.page.permissions,
+            let mut document_urls = Vec::new();
+            let mut spawn_registration = |entry: PageRegistration| {
+                commands.spawn((entry, entry.page.page_permissions()));
+                let doc_url = entry.page.document_url();
+                if doc_url != entry.page.url && !document_urls.contains(&doc_url) {
+                    document_urls.push(doc_url);
+                    commands.spawn(vmux_api::UiEventPermissions {
+                        url: doc_url,
+                        owns_subtree: entry.page.owns_subtree,
+                        permissions: entry.page.permissions,
+                    });
+                }
+            };
+            spawn_registration(registration);
+            for alias in &aliases {
+                spawn_registration(PageRegistration {
+                    page: alias,
+                    ..registration
                 });
             }
         });
@@ -73,6 +87,11 @@ impl PagePlugin {
         self
     }
 
+    pub fn with_alias(mut self, page: &'static Page) -> Self {
+        self.aliases.push(page);
+        self
+    }
+
     fn new(page: &'static Page, placement: PagePlacement) -> Self {
         Self {
             registration: PageRegistration {
@@ -83,6 +102,7 @@ impl PagePlugin {
                 instance_present: None,
                 claim: None,
             },
+            aliases: Vec::new(),
             dependencies: Vec::new(),
         }
     }
@@ -217,5 +237,35 @@ mod tests {
                 .contains_resource::<ReactivePageDependency<Context>>()
         );
         assert!(app.is_plugin_added::<PageDependencyPlugin<Claimed>>());
+    }
+
+    #[test]
+    fn alias_pages_share_placement_and_context_with_primary_registration() {
+        static ALIAS_PAGE: Page = Page::pane("vmux://test/alias", page);
+        let mut app = App::new();
+        app.add_plugins(
+            PagePlugin::in_pane(&TEST_PAGE)
+                .takes::<Context>()
+                .with_alias(&ALIAS_PAGE),
+        );
+        app.update();
+        let registrations: Vec<_> = app
+            .world_mut()
+            .query::<&PageRegistration>()
+            .iter(app.world())
+            .copied()
+            .collect();
+        assert_eq!(registrations.len(), 2);
+        assert!(
+            registrations
+                .iter()
+                .any(|reg| reg.page.url == TEST_PAGE.url)
+        );
+        assert!(
+            registrations
+                .iter()
+                .any(|reg| reg.page.url == ALIAS_PAGE.url)
+        );
+        assert!(registrations.iter().all(|reg| reg.archetype_sensitive()));
     }
 }

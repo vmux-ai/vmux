@@ -13,8 +13,9 @@ use vmux_api::command_bar::{
 use vmux_api::input::KeyContextRequest;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::Unclaimed;
-use vmux_ui::hooks::{send, use_key_claim, use_ui_state};
+use vmux_ui::hooks::{
+    Unclaimed, send, use_key_claim, use_keyed_versioned_effect, use_ui_state, use_versioned_effect,
+};
 use vmux_ui::ime::use_ime_guard;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 use vmux_ui::scroll::ScrollIntoView;
@@ -37,17 +38,13 @@ mod start_input;
 pub fn use_command_bar_ui() -> Signal<CommandBarUiState> {
     let ui = use_ui_state::<CommandBarUiState>();
     let state = ui.state;
-    let mut handled_focus_revision = use_signal(|| 0);
-    use_effect(move || {
-        let effect = state().focus;
-        if effect.revision <= *handled_focus_revision.peek() {
-            return;
-        }
-        handled_focus_revision.set(effect.revision);
-        if effect.revision != 0 {
-            PromptFocus::end(PROMPT_INPUT_ID);
-        }
-    });
+    use_versioned_effect(
+        move || {
+            let revision = state().focus.revision;
+            (revision != 0).then_some((revision, ()))
+        },
+        move |()| PromptFocus::end(PROMPT_INPUT_ID),
+    );
     state
 }
 
@@ -63,7 +60,6 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     let state = use_memo(move || tree().snapshot);
     let host_state = use_memo(move || tree().palette);
     let ime = use_ime_guard();
-    let mut handled_close = use_signal(|| None);
 
     use_drop(move || {
         let _ = send(&KeyContextRequest { keys: Vec::new() });
@@ -83,22 +79,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         on_activity.call(());
     });
 
-    let mut handled_attachment = use_signal(|| None);
-    use_effect(move || {
-        let opened = state();
-        let revision = {
+    use_keyed_versioned_effect(
+        None,
+        move || {
+            let opened = state();
             let snapshot = host_state.read();
             if snapshot.open_id != opened.open_id || snapshot.attachment_sequence == 0 {
-                return;
+                return None;
             }
-            (snapshot.open_id, snapshot.attachment_sequence)
-        };
-        if Some(revision) == *handled_attachment.peek() {
-            return;
-        }
-        handled_attachment.set(Some(revision));
-        PromptFocus::end(PROMPT_INPUT_ID);
-    });
+            Some((snapshot.open_id, snapshot.attachment_sequence, ()))
+        },
+        move |()| PromptFocus::end(PROMPT_INPUT_ID),
+    );
 
     let input_id = if is_start {
         PROMPT_INPUT_ID
@@ -114,19 +106,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         let projection = &snapshot.projection;
         input.apply_host_input(opened.open_id, projection.input_revision, input_id);
     });
-    use_effect(move || {
-        let opened = state();
-        let snapshot = host_state.read();
-        if snapshot.open_id != opened.open_id || snapshot.projection.close_revision == 0 {
-            return;
-        }
-        let close = (snapshot.open_id, snapshot.projection.close_revision);
-        if Some(close) == *handled_close.peek() {
-            return;
-        }
-        handled_close.set(Some(close));
-        on_close.call(());
-    });
+    use_keyed_versioned_effect(
+        None,
+        move || {
+            let opened = state();
+            let snapshot = host_state.read();
+            if snapshot.open_id != opened.open_id || snapshot.projection.close_revision == 0 {
+                return None;
+            }
+            Some((snapshot.open_id, snapshot.projection.close_revision, ()))
+        },
+        move |()| on_close.call(()),
+    );
     let keys = use_key_claim(Unclaimed::Types, move || {
         let mut context = vec!["command-bar".to_string()];
         let snapshot = host_state.read();

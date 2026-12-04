@@ -37,6 +37,18 @@ pub struct Dismissal(u64);
 
 impl Dismissal {
     const RUNTIME: &str = include_str!("popup_dismissal.js");
+    const OUTSIDE_SCRIPT: &str = include_str!("outside_dismiss.js");
+
+    pub fn outside_script(root_id: &str, open_attribute: Option<&str>) -> String {
+        let root_json = format!("{root_id:?}");
+        let attr_json = match open_attribute {
+            Some(attr) => format!("{attr:?}"),
+            None => "null".to_string(),
+        };
+        Self::OUTSIDE_SCRIPT
+            .replace("__VMUX_ROOT_ID__", &root_json)
+            .replace("__VMUX_OPEN_ATTR__", &attr_json)
+    }
 
     pub fn use_open(
         open: ReadSignal<Option<bool>>,
@@ -132,6 +144,13 @@ mod tests {
         fn verify_dismissal() {
             Self::verify(include_str!("popup_dismissal_test.js"), Dismissal::RUNTIME);
         }
+
+        fn verify_outside_dismiss() {
+            Self::verify(
+                include_str!("outside_dismiss_test.js"),
+                Dismissal::OUTSIDE_SCRIPT,
+            );
+        }
     }
 
     #[test]
@@ -142,5 +161,10 @@ mod tests {
     #[test]
     fn popups_share_deactivation_and_preserve_focus_moves_inside_the_page() {
         PopupProbe::verify_dismissal();
+    }
+
+    #[test]
+    fn outside_dismiss_cleans_up_on_pointer_escape_and_attribute_change() {
+        PopupProbe::verify_outside_dismiss();
     }
 }
