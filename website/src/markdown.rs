@@ -137,7 +137,7 @@ fn InlineView(inline: Inline) -> Element {
             let external = resolved.starts_with("http");
             rsx! {
                 a {
-                    class: "text-link underline underline-offset-2 hover:text-link-hover",
+                    class: "text-link underline underline-offset-2 transition-colors duration-150 hover:text-link-hover",
                     href: "{resolved}",
                     target: if external { "_blank" },
                     rel: if external { "noopener noreferrer" },
@@ -248,7 +248,7 @@ fn CopyLink(id: String) -> Element {
         button {
             r#type: "button",
             aria_label: "Copy link to this section",
-            class: "ml-2 inline-flex items-center align-middle text-text-muted opacity-0 transition-opacity hover:text-accent group-hover:opacity-100 focus-visible:opacity-100",
+            class: "action-spring ml-2 inline-flex items-center align-middle text-text-muted opacity-0 hover:text-accent active:scale-90 group-hover:opacity-100 focus-visible:opacity-100",
             onclick: move |_| copy.call(id.clone()),
             svg {
                 width: "15",
@@ -271,7 +271,7 @@ fn DiagramFigure(svg: String) -> Element {
     let mut zoomed = use_signal(|| false);
     rsx! {
         figure {
-            class: "my-6 -mx-6 px-6 overflow-x-auto sm:-mx-10 sm:px-10 cursor-zoom-in",
+            class: "action-spring group my-6 overflow-x-auto rounded-xl border border-border bg-surface/60 p-4 sm:p-6 cursor-zoom-in hover:border-border-strong hover:bg-surface/80 active:scale-[0.995]",
             tabindex: "0",
             role: "button",
             aria_label: "Open the diagram at full size",
@@ -282,11 +282,14 @@ fn DiagramFigure(svg: String) -> Element {
                     zoomed.set(true);
                 }
             },
-            dangerous_inner_html: "{svg}",
+            div { class: "diagram-svg", dangerous_inner_html: "{svg}" }
+            figcaption { class: "mt-3 text-right font-mono text-[11px] text-text-faint opacity-70 transition-opacity duration-200 group-hover:opacity-100",
+                "Click to expand"
+            }
         }
         if zoomed() {
             div {
-                class: "fixed inset-0 z-50 overflow-auto bg-bg/95 p-6 cursor-zoom-out sm:p-10",
+                class: "animate-fade-in fixed inset-0 z-50 overflow-auto bg-bg/90 p-6 backdrop-blur-md cursor-zoom-out sm:p-10",
                 tabindex: "0",
                 autofocus: true,
                 onclick: move |_| zoomed.set(false),
@@ -296,7 +299,9 @@ fn DiagramFigure(svg: String) -> Element {
                     }
                 },
                 div { class: "grid min-h-full w-max min-w-full place-items-center",
-                    div { dangerous_inner_html: "{svg}" }
+                    div { class: "rounded-2xl border border-border-strong bg-surface/90 p-6 shadow-2xl sm:p-8",
+                        div { class: "diagram-svg", dangerous_inner_html: "{svg}" }
+                    }
                 }
             }
         }

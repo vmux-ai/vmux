@@ -22,6 +22,10 @@
 }
 
 @layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
     body {
         background: var(--color-bg);
         color: var(--color-text);
@@ -35,7 +39,158 @@
     }
 }
 
+@keyframes fade-up {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes panel-reveal {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes float-subtle {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(-4px);
+    }
+}
+
+@keyframes glow-pulse {
+    0%,
+    100% {
+        opacity: 0.45;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.72;
+        transform: scale(1.04);
+    }
+}
+
+@keyframes pill-pop {
+    0% {
+        opacity: 0.7;
+        transform: scale(0.94);
+    }
+    60% {
+        opacity: 1;
+        transform: scale(1.03);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
 @layer components {
+    .animate-fade-up {
+        animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .animate-fade-in {
+        animation: fade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .animate-panel-reveal {
+        animation: panel-reveal 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .animate-float-subtle {
+        animation: float-subtle 6s ease-in-out infinite;
+    }
+
+    .animate-glow-pulse {
+        animation: glow-pulse 7s ease-in-out infinite;
+    }
+
+    .animate-pill-pop {
+        animation: pill-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .stagger-1 {
+        animation-delay: 70ms;
+    }
+
+    .stagger-2 {
+        animation-delay: 140ms;
+    }
+
+    .stagger-3 {
+        animation-delay: 210ms;
+    }
+
+    .stagger-4 {
+        animation-delay: 290ms;
+    }
+
+    .glass-card {
+        background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        box-shadow:
+            0 8px 32px rgba(0, 0, 0, 0.35),
+            inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .action-spring {
+        transition:
+            transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+            background-color 200ms ease,
+            border-color 200ms ease,
+            color 200ms ease,
+            box-shadow 220ms ease,
+            opacity 200ms ease;
+    }
+
+    .interactive-row {
+        transition:
+            background-color 200ms ease,
+            border-color 200ms ease,
+            padding-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+            transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ambient-glow {
+        background: radial-gradient(
+            ellipse 65% 55% at 50% 25%,
+            rgba(96, 165, 250, 0.14) 0%,
+            rgba(147, 197, 253, 0.06) 42%,
+            rgba(9, 9, 11, 0) 75%
+        );
+    }
+
+    .diagram-svg svg {
+        display: block;
+        height: auto;
+        margin-inline: auto;
+        max-width: 100%;
+    }
+
     .toast-container {
         @apply fixed bottom-5 right-5 z-50 max-w-sm;
     }
@@ -45,7 +200,8 @@
     }
 
     .toast {
-        @apply flex min-w-[18rem] items-center justify-between gap-3 rounded-md border border-border-strong bg-surface px-4 py-3 shadow-lg;
+        @apply flex min-w-[18rem] items-center justify-between gap-3 rounded-xl border border-border-strong bg-surface/95 px-4 py-3 shadow-xl backdrop-blur-md;
+        animation: panel-reveal 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .toast-content {
@@ -61,6 +217,30 @@
     }
 
     .toast-close {
-        @apply border-0 bg-transparent px-1 text-lg leading-none text-text-muted hover:text-text;
+        @apply border-0 bg-transparent px-1 text-lg leading-none text-text-muted transition-colors hover:text-text;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .animate-fade-up,
+    .animate-fade-in,
+    .animate-panel-reveal,
+    .animate-float-subtle,
+    .animate-glow-pulse,
+    .animate-pill-pop,
+    .toast {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+    }
+
+    .action-spring,
+    .interactive-row,
+    * {
+        transition-duration: 0.01ms !important;
     }
 }

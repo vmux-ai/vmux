@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::markdown;
-use crate::site::{GITHUB_URL, SiteFooter, SiteNav};
+use crate::site::{CopyButton, GITHUB_URL, SiteFooter, SiteNav};
 
 const CLI_EXAMPLE: &str = "vmux new my_app --template desktop\ncd my_app\nvmux serve\nvmux bundle --platform macos\n\nvmux example --list\nvmux example desktop_counter";
 
@@ -27,34 +27,40 @@ pub fn Framework() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "border-b border-border",
-            div { class: "mx-auto max-w-6xl px-6 pb-14 pt-16 sm:pb-16 sm:pt-24",
-                p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
+        section { class: "relative overflow-hidden border-b border-border",
+            div {
+                aria_hidden: "true",
+                class: "ambient-glow animate-glow-pulse pointer-events-none absolute inset-x-0 top-0 mx-auto h-[24rem] max-w-[48rem] -translate-y-1/4",
+            }
+            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-14 pt-12 sm:pb-16 sm:pt-20",
+                p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
                     "Vmux Framework · Rust · Bevy ECS 0.20 · MIT / Apache-2.0"
                 }
-                h1 { class: "mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
                     "Pure-Rust application framework for desktop, web, TUI, and services."
                 }
-                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
                     "Compose typed Bevy ECS plugins with Dioxus + native WebViews (`wry`), Tailwind CSS, declarative menus, persistence, and wake-driven async runners—with zero Chromium dependencies unless you opt in."
                 }
-                div { class: "mt-8 flex flex-wrap items-center gap-3 text-sm",
+                div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
-                        class: "rounded-md bg-accent px-5 py-2.5 font-medium text-bg no-underline transition-colors hover:bg-accent-hover",
+                        class: "action-spring rounded-full bg-accent px-5 py-2.5 font-medium text-bg no-underline shadow-[0_2px_16px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_8px_28px_rgba(244,244,245,0.22)] active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-quickstart".into() },
                         "Quickstart"
                     }
                     Link {
-                        class: "rounded-md border border-border-strong px-5 py-2.5 font-medium text-text no-underline transition-colors hover:border-text-muted",
+                        class: "action-spring rounded-full border border-border-strong bg-surface/60 px-5 py-2.5 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-examples".into() },
                         "42 runnable examples"
                     }
                     a {
-                        class: "px-3 py-2 text-text-muted no-underline transition-colors hover:text-text",
+                        class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-text-muted no-underline hover:bg-white/[0.05] hover:text-text active:scale-[0.97]",
                         href: GITHUB_URL,
                         target: "_blank",
                         rel: "noopener noreferrer",
-                        "Source on GitHub →"
+                        "Source on GitHub"
+                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
             }
@@ -71,11 +77,17 @@ fn CodeShowcase() -> Element {
         section { class: "border-b border-border",
             div { class: "mx-auto grid max-w-6xl divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0",
                 div { class: "p-6 sm:p-8",
-                    div { class: "mb-3 flex items-center justify-between font-mono text-xs text-text-faint",
-                        span { "01 / CLI" }
-                        span { "desktop · web · tui · mobile · service" }
+                    div { class: "mb-3 flex items-center justify-between gap-2 font-mono text-xs text-text-faint",
+                        div { class: "flex items-center gap-2",
+                            span { "01 / CLI" }
+                            span { class: "hidden sm:inline", "· desktop · web · tui · mobile · service" }
+                        }
+                        CopyButton {
+                            text: CLI_EXAMPLE.to_string(),
+                            toast_message: "CLI commands copied".to_string(),
+                        }
                     }
-                    pre { class: "overflow-x-auto rounded-md border border-border bg-code-bg p-4",
+                    pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
                         code {
                             class: "font-mono text-xs leading-relaxed sm:text-sm",
                             dangerous_inner_html: "{cli_html}",
@@ -86,11 +98,17 @@ fn CodeShowcase() -> Element {
                     }
                 }
                 div { class: "p-6 sm:p-8",
-                    div { class: "mb-3 flex items-center justify-between font-mono text-xs text-text-faint",
-                        span { "02 / src/main.rs" }
-                        span { "vmux_sdk (MIT OR Apache-2.0)" }
+                    div { class: "mb-3 flex items-center justify-between gap-2 font-mono text-xs text-text-faint",
+                        div { class: "flex items-center gap-2",
+                            span { "02 / src/main.rs" }
+                            span { class: "hidden sm:inline", "· vmux_sdk (MIT OR Apache-2.0)" }
+                        }
+                        CopyButton {
+                            text: RUST_EXAMPLE.to_string(),
+                            toast_message: "Rust example copied".to_string(),
+                        }
                     }
-                    pre { class: "overflow-x-auto rounded-md border border-border bg-code-bg p-4",
+                    pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
                         code {
                             class: "font-mono text-xs leading-relaxed sm:text-sm",
                             dangerous_inner_html: "{rust_html}",
@@ -113,7 +131,7 @@ fn ArchitectureTable() -> Element {
                 h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text",
                     "Clear crate boundaries from SDK to product"
                 }
-                div { class: "mt-8 overflow-x-auto rounded-lg border border-border",
+                div { class: "mt-8 overflow-x-auto rounded-xl border border-border",
                     table { class: "w-full border-collapse text-left text-sm",
                         thead { class: "border-b border-border bg-surface text-xs font-medium text-text-muted",
                             tr {
@@ -123,17 +141,17 @@ fn ArchitectureTable() -> Element {
                             }
                         }
                         tbody { class: "divide-y divide-border text-text-muted",
-                            tr {
+                            tr { class: "transition-colors duration-150 hover:bg-surface/40",
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/sdk/* (vmux_sdk)" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "MIT OR Apache-2.0" }
                                 td { class: "px-4 py-3", "36 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, SSR web pages, Wry/Dioxus pages, native windows, relaunch & macOS glass, tray, capture, updater, mobile nav & QR scanner, UI kit, Git, LSP, and TUI DOM." }
                             }
-                            tr {
+                            tr { class: "transition-colors duration-150 hover:bg-surface/40",
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/feature/* & crates/product/*" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "GPL-3.0-or-later" }
                                 td { class: "px-4 py-3", "Vmux Browser + Agent + Harness capabilities: Chromium/CEF browser, ACP agents, remote host/client, native editor, terminal, MCP server, layout, and Linux VM." }
                             }
-                            tr {
+                            tr { class: "transition-colors duration-150 hover:bg-surface/40",
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/app/*" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "GPL-3.0-or-later" }
                                 td { class: "px-4 py-3", "End-user binaries: vmux_desktop, vmux_cli, and vmux_mobile." }
@@ -176,12 +194,12 @@ fn GuideLink(number: String, title: String, description: String, slug: String) -
     rsx! {
         li {
             Link {
-                class: "group grid gap-2 py-4 no-underline transition-colors hover:bg-surface/60 sm:grid-cols-[3rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3",
+                class: "interactive-row group grid gap-2 py-4 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[3rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3 sm:hover:pl-5",
                 to: Route::DocPage { slug },
-                span { class: "font-mono text-xs text-text-faint", "{number}" }
-                span { class: "text-sm font-medium text-text group-hover:text-link", "{title}" }
+                span { class: "font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-text-muted", "{number}" }
+                span { class: "text-sm font-medium text-text transition-colors duration-200 group-hover:text-link", "{title}" }
                 span { class: "text-sm text-text-muted", "{description}" }
-                span { class: "hidden text-sm text-text-faint group-hover:text-link sm:inline", "→" }
+                span { class: "hidden text-sm text-text-faint transition-all duration-200 group-hover:translate-x-1.5 group-hover:text-link sm:inline", "→" }
             }
         }
     }

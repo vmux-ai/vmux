@@ -2,6 +2,15 @@
 
 Vmux lets you keep several pages visible together. A Space holds your working context, a Tab keeps an arrangement, and a Pane is an area that displays a page.
 
+```mermaid
+flowchart TD
+    window["Window"] --> space["Space (Working Context)"]
+    space --> paneA["Split Pane: Left"]
+    space --> paneB["Split Pane: Right"]
+    paneA --> tabsA["Stacked Tabs (Browser + History)"]
+    paneB --> tabsB["Stacked Tabs (Session + Code)"]
+```
+
 ## Start with one page
 
 Open a website as you would in Chrome. When you want an assistant or another source beside it, split the workspace and open that page in another Pane. Resize the boundary so both remain readable.

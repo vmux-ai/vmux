@@ -4,6 +4,13 @@ Build pure-Rust desktop, headless, CLI, daemon, and MCP applications from typed 
 
 Start with the [Framework quickstart](framework/framework-quickstart.md) to run a CEF-free native desktop window app or a headless ECS example in minutes. To modify Vmux itself or build a personal fork, see [Make a change](feature-development.md) and [Keep your own version](customization.md).
 
+```mermaid
+flowchart TD
+    sdk["SDK: crates/sdk/* (MIT / Apache-2.0)"] --> custom["Standalone Rust Apps (Desktop / Web / TUI / Mobile / Service)"]
+    sdk --> product["Feature and Product: crates/feature/* and crates/product/* (GPL-3.0)"]
+    product --> apps["Vmux Apps: crates/app/* (Desktop, CLI, Mobile)"]
+```
+
 ## Guide map
 
 - [Framework quickstart](framework/framework-quickstart.md): scaffold with `vmux new` / `vmux serve` / `vmux bundle`, or run a native window or headless ECS app.
