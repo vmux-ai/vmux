@@ -22,7 +22,9 @@ use crate::io::{
     ResetConnectionJob, ResetConnectionReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
 };
 use crate::remote::ApiError;
-use crate::session::{SelectedSession, SessionGeneration, StreamConnected, StreamRestartPending};
+use crate::session::{
+    SelectedSession, SessionGeneration, SessionInvalidateSet, StreamConnected, StreamRestartPending,
+};
 use crate::{DecideSet, InvalidateSet, MaterializeSet};
 
 pub(crate) struct MobileStreamPlugin;
@@ -30,7 +32,12 @@ pub(crate) struct MobileStreamPlugin;
 impl BevyPlugin for MobileStreamPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<StreamReconnect>::default())
-            .add_systems(PreUpdate, cancel_stale.in_set(InvalidateSet))
+            .add_systems(
+                PreUpdate,
+                cancel_stale
+                    .in_set(InvalidateSet)
+                    .after(SessionInvalidateSet),
+            )
             .add_systems(
                 PreUpdate,
                 (adopt_reset, adopt_open, adopt_read)

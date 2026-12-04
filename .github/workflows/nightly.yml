@@ -50,6 +50,18 @@ jobs:
           version=$(vmux internal nightly-version -- "$base" "$date" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT")
           sed -i '' "s/^version = \"${base}\"$/version = \"${version}\"/" Cargo.toml
           grep -q "^version = \"${version}\"$" Cargo.toml
+          python3 -c '
+          import pathlib, sys
+          base, version = sys.argv[1], sys.argv[2]
+          old = f"version = \"={base}\""
+          new = f"version = \"={version}\""
+          for manifest in [pathlib.Path("Cargo.toml"), *pathlib.Path("crates").glob("*/*/Cargo.toml"), *pathlib.Path("patches").glob("*/Cargo.toml"), pathlib.Path("examples/Cargo.toml")]:
+              if not manifest.is_file():
+                  continue
+              text = manifest.read_text()
+              if old in text:
+                  manifest.write_text(text.replace(old, new))
+          ' "$base" "$version"
           cargo update --workspace --offline
           echo "NIGHTLY_DATE=$date" >> "$GITHUB_ENV"
           echo "NIGHTLY_VERSION=$version" >> "$GITHUB_ENV"

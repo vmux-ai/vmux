@@ -35,6 +35,9 @@ impl BevyPlugin for MobileSessionPlugin {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SessionInvalidateSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SessionAdmitPhase {
     Navigation,
     Launch,

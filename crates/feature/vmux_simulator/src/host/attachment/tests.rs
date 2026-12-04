@@ -153,8 +153,9 @@ exit 1
             fs::write(self.directory.join(format!("{name}.png")), png).unwrap();
         }
         let path = self.directory.join("pixel-axe");
+        let tmp = self.directory.join("pixel-axe.tmp");
         fs::write(
-            &path,
+            &tmp,
             r#"#!/bin/sh
 set -eu
 fixture_dir=$(dirname "$0")
@@ -176,7 +177,8 @@ done
 "#,
         )
         .unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(&tmp, &path).unwrap();
         let axe = Axe::at(path);
         let device = SimulatorDevice {
             udid: "SHARED".into(),
