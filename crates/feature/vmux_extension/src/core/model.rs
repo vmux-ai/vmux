@@ -156,10 +156,9 @@ pub struct CleanupRequest {
 }
 
 #[derive(Component, Debug)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub struct PreparedEvidence(pub Vec<Evidence>);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Evidence {
     pub id: String,
     pub profile: String,

@@ -23,21 +23,21 @@ mod handshake;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeIdentity {
     pub extension_id: String,
     pub profile_id: String,
     pub token: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeAuthorization {
     pub permissions: HashSet<String>,
     pub host_permissions: Vec<ExtensionMatchPattern>,
     pub conformance: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeRegistration {
     pub extension_id: String,
     pub authorization: BridgeAuthorization,
@@ -121,9 +121,7 @@ struct QueuedServerMessage {
 #[derive(Component)]
 pub struct ExtensionBridgeServer {
     endpoint: String,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     identities: HashMap<String, BridgeIdentity>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     authorizations: HashMap<String, BridgeAuthorization>,
     conformance: HashSet<String>,
     inbound_queue: BridgeInboundQueue,
@@ -165,7 +163,6 @@ impl bevy::prelude::Plugin for ExtensionBridgePlugin {
 #[derive(Component)]
 struct ExtensionBridgeStartup {
     profile: String,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     registrations: Vec<BridgeRegistration>,
 }
 

@@ -190,6 +190,7 @@ impl RootWalkTask {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct WalkedPath {
     relative: String,
     folded: Option<String>,
@@ -199,7 +200,6 @@ struct WalkedPath {
 
 #[derive(Component, Default)]
 struct RootWalkResult {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     paths: Vec<WalkedPath>,
     partial: bool,
 }

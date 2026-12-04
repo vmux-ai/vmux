@@ -20,7 +20,7 @@ mod prompts;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum PaletteRowKind {
     Pick,
     Stack,
@@ -35,8 +35,7 @@ pub(super) enum PaletteRowKind {
     Disabled,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct PaletteRow {
     pub(super) kind: PaletteRowKind,
     pub(super) display: CommandBarResultItem,
@@ -56,9 +55,7 @@ pub(super) struct PaletteRow {
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(super) struct PaletteRowsSnapshot {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) items: Vec<PaletteRow>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) prompt_targets: Vec<PaletteRow>,
     pub(super) default_target: Option<PaletteRow>,
     pub(super) ghost: String,

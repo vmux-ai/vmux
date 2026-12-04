@@ -165,7 +165,7 @@ impl ProjectActivations {
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ProjectActivationOutcome {
     path: String,
     branch: String,

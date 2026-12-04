@@ -144,7 +144,7 @@ impl Borrow<str> for ProviderSessionId {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProviderSessionKey {
     pub kind: ProviderKind,
     pub id: ProviderSessionId,
@@ -316,7 +316,6 @@ pub struct ProviderArchiveCompleted {
 
 #[derive(Message, Clone, Debug)]
 pub struct ProviderSessionRestoreRequest {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub keys: Vec<ProviderSessionKey>,
 }
 
@@ -331,7 +330,6 @@ pub struct ProviderStageChangeRequest {
 #[derive(Message, Clone, Debug, Default)]
 pub struct CleanupRequest {
     pub sessions: Vec<SessionId>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub providers: Vec<ProviderSessionKey>,
 }
 
