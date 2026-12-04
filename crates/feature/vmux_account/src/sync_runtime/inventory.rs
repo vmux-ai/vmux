@@ -12,9 +12,9 @@ use super::{
     BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
     RemoteRevision, Results, Seed, SyncPhase, SyncedRevision,
 };
+use crate::driver::sync_store::{Loaded, Store};
 use crate::mutations::{MutationCompleted, Target};
 use crate::sync::Origin;
-use crate::sync_store::{Loaded, Store};
 use crate::{Account, Location, Owner, Profile, Root};
 
 pub(super) struct InventoryPlugin;

@@ -8,8 +8,8 @@ use super::{
     Context, ControlBroker, Current, NextAt, Peer, Phase, ProvenDevice, Step, StoredKeyPrepared,
     StoredKeyRequest, Unavailable,
 };
-use crate::cloud::transport::{NativePeer, Reply};
-use crate::connection::{DeviceKey, OpenRequest, Rejected, SendRequest, TransportReady};
+use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
+use crate::connection::{DeviceKey, OpenRequest, Rejected, SendRequest, Server, TransportReady};
 use crate::wire::{Request, Response};
 
 pub(super) struct SessionPlugin;
@@ -25,18 +25,32 @@ impl bevy_app::Plugin for SessionPlugin {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn retire(
     brokers: Query<(Entity, &ChildOf, &ControlBroker)>,
-    peers: Query<(Entity, &ChildOf, &Context), With<Peer>>,
+    peers: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Context,
+            &Server,
+            Option<&LocalCertificate>,
+        ),
+        With<Peer>,
+    >,
     current: Current,
     mut commands: Commands,
 ) {
-    for (entity, owner, context) in &peers {
+    for (entity, owner, context, server, certificate) in &peers {
         let valid = brokers
             .get(owner.parent())
             .ok()
             .and_then(|(_, root, broker)| current.context(root.parent(), &broker.environment))
-            .is_some_and(|now| context.matches(&now));
+            .is_some_and(|(now, now_server, now_certificate)| {
+                context.matches(&now)
+                    && *server == now_server
+                    && certificate == now_certificate.as_ref()
+            });
         if valid {
             continue;
         }
@@ -64,19 +78,20 @@ fn configure(
         {
             continue;
         }
-        let Some(context) = current.context(root.parent(), &declaration.environment) else {
+        let Some((context, server, certificate)) =
+            current.context(root.parent(), &declaration.environment)
+        else {
             continue;
         };
         #[cfg(target_os = "macos")]
         let scope = format!(
             "{}/{}/{}",
             context.local,
-            context.server.authority(),
+            server.authority(),
             context.generation
         );
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
-        let certificate = context.certificate.clone();
         let entity = commands
             .spawn((
                 Operation::bundle("account.control").expect("static operation kind"),
@@ -84,6 +99,7 @@ fn configure(
                 NativePeer,
                 Step::Key,
                 context,
+                server,
                 ChildOf(broker),
             ))
             .id();
@@ -106,7 +122,7 @@ fn configure(
 fn stored(
     mut prepared: Query<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
     mut opens: MessageWriter<OpenRequest>,
-    contexts: Query<&Context>,
+    servers: Query<&Server>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -132,7 +148,7 @@ fn stored(
                 continue;
             }
         };
-        let Ok(context) = contexts.get(entity) else {
+        let Ok(server) = servers.get(entity) else {
             continue;
         };
         commands
@@ -141,7 +157,7 @@ fn stored(
             .remove::<StoredKeyPrepared>();
         opens.write(OpenRequest {
             entity,
-            server: context.server.clone(),
+            server: server.clone(),
         });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();

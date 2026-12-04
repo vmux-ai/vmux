@@ -53,12 +53,8 @@ pub(super) struct Context {
     pub(super) local: Uuid,
     pub(super) remote: Uuid,
     pub(super) generation: u64,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) server: Server,
     pub(super) data: std::path::PathBuf,
     pub(super) environment: String,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) certificate: Option<LocalCertificate>,
 }
 
 #[derive(Component)]
@@ -112,7 +108,11 @@ type ConfiguredRoots<'w, 's> = Query<
 >;
 
 impl Current<'_, '_> {
-    pub(super) fn context(&self, root: Entity, environment: &str) -> Option<Context> {
+    pub(super) fn context(
+        &self,
+        root: Entity,
+        environment: &str,
+    ) -> Option<(Context, Server, Option<LocalCertificate>)> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
@@ -120,16 +120,18 @@ impl Current<'_, '_> {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
-        Some(Context {
-            account,
-            local,
-            remote,
-            generation: binding.credential_generation,
-            server: server.clone(),
-            data: location.0.clone(),
-            environment: environment.into(),
-            certificate: certificate.cloned(),
-        })
+        Some((
+            Context {
+                account,
+                local,
+                remote,
+                generation: binding.credential_generation,
+                data: location.0.clone(),
+                environment: environment.into(),
+            },
+            server.clone(),
+            certificate.cloned(),
+        ))
     }
 }
 
@@ -139,9 +141,7 @@ impl Context {
             && self.local == other.local
             && self.remote == other.remote
             && self.generation == other.generation
-            && self.server == other.server
             && self.data == other.data
             && self.environment == other.environment
-            && self.certificate == other.certificate
     }
 }

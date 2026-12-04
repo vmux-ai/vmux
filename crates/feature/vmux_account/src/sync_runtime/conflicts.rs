@@ -11,9 +11,9 @@ use super::{
     Adoption, Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh,
     RemoteProfile, Results, SyncPhase, UseRemoteRequest,
 };
+use crate::driver::sync_store::Store;
 use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
-use crate::sync_store::Store;
 use crate::{Account, Location, Owner, Profile, Root};
 
 pub(super) struct ConflictsPlugin;

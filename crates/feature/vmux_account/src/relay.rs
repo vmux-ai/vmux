@@ -59,11 +59,7 @@ struct Context {
     local: Uuid,
     remote: Uuid,
     generation: u64,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    server: Server,
     data: std::path::PathBuf,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    certificate: Option<LocalCertificate>,
 }
 
 impl Context {
@@ -72,9 +68,7 @@ impl Context {
             && self.local == other.local
             && self.remote == other.remote
             && self.generation == other.generation
-            && self.server == other.server
             && self.data == other.data
-            && self.certificate == other.certificate
     }
 }
 
@@ -114,7 +108,7 @@ type ConfiguredRoots<'w, 's> = Query<
 >;
 
 impl Current<'_, '_> {
-    fn context(&self, root: Entity) -> Option<Context> {
+    fn context(&self, root: Entity) -> Option<(Context, Server, Option<LocalCertificate>)> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
@@ -122,21 +116,33 @@ impl Current<'_, '_> {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
-        Some(Context {
-            account,
-            local,
-            remote,
-            generation: binding.credential_generation,
-            server: server.clone(),
-            data: location.0.clone(),
-            certificate: certificate.cloned(),
-        })
+        Some((
+            Context {
+                account,
+                local,
+                remote,
+                generation: binding.credential_generation,
+                data: location.0.clone(),
+            },
+            server.clone(),
+            certificate.cloned(),
+        ))
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn retire(
     roots: Query<(Entity, Has<RelayAssertion>), With<Root>>,
-    peers: Query<(Entity, &ChildOf, &Context), With<Peer>>,
+    peers: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Context,
+            &Server,
+            Option<&LocalCertificate>,
+        ),
+        With<Peer>,
+    >,
     current: Current,
     mut commands: Commands,
 ) {
@@ -148,10 +154,15 @@ fn retire(
                 .remove::<RelayAssertionUnavailable>();
         }
     }
-    for (entity, owner, context) in &peers {
-        let valid = current
-            .context(owner.parent())
-            .is_some_and(|now| context.matches(&now));
+    for (entity, owner, context, server, certificate) in &peers {
+        let valid =
+            current
+                .context(owner.parent())
+                .is_some_and(|(now, now_server, now_certificate)| {
+                    context.matches(&now)
+                        && *server == now_server
+                        && certificate == now_certificate.as_ref()
+                });
         if valid {
             continue;
         }
@@ -175,19 +186,18 @@ fn configure(
         if peers.iter().any(|owner| owner.parent() == root) {
             continue;
         }
-        let Some(context) = current.context(root) else {
+        let Some((context, server, certificate)) = current.context(root) else {
             continue;
         };
         #[cfg(target_os = "macos")]
         let scope = format!(
             "{}/{}/{}",
             context.local,
-            context.server.authority(),
+            server.authority(),
             context.generation
         );
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
-        let certificate = context.certificate.clone();
         let entity = commands
             .spawn((
                 Operation::bundle("account.relay_assertion").expect("static operation kind"),
@@ -195,6 +205,7 @@ fn configure(
                 NativePeer,
                 Step::Key,
                 context,
+                server,
                 ChildOf(root),
             ))
             .id();
@@ -217,7 +228,7 @@ fn configure(
 fn stored(
     mut prepared: Query<(Entity, &Step, &mut StoredKeyPrepared), With<Peer>>,
     mut opens: MessageWriter<OpenRequest>,
-    contexts: Query<&Context>,
+    servers: Query<&Server>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -243,7 +254,7 @@ fn stored(
                 continue;
             }
         };
-        let Ok(context) = contexts.get(entity) else {
+        let Ok(server) = servers.get(entity) else {
             continue;
         };
         commands
@@ -252,7 +263,7 @@ fn stored(
             .remove::<StoredKeyPrepared>();
         opens.write(OpenRequest {
             entity,
-            server: context.server.clone(),
+            server: server.clone(),
         });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
