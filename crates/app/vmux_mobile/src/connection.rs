@@ -14,7 +14,6 @@ use crate::io::{
     CloseConnectionJob, ConnectionHandle, OpenConnectionJob, ReadAgentsJob,
     ReadUpgradedCredentialJob, RemoveCredentialsJob,
 };
-use crate::qr_scanner;
 use crate::session::MobileRoute;
 pub(crate) use card::{PairCard, PairCardProps};
 use handshake::ConnectionHandshakePlugin;
@@ -148,10 +147,6 @@ pub(crate) struct PairRequest(pub(crate) String);
 pub(crate) struct ScanRequest;
 
 impl ScanRequest {
-    fn unavailable() -> Option<String> {
-        qr_scanner::ScannerSupport::detect(&Self).unavailable()
-    }
-
     pub(crate) fn permitted(&self) -> bool {
         vmux_app::host::Product::camera()
     }

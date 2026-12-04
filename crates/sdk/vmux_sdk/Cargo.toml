@@ -45,6 +45,7 @@ capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
 capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
 capture = ["capture-screenshots", "capture-recording"]
 path = ["dep:vmux_path"]
+qr = ["ecs", "dep:vmux_qr"]
 spawn = ["dep:vmux_spawn"]
 transport = ["dep:vmux_transport"]
 tray = ["menu", "dep:vmux_tray"]
@@ -67,6 +68,7 @@ vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
+vmux_qr = { version = "=0.0.35", path = "../vmux_qr", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_spawn = { version = "=0.0.35", path = "../vmux_spawn", optional = true }

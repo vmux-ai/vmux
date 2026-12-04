@@ -68,6 +68,11 @@ pub use vmux_page::{
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
+#[cfg(feature = "qr")]
+pub use vmux_qr::{
+    QrResultCallback, QrScanCancel, QrScanCompleted, QrScanRequest, QrScanResult, QrScannerCopy,
+    QrScannerHost, QrScannerInbox, QrScannerPlugin, QrScannerSet, QrScannerSupport,
+};
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "store")]

@@ -35,6 +35,8 @@ pub use vmux_page as page;
 pub use vmux_path as path;
 #[cfg(feature = "host")]
 pub use vmux_profile as host;
+#[cfg(feature = "qr")]
+pub use vmux_qr as qr;
 #[cfg(feature = "quic-server")]
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]

@@ -1,61 +1,61 @@
-use bevy_ecs::entity::Entity;
+use std::ffi::c_void;
+
 use block2::RcBlock;
-use dioxus::mobile::tao::platform::ios::WindowExtIOS;
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureMetadataOutput,
-    AVCaptureSession, AVCaptureVideoPreviewLayer, AVLayerVideoGravityResizeAspectFill,
+    AVCaptureSession, AVCaptureVideoPreviewLayer, AVLayerVideoGravityResizeAspectFill, AVMediaType,
     AVMediaTypeVideo, AVMetadataObjectTypeQRCode,
 };
 use objc2_foundation::NSArray;
 use objc2_ui_kit::{UIModalPresentationStyle, UIViewController};
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use super::controller::{Capture, ScannerHost, new_controller, report, stop_capture};
-use crate::connection::{ScanRequest, ScanTicket};
-use crate::runtime::RuntimeHandle;
+use crate::{QrResultCallback, QrScanResult, QrScannerCopy};
 
-pub struct ScannerSupport(Option<String>);
+pub struct QrScannerHost;
 
-impl ScannerSupport {
-    pub fn detect(request: &ScanRequest) -> Self {
-        if !request.permitted() {
-            return Self(Some(translate("mobile-qr-camera-unavailable")));
+impl QrScannerHost {
+    pub fn detect_unavailable(
+        permitted: bool,
+        camera_unavailable: &str,
+        _unsupported: &str,
+    ) -> Option<String> {
+        if !permitted {
+            return Some(camera_unavailable.to_string());
         }
         let Some(media_type) = (unsafe { AVMediaTypeVideo }) else {
-            return Self(Some(translate("mobile-qr-camera-unavailable")));
+            return Some(camera_unavailable.to_string());
         };
         let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) };
         if matches!(
             status,
             AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted
         ) {
-            return Self(None);
+            return None;
         }
         match unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) } {
-            Some(_) => Self(None),
-            None => Self(Some(translate("mobile-qr-camera-unavailable"))),
+            Some(_) => None,
+            None => Some(camera_unavailable.to_string()),
         }
     }
 
-    pub fn unavailable(self) -> Option<String> {
-        self.0
-    }
-}
-
-impl ScanRequest {
-    pub(crate) fn install_host(window: &dioxus::mobile::DesktopContext, runtime: RuntimeHandle) {
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe fn install_root_controller(
+        raw_ui_view_controller: *mut c_void,
+        on_result: QrResultCallback,
+    ) {
         let generation = ScannerHost::next_root_generation();
-        let controller: *mut UIViewController = window.window.ui_view_controller().cast();
+        let controller: *mut UIViewController = raw_ui_view_controller.cast();
         let displaced = ScannerHost::with_mut(|host| {
             host.root_controller = controller;
             host.root_generation = generation;
             host.active = None;
             host.requesting = None;
-            host.runtime = Some(runtime);
+            host.on_result = Some(on_result);
             host.controller.take()
         });
         if let Some(previous) = displaced {
@@ -64,13 +64,9 @@ impl ScanRequest {
         }
     }
 
-    pub(crate) fn open_with_ticket(
-        &self,
-        source: Entity,
-        ticket: ScanTicket,
-    ) -> Result<(), String> {
-        if !self.permitted() {
-            return Err(translate("mobile-qr-camera-unavailable"));
+    pub fn start_scan(ticket_id: u64, permitted: bool, copy: QrScannerCopy) -> Result<(), String> {
+        if !permitted {
+            return Err(copy.camera_unavailable);
         }
         let (busy, root_generation) = ScannerHost::with(|host| {
             (
@@ -84,29 +80,59 @@ impl ScanRequest {
         let marker = MainThreadMarker::new()
             .ok_or_else(|| "QR scanner must be opened from the main thread.".to_string())?;
         let media_type =
-            unsafe { AVMediaTypeVideo }.ok_or_else(|| translate("mobile-qr-camera-unavailable"))?;
+            unsafe { AVMediaTypeVideo }.ok_or_else(|| copy.camera_unavailable.clone())?;
 
         match unsafe { AVCaptureDevice::authorizationStatusForMediaType(media_type) } {
-            AVAuthorizationStatus::Authorized => present(marker, source, ticket, root_generation),
+            AVAuthorizationStatus::Authorized => present(marker, ticket_id, root_generation, copy),
             AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => {
-                present_denied(marker, source, ticket, root_generation)
+                present_denied(marker, ticket_id, root_generation, copy)
             }
-            _ => request_permission(media_type, source, ticket, root_generation),
+            _ => request_permission(media_type, ticket_id, root_generation, copy),
+        }
+    }
+
+    pub fn cancel_scan(ticket_id: u64) {
+        let displaced = ScannerHost::with_mut(|host| {
+            if host.requesting == Some(ticket_id) {
+                host.requesting = None;
+            }
+            if host.active == Some(ticket_id) {
+                host.active = None;
+                return host.controller.take();
+            }
+            None
+        });
+        if let Some(previous) = displaced {
+            stop_capture(&previous);
+            previous.dismissViewControllerAnimated_completion(true, None);
+        }
+    }
+
+    pub fn cancel_active() {
+        let displaced = ScannerHost::with_mut(|host| {
+            host.active = None;
+            host.requesting = None;
+            host.controller.take()
+        });
+        if let Some(previous) = displaced {
+            stop_capture(&previous);
+            previous.dismissViewControllerAnimated_completion(true, None);
         }
     }
 }
 
 fn request_permission(
-    media_type: &'static objc2_av_foundation::AVMediaType,
-    source: Entity,
-    ticket: ScanTicket,
+    media_type: &'static AVMediaType,
+    ticket_id: u64,
     root_generation: u64,
+    copy: QrScannerCopy,
 ) -> Result<(), String> {
-    ScannerHost::with_mut(|host| host.requesting = Some(ticket));
+    ScannerHost::with_mut(|host| host.requesting = Some(ticket_id));
     let handler = RcBlock::new(move |granted: Bool| {
+        let copy = copy.clone();
         DispatchQueue::main().exec_async(move || {
             let current = ScannerHost::with_mut(|host| {
-                if host.requesting != Some(ticket) || host.root_generation != root_generation {
+                if host.requesting != Some(ticket_id) || host.root_generation != root_generation {
                     return false;
                 }
                 host.requesting = None;
@@ -119,12 +145,12 @@ fn request_permission(
                 return;
             };
             let outcome = if granted.as_bool() {
-                present(marker, source, ticket, root_generation)
+                present(marker, ticket_id, root_generation, copy)
             } else {
-                present_denied(marker, source, ticket, root_generation)
+                present_denied(marker, ticket_id, root_generation, copy)
             };
             if let Err(message) = outcome {
-                report(ticket, Err(message));
+                report(QrScanResult::error(ticket_id, message));
             }
         });
     });
@@ -136,22 +162,16 @@ fn request_permission(
 
 fn present_denied(
     marker: MainThreadMarker,
-    source: Entity,
-    ticket: ScanTicket,
+    ticket_id: u64,
     root_generation: u64,
+    copy: QrScannerCopy,
 ) -> Result<(), String> {
-    let root = current_root(root_generation)?;
-    let controller = new_controller(
-        marker,
-        source,
-        ticket,
-        root_generation,
-        None,
-        &translate("mobile-qr-denied"),
-    );
+    let root = current_root(root_generation, &copy.unavailable)?;
+    let message = copy.denied_message();
+    let controller = new_controller(marker, ticket_id, root_generation, None, &message, &copy);
     controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
     ScannerHost::with_mut(|host| {
-        host.active = Some(ticket);
+        host.active = Some(ticket_id);
         host.controller = Some(controller.clone());
     });
     root.presentViewController_animated_completion(&controller, true, None);
@@ -160,30 +180,24 @@ fn present_denied(
 
 fn present(
     marker: MainThreadMarker,
-    source: Entity,
-    ticket: ScanTicket,
+    ticket_id: u64,
     root_generation: u64,
+    copy: QrScannerCopy,
 ) -> Result<(), String> {
-    let root = current_root(root_generation)?;
-    let media_type =
-        unsafe { AVMediaTypeVideo }.ok_or_else(|| translate("mobile-qr-camera-unavailable"))?;
+    let root = current_root(root_generation, &copy.unavailable)?;
+    let media_type = unsafe { AVMediaTypeVideo }.ok_or_else(|| copy.camera_unavailable.clone())?;
     let device = unsafe { AVCaptureDevice::defaultDeviceWithMediaType(media_type) }
-        .ok_or_else(|| translate("mobile-qr-camera-unavailable"))?;
-    let input =
-        unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }.map_err(|error| {
-            translate_with(
-                "mobile-qr-camera-failed",
-                &[("error", TranslationValue::String(&error.to_string()))],
-            )
-        })?;
+        .ok_or_else(|| copy.camera_unavailable.clone())?;
+    let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&device) }
+        .map_err(|error| copy.format_camera_failed(&error.to_string()))?;
     let session = unsafe { AVCaptureSession::new() };
     if !unsafe { session.canAddInput(&input) } {
-        return Err(translate("mobile-qr-camera-input-unavailable"));
+        return Err(copy.camera_input_unavailable);
     }
     unsafe { session.addInput(&input) };
     let output = unsafe { AVCaptureMetadataOutput::new() };
     if !unsafe { session.canAddOutput(&output) } {
-        return Err(translate("mobile-qr-unsupported-device"));
+        return Err(copy.unsupported_device);
     }
     unsafe { session.addOutput(&output) };
     let preview = unsafe { AVCaptureVideoPreviewLayer::layerWithSession(&session) };
@@ -192,14 +206,14 @@ fn present(
     }
     let controller = new_controller(
         marker,
-        source,
-        ticket,
+        ticket_id,
         root_generation,
         Some(Capture {
             session: session.clone(),
             preview,
         }),
-        &translate("mobile-qr-title"),
+        &copy.title,
+        &copy,
     );
     unsafe {
         output.setMetadataObjectsDelegate_queue(
@@ -212,19 +226,22 @@ fn present(
     }
     controller.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
     ScannerHost::with_mut(|host| {
-        host.active = Some(ticket);
+        host.active = Some(ticket_id);
         host.controller = Some(controller.clone());
     });
     root.presentViewController_animated_completion(&controller, true, None);
     Ok(())
 }
 
-fn current_root(root_generation: u64) -> Result<Retained<UIViewController>, String> {
+fn current_root(
+    root_generation: u64,
+    unavailable: &str,
+) -> Result<Retained<UIViewController>, String> {
     ScannerHost::with(|host| {
         if host.root_generation != root_generation {
             return None;
         }
         unsafe { Retained::retain(host.root_controller) }
     })
-    .ok_or_else(|| translate("mobile-qr-unavailable"))
+    .ok_or_else(|| unavailable.to_string())
 }
