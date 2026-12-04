@@ -44,6 +44,7 @@ capture = ["capture-screenshots", "capture-recording"]
 path = ["dep:vmux_path"]
 spawn = ["dep:vmux_spawn"]
 transport = ["dep:vmux_transport"]
+tray = ["menu", "dep:vmux_tray"]
 update = ["ecs", "dep:vmux_update"]
 
 [dependencies]
@@ -72,6 +73,7 @@ vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", default-features = false, optional = true }
+vmux_tray = { version = "=0.0.35", path = "../vmux_tray", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 vmux_update = { version = "=0.0.35", path = "../vmux_update", optional = true }
 vmux_watch = { version = "=0.0.35", path = "../vmux_watch", optional = true }

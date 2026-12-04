@@ -71,6 +71,11 @@ pub use vmux_store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
     StoreWriteResult,
 };
+#[cfg(feature = "tray")]
+pub use vmux_tray::{
+    TrayConfig, TrayIconData, TrayIconUpdate, TrayItem, TrayItemSelected, TrayItemUpdate,
+    TrayPlugin, TraySet,
+};
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 #[cfg(feature = "update")]

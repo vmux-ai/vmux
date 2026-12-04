@@ -49,6 +49,8 @@ pub use vmux_test as testing;
 pub use vmux_time as time;
 #[cfg(feature = "transport")]
 pub use vmux_transport as transport;
+#[cfg(feature = "tray")]
+pub use vmux_tray as tray;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "update")]
