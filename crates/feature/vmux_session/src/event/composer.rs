@@ -182,12 +182,47 @@ pub struct ChatListChooseRequest {
     pub index: u32,
 }
 
+#[vmux_api::contract(Copy, Default, Eq)]
+pub struct LiveViewState {
+    pub terminal: bool,
+    pub editor: bool,
+    pub browser: bool,
+}
+
+impl From<crate::LiveViewPolicy> for LiveViewState {
+    fn from(policy: crate::LiveViewPolicy) -> Self {
+        Self {
+            terminal: policy.terminal,
+            editor: policy.editor,
+            browser: policy.browser,
+        }
+    }
+}
+
+#[vmux_api::ui_event(Copy, Default, Eq)]
+pub struct SetLiveViewPolicy {
+    pub terminal: bool,
+    pub editor: bool,
+    pub browser: bool,
+}
+
+impl From<crate::LiveViewPolicy> for SetLiveViewPolicy {
+    fn from(policy: crate::LiveViewPolicy) -> Self {
+        Self {
+            terminal: policy.terminal,
+            editor: policy.editor,
+            browser: policy.browser,
+        }
+    }
+}
+
 #[vmux_api::contract(Copy, Eq)]
 pub enum ChatComposerMenuKind {
     Effort,
     Permission,
     Project,
     Branch,
+    LiveView,
 }
 
 #[vmux_api::ui_event(Default)]

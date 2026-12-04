@@ -55,6 +55,7 @@ impl Plugin for ChatHostPlugin {
             AgentProjectionPlugin,
             StartPlugin,
             super::key::ChatKeyPlugin,
+            super::live_view::LiveViewPlugin,
             super::media::ChatMediaPlugin,
             super::tool::ChatToolPlugin,
             super::composer::ChatComposerPlugin,

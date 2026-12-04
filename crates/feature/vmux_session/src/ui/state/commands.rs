@@ -77,6 +77,7 @@ impl Chat {
             ComposerMenuKind::Permission => ChatComposerMenuKind::Permission,
             ComposerMenuKind::Project => ChatComposerMenuKind::Project,
             ComposerMenuKind::Branch => ChatComposerMenuKind::Branch,
+            ComposerMenuKind::LiveView => ChatComposerMenuKind::LiveView,
             ComposerMenuKind::Agent | ComposerMenuKind::Model => return,
         };
         let _ = send(&ChatComposerMenuRequest {

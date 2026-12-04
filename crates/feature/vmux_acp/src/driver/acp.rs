@@ -22,7 +22,7 @@ pub(crate) use self::protocol::{
     AcpApprovalCommand, AcpConfigCommand, AcpConfigStateInput, AcpProjectionSenders,
     AcpPromptCommand, AcpSelectedConfigInput,
 };
-use self::protocol::{AcpFsScope, AcpPermissionOptions};
+use self::protocol::{AcpFsScope, AcpPermissionOptions, SafeVmuxCli};
 pub(crate) use self::shared::AcpShared;
 use self::terminal::{
     create_terminal, kill_terminal, release_terminal, terminal_output, wait_for_terminal_exit,
@@ -317,7 +317,7 @@ impl AcpDriver {
                 RequestPermissionOutcome::Cancelled,
             ));
         };
-        if Self::is_permissionless_tool(&name) {
+        if Self::is_permissionless_tool(&name) || SafeVmuxCli::allows(&name, &args_json) {
             let outcome = match AcpPermissionOptions(&req.options).select(ApprovalDecision::Allow) {
                 Some(id) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(id)),
                 None => RequestPermissionOutcome::Cancelled,

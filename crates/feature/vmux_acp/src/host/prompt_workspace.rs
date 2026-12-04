@@ -2,7 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_layout::tab::{Tab, TabWorkspace};
-use vmux_session::Session;
+use vmux_session::{LiveViewPolicy, Session};
 
 use crate::policy::AcpWorkspacePolicy;
 
@@ -25,11 +25,24 @@ pub(super) struct PromptWorkspace<'w, 's> {
 }
 
 impl PromptWorkspace<'_, '_> {
+    const LIVE_TERMINAL_DIRECTIVE: &'static str = "VMUX LIVE VIEW: Interactive terminal mode is ON. Run user-visible commands via `vmux terminal run` so the user can watch or take over. Control `vmux` CLI calls (ask, project, knowledge, space, bookmark, layout, browser, mcp) still run quietly in the background.";
+
+    #[cfg(test)]
     pub(super) fn prompt(
         policy: &AcpWorkspacePolicy,
         handoff: Option<String>,
         state: Option<AcpWorkspaceState>,
         include_cli_index: bool,
+    ) -> Option<String> {
+        Self::compose(policy, handoff, state, include_cli_index, None)
+    }
+
+    pub(super) fn compose(
+        policy: &AcpWorkspacePolicy,
+        handoff: Option<String>,
+        state: Option<AcpWorkspaceState>,
+        include_cli_index: bool,
+        live_view: Option<LiveViewPolicy>,
     ) -> Option<String> {
         let workspace_policy = match state {
             Some(AcpWorkspaceState::Bound) | None => None,
@@ -42,6 +55,9 @@ impl PromptWorkspace<'_, '_> {
         let mut context = Vec::new();
         if include_cli_index && !policy.cli_index.trim().is_empty() {
             context.push(policy.cli_index.clone());
+        }
+        if live_view.is_some_and(|policy| policy.terminal) {
+            context.push(Self::LIVE_TERMINAL_DIRECTIVE.to_string());
         }
         if let Some(handoff) = handoff {
             context.push(handoff);
@@ -73,5 +89,48 @@ impl PromptWorkspace<'_, '_> {
             }
             current = self.child_of.get(current).ok()?.parent();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compose_injects_live_terminal_directive_only_when_terminal_live_view_is_on() {
+        let policy = AcpWorkspacePolicy::bundled();
+        let quiet = PromptWorkspace::compose(
+            &policy,
+            None,
+            Some(AcpWorkspaceState::Bound),
+            false,
+            Some(LiveViewPolicy::quiet()),
+        );
+        assert!(quiet.is_none());
+
+        let editor_only = PromptWorkspace::compose(
+            &policy,
+            None,
+            Some(AcpWorkspaceState::Bound),
+            false,
+            Some(LiveViewPolicy {
+                editor: true,
+                ..LiveViewPolicy::quiet()
+            }),
+        );
+        assert!(editor_only.is_none());
+
+        let terminal_live = PromptWorkspace::compose(
+            &policy,
+            None,
+            Some(AcpWorkspaceState::Bound),
+            false,
+            Some(LiveViewPolicy {
+                terminal: true,
+                ..LiveViewPolicy::quiet()
+            }),
+        )
+        .expect("live terminal directive included");
+        assert!(terminal_live.contains("vmux terminal run"));
     }
 }

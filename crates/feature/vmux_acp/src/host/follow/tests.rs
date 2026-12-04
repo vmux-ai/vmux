@@ -626,3 +626,93 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         Some(observed.path().canonicalize().unwrap().as_path())
     );
 }
+
+#[test]
+fn live_view_editor_policy_gates_file_follow_over_global_setting() {
+    let mut app = file_touch_test_app();
+    let (anchor, _) = spawn_file_touch_layout(&mut app, "file:///repo/old.rs", false);
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("s1".into()),
+            vmux_ecs::ProcessAnchor(anchor),
+            LiveViewPolicy::quiet(),
+        ))
+        .id();
+    send_file_read(&mut app, anchor, "/repo/new.rs");
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .resource_mut::<Messages<PageOpenRequest>>()
+            .drain()
+            .count(),
+        0
+    );
+
+    app.world_mut()
+        .resource_mut::<AppSettings>()
+        .agent
+        .follow_files = false;
+    app.world_mut().entity_mut(session).insert(LiveViewPolicy {
+        editor: true,
+        ..LiveViewPolicy::quiet()
+    });
+    send_file_read(&mut app, anchor, "/repo/live.rs");
+    app.update();
+    let opens: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<PageOpenRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(opens.len(), 1);
+    assert_eq!(opens[0].url, "file:///repo/live.rs");
+}
+
+#[test]
+fn live_view_terminal_policy_gates_process_presentation() {
+    #[derive(Resource, Default)]
+    struct Presented(Vec<(Entity, ProcessId)>);
+
+    let mut app = file_touch_test_app();
+    app.init_resource::<Presented>().add_observer(
+        |trigger: On<ProcessPresentationRequest>, mut presented: ResMut<Presented>| {
+            presented
+                .0
+                .push((trigger.event().owner, trigger.event().process_id));
+        },
+    );
+    let quiet_session = app
+        .world_mut()
+        .spawn((Session, SessionId("quiet".into()), LiveViewPolicy::quiet()))
+        .id();
+    let live_session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("live".into()),
+            LiveViewPolicy {
+                terminal: true,
+                ..LiveViewPolicy::quiet()
+            },
+        ))
+        .id();
+    let quiet_pid = ProcessId::new();
+    let live_pid = ProcessId::new();
+    app.world_mut()
+        .resource_mut::<Messages<AcpTerminalCreated>>()
+        .write_batch([
+            AcpTerminalCreated {
+                sid: "quiet".into(),
+                process_id: quiet_pid,
+            },
+            AcpTerminalCreated {
+                sid: "live".into(),
+                process_id: live_pid,
+            },
+        ]);
+    app.update();
+    let presented = &app.world().resource::<Presented>().0;
+    assert_eq!(presented, &vec![(live_session, live_pid)]);
+    assert_ne!(quiet_session, live_session);
+}

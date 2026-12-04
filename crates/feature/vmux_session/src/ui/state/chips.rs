@@ -89,4 +89,20 @@ impl Chat {
         });
         Some(ComposerChip::ready(label, title).opens(open))
     }
+
+    pub fn live_view_chip(&self) -> ComposerChip {
+        let state = *self.live_view.read();
+        let any_live = state.terminal || state.editor || state.browser;
+        let label = if any_live {
+            translate("composer-live-view-live")
+        } else {
+            translate("composer-live-view-quiet")
+        };
+        let chat = *self;
+        let open = EventHandler::new(move |()| {
+            chat.open_menu(ComposerMenuKind::LiveView);
+            PromptFocus::end(PROMPT_INPUT_ID);
+        });
+        ComposerChip::ready(label, translate("composer-live-view-tooltip")).opens(open)
+    }
 }

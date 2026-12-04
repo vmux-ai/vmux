@@ -8,7 +8,8 @@ pub use composer::{
     ChatPromptFocusEffect, ChatRemoveAttachment, ChatResume, ChatResumeQueryRequest,
     ChatResumeState, ChatRetrySession, ChatSelectWorkspace, ChatSelectorState,
     ChatSlashCommandRequest, ChatStop, ChatSubmit, ChatToolFileOpen, ChatTranscriptState,
-    ComposerContext, ModeState, ModelState, SelectMode, SelectModel, SetAgentEffort,
+    ComposerContext, LiveViewState, ModeState, ModelState, SelectMode, SelectModel, SetAgentEffort,
+    SetLiveViewPolicy,
 };
 pub use manager::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,

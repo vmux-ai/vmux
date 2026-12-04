@@ -46,6 +46,8 @@ mod handoff;
 #[cfg(host)]
 mod key;
 #[cfg(host)]
+mod live_view;
+#[cfg(host)]
 mod manager;
 #[cfg(all(test, host))]
 pub(crate) mod manager_fixture;

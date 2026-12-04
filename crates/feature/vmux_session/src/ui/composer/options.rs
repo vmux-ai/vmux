@@ -3,7 +3,8 @@ use crate::ui::state::Chat;
 use dioxus::prelude::*;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::composer_bar::{
-    BranchMenuData, ComposerMenus, EffortMenuData, PermissionMenuData, ProjectMenuData,
+    BranchMenuData, ComposerMenus, EffortMenuData, LiveViewMenuData, PermissionMenuData,
+    ProjectMenuData,
 };
 use vmux_ui::components::model_menu::ModelMenu;
 use vmux_ui::components::project_picker::ProjectPick;
@@ -27,6 +28,7 @@ pub(super) fn ChatComposerMenus(chat: Chat) -> Element {
             permission: Some(menus.permission),
             project: Some(menus.project),
             branch: Some(menus.branch),
+            live_view: Some(menus.live_view),
         }
     }
 }
@@ -37,6 +39,7 @@ pub(crate) struct ChatMenuSet {
     permission: PermissionMenuData,
     project: ProjectMenuData,
     branch: BranchMenuData,
+    live_view: LiveViewMenuData,
 }
 
 impl From<Chat> for ChatMenuSet {
@@ -80,11 +83,22 @@ impl From<Chat> for ChatMenuSet {
             on_pick: EventHandler::new(Self::go_to),
         };
 
+        let live_state = *chat.live_view.read();
+        let live_view = LiveViewMenuData {
+            terminal: live_state.terminal,
+            editor: live_state.editor,
+            browser: live_state.browser,
+            on_change: EventHandler::new(move |(terminal, editor, browser)| {
+                chat.set_live_view(terminal, editor, browser)
+            }),
+        };
+
         Self {
             effort,
             permission,
             project,
             branch,
+            live_view,
         }
     }
 }

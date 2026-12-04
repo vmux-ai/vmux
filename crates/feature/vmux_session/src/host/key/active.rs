@@ -1,8 +1,9 @@
-use bevy_ecs::prelude::Entity;
+use bevy_cef::prelude::UiInput;
+use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::prompt_media::InlineMediaQuery;
 
 use super::types::{ActiveChatList, ChatLists};
-use crate::event::{ChatComposerMenuKind, ChatListKind};
+use crate::event::{ChatComposerMenuKind, ChatListKind, SetLiveViewPolicy};
 
 impl ChatLists<'_, '_> {
     pub(super) fn active(&self, webview: Entity, draft: &str) -> Option<ActiveChatList> {
@@ -85,6 +86,23 @@ impl ChatLists<'_, '_> {
                 .get(webview)
                 .map(|projection| projection.0.branches.len())
                 .unwrap_or_default(),
+            ChatComposerMenuKind::LiveView => 4,
         }
+    }
+
+    pub(super) fn choose_live_view(&self, caller: Entity, row: usize, cmd: &mut Commands) -> bool {
+        let cur = self
+            .views
+            .session(caller)
+            .and_then(|s| self.live_views.get(s).ok().copied())
+            .unwrap_or_default();
+        let Some(next) = cur.toggle_row(row) else {
+            return false;
+        };
+        cmd.trigger(UiInput {
+            webview: caller,
+            payload: SetLiveViewPolicy::from(next),
+        });
+        true
     }
 }

@@ -34,10 +34,10 @@ impl ChatLists<'_, '_> {
         selected: usize,
         commands: &mut Commands,
     ) -> bool {
-        let Ok(menu) = self.menus.get(caller) else {
-            return false;
-        };
-        let Some(kind) = menu.menu else {
+        let Ok(ActiveComposerMenu {
+            menu: Some(kind), ..
+        }) = self.menus.get(caller)
+        else {
             return false;
         };
         match kind {
@@ -45,63 +45,61 @@ impl ChatLists<'_, '_> {
                 let Ok(model) = self.models.get(caller) else {
                     return false;
                 };
-                let level = if selected == 0 {
-                    String::new()
-                } else {
-                    let Some(level) = model.0.effort_levels.get(selected - 1) else {
-                        return false;
-                    };
-                    level.clone()
+                let level = match selected.checked_sub(1) {
+                    None => String::new(),
+                    Some(idx) => match model.0.effort_levels.get(idx) {
+                        Some(level) => level.clone(),
+                        None => return false,
+                    },
+                };
+                let payload = SetAgentEffort {
+                    agent_key: model.0.agent_key.clone(),
+                    level,
                 };
                 commands.trigger(UiInput {
                     webview: caller,
-                    payload: SetAgentEffort {
-                        agent_key: model.0.agent_key.clone(),
-                        level,
-                    },
+                    payload,
                 });
             }
             ChatComposerMenuKind::Permission => {
-                let Ok(mode) = self.modes.get(caller) else {
+                let Some(mode) = self
+                    .modes
+                    .get(caller)
+                    .ok()
+                    .and_then(|modes| modes.0.modes.get(selected))
+                else {
                     return false;
                 };
-                let Some(mode) = mode.0.modes.get(selected) else {
-                    return false;
+                let payload = SelectMode {
+                    mode_id: mode.id.clone(),
                 };
                 commands.trigger(UiInput {
                     webview: caller,
-                    payload: SelectMode {
-                        mode_id: mode.id.clone(),
-                    },
+                    payload,
                 });
             }
             ChatComposerMenuKind::Project => {
                 let Ok(context) = self.contexts.get(caller) else {
                     return false;
                 };
-                let mut roots = Vec::new();
-                for project in &context.0.projects {
-                    if project.depth == 0 {
-                        roots.push(project);
-                    }
-                }
-                if selected == roots.len() {
+                let mut roots = context.0.projects.iter().filter(|p| p.depth == 0);
+                if let Some(project) = roots.nth(selected) {
+                    let payload = ChatGoToBranch {
+                        project: project.path.clone(),
+                        branch: String::new(),
+                        checkout: String::new(),
+                    };
+                    commands.trigger(UiInput {
+                        webview: caller,
+                        payload,
+                    });
+                } else if selected == context.0.projects.iter().filter(|p| p.depth == 0).count() {
                     commands.trigger(UiInput {
                         webview: caller,
                         payload: ChatSelectWorkspace,
                     });
                 } else {
-                    let Some(project) = roots.get(selected) else {
-                        return false;
-                    };
-                    commands.trigger(UiInput {
-                        webview: caller,
-                        payload: ChatGoToBranch {
-                            project: project.path.clone(),
-                            branch: String::new(),
-                            checkout: String::new(),
-                        },
-                    });
+                    return false;
                 }
             }
             ChatComposerMenuKind::Branch => {
@@ -111,14 +109,18 @@ impl ChatLists<'_, '_> {
                 let Some(branch) = branches.0.branches.get(selected) else {
                     return false;
                 };
+                let payload = ChatGoToBranch {
+                    project: branches.0.project.clone(),
+                    branch: branch.branch.clone(),
+                    checkout: branch.checkout.clone(),
+                };
                 commands.trigger(UiInput {
                     webview: caller,
-                    payload: ChatGoToBranch {
-                        project: branches.0.project.clone(),
-                        branch: branch.branch.clone(),
-                        checkout: branch.checkout.clone(),
-                    },
+                    payload,
                 });
+            }
+            ChatComposerMenuKind::LiveView => {
+                return self.choose_live_view(caller, selected, commands);
             }
         }
         true

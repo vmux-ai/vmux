@@ -62,6 +62,7 @@
                 "ChatGoToBranch",
                 "SelectModel",
                 "SetAgentEffort",
+                "SetLiveViewPolicy",
                 "OpenRequest",
                 "SessionsCreate",
                 "SessionsChooseDirectory",
