@@ -10,7 +10,7 @@ keywords = ["acp", "ai", "agent", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 [features]
 default = ["app"]
-approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "dep:vmux_job", "dep:vmux_session"]
+approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:tracing", "dep:vmux_ecs", "dep:vmux_job", "dep:vmux_session"]
 service = [
     "vmux_ecs/headless-host",
     "dep:vmux_job",

@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use tracing::warn;
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
