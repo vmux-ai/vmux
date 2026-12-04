@@ -23,11 +23,11 @@ full = [
     "updater",
 ]
 package = ["full"]
-native-glass = ["vmux_desktop_host/native-glass"]
+native-glass = ["vmux_window/macos-glass"]
 native-notifications = ["vmux_window/notify"]
 recording = ["dep:vmux_capture", "vmux_capture/recording"]
 screenshots = ["dep:vmux_capture", "vmux_capture/screenshots"]
-tray = ["dep:vmux_tray", "vmux_desktop_host/tray"]
+tray = ["dep:rfd", "dep:vmux_terminal", "dep:vmux_tray"]
 updater = ["dep:vmux_update"]
 
 [[bin]]
@@ -38,10 +38,14 @@ path = "src/main.rs"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_cef_core = { workspace = true }
+rfd = { workspace = true, optional = true }
+ron = { workspace = true }
+serde = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["desktop"] }
+vmux_browser = { version = "=0.0.35", path = "../../product/vmux_browser" }
 vmux_capture = { version = "=0.0.35", path = "../../sdk/vmux_capture", optional = true }
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
-vmux_desktop_host = { version = "=0.0.35", path = "../../product/vmux_desktop_host" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
@@ -49,21 +53,54 @@ vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
 vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", features = ["native"] }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
+vmux_runner = { version = "=0.0.35", path = "../../sdk/vmux_runner", features = ["winit"] }
 vmux_service = { version = "=0.0.35", path = "../../feature/vmux_service" }
 vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
 vmux_simulator = { version = "=0.0.35", path = "../../feature/vmux_simulator" }
+vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
+vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
 vmux_tray = { version = "=0.0.35", path = "../../sdk/vmux_tray", optional = true }
 vmux_tui = { package = "vmux_tui_core", version = "=0.0.35", path = "../../product/vmux_tui", features = ["window"] }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false }
 vmux_update = { version = "=0.0.35", path = "../../sdk/vmux_update", optional = true }
-vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["diagnostics"] }
+vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["diagnostics", "relaunch", "shutdown-signal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-graphics",
+    "NSAlert",
+    "NSAnimation",
+    "NSAnimationContext",
+    "NSAppearance",
+    "NSApplication",
+    "NSEvent",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "NSGeometry",
+    "NSNotification",
+    "NSString",
+    "NSUserDefaults",
+] }
+raw-window-handle = "0.6"
 
 [dev-dependencies]
+bevy_utils = { workspace = true, features = ["debug"] }
 tempfile = "3"
 url = { workspace = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
-vmux_browser = { version = "=0.0.35", path = "../../product/vmux_browser" }
 vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }

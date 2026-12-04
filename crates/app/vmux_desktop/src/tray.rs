@@ -1,11 +1,11 @@
 use bevy::prelude::*;
 
+use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
-use vmux_desktop_host::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 use vmux_menu::MenuSet;
 use vmux_setting::AppSettings;
 #[cfg(feature = "recording")]
