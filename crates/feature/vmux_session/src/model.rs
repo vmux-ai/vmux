@@ -33,7 +33,7 @@ use stage::Configuration;
 pub(crate) use stage::StagePlugin;
 pub use types::{
     AgentFamily, AgentId, ArchiveRequest, Cleanup, CleanupRequest, CreateRequest, Created,
-    DescriptionUpdateRequest, InitialPromptSubmitted, LocalTask, ProviderArchive,
+    DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy, LocalTask, ProviderArchive,
     ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
     ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,
@@ -93,6 +93,7 @@ impl Plugin for EntityPlugin {
         .register_stored::<AgentConversationTitle>()
         .register_stored::<TitlePending>()
         .register_stored::<InitialPromptSubmitted>()
+        .register_stored::<LiveViewPolicy>()
         .register_stored::<LocalTask>()
         .add_message::<CreateRequest>()
         .add_observer(activate)

@@ -19,6 +19,7 @@ pub mod filter;
 pub mod icon;
 pub mod inline_edit;
 pub mod input;
+pub mod live_view_menu;
 pub mod manager;
 pub mod mcp_menu;
 pub mod model_menu;

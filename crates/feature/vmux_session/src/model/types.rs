@@ -86,6 +86,65 @@ impl StageChangedAt {
 #[type_path = "vmux_session"]
 pub struct LocalTask;
 
+#[derive(
+    Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize,
+)]
+#[reflect(Component)]
+#[require(Save)]
+#[type_path = "vmux_session"]
+pub struct LiveViewPolicy {
+    pub terminal: bool,
+    pub editor: bool,
+    pub browser: bool,
+}
+
+impl LiveViewPolicy {
+    pub const fn quiet() -> Self {
+        Self {
+            terminal: false,
+            editor: false,
+            browser: false,
+        }
+    }
+
+    pub const fn live() -> Self {
+        Self {
+            terminal: true,
+            editor: true,
+            browser: true,
+        }
+    }
+
+    pub const fn is_live(self) -> bool {
+        self.terminal || self.editor || self.browser
+    }
+
+    pub const fn toggle_row(self, index: usize) -> Option<Self> {
+        match index {
+            0 => {
+                if self.is_live() {
+                    Some(Self::quiet())
+                } else {
+                    Some(Self::live())
+                }
+            }
+            1 => Some(Self {
+                terminal: !self.terminal,
+                ..self
+            }),
+            2 => Some(Self {
+                editor: !self.editor,
+                ..self
+            }),
+            3 => Some(Self {
+                browser: !self.browser,
+                ..self
+            }),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Save)]

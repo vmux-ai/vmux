@@ -26,7 +26,7 @@ pub use host::SessionClientPlugin as SessionPlugin;
 pub use model::ProviderSessionTombstones;
 pub use model::{
     AgentFamily, AgentId, ArchiveRequest, Cleanup, CleanupRequest, CreateRequest, Created,
-    DescriptionUpdateRequest, InitialPromptSubmitted, LocalTask, ProviderArchive,
+    DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy, LocalTask, ProviderArchive,
     ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
     ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,

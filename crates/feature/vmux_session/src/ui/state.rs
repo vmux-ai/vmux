@@ -11,7 +11,9 @@ pub use pickers::{
 };
 pub use transcript::{Transcript, use_transcript};
 
-use crate::event::{ChatComposerEffect, ChatListKind, ChatListSelectionState, ChatSelectorState};
+use crate::event::{
+    ChatComposerEffect, ChatListKind, ChatListSelectionState, ChatSelectorState, LiveViewState,
+};
 use crate::state::ChatUiState;
 
 mod chips;
@@ -56,6 +58,7 @@ pub struct Chat {
     pub resume: Resume,
     pub selector: ChatValue<ChatSelectorState>,
     pub(super) selection: Memo<Option<ChatListSelectionState>>,
+    pub live_view: Memo<LiveViewState>,
     pub menu: ChatMenu,
 }
 
@@ -127,6 +130,7 @@ pub fn use_chat(session: String) -> Chat {
         resume: Resume { state: resume },
         selector,
         selection: use_memo(move || root.read().list_selection),
+        live_view: use_memo(move || root.read().live_view),
         menu: ChatMenu {
             state: use_memo(move || root.read().composer_menu.clone()),
         },

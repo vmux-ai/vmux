@@ -7,7 +7,7 @@ use vmux_ecs::UiState;
 use super::super::model::{ModeProjection, ModelPickerProjection, SlashCommandProjection};
 use super::super::session::{
     ChatBranchesProjection, ChatComposerContext, ChatMediaProjection, ChatResumeProjection,
-    ChatSnapshotProjection, PendingAgentChoice,
+    ChatSnapshotProjection, PendingAgentChoice, SessionViews,
 };
 use crate::event::{ChatComposerMenuKind, ChatListKind, ChatListSelectionState, ChatSelectorState};
 
@@ -179,4 +179,6 @@ pub(super) struct ChatLists<'w, 's> {
     pub(super) branches: Query<'w, 's, &'static ChatBranchesProjection>,
     pub(super) commands: Query<'w, 's, &'static SlashCommandProjection>,
     pub(super) mcp: Query<'w, 's, &'static UiState<McpServersUiState>>,
+    pub(super) views: SessionViews<'w, 's>,
+    pub(super) live_views: Query<'w, 's, &'static crate::LiveViewPolicy>,
 }

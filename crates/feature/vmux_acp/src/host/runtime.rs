@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::{AcpSessionConfig, ClientMessage, SharedMessage};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::team::Profile;
-use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor, ProcessPresentationRequest};
+use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::ValidatedLinkedWorkspace;
 use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
@@ -14,7 +14,7 @@ use crate::AcpSessionId;
 use crate::host::acp::AcpSpawnQueued;
 use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
-    AcpSessionTitleUpdated, AcpTerminalCreated, AcpWorkspaceChanged,
+    AcpSessionTitleUpdated, AcpWorkspaceChanged,
 };
 use crate::policy::AcpWorkspacePolicy;
 use vmux_session::host::{ImportedConversation, SessionView};
@@ -42,7 +42,6 @@ impl bevy::prelude::Plugin for RuntimePlugin {
             .add_message::<AcpSessionConfigSelectionResult>()
             .add_message::<AcpSessionCreated>()
             .add_message::<AcpSessionTitleUpdated>()
-            .add_message::<AcpTerminalCreated>()
             .add_systems(
                 Update,
                 (
@@ -51,7 +50,6 @@ impl bevy::prelude::Plugin for RuntimePlugin {
                     (config.in_set(AcpSessionConfigSet), selection).chain(),
                     session,
                     session_title,
-                    present_process,
                 )
                     .after(ServiceMessageSet),
             )
@@ -343,26 +341,6 @@ fn session(
     }
 }
 
-fn present_process(
-    mut reader: MessageReader<AcpTerminalCreated>,
-    sessions: Query<(Entity, &SessionId), With<Session>>,
-    mut commands: Commands,
-) {
-    for ev in reader.read() {
-        let Some(session_entity) = sessions
-            .iter()
-            .find(|(_, session_id)| session_id.0 == ev.sid)
-            .map(|(entity, _)| entity)
-        else {
-            continue;
-        };
-        commands.trigger(ProcessPresentationRequest {
-            owner: session_entity,
-            process_id: ev.process_id,
-        });
-    }
-}
-
 #[derive(Component)]
 struct CliContextSent;
 
@@ -406,6 +384,7 @@ fn input(
         Option<&mut PendingHandoff>,
         Option<&mut ImportedConversation>,
         Option<&PreferencesBlocked>,
+        Option<&vmux_session::LiveViewPolicy>,
     )>,
     workspace: PromptWorkspace,
     policy: Single<&AcpWorkspacePolicy>,
@@ -425,6 +404,7 @@ fn input(
         mut pending,
         mut imported,
         blocked,
+        live_view,
     ) in &mut q
     {
         let kind = crate::host::model_selection::Kind::Modes;
@@ -482,7 +462,13 @@ fn input(
         if include_cli_index {
             commands.entity(entity).insert(CliContextSent);
         }
-        let context = PromptWorkspace::prompt(&policy, handoff, workspace_state, include_cli_index);
+        let context = PromptWorkspace::compose(
+            &policy,
+            handoff,
+            workspace_state,
+            include_cli_index,
+            live_view.copied(),
+        );
         let preferred_mode = modes
             .mode(&agent_id.0)
             .filter(|mode| !mode.is_empty())

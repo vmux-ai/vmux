@@ -1,10 +1,13 @@
 use dioxus::prelude::*;
+use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::composer_bar::ComposerMenuKind;
+use vmux_ui::hooks::send;
 
 use super::super::format::ResumeMenuState;
 use super::Chat;
 use crate::event::{
-    ChatComposerMenuKind, ChatComposerMenuState, ChatListKind, ModelOptionEntry, SlashCommandEntry,
+    ChatComposerMenuKind, ChatComposerMenuState, ChatListKind, ModelOptionEntry, SetLiveViewPolicy,
+    SlashCommandEntry,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,6 +29,7 @@ impl ChatMenu {
             Some(ChatComposerMenuKind::Permission) => Some(ComposerMenuKind::Permission),
             Some(ChatComposerMenuKind::Project) => Some(ComposerMenuKind::Project),
             Some(ChatComposerMenuKind::Branch) => Some(ComposerMenuKind::Branch),
+            Some(ChatComposerMenuKind::LiveView) => Some(ComposerMenuKind::LiveView),
             None => None,
         }
     }
@@ -95,5 +99,14 @@ impl Chat {
 
     pub fn composer_attachments(&self) -> Vec<vmux_api::prompt_media::PromptComposerAttachment> {
         self.root.read().composer_media.attachments.clone()
+    }
+
+    pub fn set_live_view(&self, terminal: bool, editor: bool, browser: bool) {
+        let _ = send(&SetLiveViewPolicy {
+            terminal,
+            editor,
+            browser,
+        });
+        PromptFocus::end(PROMPT_INPUT_ID);
     }
 }

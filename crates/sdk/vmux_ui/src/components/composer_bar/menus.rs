@@ -3,11 +3,12 @@ use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 
 use super::types::{
-    AgentMenuData, BranchMenuData, ComposerMenuKind, EffortMenuData, ModelMenuData,
-    PermissionMenuData, ProjectMenuData,
+    AgentMenuData, BranchMenuData, ComposerMenuKind, EffortMenuData, LiveViewMenuData,
+    ModelMenuData, PermissionMenuData, ProjectMenuData,
 };
 use crate::components::agent_menu::AgentMenu;
 use crate::components::effort_menu::EffortMenu;
+use crate::components::live_view_menu::LiveViewMenu;
 use crate::components::model_menu::ModelMenu;
 use crate::components::permission_menu::PermissionMenu;
 use crate::components::project_picker::{BranchPicker, ProjectPick, ProjectPicker};
@@ -35,6 +36,8 @@ pub struct ComposerMenusProps {
     pub project: Option<ProjectMenuData>,
     #[props(default)]
     pub branch: Option<BranchMenuData>,
+    #[props(default)]
+    pub live_view: Option<LiveViewMenuData>,
 }
 
 #[component]
@@ -52,6 +55,7 @@ pub fn ComposerMenus(props: ComposerMenusProps) -> Element {
         permission,
         project,
         branch,
+        live_view,
     } = props;
     rsx! {
         if opened == Some(ComposerMenuKind::Agent) {
@@ -169,6 +173,25 @@ pub fn ComposerMenus(props: ComposerMenusProps) -> Element {
                 }
             }
         }
+        if opened == Some(ComposerMenuKind::LiveView) {
+            if let Some(data) = live_view {
+                LiveViewMenu {
+                    placement,
+                    terminal: data.terminal,
+                    editor: data.editor,
+                    browser: data.browser,
+                    cursor,
+                    on_hover,
+                    on_change: move |next| {
+                        if let Some(selected) = on_selected {
+                            selected.call(());
+                        }
+                        data.on_change.call(next);
+                    },
+                    on_dismiss,
+                }
+            }
+        }
     }
 }
 
@@ -263,6 +286,19 @@ pub fn ComposerChipIcon(kind: ComposerMenuKind) -> Element {
                 circle { cx: "18", cy: "12", r: "2" }
                 path { d: "M8 5h3a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3" }
                 path { d: "M6 7v10" }
+            }
+        },
+        ComposerMenuKind::LiveView => rsx! {
+            svg {
+                class,
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.8",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                path { d: "M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" }
+                circle { cx: "12", cy: "12", r: "2.8" }
             }
         },
     }

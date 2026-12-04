@@ -6,7 +6,9 @@ use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, Proce
 use vmux_command::WriteCommandRequests;
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, FileViewMode};
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{
+    EntityTarget, PageOpenRequest, PageOpenTarget, ProcessAnchor, ProcessPresentationRequest,
+};
 use vmux_editor::{FileViewModeRequest, GlobalSearchRequest};
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::active_pane::ActivatePane;
@@ -14,10 +16,11 @@ use vmux_layout::worktree::{
     TabDirectoryObservationKind, TabDirectoryObserved, TabDirectoryRebindSet,
 };
 use vmux_path::FileUrl;
+use vmux_session::{LiveViewPolicy, Session, SessionId};
 use vmux_setting::AppSettings;
 
 use super::follow_layout::AgentFileLayout;
-use crate::host::event::CommandOrigin;
+use crate::host::event::{AcpTerminalCreated, CommandOrigin};
 
 pub(super) struct FollowPlugin;
 
@@ -32,6 +35,8 @@ impl Plugin for FollowPlugin {
             .add_message::<TabDirectoryObserved>()
             .add_message::<GlobalSearchRequest>()
             .add_message::<PendingFilePreview>()
+            .add_message::<AcpTerminalCreated>()
+            .add_systems(Update, present_process.after(ServiceMessageSet))
             .add_systems(
                 Update,
                 (
@@ -68,9 +73,37 @@ struct PendingFilePreview {
     kind: FileTouchKind,
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct SessionLiveView<'w, 's> {
+    agent_terms: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
+    session_targets: Query<'w, 's, &'static EntityTarget<Session>>,
+    session_anchors:
+        Query<'w, 's, (&'static ProcessAnchor, &'static LiveViewPolicy), With<Session>>,
+    live_views: Query<'w, 's, &'static LiveViewPolicy>,
+}
+
+impl SessionLiveView<'_, '_> {
+    fn editor(&self, anchor: ProcessId) -> Option<bool> {
+        if let Some((_, policy)) = self
+            .session_anchors
+            .iter()
+            .find(|(process_anchor, _)| process_anchor.0 == anchor)
+        {
+            return Some(policy.editor);
+        }
+        let (_, term_co) = self.agent_terms.iter().find(|(pid, _)| **pid == anchor)?;
+        let target = self.session_targets.get(term_co.parent()).ok()?;
+        self.live_views
+            .get(target.entity())
+            .ok()
+            .map(|policy| policy.editor)
+    }
+}
+
 fn collect_file_touch(
     mut reader: MessageReader<AgentRequestReady>,
     mut resolve: AgentFileResolve,
+    live_view: SessionLiveView,
     settings: Res<AppSettings>,
     mut previews: MessageWriter<PendingFilePreview>,
 ) {
@@ -111,7 +144,10 @@ fn collect_file_touch(
                 kind,
             });
         }
-        if !settings.agent.follow_files {
+        let allow_follow = live_view
+            .editor(*anchor)
+            .unwrap_or(settings.agent.follow_files);
+        if !allow_follow {
             continue;
         }
         previews.write(PendingFilePreview {
@@ -246,6 +282,29 @@ fn file_search(
             whole_word: false,
             files,
             capped: false,
+        });
+    }
+}
+
+fn present_process(
+    mut reader: MessageReader<AcpTerminalCreated>,
+    sessions: Query<(Entity, &SessionId, Option<&LiveViewPolicy>), With<Session>>,
+    mut commands: Commands,
+) {
+    for ev in reader.read() {
+        let Some((session_entity, live_view)) = sessions
+            .iter()
+            .find(|(_, session_id, _)| session_id.0 == ev.sid)
+            .map(|(entity, _, live_view)| (entity, live_view))
+        else {
+            continue;
+        };
+        if !live_view.is_some_and(|policy| policy.terminal) {
+            continue;
+        }
+        commands.trigger(ProcessPresentationRequest {
+            owner: session_entity,
+            process_id: ev.process_id,
         });
     }
 }

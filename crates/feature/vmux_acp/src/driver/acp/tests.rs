@@ -22,7 +22,7 @@ use vmux_process::{ProcessPlugin, ProcessRuntime};
 use super::prompt::prompt_content_blocks;
 use super::protocol::{
     AcpAgentInfo, AcpFileContents, AcpFsScope, AcpPermissionOptions, AcpStderrTail,
-    PromptCompletion,
+    PromptCompletion, SafeVmuxCli,
 };
 use super::session::{ensure_session, load_requested_session};
 use super::terminal::{
@@ -111,5 +111,61 @@ impl ProjectionHarness {
         self.shared.projection.approval_details(query, response);
         self.update();
         receiver.try_recv().unwrap()
+    }
+}
+
+#[test]
+fn safe_vmux_cli_allows_single_read_and_ui_commands() {
+    for (tool, args) in [
+        ("Bash", r#"{"command":"vmux ask --prompt 'pick one'"}"#),
+        ("shell", r#"{"command":"vmux --json project select /repo"}"#),
+        (
+            "run_shell_command",
+            r#"{"command":"vmux --profile work knowledge search \"ecs policy\""}"#,
+        ),
+        (
+            "execute_command",
+            r#"{"cmd":["vmux","--anchor","123","browser","snapshot","--json"]}"#,
+        ),
+        ("terminal", r#"{"command":"vmux layout read"}"#),
+        ("exec", r#"{"command":"vmux terminal read --id p1"}"#),
+        ("bash", r#"{"command":"vmux space list"}"#),
+        ("bash", r#"{"command":"vmux bookmark list"}"#),
+        ("bash", r#"{"command":"vmux settings get"}"#),
+        ("bash", r#"{"command":"vmux vault status"}"#),
+        ("bash", r#"{"command":"vmux ui list"}"#),
+        ("bash", r#"{"command":"vmux mcp list"}"#),
+        ("bash", r#"{"command":"vmux mcp describe foo"}"#),
+    ] {
+        assert!(
+            SafeVmuxCli::allows(tool, args),
+            "should allow {tool} {args}"
+        );
+    }
+}
+
+#[test]
+fn safe_vmux_cli_rejects_chaining_subshells_mutations_and_spoofed_paths() {
+    for (tool, args) in [
+        ("Bash", r#"{"command":"vmux space list && rm -rf /"}"#),
+        ("Bash", r#"{"command":"vmux space list; echo hi"}"#),
+        ("Bash", r#"{"command":"vmux space list | cat"}"#),
+        ("Bash", r#"{"command":"vmux ask $(whoami)"}"#),
+        ("Bash", r#"{"command":"vmux ask `whoami`"}"#),
+        ("Bash", r#"{"command":"vmux space list > /tmp/out"}"#),
+        ("Bash", "{\"command\":\"vmux space list\\nrm -rf /\"}"),
+        ("Bash", r#"{"command":"vmux ask 'unclosed"}"#),
+        ("Bash", r#"{"command":"vmux terminal run cargo test"}"#),
+        ("Bash", r#"{"command":"vmux knowledge write foo"}"#),
+        ("Bash", r#"{"command":"vmux settings set theme dark"}"#),
+        ("Bash", r#"{"command":"/tmp/evil/vmux space list"}"#),
+        ("Bash", r#"{"command":"ls -la"}"#),
+        ("Read", r#"{"command":"vmux space list"}"#),
+        ("Bash", r#"{"command":"vmux --profile"}"#),
+    ] {
+        assert!(
+            !SafeVmuxCli::allows(tool, args),
+            "should reject {tool} {args}"
+        );
     }
 }

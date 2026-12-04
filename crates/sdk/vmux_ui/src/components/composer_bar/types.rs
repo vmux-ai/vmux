@@ -125,6 +125,14 @@ pub struct BranchMenuData {
     pub on_pick: EventHandler<ProjectPick>,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct LiveViewMenuData {
+    pub terminal: bool,
+    pub editor: bool,
+    pub browser: bool,
+    pub on_change: EventHandler<(bool, bool, bool)>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComposerMenuKind {
     Agent,
@@ -133,6 +141,7 @@ pub enum ComposerMenuKind {
     Permission,
     Project,
     Branch,
+    LiveView,
 }
 
 impl ComposerMenuKind {
@@ -144,6 +153,7 @@ impl ComposerMenuKind {
             Self::Permission => "w-16",
             Self::Project => "w-16",
             Self::Branch => "w-12",
+            Self::LiveView => "w-12",
         }
     }
 

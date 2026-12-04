@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 pub use menus::{ComposerChipIcon, ComposerMenus, ComposerMenusProps};
 pub use types::{
     AgentMenuData, BranchMenuData, ComposerChip, ComposerChipVisual, ComposerMenuKind,
-    EffortMenuData, ModelMenuData, PermissionMenuData, ProjectMenuData,
+    EffortMenuData, LiveViewMenuData, ModelMenuData, PermissionMenuData, ProjectMenuData,
 };
 
 use crate::cn::cn;
@@ -36,6 +36,8 @@ pub struct ComposerBarProps {
     pub project: Option<ComposerChip>,
     #[props(default)]
     pub branch: Option<ComposerChip>,
+    #[props(default)]
+    pub live_view: Option<ComposerChip>,
     #[props(default)]
     pub is_git_repo: bool,
     #[props(default)]
@@ -171,6 +173,7 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
         permission,
         project,
         branch,
+        live_view,
         is_git_repo,
         workspace_known,
         uncommitted,
@@ -218,6 +221,13 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
                 }
             }
             div { class: "flex shrink-0 items-center gap-1",
+                if let Some(chip) = live_view {
+                    ComposerChipSlot {
+                        kind: ComposerMenuKind::LiveView,
+                        chip,
+                        open: opened == Some(ComposerMenuKind::LiveView),
+                    }
+                }
                 if let Some(chip) = permission {
                     ComposerChipSlot {
                         kind: ComposerMenuKind::Permission,

@@ -107,6 +107,7 @@ fn ComposerFooter(chat: Chat) -> Element {
     let mut model = chat.model_chip();
     let mut effort = chat.effort_chip();
     let mut permission = chat.permission_chip();
+    let mut live_view = Some(chat.live_view_chip());
     let project_seed =
         match vmux_api::space::ProjectRow::for_directory(&context.projects, &context.cwd) {
             Some(project) => project.identity_seed(),
@@ -131,6 +132,7 @@ fn ComposerFooter(chat: Chat) -> Element {
         model = model.map(|chip| chip.readonly());
         effort = effort.map(|chip| chip.readonly());
         permission = permission.map(|chip| chip.readonly());
+        live_view = live_view.map(|chip| chip.readonly());
     }
     rsx! {
         ComposerBar {
@@ -141,6 +143,7 @@ fn ComposerFooter(chat: Chat) -> Element {
             permission,
             project,
             branch,
+            live_view,
             is_git_repo: context.is_git_repo,
             workspace_known: context.workspace_selected,
             uncommitted: 0,
