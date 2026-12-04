@@ -1,6 +1,6 @@
 use crate::lsp::package_path::{PackagePath, Sha256Digest};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Asset {
     pub target: String,
     pub file: PackagePath,

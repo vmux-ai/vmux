@@ -156,7 +156,7 @@ impl From<&PackageName> for PackagePath {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sha256Digest(String);
 
 impl Sha256Digest {

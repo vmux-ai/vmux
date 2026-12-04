@@ -1,7 +1,6 @@
 use std::fmt::Write;
 use std::io::{Cursor, Read};
 
-use bevy::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_job::{BlockingCancellation, Job};
 
@@ -58,6 +57,4 @@ impl Job for DecodeArchive {
     }
 }
 
-#[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub(crate) struct RegistryBytes(pub(crate) Vec<u8>);
