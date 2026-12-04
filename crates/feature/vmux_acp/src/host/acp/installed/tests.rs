@@ -227,9 +227,9 @@ impl Fixture {
                 OperationTarget::new(read),
                 super::super::installed_launch::Request {
                     agent: self.agent,
-                    source,
                     shell: "/bin/sh".into(),
                 },
+                source,
             ))
             .id();
         (read, preparation)

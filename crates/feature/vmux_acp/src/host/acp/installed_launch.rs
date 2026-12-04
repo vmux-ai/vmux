@@ -33,8 +33,6 @@ pub(in crate::host) struct PreparationSet;
 #[derive(Component)]
 pub(in crate::host) struct Request {
     pub(in crate::host) agent: Entity,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(in crate::host) source: Checked,
     pub(in crate::host) shell: String,
 }
 
@@ -42,8 +40,7 @@ pub(in crate::host) struct Request {
 pub(in crate::host) struct Completed(pub(in crate::host) Result<AcpLaunch, String>);
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct Prepared(InstalledLaunch);
+struct Prepared;
 #[derive(Component)]
 struct Writing;
 #[derive(Component)]
@@ -57,7 +54,7 @@ struct LoginEnvironment {
 }
 
 impl Job for LoginEnvironment {
-    type Output = Result<EnvironmentValues, String>;
+    type Output = Result<Vec<(String, String)>, String>;
 
     fn lane(&self) -> vmux_job::blocking::Lane {
         vmux_job::blocking::Lane::Process
@@ -67,27 +64,27 @@ impl Job for LoginEnvironment {
         if vmux_job::BlockingCancellation::canceled() {
             return Err("ACP catalog environment canceled".into());
         }
-        Ok(EnvironmentValues(
-            vmux_process::LoginShellEnvironment::get(&self.shell).to_vec(),
-        ))
+        Ok(vmux_process::LoginShellEnvironment::get(&self.shell).to_vec())
     }
 }
 
-#[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct EnvironmentValues(Vec<(String, String)>);
-
 fn invalidate(
-    requests: Query<(Entity, &Request, Option<&OperationTarget>, &OperationState)>,
+    requests: Query<(
+        Entity,
+        &Request,
+        &Checked,
+        Option<&OperationTarget>,
+        &OperationState,
+    )>,
     sources: Query<&Checked, With<InstalledAgent>>,
     reads: Query<&OperationState, With<CatalogRead>>,
     mut commands: Commands,
 ) {
-    for (entity, request, target, state) in &requests {
+    for (entity, request, source, target, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let accepted = sources.get(request.agent).ok() == Some(&request.source)
+        let accepted = sources.get(request.agent).ok() == Some(source)
             && target.is_some_and(|target| {
                 reads.get(target.entity()).is_ok_and(|state| {
                     matches!(state, OperationState::Pending | OperationState::Running)
@@ -103,7 +100,10 @@ fn invalidate(
 }
 
 fn start(
-    requests: Query<(Entity, &Request, &OperationState), (Without<Prepared>, Without<Completed>)>,
+    requests: Query<
+        (Entity, &Request, &Checked, &OperationState),
+        (Without<Prepared>, Without<Completed>),
+    >,
     sources: Query<(&InstalledLaunch, &Receipt), With<InstalledAgent>>,
     leases: Query<&Lease>,
     mut commands: Commands,
@@ -112,21 +112,22 @@ fn start(
     for lease in &leases {
         occupied.extend(lease.0.iter().cloned());
     }
-    for (entity, request, state) in &requests {
+    for (entity, request, source, state) in &requests {
         if *state != OperationState::Pending {
             continue;
         }
         let Ok((launch, receipt)) = sources.get(request.agent) else {
             continue;
         };
-        let scopes = request.source.scopes(launch, &receipt.name);
+        let scopes = source.scopes(launch, &receipt.name);
         if scopes.iter().any(|path| occupied.contains(path)) {
             continue;
         }
         occupied.extend(scopes.iter().cloned());
         let mut entity = commands.entity(entity);
         entity.insert((
-            Prepared(launch.clone()),
+            Prepared,
+            launch.clone(),
             Lease(scopes),
             OperationState::Running,
         ));
@@ -191,11 +192,11 @@ fn completed(
     requests: Query<
         (
             Entity,
-            &Prepared,
+            &InstalledLaunch,
             &OperationState,
             &JobResult<LoginEnvironment>,
         ),
-        Without<Completed>,
+        (With<Prepared>, Without<Completed>),
     >,
     mut commands: Commands,
 ) {
@@ -205,12 +206,12 @@ fn completed(
         }
         let launch = match &result.0 {
             Ok(Ok(environment)) => Ok(AcpLaunch {
-                command: prepared.0.agent.command.clone(),
-                args: prepared.0.agent.args.clone(),
+                command: prepared.agent.command.clone(),
+                args: prepared.agent.args.clone(),
                 env: AcpEnvironment::catalog(
-                    prepared.0.agent.env.clone(),
-                    &environment.0,
-                    prepared.0.agent.path_prepend.clone(),
+                    prepared.agent.env.clone(),
+                    environment,
+                    prepared.agent.path_prepend.clone(),
                 )
                 .into_inner(),
             }),

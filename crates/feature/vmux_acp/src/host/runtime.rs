@@ -69,22 +69,16 @@ impl bevy::prelude::Plugin for RuntimePlugin {
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AcpSessionConfigState {
     pub configs: Vec<AcpSessionConfig>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) pending: Vec<PendingAcpSessionConfig>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) initial: Vec<InitialAcpSessionConfig>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(super) struct PendingAcpSessionConfig {
     pub request_id: u64,
     pub config_id: Option<String>,
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(super) struct InitialAcpSessionConfig {
     pub(super) config_id: Option<String>,
     pub(super) value: String,
@@ -205,6 +199,8 @@ fn workspace(
 fn config(
     mut reader: MessageReader<AcpSessionConfigSnapshot>,
     mut sessions: Query<(Entity, &SessionId, Option<&mut AcpSessionConfigState>), With<Session>>,
+    pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
+    initial: Query<(Entity, &ChildOf, &InitialAcpSessionConfig)>,
     mut commands: Commands,
 ) {
     for event in reader.read() {
@@ -216,45 +212,62 @@ fn config(
                 if current.is_some() {
                     commands.entity(entity).remove::<AcpSessionConfigState>();
                 }
+                for (child, parent, _) in &pending {
+                    if parent.parent() == entity {
+                        commands.entity(child).despawn();
+                    }
+                }
+                for (child, parent, _) in &initial {
+                    if parent.parent() == entity {
+                        commands.entity(child).despawn();
+                    }
+                }
                 continue;
             }
             if let Some(mut current) = current {
-                current.pending.retain(|pending| {
-                    event.configs.iter().any(|config| {
-                        config.config_id == pending.config_id
+                for (child, parent, entry) in &pending {
+                    if parent.parent() != entity {
+                        continue;
+                    }
+                    let valid = event.configs.iter().any(|config| {
+                        config.config_id == entry.config_id
                             && config
                                 .values
                                 .iter()
-                                .any(|option| option.value == pending.value)
-                    })
-                });
+                                .any(|option| option.value == entry.value)
+                    });
+                    if !valid {
+                        commands.entity(child).despawn();
+                    }
+                }
                 for config in &event.configs {
-                    if !current
-                        .initial
-                        .iter()
-                        .any(|initial| initial.config_id == config.config_id)
-                    {
-                        current.initial.push(InitialAcpSessionConfig {
-                            config_id: config.config_id.clone(),
-                            value: config.current_value.clone(),
-                        });
+                    let exists = initial.iter().any(|(_, parent, entry)| {
+                        parent.parent() == entity && entry.config_id == config.config_id
+                    });
+                    if !exists {
+                        commands.spawn((
+                            ChildOf(entity),
+                            InitialAcpSessionConfig {
+                                config_id: config.config_id.clone(),
+                                value: config.current_value.clone(),
+                            },
+                        ));
                     }
                 }
                 current.configs.clone_from(&event.configs);
             } else {
-                let initial = event
-                    .configs
-                    .iter()
-                    .map(|config| InitialAcpSessionConfig {
-                        config_id: config.config_id.clone(),
-                        value: config.current_value.clone(),
-                    })
-                    .collect();
                 commands.entity(entity).insert(AcpSessionConfigState {
                     configs: event.configs.clone(),
-                    pending: Vec::new(),
-                    initial,
                 });
+                for config in &event.configs {
+                    commands.spawn((
+                        ChildOf(entity),
+                        InitialAcpSessionConfig {
+                            config_id: config.config_id.clone(),
+                            value: config.current_value.clone(),
+                        },
+                    ));
+                }
             }
         }
     }
@@ -262,21 +275,29 @@ fn config(
 
 fn selection(
     mut reader: MessageReader<AcpSessionConfigSelectionResult>,
-    mut sessions: Query<(&SessionId, &mut AcpSessionConfigState), With<Session>>,
+    mut sessions: Query<(Entity, &SessionId, &mut AcpSessionConfigState), With<Session>>,
+    pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
+    mut commands: Commands,
 ) {
     for event in reader.read() {
-        for (session_id, mut state) in &mut sessions {
+        for (entity, session_id, mut state) in &mut sessions {
             if session_id.0 != event.sid {
                 continue;
             }
-            let Some(index) = state.pending.iter().position(|pending| {
-                pending.request_id == event.request_id
-                    && pending.config_id == event.config_id
-                    && pending.value == event.value
-            }) else {
+            let Some(child) = pending
+                .iter()
+                .find(|(_, parent, entry)| {
+                    parent.parent() == entity
+                        && entry.request_id == event.request_id
+                        && entry.config_id == event.config_id
+                        && entry.value == event.value
+                })
+                .map(|(child, _, _)| child)
+            else {
                 continue;
             };
-            state.pending.remove(index);
+            commands.entity(child).despawn();
+            state.set_changed();
             if event.succeeded
                 && let Some(config) = state
                     .configs

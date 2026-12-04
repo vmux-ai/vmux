@@ -114,8 +114,8 @@ fn installed(
                 AcpCatalogRead,
                 CatalogBinding {
                     agent: agent_entity,
-                    source: checked.clone(),
                 },
+                checked.clone(),
                 CatalogRead {
                     generation: batch.generation,
                     wire_id,
@@ -139,9 +139,9 @@ fn installed(
                 vmux_ecs::OperationTarget::new(operation),
                 installed_launch::Request {
                     agent: agent_entity,
-                    source: checked.clone(),
                     shell: batch.shell.clone(),
                 },
+                checked.clone(),
             ))
             .id();
         commands.entity(operation).insert(CatalogPreparing {

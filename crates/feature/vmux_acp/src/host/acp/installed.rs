@@ -118,8 +118,6 @@ impl Checked {
 
 #[derive(Component)]
 struct Probe {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    source: Checked,
     scopes: Vec<PathBuf>,
 }
 
@@ -173,13 +171,16 @@ impl Context<'_, '_> {
 fn invalidate(
     context: Context,
     definitions: Query<(Entity, Ref<RegistryAgent>, &ChildOf, Option<&Checked>)>,
-    probes: Query<(
-        Entity,
-        &Probe,
-        &Selected,
-        Option<&OperationTarget>,
-        &OperationState,
-    )>,
+    probes: Query<
+        (
+            Entity,
+            &Checked,
+            &Selected,
+            Option<&OperationTarget>,
+            &OperationState,
+        ),
+        With<Probe>,
+    >,
     mut packages: MessageReader<AcpPackageChanged>,
     mut tools: MessageReader<ToolInventoryChanged>,
     mut inspections: MessageReader<InspectRequest>,
@@ -232,7 +233,7 @@ fn invalidate(
                 .remove::<(Checked, InstalledAgent, InstalledLaunch, Receipt)>();
         }
     }
-    for (entity, probe, selected, target, state) in &probes {
+    for (entity, probe_source, selected, target, state) in &probes {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
@@ -240,12 +241,12 @@ fn invalidate(
             definitions
                 .get(target.entity())
                 .is_ok_and(|(_, agent, parent, _)| {
-                    !agent.is_changed() && parent.parent() == probe.source.catalog
+                    !agent.is_changed() && parent.parent() == probe_source.catalog
                 })
         });
         if refresh_all
             || changed.contains(&selected.0.id)
-            || source.as_ref() != Some(&probe.source)
+            || source.as_ref() != Some(probe_source)
             || !valid
         {
             commands.entity(entity).insert(OperationState::Canceled);
@@ -291,17 +292,15 @@ fn queue(
             OperationRetained,
             OperationTarget::new(entity),
             Selected(agent.clone()),
-            Probe {
-                source: source.clone(),
-                scopes,
-            },
+            source.clone(),
+            Probe { scopes },
         ));
     }
 }
 
 fn lease(
     probes: Query<
-        (Entity, &Probe, &Selected, &OperationState),
+        (Entity, &Probe, &Checked, &Selected, &OperationState),
         (Without<Lease>, Without<Finished>),
     >,
     leases: Query<&Lease>,
@@ -311,7 +310,7 @@ fn lease(
     for lease in &leases {
         occupied.extend(lease.0.iter().cloned());
     }
-    for (entity, probe, selected, state) in &probes {
+    for (entity, probe, probe_source, selected, state) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Pending
             || probe.scopes.iter().any(|path| occupied.contains(path))
@@ -319,7 +318,7 @@ fn lease(
             continue;
         }
         occupied.extend(probe.scopes.iter().cloned());
-        let store = PackageStore::at(probe.source.path.clone());
+        let store = PackageStore::at(probe_source.path.clone());
         let name = PackageName::parse(&agent.id).unwrap();
         commands.entity(entity).insert((
             Lease(probe.scopes.clone()),

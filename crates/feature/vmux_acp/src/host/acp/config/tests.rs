@@ -1,6 +1,27 @@
 use super::*;
 use vmux_ecs::EntityTarget;
 
+fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
+    app.world_mut()
+        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
+        .iter(app.world())
+        .filter(|(parent, _)| parent.parent() == session)
+        .map(|(_, entry)| entry.clone())
+        .collect()
+}
+
+fn display_value_for(
+    app: &mut App,
+    session: Entity,
+    config: &vmux_api::protocol::AcpSessionConfig,
+) -> String {
+    pending_for(app, session)
+        .into_iter()
+        .find(|entry| entry.config_id == config.config_id)
+        .map(|entry| entry.value)
+        .unwrap_or_else(|| config.current_value.clone())
+}
+
 #[test]
 fn model_selection_emits_remembered_state_before_response() {
     let mut app = App::new();
@@ -42,14 +63,16 @@ fn model_selection_emits_remembered_state_before_response() {
                         },
                     ],
                 }],
-                pending: Vec::new(),
-                initial: vec![crate::host::runtime::InitialAcpSessionConfig {
-                    config_id: Some("model".into()),
-                    value: "default".into(),
-                }],
             },
         ))
         .id();
+    app.world_mut().spawn((
+        ChildOf(session),
+        InitialAcpSessionConfig {
+            config_id: Some("model".into()),
+            value: "default".into(),
+        },
+    ));
     let stack = app
         .world_mut()
         .spawn(EntityTarget::<Session>::new(session))
@@ -64,12 +87,22 @@ fn model_selection_emits_remembered_state_before_response() {
     });
     app.update();
 
-    let state = app.world().get::<AcpSessionConfigState>(session).unwrap();
-    let model = state.category("model").unwrap();
+    let model = app
+        .world()
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .category("model")
+        .unwrap()
+        .clone();
+    let pending = pending_for(&mut app, session);
     assert_eq!(model.current_value, "default");
-    assert_eq!(state.pending[0].request_id, 1);
-    assert_eq!(state.pending[0].value, "fable");
-    assert_eq!(state.display_name(model), "Fable");
+    assert_eq!(pending[0].request_id, 1);
+    assert_eq!(pending[0].value, "fable");
+    let display = display_value_for(&mut app, session, &model);
+    assert_eq!(
+        AcpSessionConfigState::display_name(&model, &display),
+        "Fable"
+    );
     let requests: Vec<_> = app
         .world_mut()
         .resource_mut::<Messages<AcpSetSessionConfigRequest>>()
@@ -152,14 +185,16 @@ fn mode_selection_updates_cached_state_before_response() {
                         },
                     ],
                 }],
-                pending: Vec::new(),
-                initial: vec![crate::host::runtime::InitialAcpSessionConfig {
-                    config_id: None,
-                    value: "ask".into(),
-                }],
             },
         ))
         .id();
+    app.world_mut().spawn((
+        ChildOf(session),
+        InitialAcpSessionConfig {
+            config_id: None,
+            value: "ask".into(),
+        },
+    ));
     let stack = app
         .world_mut()
         .spawn(EntityTarget::<Session>::new(session))
@@ -174,10 +209,15 @@ fn mode_selection_updates_cached_state_before_response() {
     });
     app.update();
 
-    let state = app.world().get::<AcpSessionConfigState>(session).unwrap();
-    let mode = state.category("mode").unwrap();
+    let mode = app
+        .world()
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .category("mode")
+        .unwrap()
+        .clone();
     assert_eq!(mode.current_value, "ask");
-    assert_eq!(state.display_value(mode), "auto");
+    assert_eq!(display_value_for(&mut app, session, &mode), "auto");
     let requests: Vec<_> = app
         .world_mut()
         .resource_mut::<Messages<AcpSetSessionConfigRequest>>()
@@ -215,8 +255,6 @@ fn acp_mode_catalog_remembers_the_session_agent_identity() {
                     group: None,
                 }],
             }],
-            pending: Vec::new(),
-            initial: Vec::new(),
         },
     ));
 
@@ -279,20 +317,28 @@ fn fresh_agent_session_applies_last_used_model() {
                         },
                     ],
                 }],
-                pending: Vec::new(),
-                initial: vec![crate::host::runtime::InitialAcpSessionConfig {
-                    config_id: Some("model".into()),
-                    value: "default".into(),
-                }],
             },
         ))
         .id();
+    app.world_mut().spawn((
+        ChildOf(stack),
+        InitialAcpSessionConfig {
+            config_id: Some("model".into()),
+            value: "default".into(),
+        },
+    ));
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         app.update();
-        let state = app.world().get::<AcpSessionConfigState>(stack).unwrap();
-        if state.display_value(state.category("model").unwrap()) == "fable" {
+        let model = app
+            .world()
+            .get::<AcpSessionConfigState>(stack)
+            .unwrap()
+            .category("model")
+            .unwrap()
+            .clone();
+        if display_value_for(&mut app, stack, &model) == "fable" {
             break;
         }
         assert!(
@@ -302,9 +348,14 @@ fn fresh_agent_session_applies_last_used_model() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
-    let state = app.world().get::<AcpSessionConfigState>(stack).unwrap();
-    let model = state.category("model").unwrap();
-    assert_eq!(state.display_value(model), "fable");
+    let model = app
+        .world()
+        .get::<AcpSessionConfigState>(stack)
+        .unwrap()
+        .category("model")
+        .unwrap()
+        .clone();
+    assert_eq!(display_value_for(&mut app, stack, &model), "fable");
     let requests: Vec<_> = app
         .world_mut()
         .resource_mut::<Messages<AcpSetSessionConfigRequest>>()

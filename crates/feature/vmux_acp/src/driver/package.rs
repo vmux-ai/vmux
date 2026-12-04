@@ -2,7 +2,6 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use bevy::prelude::Component;
 use vmux_editor::lsp::archive::ArchiveKind;
 use vmux_editor::lsp::download::{self, RemoteArtifact};
 pub(crate) use vmux_editor::lsp::install_io::{Remove, Unlink};
@@ -33,8 +32,7 @@ impl Job for Exists {
     }
 }
 
-#[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Copy)]
 pub(crate) struct FileExists(pub(crate) bool);
 
 #[derive(Clone)]

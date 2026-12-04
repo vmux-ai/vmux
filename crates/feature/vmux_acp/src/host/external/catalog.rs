@@ -107,8 +107,6 @@ pub(super) struct CatalogQueued(pub(super) vmux_api::protocol::ClientMessage);
 #[derive(Component)]
 pub(super) struct CatalogBinding {
     pub(super) agent: Entity,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) source: Checked,
 }
 
 #[derive(SystemParam)]
@@ -118,11 +116,9 @@ pub(super) struct CatalogWitness<'w, 's> {
 }
 
 impl CatalogWitness<'_, '_> {
-    pub(super) fn accepts(&self, binding: &CatalogBinding) -> bool {
-        binding
-            .source
-            .profile_matches(self.profile.entity(), self.profile.paths())
-            && self.installed.get(binding.agent).ok() == Some(&binding.source)
+    pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
+        source.profile_matches(self.profile.entity(), self.profile.paths())
+            && self.installed.get(binding.agent).ok() == Some(source)
     }
 }
 
@@ -326,7 +322,7 @@ fn cancel(
             &CatalogRead,
             &vmux_ecs::OperationState,
             Option<&CatalogStarted>,
-            Option<&CatalogBinding>,
+            Option<(&CatalogBinding, &Checked)>,
         ),
         With<AcpCatalogRead>,
     >,
@@ -352,7 +348,7 @@ fn cancel(
         let retiring = sources
             .get(parent.parent())
             .is_ok_and(|(_, _, _, _, retiring)| retiring);
-        let revoked = binding.is_some_and(|binding| !witness.accepts(binding));
+        let revoked = binding.is_some_and(|(binding, source)| !witness.accepts(binding, source));
         if state.active && online && !timeout && !retiring && !revoked {
             continue;
         }
