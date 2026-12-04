@@ -34,12 +34,22 @@ pub fn use_dmg_download() -> Callback<()> {
     })
 }
 
+pub fn schedule_after_ms(ms: i32, callback: impl FnOnce() + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    wasm::schedule_after_ms(ms, callback);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (ms, callback);
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use dioxus::prelude::spawn;
     use serde::Deserialize;
     use std::collections::HashMap;
     use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
     use wasm_bindgen_futures::JsFuture;
     use web_sys::HtmlAnchorElement;
 
@@ -97,6 +107,15 @@ mod wasm {
         spawn(async move {
             let _ = trigger_download().await;
         });
+    }
+
+    pub fn schedule_after_ms(ms: i32, callback: impl FnOnce() + 'static) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let closure = Closure::once_into_js(callback);
+        let _ = window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(closure.unchecked_ref(), ms);
     }
 
     async fn trigger_download() -> Result<(), String> {

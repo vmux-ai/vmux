@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
-use crate::hooks::{use_clipboard_copy, use_dmg_download, use_is_mac};
+use crate::hooks::{schedule_after_ms, use_clipboard_copy, use_dmg_download, use_is_mac};
 
 pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
 pub const LICENSE_URL: &str = "https://github.com/vmux-ai/vmux/blob/main/LICENSE";
@@ -15,30 +15,38 @@ pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let framework_active = matches!(route, Route::FrameworkPage {});
     let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
+    let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
+    let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
+    let mobile_active = "action-spring rounded-full bg-white/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
+    let mobile_idle = "action-spring rounded-full px-2.5 py-1 text-xs text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97] sm:hidden";
 
     rsx! {
-        header { class: "sticky top-0 z-40 border-b border-border bg-bg/95 backdrop-blur-sm",
-            nav { class: "mx-auto flex h-14 max-w-6xl items-center justify-between px-6 text-sm",
-                div { class: "flex items-center gap-6",
+        header { class: "pointer-events-none sticky top-0 z-40 px-4 pt-3 sm:px-6 sm:pt-4",
+            nav { class: "pointer-events-auto mx-auto flex h-12 max-w-4xl items-center justify-between rounded-full border border-white/10 bg-surface/75 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl transition-all duration-300 hover:border-white/15 sm:h-13 sm:px-4",
+                div { class: "flex items-center gap-3 sm:gap-4",
                     Link {
-                        class: "flex items-center gap-2 font-semibold tracking-tight text-text no-underline",
+                        class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
                         to: Route::Home {},
-                        img { src: ICON, alt: "Vmux", class: "h-5 w-5 rounded" }
+                        img {
+                            src: ICON,
+                            alt: "Vmux",
+                            class: "h-5 w-5 rounded transition-transform duration-200 group-hover:scale-105",
+                        }
                         "Vmux"
                     }
-                    div { class: "hidden items-center gap-5 sm:flex",
+                    div { class: "hidden items-center gap-1 sm:flex",
                         Link {
-                            class: if docs_active { "text-text no-underline" } else { "text-text-muted no-underline transition-colors hover:text-text" },
+                            class: if docs_active { active_pill } else { idle_pill },
                             to: Route::DocsIndex {},
                             "Docs"
                         }
                         Link {
-                            class: if framework_active { "text-text no-underline" } else { "text-text-muted no-underline transition-colors hover:text-text" },
+                            class: if framework_active { active_pill } else { idle_pill },
                             to: Route::FrameworkPage {},
                             "Framework"
                         }
                         a {
-                            class: "text-text-muted no-underline transition-colors hover:text-text",
+                            class: "{idle_pill}",
                             href: GITHUB_URL,
                             target: "_blank",
                             rel: "noopener noreferrer",
@@ -46,14 +54,14 @@ pub fn SiteNav() -> Element {
                         }
                     }
                 }
-                div { class: "flex items-center gap-3",
+                div { class: "flex items-center gap-1.5 sm:gap-2",
                     Link {
-                        class: "text-text-muted no-underline hover:text-text sm:hidden",
+                        class: if docs_active { mobile_active } else { mobile_idle },
                         to: Route::DocsIndex {},
                         "Docs"
                     }
                     Link {
-                        class: "text-text-muted no-underline hover:text-text sm:hidden",
+                        class: if framework_active { mobile_active } else { mobile_idle },
                         to: Route::FrameworkPage {},
                         "Framework"
                     }
@@ -65,22 +73,75 @@ pub fn SiteNav() -> Element {
 }
 
 #[component]
-pub fn InstallCommand() -> Element {
+pub fn CopyButton(text: String, toast_message: String) -> Element {
     let toast = use_toast();
     let copy = use_clipboard_copy();
+    let mut copied = use_signal(|| false);
+    let mut epoch = use_signal(|| 0u64);
+    let is_copied = copied();
+    let class = if is_copied {
+        "action-spring animate-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full border border-link/60 bg-link/15 px-2.5 py-0.5 font-sans text-xs font-medium text-link active:scale-[0.95]"
+    } else {
+        "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface-hover/50 px-2.5 py-0.5 font-sans text-xs font-medium text-text-muted hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
+    };
 
     rsx! {
-        div { class: "inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs text-text-muted sm:text-sm",
+        button {
+            r#type: "button",
+            class: "{class}",
+            onclick: move |_| {
+                copy(text.clone());
+                toast.success(toast_message.clone(), ToastOptions::new());
+                let next_epoch = epoch() + 1;
+                epoch.set(next_epoch);
+                copied.set(true);
+                schedule_after_ms(1800, move || {
+                    if *epoch.peek() == next_epoch {
+                        copied.set(false);
+                    }
+                });
+            },
+            if is_copied {
+                svg {
+                    width: "12",
+                    height: "12",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2.5",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M20 6 9 17l-5-5" }
+                }
+                "Copied"
+            } else {
+                svg {
+                    width: "12",
+                    height: "12",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    rect { x: "9", y: "9", width: "13", height: "13", rx: "2", ry: "2" }
+                    path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
+                }
+                "Copy"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn InstallCommand() -> Element {
+    rsx! {
+        div { class: "action-spring inline-flex max-w-full items-center gap-2.5 rounded-full border border-border bg-surface/85 py-1.5 pl-4 pr-2 font-mono text-xs text-text-muted backdrop-blur-sm hover:border-border-strong hover:bg-surface sm:text-sm",
             span { class: "select-none text-text-faint", "$" }
             code { class: "overflow-x-auto whitespace-nowrap text-text", "{INSTALL_CMD}" }
-            button {
-                r#type: "button",
-                class: "shrink-0 rounded border border-border-strong px-2 py-0.5 font-sans text-xs font-medium text-text-muted transition-colors hover:border-text-muted hover:text-text",
-                onclick: move |_| {
-                    copy(INSTALL_CMD.to_string());
-                    toast.success("Install command copied".to_string(), ToastOptions::new());
-                },
-                "Copy"
+            CopyButton {
+                text: INSTALL_CMD.to_string(),
+                toast_message: "Install command copied".to_string(),
             }
         }
     }
@@ -92,9 +153,9 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
     let is_mac = use_is_mac();
     let download = use_dmg_download();
     let class = if compact {
-        "rounded-md bg-accent px-3.5 py-1.5 text-sm font-medium text-bg transition-colors hover:bg-accent-hover"
+        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-bg shadow-[0_1px_12px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_6px_20px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.96] sm:text-sm"
     } else {
-        "rounded-md bg-accent px-5 py-2.5 text-sm font-medium text-bg transition-colors hover:bg-accent-hover"
+        "action-spring group inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-bg shadow-[0_2px_16px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_8px_28px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.97]"
     };
     let label = if compact {
         "Download"
@@ -117,6 +178,18 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
                     );
                 }
             },
+            svg {
+                class: "h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-y-0.5",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "2.2",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                path { d: "M12 3v12" }
+                path { d: "m7 10 5 5 5-5" }
+                path { d: "M5 21h14" }
+            }
             "{label}"
         }
     }
@@ -129,10 +202,10 @@ pub fn SiteFooter() -> Element {
             div { class: "mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 text-xs text-text-faint sm:flex-row sm:items-center sm:justify-between",
                 div { class: "flex flex-wrap items-center gap-4",
                     span { class: "font-medium text-text-muted", "Vmux" }
-                    Link { class: "text-text-faint no-underline hover:text-text", to: Route::DocsIndex {}, "Docs" }
-                    Link { class: "text-text-faint no-underline hover:text-text", to: Route::FrameworkPage {}, "Framework" }
+                    Link { class: "text-text-faint no-underline transition-colors duration-200 hover:text-text", to: Route::DocsIndex {}, "Docs" }
+                    Link { class: "text-text-faint no-underline transition-colors duration-200 hover:text-text", to: Route::FrameworkPage {}, "Framework" }
                     a {
-                        class: "text-text-faint no-underline hover:text-text",
+                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                         href: GITHUB_URL,
                         target: "_blank",
                         rel: "noopener noreferrer",
@@ -141,12 +214,12 @@ pub fn SiteFooter() -> Element {
                 }
                 div { class: "flex flex-wrap items-center gap-4",
                     Link {
-                        class: "text-text-faint no-underline hover:text-text",
+                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                         to: Route::DocPage { slug: "framework-reference".into() },
                         "SDK: MIT / Apache-2.0"
                     }
                     a {
-                        class: "text-text-faint no-underline hover:text-text",
+                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                         href: LICENSE_URL,
                         target: "_blank",
                         rel: "noopener noreferrer",

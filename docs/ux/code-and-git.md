@@ -10,6 +10,15 @@ For a web app, keep its page open in Browser while editing. Use Terminal for the
 
 ## Review what changed
 
+```mermaid
+flowchart LR
+    code["Edit in Code"] --> checks["Run Checks in Terminal"]
+    checks --> diff["Inspect Diff in Git"]
+    diff --> review["Commit on Branch"]
+    review --> pr["Open and Review PR"]
+    pr --> code
+```
+
 Open Git to see changed files and their diffs. A commit is a checkpoint in the repository; a branch keeps a change separate while you work on it. For an agent task, review the diff and try the result before asking it to commit and push.
 
 A PR shares that branch for review. It can live in your own fork or the repository you contribute to. Open its link in Browser and return to the Session when feedback needs another change.

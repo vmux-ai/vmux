@@ -180,26 +180,36 @@ fn DocsLayout() -> Element {
         }
         div { class: "flex h-screen flex-col overflow-hidden bg-bg text-text",
             site::SiteNav {}
-            div { class: "mx-auto flex min-h-0 w-full max-w-6xl flex-1",
+            div { class: "mx-auto mt-3 flex min-h-0 w-full max-w-6xl flex-1 border-t border-border/60 sm:mt-4",
                 nav { class: "hidden w-64 shrink-0 overflow-y-auto border-r border-border px-3 py-6 md:block",
                     Sidebar { active_slug: active_slug.clone(), active_heading }
                 }
                 main {
                     id: "doc-main",
                     class: "min-w-0 flex-1 overflow-y-auto px-6 py-8 sm:px-10",
-                    div { class: "mb-6 rounded-md border border-border bg-surface md:hidden",
+                    div { class: "mb-6 overflow-hidden rounded-xl border border-border bg-surface/80 backdrop-blur-sm md:hidden",
                         button {
                             r#type: "button",
                             aria_expanded: "{mobile_nav_open()}",
-                            class: "flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-text",
+                            class: "action-spring flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-text hover:bg-surface-hover/60 active:scale-[0.99]",
                             onclick: move |_| mobile_nav_open.toggle(),
                             span { "Documentation menu" }
-                            span { class: "font-mono text-xs text-text-faint",
+                            span { class: "inline-flex items-center gap-1.5 font-mono text-xs text-text-faint",
                                 if mobile_nav_open() { "Close" } else { "Open" }
+                                svg {
+                                    class: if mobile_nav_open() { "h-3.5 w-3.5 rotate-180 transition-transform duration-200" } else { "h-3.5 w-3.5 transition-transform duration-200" },
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    path { d: "m6 9 6 6 6-6" }
+                                }
                             }
                         }
                         if mobile_nav_open() {
-                            div { class: "border-t border-border px-2 py-3",
+                            div { class: "animate-panel-reveal border-t border-border px-2 py-3",
                                 Sidebar { active_slug: active_slug.clone(), active_heading }
                             }
                         }
@@ -217,22 +227,29 @@ fn DocsLayout() -> Element {
 fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
     rsx! {
         for (group, _) in docs::Doc::groups() {
-            div { class: "mb-6",
-                div { class: "mb-2 px-3 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-text-faint", "{group}" }
+            div { class: "mt-6 border-t border-border/80 pt-6 first:mt-0 first:border-t-0 first:pt-0",
+                div { class: "mb-3 flex items-center gap-2 px-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                    "{group}"
+                }
                 for (section, idxs) in docs::Doc::sections(group) {
-                    div { class: "mt-3",
-                        div { class: "mb-1 px-3 text-xs font-medium text-text-muted", "{section}" }
-                        for i in idxs {
-                            Link {
-                                class: "block rounded-md px-3 py-1.5 text-sm text-text-muted no-underline transition-colors hover:bg-surface hover:text-text",
-                                active_class: "bg-surface font-medium text-text",
-                                to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
-                                "{docs::DOCS[i].title}"
-                            }
-                            if docs::DOCS[i].slug == active_slug {
-                                Toc {
-                                    content: docs::DOCS[i].content.to_string(),
-                                    active_heading,
+                    div { class: "mt-4 first:mt-0",
+                        div { class: "mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-text/85",
+                            "{section}"
+                        }
+                        div { class: "space-y-0.5",
+                            for i in idxs {
+                                Link {
+                                    class: "action-spring block rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    active_class: "border-link bg-white/[0.06] font-medium text-text",
+                                    to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
+                                    "{docs::DOCS[i].title}"
+                                }
+                                if docs::DOCS[i].slug == active_slug {
+                                    Toc {
+                                        content: docs::DOCS[i].content.to_string(),
+                                        active_heading,
+                                    }
                                 }
                             }
                         }
@@ -256,7 +273,7 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
         headings[0].id.clone()
     };
     rsx! {
-        div { class: "mb-2 ml-3 mt-1 border-l border-border",
+        div { class: "mb-2 ml-4 mt-1.5 border-l border-border-strong/70",
             for heading in headings {
                 TocItem {
                     id: heading.id.clone(),
@@ -273,11 +290,12 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
 fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
     let indent = if level >= 3 { "pl-6" } else { "pl-3" };
     let color = if active {
-        "text-link"
+        "-ml-px border-l-2 border-link font-medium text-link"
     } else {
-        "text-text-faint hover:text-text"
+        "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };
-    let class = format!("block py-0.5 text-xs no-underline {indent} {color}");
+    let class =
+        format!("block py-1 text-xs no-underline transition-all duration-150 {indent} {color}");
     rsx! {
         a { class: "{class}", href: "#{id}", "{text}" }
     }
@@ -401,20 +419,26 @@ fn DocBody(slug: String) -> Element {
                 nav { class: "mt-16 grid grid-cols-2 gap-4 border-t border-border pt-8",
                     if let Some(previous) = previous {
                         Link {
-                            class: "group flex flex-col gap-1 rounded-md border border-border px-4 py-3 no-underline transition-colors hover:border-border-strong",
+                            class: "action-spring group flex flex-col gap-1 rounded-xl border border-border bg-surface/40 px-4 py-3.5 no-underline hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface/85 active:translate-y-0 active:scale-[0.98]",
                             to: Route::DocPage { slug: previous.slug.to_string() },
-                            span { class: "text-xs text-text-faint", "← Previous" }
-                            span { class: "text-sm font-medium text-text group-hover:text-link", "{previous.title}" }
+                            span { class: "inline-flex items-center gap-1 text-xs text-text-faint",
+                                span { class: "inline-block transition-transform duration-200 group-hover:-translate-x-1", "←" }
+                                "Previous"
+                            }
+                            span { class: "text-sm font-medium text-text transition-colors duration-150 group-hover:text-link", "{previous.title}" }
                         }
                     } else {
                         span {}
                     }
                     if let Some(next) = next {
                         Link {
-                            class: "group col-start-2 flex flex-col items-end gap-1 rounded-md border border-border px-4 py-3 text-right no-underline transition-colors hover:border-border-strong",
+                            class: "action-spring group col-start-2 flex flex-col items-end gap-1 rounded-xl border border-border bg-surface/40 px-4 py-3.5 text-right no-underline hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface/85 active:translate-y-0 active:scale-[0.98]",
                             to: Route::DocPage { slug: next.slug.to_string() },
-                            span { class: "text-xs text-text-faint", "Next →" }
-                            span { class: "text-sm font-medium text-text group-hover:text-link", "{next.title}" }
+                            span { class: "inline-flex items-center gap-1 text-xs text-text-faint",
+                                "Next"
+                                span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                            }
+                            span { class: "text-sm font-medium text-text transition-colors duration-150 group-hover:text-link", "{next.title}" }
                         }
                     }
                 }
