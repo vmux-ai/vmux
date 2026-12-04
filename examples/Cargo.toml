@@ -12,6 +12,7 @@ window = [
     "dep:rkyv",
     "dep:serde",
     "dep:vmux_api",
+    "dep:vmux_sdk",
     "vmux_app/window-native",
     "vmux_app/menu-native",
     "vmux_app/ui",
@@ -121,6 +122,7 @@ uuid = { workspace = true, optional = true }
 vmux_api = { path = "../crates/sdk/vmux_api", optional = true }
 vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "manifest", "hosting", "project", "jobs", "watch", "store", "flex", "layout", "menu"] }
 vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["store", "watch"] }
+vmux_sdk = { path = "../crates/sdk/vmux_sdk", features = ["window-native", "ui", "tray", "update", "capture"], optional = true }
 vmux_tui = { package = "vmux_tui_core", path = "../crates/product/vmux_tui", features = ["framework"] }
 
 [[example]]
@@ -331,3 +333,18 @@ required-features = ["feature-service"]
 name = "feature_gallery"
 path = "features/gallery.rs"
 required-features = ["feature-gallery"]
+
+[[example]]
+name = "tray"
+path = "primitives/tray.rs"
+required-features = ["window"]
+
+[[example]]
+name = "updater"
+path = "primitives/updater.rs"
+required-features = ["window"]
+
+[[example]]
+name = "capture"
+path = "primitives/capture.rs"
+required-features = ["window"]
