@@ -53,9 +53,13 @@ impl RuntimeInner {
             ) {
                 return;
             }
-            self.flush_deferred(runtime.app.world_mut());
+            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+                action(runtime.app.world_mut());
+            }
             runtime.app.update();
-            self.flush_deferred(runtime.app.world_mut());
+            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+                action(runtime.app.world_mut());
+            }
             runtime.app.world_mut().run_schedule(CollectUiStateEmits);
             let drained =
                 std::mem::take(&mut runtime.app.world_mut().resource_mut::<PendingUiEmits>().0);
@@ -69,13 +73,6 @@ impl RuntimeInner {
         };
         for emit in emits {
             self.deliver_emit(emit);
-        }
-    }
-
-    fn flush_deferred(&self, world: &mut bevy_ecs::world::World) {
-        let pending = std::mem::take(&mut *self.deferred.borrow_mut());
-        for action in pending {
-            action(world);
         }
     }
 

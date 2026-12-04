@@ -7,8 +7,7 @@ use url::Url;
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::i18n::translate;
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use crate::driver::credentials::CredentialsFile;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
@@ -29,13 +28,12 @@ impl CredentialsPath {
         let Some(path) = self.0.as_ref() else {
             return Ok(None);
         };
-        match std::fs::read_to_string(path) {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map(Some)
-                .map_err(|error| error.to_string()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
+        let Some(raw) = CredentialsFile::read(path)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn save(&self, credentials: &Credentials) -> Result<(), String> {
@@ -44,25 +42,14 @@ impl CredentialsPath {
             .as_ref()
             .ok_or_else(|| "credentials path unavailable".to_string())?;
         let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        vmux_path::AtomicFile::write(path, body.as_bytes()).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|error| error.to_string())?;
-        Ok(())
+        CredentialsFile::write(path, body.as_bytes())
     }
 
     pub(crate) fn remove(&self) -> Result<(), String> {
         let Some(path) = self.0.as_ref() else {
             return Ok(());
         };
-        match std::fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
+        CredentialsFile::remove(path)
     }
 
     fn default_path() -> Option<PathBuf> {

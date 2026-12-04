@@ -27,7 +27,7 @@ pub(super) struct SessionNavigationPlugin;
 
 impl BevyPlugin for SessionNavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, declare_navigation_tab)
+        app.add_systems(Startup, declare_tab)
             .add_systems(
                 PreUpdate,
                 (admit_switch_tab, admit_team, admit_leave_screen)
@@ -41,11 +41,11 @@ impl BevyPlugin for SessionNavigationPlugin {
                     .in_set(InvalidateSet)
                     .in_set(SessionInvalidateSet),
             )
-            .add_systems(PreUpdate, sync_navigation.in_set(ProjectSet));
+            .add_systems(PreUpdate, sync.in_set(ProjectSet));
     }
 }
 
-fn declare_navigation_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>) {
+fn declare_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>) {
     tabs.write(DeclareTab {
         id: "remote".to_string(),
         order: 0,
@@ -53,7 +53,7 @@ fn declare_navigation_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>
     });
 }
 
-fn sync_navigation(
+fn sync(
     roots: Query<&MobileRoute, With<MobileRoot>>,
     snapshot: Res<NavigationSnapshot<MobileScreenRoute>>,
     mut pushes: MessageWriter<PushRoute<MobileScreenRoute>>,
