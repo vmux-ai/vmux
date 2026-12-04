@@ -157,12 +157,10 @@ pub(super) struct EventIndex {
     pub(super) snapshot_events: HashMap<Entity, HashMap<EventId, (Entity, Option<ClientOpId>)>>,
     pub(super) latest_sequences: HashMap<Entity, u64>,
     pub(super) latest_users: HashMap<Entity, ((bool, u64), EventId)>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) native_aliases: HashMap<
         (Entity, ProviderSessionKey, NativeAlias, String),
         Vec<(Entity, Option<usize>, Option<usize>)>,
     >,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) native_entities:
         HashMap<(Entity, ProviderSessionKey, NativeAlias, String), Vec<Entity>>,
     pub(super) native_bound: HashSet<Entity>,
@@ -172,15 +170,12 @@ pub(super) struct EventIndex {
     pub(super) event_owners: HashMap<Entity, Entity>,
     pub(super) units: HashMap<Entity, Vec<(Entity, Option<usize>)>>,
     pub(super) claimed_units: HashSet<(Entity, Option<usize>)>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) replay_aliases: HashMap<
         (Entity, Option<ProviderSessionKey>, EventId),
         Vec<(Entity, Option<usize>, Option<usize>)>,
     >,
     pub(super) replay_positions: HashMap<Entity, usize>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) sources: HashMap<Entity, ProviderSessionKey>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(super) origins: HashMap<Entity, ProviderSessionKey>,
     pub(super) unit_positions: HashMap<(Entity, Option<usize>), usize>,
 }

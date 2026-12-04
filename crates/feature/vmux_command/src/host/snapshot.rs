@@ -166,11 +166,10 @@ pub struct CommandBarContextSnapshot {
 
 #[derive(Component, Default, Clone, Debug)]
 pub struct CommandBarPagesSnapshot {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub pages: Vec<RegisteredPage>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RegisteredPage {
     pub page: CommandBarPage,
     pub title_message_id: Option<String>,

@@ -65,7 +65,7 @@ impl ProcessUptime {
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Sparkline {
     pub(super) line: String,
     pub(super) area: String,

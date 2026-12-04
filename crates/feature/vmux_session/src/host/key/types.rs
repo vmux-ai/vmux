@@ -77,7 +77,7 @@ impl ChatListSelection {
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ActiveChatList {
     pub(super) kind: ChatListKind,
     pub(super) composer_menu: Option<ChatComposerMenuKind>,

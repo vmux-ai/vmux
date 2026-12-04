@@ -52,7 +52,7 @@ pub struct KnowledgeRenameComplete {
     pub result: Result<(), String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Replacement {
     start: usize,
     end: usize,
@@ -83,7 +83,6 @@ impl Replacement {
 #[derive(Component, Clone)]
 struct NotePatch {
     source: PathBuf,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     replacements: Vec<Replacement>,
 }
 

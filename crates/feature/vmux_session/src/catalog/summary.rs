@@ -12,7 +12,7 @@ pub struct CatalogSnapshot {
     pub sessions: Vec<SessionSummary>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProviderSession {
     pub kind: String,
     pub sid: String,
@@ -28,7 +28,7 @@ pub struct ProviderSession {
     pub archive: Option<ArchiveState>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ArchiveState {
     Active(i64),
     Archived(i64),
@@ -187,7 +187,7 @@ impl SessionSummaryProjection {
 }
 
 #[cfg(host)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ConversationPreview {
     pub(super) title: String,
     pub(super) last_prompt: String,

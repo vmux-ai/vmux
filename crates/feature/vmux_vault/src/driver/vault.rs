@@ -55,8 +55,7 @@ pub(crate) struct ActiveVaultOperation;
 #[derive(Component)]
 pub(crate) struct VaultOperationOutcome(pub(crate) Result<VaultOperationOutput, String>);
 
-#[derive(Component, Clone, Debug)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ProcessOutcome {
     pub(crate) success: bool,
     pub(crate) stdout: String,

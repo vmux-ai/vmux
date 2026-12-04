@@ -63,7 +63,7 @@ fn validate_bindings() {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CommandShortcut {
     pub chord: bool,
     pub key: String,
@@ -87,7 +87,6 @@ pub struct CommandDefinition {
     pub hidden: bool,
     pub native_menu: bool,
     pub shortcut_label: Option<String>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub shortcuts: Vec<CommandShortcut>,
     pub toolbar: Option<CommandToolbar>,
     pub mcp: Option<CommandMcp>,

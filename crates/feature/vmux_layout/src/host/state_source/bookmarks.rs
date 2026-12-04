@@ -22,7 +22,7 @@ impl Plugin for BookmarksPlugin {
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct BookmarkFolders(Vec<BookmarkFolderChoice>);
 
 impl BookmarkFolders {

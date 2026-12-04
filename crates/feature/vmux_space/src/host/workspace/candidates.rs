@@ -2,15 +2,14 @@ use std::path::{Path, PathBuf};
 
 use vmux_git::worktree::CheckoutInfo;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct ExistingWorktreeCandidate {
     pub(in crate::host) checkout_dir: PathBuf,
     pub(in crate::host) execution_dir: PathBuf,
     pub(in crate::host) branch: String,
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct ExistingWorktreeCandidates(pub(super) Vec<ExistingWorktreeCandidate>);
 
 impl ExistingWorktreeCandidates {

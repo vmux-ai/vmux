@@ -145,7 +145,7 @@ fn publish_remote(
     }
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct BookmarkUiBuilder {
     folders: Vec<BookmarkFolderRow>,
     choices: Vec<BookmarkFolderChoice>,
