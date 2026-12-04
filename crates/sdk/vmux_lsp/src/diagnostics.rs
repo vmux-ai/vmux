@@ -163,8 +163,6 @@ impl Diagnostics {
 
 #[derive(Component)]
 struct Pending {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    ticket: Ticket,
     version: Option<i32>,
     diagnostics: Vec<lsp_types::Diagnostic>,
 }
@@ -181,8 +179,8 @@ fn receive(inboxes: Query<&DiagnosticsInbox>, lookup: Lookup, mut commands: Comm
             };
             commands.spawn((
                 Name::new("Language diagnostics"),
+                ticket,
                 Pending {
-                    ticket,
                     version: input.version,
                     diagnostics: input.diagnostics,
                 },
@@ -194,7 +192,11 @@ fn receive(inboxes: Query<&DiagnosticsInbox>, lookup: Lookup, mut commands: Comm
     }
 }
 
-fn prune(tickets: Query<(Entity, &Ticket)>, lookup: Lookup, mut commands: Commands) {
+fn prune(
+    tickets: Query<(Entity, &Ticket), Without<Pending>>,
+    lookup: Lookup,
+    mut commands: Commands,
+) {
     for (entity, ticket) in &tickets {
         if !lookup.ticket_current(ticket) {
             commands.entity(entity).remove::<(Diagnostics, Ticket)>();
@@ -203,26 +205,26 @@ fn prune(tickets: Query<(Entity, &Ticket)>, lookup: Lookup, mut commands: Comman
 }
 
 fn apply(
-    mut pending: Query<(Entity, &mut Pending, &Order)>,
+    mut pending: Query<(Entity, &Ticket, &mut Pending, &Order)>,
     lookup: Lookup,
     mut commands: Commands,
 ) {
     let mut ordered = Vec::new();
-    for (entity, _, order) in &pending {
+    for (entity, _, _, order) in &pending {
         ordered.push((order.0, entity));
     }
     ordered.sort_by_key(|(order, _)| *order);
     for (_, entity) in ordered {
-        let Ok((_, mut pending, _)) = pending.get_mut(entity) else {
+        let Ok((_, ticket, mut pending, _)) = pending.get_mut(entity) else {
             continue;
         };
-        if lookup.ticket_current(&pending.ticket)
+        if lookup.ticket_current(ticket)
             && pending
                 .version
-                .is_none_or(|version| version == pending.ticket.version)
+                .is_none_or(|version| version == ticket.version)
         {
-            commands.entity(pending.ticket.document).insert((
-                pending.ticket.clone(),
+            commands.entity(ticket.document).insert((
+                ticket.clone(),
                 Diagnostics(std::mem::take(&mut pending.diagnostics)),
             ));
         }

@@ -39,7 +39,7 @@ pub enum HostHistoryDelta {
     Forward,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HostHistoryEntry {
     pub url: String,
     pub top_line: u32,
@@ -47,7 +47,6 @@ pub struct HostHistoryEntry {
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct HostHistory {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     entries: Vec<HostHistoryEntry>,
     cursor: usize,
 }

@@ -48,7 +48,6 @@ pub struct FileGit {
     pub(super) document: u64,
     generation: u64,
     status_applied: bool,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     revealed_diff: super::state::GitDiffRevealRanges,
     pub(super) state: FileGitState,
 }
