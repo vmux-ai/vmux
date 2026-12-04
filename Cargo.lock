@@ -10988,8 +10988,6 @@ version = "0.0.35"
 dependencies = [
  "assert_cmd",
  "bevy_app",
- "bevy_ecs",
- "clap",
  "libc",
  "plist",
  "predicates",
@@ -10998,6 +10996,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.8.2",
+ "vmux_cli_host",
+ "vmux_dx",
+ "vmux_tui_core",
+]
+
+[[package]]
+name = "vmux_cli_host"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "clap",
+ "serde_json",
+ "tokio",
  "vmux_api",
  "vmux_app",
  "vmux_dx",
