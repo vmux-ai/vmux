@@ -109,11 +109,7 @@ impl WorkspaceCheckRequest {
 }
 
 #[derive(Component)]
-struct WorkspaceCheckTask {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    request: WorkspaceCheckRequest,
-    task: vmux_git::GitTask<bool>,
-}
+struct WorkspaceCheckTask(vmux_git::GitTask<bool>);
 
 #[derive(SystemParam)]
 struct TabWorkspacePrep<'w, 's> {
@@ -254,28 +250,25 @@ fn start_workspace_checks(
         else {
             break;
         };
-        commands.entity(entity).insert(WorkspaceCheckTask {
-            request: request.clone(),
-            task,
-        });
+        commands.entity(entity).insert(WorkspaceCheckTask(task));
     }
 }
 
 fn poll_workspace_checks(
-    mut tasks: Query<(Entity, &mut WorkspaceCheckTask)>,
+    mut tasks: Query<(Entity, &WorkspaceCheckRequest, &mut WorkspaceCheckTask)>,
     tabs: Query<(&Tab, &TabWorkspace, Has<TabWorktree>)>,
     mut commands: Commands,
 ) {
-    for (entity, mut task) in &mut tasks {
-        let Some(output) = task.task.poll() else {
+    for (entity, check_request, mut task) in &mut tasks {
+        let Some(output) = task.0.poll() else {
             continue;
         };
         let current = tabs
-            .get(task.request.tab)
+            .get(check_request.tab)
             .is_ok_and(|(tab, workspace, worktree)| {
                 !worktree
-                    && workspace.project_dir == task.request.project_dir
-                    && tab.startup_dir == task.request.startup_dir
+                    && workspace.project_dir == check_request.project_dir
+                    && tab.startup_dir == check_request.startup_dir
             });
         let mut request = commands.entity(entity);
         request.remove::<(WorkspaceCheckRequest, WorkspaceCheckTask, PageOpenDeferred)>();
@@ -283,7 +276,7 @@ fn poll_workspace_checks(
             continue;
         }
         let needs_worktree = output.unwrap_or(false);
-        let mut tab = commands.entity(task.request.tab);
+        let mut tab = commands.entity(check_request.tab);
         tab.insert(TabDirDecided);
         if needs_worktree {
             tab.insert(vmux_space::RepositoryNeedsWorktree);

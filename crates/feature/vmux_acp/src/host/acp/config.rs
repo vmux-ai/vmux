@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::agent::AgentRequestReady;
@@ -7,7 +8,9 @@ use crate::host::model_selection::{
     AcpSessionConfigRequestCounter, AgentPreferences, Kind, ModelSelectionSet, RememberMode,
     RememberModel, RememberModels, RememberModes,
 };
-use crate::host::runtime::{AcpSessionConfigState, PendingAcpSessionConfig};
+use crate::host::runtime::{
+    AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
+};
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_api::protocol::{
     AcpModeOption, AgentCommandResult, AgentListModels, AgentSelectModel, AgentSetEffort,
@@ -78,15 +81,43 @@ struct SessionConfigSelectRequest {
     value: String,
 }
 
+#[derive(SystemParam)]
+struct PendingSessionConfigs<'w, 's> {
+    entries: Query<'w, 's, (&'static ChildOf, &'static PendingAcpSessionConfig)>,
+}
+
+impl PendingSessionConfigs<'_, '_> {
+    fn display_value<'a>(
+        &'a self,
+        session: Entity,
+        config: &'a vmux_api::protocol::AcpSessionConfig,
+    ) -> &'a str {
+        self.entries
+            .iter()
+            .find(|(parent, entry)| {
+                parent.parent() == session && entry.config_id == config.config_id
+            })
+            .map(|(_, entry)| entry.value.as_str())
+            .unwrap_or(&config.current_value)
+    }
+
+    fn has_pending(&self, session: Entity, config_id: &Option<String>) -> bool {
+        self.entries
+            .iter()
+            .any(|(parent, entry)| parent.parent() == session && entry.config_id == *config_id)
+    }
+}
+
 fn answer_remote_model_commands(
     mut reader: MessageReader<AgentRequestReady>,
-    sessions: Query<(&SessionId, &AcpSessionConfigState), With<Session>>,
+    sessions: Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
+    pending: PendingSessionConfigs,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in reader.read() {
         let result = if let Ok(Some(payload)) = request.decode::<AgentListModels>() {
-            match remote_model_state(&payload.sid, &sessions) {
+            match remote_model_state(&payload.sid, &sessions, &pending) {
                 Some(state) => match serde_json::to_string(&state) {
                     Ok(json) => AgentCommandResult::Text(json),
                     Err(error) => AgentCommandResult::Error(format!("list_models: {error}")),
@@ -96,7 +127,7 @@ fn answer_remote_model_commands(
         } else if let Ok(Some(payload)) = request.decode::<AgentSelectModel>() {
             if !sessions
                 .iter()
-                .any(|(session_id, _)| session_id.0 == payload.sid)
+                .any(|(_, session_id, _)| session_id.0 == payload.sid)
             {
                 AgentCommandResult::Error("no such session".to_string())
             } else {
@@ -110,7 +141,7 @@ fn answer_remote_model_commands(
         } else if let Ok(Some(payload)) = request.decode::<AgentSetEffort>() {
             if sessions
                 .iter()
-                .any(|(session_id, _)| session_id.0 == payload.sid)
+                .any(|(_, session_id, _)| session_id.0 == payload.sid)
             {
                 selects.write(SessionConfigSelectRequest {
                     sid: payload.sid,
@@ -133,11 +164,12 @@ fn answer_remote_model_commands(
 
 fn remote_model_state(
     sid: &str,
-    sessions: &Query<(&SessionId, &AcpSessionConfigState), With<Session>>,
+    sessions: &Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
+    pending: &PendingSessionConfigs,
 ) -> Option<RemoteModelState> {
-    let (_, state) = sessions
+    let (entity, _, state) = sessions
         .iter()
-        .find(|(session_id, _)| session_id.0 == sid)?;
+        .find(|(_, session_id, _)| session_id.0 == sid)?;
     let model = state.category("model")?;
     let mut models = Vec::new();
     for option in &model.values {
@@ -150,7 +182,7 @@ fn remote_model_state(
     let thought = state.category("thought_level");
     Some(RemoteModelState {
         models,
-        selected_id: state.display_value(model).to_string(),
+        selected_id: pending.display_value(entity, model).to_string(),
         effort_levels: thought
             .map(|config| {
                 config
@@ -161,30 +193,48 @@ fn remote_model_state(
             })
             .unwrap_or_default(),
         effort: thought
-            .map(|config| state.display_value(config).to_string())
+            .map(|config| pending.display_value(entity, config).to_string())
             .unwrap_or_default(),
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_session_selection(
     mut reader: MessageReader<SessionConfigSelectRequest>,
-    mut sessions: Query<(&SessionId, &AgentId, &mut AcpSessionConfigState), With<Session>>,
+    mut sessions: Query<(Entity, &SessionId, &AgentId, &mut AcpSessionConfigState), With<Session>>,
+    pending: Query<(Entity, &ChildOf, &PendingAcpSessionConfig)>,
     mut counter: Single<&mut AcpSessionConfigRequestCounter>,
     mut remembered_models: MessageWriter<RememberModel>,
     mut remembered_modes: MessageWriter<RememberMode>,
     mut requests: MessageWriter<AcpSetSessionConfigRequest>,
+    mut commands: Commands,
 ) {
+    let mut queued_pending: Vec<(Entity, Option<String>, String)> = Vec::new();
     for request in reader.read() {
-        let Some((session_id, agent_id, mut state)) = sessions
+        let Some((entity, session_id, agent_id, mut state)) = sessions
             .iter_mut()
-            .find(|(session_id, _, _)| session_id.0 == request.sid)
+            .find(|(_, session_id, _, _)| session_id.0 == request.sid)
         else {
             continue;
         };
         let Some(config) = state.category(request.category).cloned() else {
             continue;
         };
-        if state.display_value(&config) == request.value
+        let current_display = queued_pending
+            .iter()
+            .rev()
+            .find(|(owner, config_id, _)| *owner == entity && *config_id == config.config_id)
+            .map(|(_, _, value)| value.as_str())
+            .or_else(|| {
+                pending
+                    .iter()
+                    .find(|(_, parent, entry)| {
+                        parent.parent() == entity && entry.config_id == config.config_id
+                    })
+                    .map(|(_, _, entry)| entry.value.as_str())
+            })
+            .unwrap_or(config.current_value.as_str());
+        if current_display == request.value
             || !config
                 .values
                 .iter()
@@ -211,14 +261,21 @@ fn apply_session_selection(
             config_id: config.config_id.clone(),
             value: request.value.clone(),
         });
-        state
-            .pending
-            .retain(|pending| pending.config_id != config.config_id);
-        state.pending.push(PendingAcpSessionConfig {
-            request_id,
-            config_id: config.config_id,
-            value: request.value.clone(),
-        });
+        for (child, parent, entry) in &pending {
+            if parent.parent() == entity && entry.config_id == config.config_id {
+                commands.entity(child).despawn();
+            }
+        }
+        commands.spawn((
+            ChildOf(entity),
+            PendingAcpSessionConfig {
+                request_id,
+                config_id: config.config_id.clone(),
+                value: request.value.clone(),
+            },
+        ));
+        queued_pending.push((entity, config.config_id, request.value.clone()));
+        state.set_changed();
     }
 }
 
@@ -232,12 +289,13 @@ struct AcpSetSessionConfigRequest {
 
 fn remember_model_lists(
     sessions: Query<
-        (&AgentId, &AcpSessionConfigState),
+        (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
+    pending: PendingSessionConfigs,
     mut remembered: MessageWriter<RememberModels>,
 ) {
-    for (agent_id, state) in &sessions {
+    for (entity, agent_id, state) in &sessions {
         let Some(model) = state.category("model") else {
             continue;
         };
@@ -250,7 +308,7 @@ fn remember_model_lists(
                 description: option.description.clone().unwrap_or_default(),
             })
             .collect::<Vec<_>>();
-        let current = state.display_value(model).to_string();
+        let current = pending.display_value(entity, model).to_string();
         let url = SessionRoute::manager_for_agent(agent_id);
         remembered.write(RememberModels {
             agent_id: agent_id.0.clone(),
@@ -263,12 +321,13 @@ fn remember_model_lists(
 
 fn remember_mode_lists(
     sessions: Query<
-        (&AgentId, &AcpSessionConfigState),
+        (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
+    pending: PendingSessionConfigs,
     mut remembered: MessageWriter<RememberModes>,
 ) {
-    for (agent_id, state) in &sessions {
+    for (entity, agent_id, state) in &sessions {
         let Some(mode) = state.category("mode") else {
             continue;
         };
@@ -285,7 +344,7 @@ fn remember_mode_lists(
         remembered.write(RememberModes {
             agent_id: agent_id.0.clone(),
             url,
-            selected: state.display_value(mode).to_string(),
+            selected: pending.display_value(entity, mode).to_string(),
             modes,
         });
     }
@@ -351,11 +410,14 @@ fn set_effort(
 #[derive(Component)]
 struct AppliedPreference;
 
+#[allow(clippy::too_many_arguments)]
 fn apply_last_used_model(
     mut sessions: Query<
         (Entity, &SessionId, &AgentId, &mut AcpSessionConfigState),
         (With<Session>, Without<AppliedPreference>),
     >,
+    pending: PendingSessionConfigs,
+    initial: Query<(&ChildOf, &InitialAcpSessionConfig)>,
     last_used: AgentPreferences,
     mut counter: Single<&mut AcpSessionConfigRequestCounter>,
     mut requests: MessageWriter<AcpSetSessionConfigRequest>,
@@ -375,17 +437,17 @@ fn apply_last_used_model(
         let Some(model) = state.category("model").cloned() else {
             continue;
         };
-        if state
-            .pending
+        let has_pending = pending.has_pending(entity, &model.config_id);
+        let display = pending.display_value(entity, &model);
+        let initial_value = initial
             .iter()
-            .any(|pending| pending.config_id == model.config_id)
-            || state.display_value(&model) != state.initial_value(&model)
-        {
+            .find(|(parent, entry)| parent.parent() == entity && entry.config_id == model.config_id)
+            .map(|(_, entry)| entry.value.as_str())
+            .unwrap_or(model.current_value.as_str());
+        if has_pending || display != initial_value {
             continue;
         }
-        if state.display_value(&model) == model_id
-            || !model.values.iter().any(|option| option.value == model_id)
-        {
+        if display == model_id || !model.values.iter().any(|option| option.value == model_id) {
             continue;
         }
         counter.0 = counter.0.wrapping_add(1);
@@ -396,18 +458,37 @@ fn apply_last_used_model(
             config_id: model.config_id.clone(),
             value: model_id.to_string(),
         });
-        state.pending.push(PendingAcpSessionConfig {
-            request_id,
-            config_id: model.config_id,
-            value: model_id.to_string(),
-        });
+        commands.spawn((
+            ChildOf(entity),
+            PendingAcpSessionConfig {
+                request_id,
+                config_id: model.config_id,
+                value: model_id.to_string(),
+            },
+        ));
+        state.set_changed();
     }
 }
 
-fn remove_preference(event: On<Remove<AcpSessionConfigState>>, mut commands: Commands) {
+fn remove_preference(
+    event: On<Remove<AcpSessionConfigState>>,
+    pending: Query<(Entity, &ChildOf), With<PendingAcpSessionConfig>>,
+    initial: Query<(Entity, &ChildOf), With<InitialAcpSessionConfig>>,
+    mut commands: Commands,
+) {
     commands
         .entity(event.entity)
         .try_remove::<AppliedPreference>();
+    for (child, parent) in &pending {
+        if parent.parent() == event.entity {
+            commands.entity(child).despawn();
+        }
+    }
+    for (child, parent) in &initial {
+        if parent.parent() == event.entity {
+            commands.entity(child).despawn();
+        }
+    }
 }
 
 fn send_session_requests(

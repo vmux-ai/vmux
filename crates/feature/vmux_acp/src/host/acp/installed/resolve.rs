@@ -4,7 +4,9 @@ use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_editor::lsp::store::{PackageStore, Receipt};
 use vmux_job::JobRequest;
 
-use super::{Binary, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv};
+use super::{
+    Binary, Checked, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv,
+};
 use crate::driver::package::Exists;
 use crate::host::acp::installer::ResolvedAgent;
 
@@ -18,12 +20,17 @@ impl Plugin for ResolvePlugin {
 
 fn binary(
     probes: Query<
-        (Entity, &Probe, &Selected, &Receipt, &OperationState),
-        (With<Binary>, Without<InstalledLaunch>, Without<Finished>),
+        (Entity, &Checked, &Selected, &Receipt, &OperationState),
+        (
+            With<Probe>,
+            With<Binary>,
+            Without<InstalledLaunch>,
+            Without<Finished>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for (entity, probe, selected, receipt, state) in &probes {
+    for (entity, probe_source, selected, receipt, state) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Running {
             continue;
@@ -46,7 +53,7 @@ fn binary(
             commands.entity(entity).insert(Finished);
             continue;
         }
-        let store = PackageStore::at(probe.source.path.clone());
+        let store = PackageStore::at(probe_source.path.clone());
         let path = match target
             .command_path(&store.package_dir(&receipt.name), target.archive_filename())
         {
@@ -83,12 +90,17 @@ fn binary(
 
 fn node(
     probes: Query<
-        (Entity, &Probe, &Selected, &Receipt, &OperationState),
-        (With<Node>, Without<InstalledLaunch>, Without<Finished>),
+        (Entity, &Checked, &Selected, &Receipt, &OperationState),
+        (
+            With<Probe>,
+            With<Node>,
+            Without<InstalledLaunch>,
+            Without<Finished>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for (entity, probe, selected, receipt, state) in &probes {
+    for (entity, probe_source, selected, receipt, state) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Running {
             continue;
@@ -107,12 +119,11 @@ fn node(
             commands.entity(entity).insert(Finished);
             continue;
         };
-        let directory = probe
-            .source
+        let directory = probe_source
             .path
             .join("packages/node")
             .join(format!("node-v22.11.0-{target}"));
-        let npmrc = probe.source.path.join("npmrc");
+        let npmrc = probe_source.path.join("npmrc");
         commands.entity(entity).insert(InstalledLaunch {
             agent: ResolvedAgent::npx(distribution, receipt.version.as_deref(), &directory, &npmrc),
             npmrc: Some(npmrc),
@@ -135,12 +146,17 @@ fn node(
 
 fn uv(
     probes: Query<
-        (Entity, &Probe, &Selected, &Receipt, &OperationState),
-        (With<Uv>, Without<InstalledLaunch>, Without<Finished>),
+        (Entity, &Checked, &Selected, &Receipt, &OperationState),
+        (
+            With<Probe>,
+            With<Uv>,
+            Without<InstalledLaunch>,
+            Without<Finished>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for (entity, probe, selected, receipt, state) in &probes {
+    for (entity, probe_source, selected, receipt, state) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Running {
             continue;
@@ -159,8 +175,7 @@ fn uv(
             commands.entity(entity).insert(Finished);
             continue;
         };
-        let directory = probe
-            .source
+        let directory = probe_source
             .path
             .join("packages/uv")
             .join(format!("uv-{target}"));

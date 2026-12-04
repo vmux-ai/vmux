@@ -4,7 +4,7 @@ use vmux_editor::lsp::store::Receipt;
 use vmux_job::JobResult;
 
 use super::{
-    Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
+    Checked, Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
 };
 use crate::driver::package::{Exists, FileExists};
 use crate::host::acp::registry::RegistryAgent;
@@ -34,23 +34,27 @@ fn files(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn publish(
-    probes: Query<(
-        Entity,
-        &Probe,
-        Option<&OperationTarget>,
-        &OperationState,
-        Option<&InstalledLaunch>,
-        Option<&Receipt>,
-        Has<Finished>,
-    )>,
+    probes: Query<
+        (
+            Entity,
+            &Checked,
+            Option<&OperationTarget>,
+            &OperationState,
+            Option<&InstalledLaunch>,
+            Option<&Receipt>,
+            Has<Finished>,
+        ),
+        With<Probe>,
+    >,
     files: Query<(&ChildOf, Option<&Ready>), With<File>>,
     context: Context,
     definitions: Query<(&RegistryAgent, &ChildOf)>,
     mut commands: Commands,
 ) {
     let source = context.source();
-    for (entity, probe, target, state, launch, receipt, finished) in &probes {
+    for (entity, probe_source, target, state, launch, receipt, finished) in &probes {
         if *state != OperationState::Running {
             continue;
         }
@@ -70,13 +74,13 @@ fn publish(
         if pending {
             continue;
         }
-        if source.as_ref() == Some(&probe.source)
+        if source.as_ref() == Some(probe_source)
             && definitions
                 .get(target.entity())
-                .is_ok_and(|(_, parent)| parent.parent() == probe.source.catalog)
+                .is_ok_and(|(_, parent)| parent.parent() == probe_source.catalog)
         {
             let mut owner = commands.entity(target.entity());
-            owner.insert(probe.source.clone());
+            owner.insert(probe_source.clone());
             if ready && let (Some(launch), Some(receipt)) = (launch, receipt) {
                 owner.insert((InstalledAgent, launch.clone(), receipt.clone()));
             }

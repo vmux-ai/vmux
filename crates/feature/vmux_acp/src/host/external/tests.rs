@@ -129,10 +129,8 @@ impl QueuedCatalogFixture {
                 .world_mut()
                 .spawn((
                     AcpCatalogRead,
-                    CatalogBinding {
-                        agent,
-                        source: snapshot.clone(),
-                    },
+                    CatalogBinding { agent },
+                    snapshot.clone(),
                     CatalogRead {
                         generation: 1,
                         wire_id: index as u64 + 1,
@@ -171,10 +169,8 @@ impl QueuedCatalogFixture {
             .world_mut()
             .spawn((
                 AcpCatalogRead,
-                CatalogBinding {
-                    agent,
-                    source: snapshot.clone(),
-                },
+                CatalogBinding { agent },
+                snapshot.clone(),
                 CatalogRead {
                     generation: 1,
                     wire_id: 99,

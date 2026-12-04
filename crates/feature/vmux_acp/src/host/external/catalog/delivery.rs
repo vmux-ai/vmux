@@ -13,6 +13,7 @@ use super::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogPhase,
     CatalogQueued, CatalogStarted, CatalogWitness, RetiringCatalog,
 };
+use crate::host::acp::installed::Checked;
 
 pub(super) struct DeliveryPlugin;
 
@@ -42,7 +43,7 @@ fn send(
             &vmux_ecs::OperationState,
             Option<&CatalogStarted>,
             Option<&CatalogQueued>,
-            Option<&CatalogBinding>,
+            Option<(&CatalogBinding, &Checked)>,
         ),
         With<AcpCatalogRead>,
     >,
@@ -81,7 +82,7 @@ fn send(
         let Some(wire) = wire else {
             break;
         };
-        if binding.is_some_and(|binding| !witness.accepts(binding)) {
+        if binding.is_some_and(|(binding, source)| !witness.accepts(binding, source)) {
             continue;
         }
         if !sources
@@ -113,7 +114,7 @@ fn receive(
             &ChildOf,
             &CatalogRead,
             &vmux_ecs::OperationState,
-            Option<&CatalogBinding>,
+            Option<(&CatalogBinding, &Checked)>,
         ),
         (Without<CatalogQueued>, With<CatalogStarted>),
     >,
@@ -136,7 +137,7 @@ fn receive(
         else {
             continue;
         };
-        if binding.is_some_and(|binding| !witness.accepts(binding)) {
+        if binding.is_some_and(|(binding, source)| !witness.accepts(binding, source)) {
             continue;
         }
         let Ok((agent, generation, target, origin)) = sources.get(parent.parent()) else {

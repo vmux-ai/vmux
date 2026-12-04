@@ -1,10 +1,12 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Query};
+use bevy::prelude::{ChildOf, Entity, Query};
 use vmux_api::protocol::{AcpModeOption, AcpSessionConfig};
 use vmux_session::event::{ModeState, ModelOptionEntry, ModelState};
 use vmux_session::{AgentId, Session};
 
-use crate::host::runtime::AcpSessionConfigState;
+use crate::host::runtime::{
+    AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
+};
 
 #[derive(SystemParam)]
 pub(super) struct AcpConfigProjection<'w, 's> {
@@ -14,6 +16,8 @@ pub(super) struct AcpConfigProjection<'w, 's> {
         (&'static AgentId, Option<&'static AcpSessionConfigState>),
         bevy::prelude::With<Session>,
     >,
+    pending: Query<'w, 's, (&'static ChildOf, &'static PendingAcpSessionConfig)>,
+    initial: Query<'w, 's, (&'static ChildOf, &'static InitialAcpSessionConfig)>,
 }
 
 impl AcpSessionConfigState {
@@ -23,16 +27,7 @@ impl AcpSessionConfigState {
             .find(|config| config.category.as_deref() == Some(category))
     }
 
-    pub fn display_value<'a>(&'a self, config: &'a AcpSessionConfig) -> &'a str {
-        self.pending
-            .iter()
-            .find(|pending| pending.config_id == config.config_id)
-            .map(|pending| pending.value.as_str())
-            .unwrap_or(&config.current_value)
-    }
-
-    pub fn display_name<'a>(&'a self, config: &'a AcpSessionConfig) -> &'a str {
-        let value = self.display_value(config);
+    pub fn display_name<'a>(config: &'a AcpSessionConfig, value: &'a str) -> &'a str {
         config
             .values
             .iter()
@@ -40,17 +35,45 @@ impl AcpSessionConfigState {
             .map(|option| option.name.as_str())
             .unwrap_or(value)
     }
-
-    pub fn initial_value<'a>(&'a self, config: &'a AcpSessionConfig) -> &'a str {
-        self.initial
-            .iter()
-            .find(|initial| initial.config_id == config.config_id)
-            .map(|initial| initial.value.as_str())
-            .unwrap_or(&config.current_value)
-    }
 }
 
 impl AcpConfigProjection<'_, '_> {
+    pub(super) fn display_value<'a>(
+        &'a self,
+        session: Entity,
+        config: &'a AcpSessionConfig,
+    ) -> &'a str {
+        self.pending
+            .iter()
+            .find(|(parent, pending)| {
+                parent.parent() == session && pending.config_id == config.config_id
+            })
+            .map(|(_, pending)| pending.value.as_str())
+            .unwrap_or(&config.current_value)
+    }
+
+    pub(super) fn display_name<'a>(
+        &'a self,
+        session: Entity,
+        config: &'a AcpSessionConfig,
+    ) -> &'a str {
+        AcpSessionConfigState::display_name(config, self.display_value(session, config))
+    }
+
+    pub(super) fn initial_value<'a>(
+        &'a self,
+        session: Entity,
+        config: &'a AcpSessionConfig,
+    ) -> &'a str {
+        self.initial
+            .iter()
+            .find(|(parent, initial)| {
+                parent.parent() == session && initial.config_id == config.config_id
+            })
+            .map(|(_, initial)| initial.value.as_str())
+            .unwrap_or(&config.current_value)
+    }
+
     pub(super) fn get(&self, entity: Entity) -> Option<(ModelState, ModeState)> {
         let (agent_id, configs) = self.sessions.get(entity).ok()?;
         let agent_key = agent_id.0.as_str();
@@ -65,9 +88,9 @@ impl AcpConfigProjection<'_, '_> {
                     ..Default::default()
                 };
                 if let Some(model) = configs.category("model") {
-                    state.current_model_id = configs.display_value(model).to_string();
-                    state.current_model_name = configs.display_name(model).to_string();
-                    state.default_model_id = configs.initial_value(model).to_string();
+                    state.current_model_id = self.display_value(entity, model).to_string();
+                    state.current_model_name = self.display_name(entity, model).to_string();
+                    state.default_model_id = self.initial_value(entity, model).to_string();
                     state.models = model
                         .values
                         .iter()
@@ -79,8 +102,8 @@ impl AcpConfigProjection<'_, '_> {
                         .collect();
                 }
                 if let Some(thought) = configs.category("thought_level") {
-                    state.effort_current = configs.display_value(thought).to_string();
-                    state.effort_default = configs.initial_value(thought).to_string();
+                    state.effort_current = self.display_value(entity, thought).to_string();
+                    state.effort_default = self.initial_value(entity, thought).to_string();
                     state.effort_levels = thought
                         .values
                         .iter()
@@ -90,11 +113,9 @@ impl AcpConfigProjection<'_, '_> {
                 state
             }
         };
-        let mode = match configs
-            .and_then(|configs| configs.category("mode").map(|mode| (configs, mode)))
-        {
-            Some((configs, mode)) => ModeState {
-                current_mode_id: configs.display_value(mode).to_string(),
+        let mode = match configs.and_then(|configs| configs.category("mode")) {
+            Some(mode) => ModeState {
+                current_mode_id: self.display_value(entity, mode).to_string(),
                 modes: mode
                     .values
                     .iter()
