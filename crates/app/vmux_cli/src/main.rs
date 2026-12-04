@@ -10,7 +10,7 @@ fn main() -> AppExit {
         app.add_plugins((
             vmux_dx::ManifestPlugin,
             vmux_tui::TuiPlugin,
-            vmux_cli_host::CliRuntimePlugin,
+            vmux_cli::CliRuntimePlugin,
         ));
         return app.run();
     }
@@ -27,7 +27,7 @@ fn main() -> AppExit {
         let args = std::env::args_os().skip(1);
         if vmux_dx::DxPlugin::selected(args) {
             let mut app = App::new();
-            app.add_plugins((vmux_dx::DxPlugin, vmux_cli_host::CliRuntimePlugin));
+            app.add_plugins((vmux_dx::DxPlugin, vmux_cli::CliRuntimePlugin));
             return app.run();
         }
     }
@@ -38,13 +38,13 @@ fn main() -> AppExit {
 #[tokio::main]
 async fn run() -> AppExit {
     let mut app = App::new();
-    app.add_plugins(vmux_cli_host::CliPlugin);
+    app.add_plugins(vmux_cli::CliPlugin);
     app.run()
 }
 
 #[cfg(not(feature = "runtime"))]
 fn run() -> AppExit {
     let mut app = App::new();
-    app.add_plugins((vmux_dx::DxPlugin, vmux_cli_host::CliRuntimePlugin));
+    app.add_plugins((vmux_dx::DxPlugin, vmux_cli::CliRuntimePlugin));
     app.run()
 }
