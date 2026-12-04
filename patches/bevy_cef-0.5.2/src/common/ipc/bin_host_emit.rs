@@ -20,19 +20,39 @@ impl BinHostEmitReceipt {
     }
 }
 
-#[derive(Reflect, Debug, Clone, EntityEvent)]
+#[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct BinHostEmitEvent {
     #[event_target]
     webview: Entity,
     id: &'static str,
     permission: &'static str,
-    payload: Arc<[u8]>,
+    #[reflect(ignore)]
+    payload: Arc<std::sync::OnceLock<Arc<[u8]>>>,
+    #[reflect(ignore)]
+    typed: Option<(
+        Arc<dyn std::any::Any + Send + Sync>,
+        fn(&dyn std::any::Any) -> Arc<[u8]>,
+    )>,
     surface_generation: u64,
     navigation_revision: u64,
     ipc_epoch: u64,
     #[reflect(ignore)]
     receipt: BinHostEmitReceipt,
+}
+
+impl std::fmt::Debug for BinHostEmitEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BinHostEmitEvent")
+            .field("webview", &self.webview)
+            .field("id", &self.id)
+            .field("permission", &self.permission)
+            .field("surface_generation", &self.surface_generation)
+            .field("navigation_revision", &self.navigation_revision)
+            .field("ipc_epoch", &self.ipc_epoch)
+            .field("receipt", &self.receipt)
+            .finish()
+    }
 }
 
 impl BinHostEmitEvent {
@@ -44,11 +64,36 @@ impl BinHostEmitEvent {
         authority: (u64, u64, u64),
     ) -> Self {
         let (surface_generation, navigation_revision, ipc_epoch) = authority;
+        let cached = std::sync::OnceLock::new();
+        let _ = cached.set(payload);
         Self {
             webview,
             id,
             permission,
-            payload,
+            payload: Arc::new(cached),
+            typed: None,
+            surface_generation,
+            navigation_revision,
+            ipc_epoch,
+            receipt: BinHostEmitReceipt::default(),
+        }
+    }
+
+    pub fn from_typed(
+        webview: Entity,
+        id: &'static str,
+        permission: &'static str,
+        value: Arc<dyn std::any::Any + Send + Sync>,
+        encode: fn(&dyn std::any::Any) -> Arc<[u8]>,
+        authority: (u64, u64, u64),
+    ) -> Self {
+        let (surface_generation, navigation_revision, ipc_epoch) = authority;
+        Self {
+            webview,
+            id,
+            permission,
+            payload: Arc::new(std::sync::OnceLock::new()),
+            typed: Some((value, encode)),
             surface_generation,
             navigation_revision,
             ipc_epoch,
@@ -61,11 +106,14 @@ impl BinHostEmitEvent {
         T: HostEvent,
     {
         let (surface_generation, navigation_revision, ipc_epoch) = authority.unwrap_or_default();
+        let cached = std::sync::OnceLock::new();
+        let _ = cached.set(payload.into());
         Self {
             webview,
             id: T::id(),
             permission: T::PERMISSION,
-            payload: payload.into(),
+            payload: Arc::new(cached),
+            typed: None,
             surface_generation,
             navigation_revision,
             ipc_epoch,
@@ -144,7 +192,16 @@ impl BinHostEmitEvent {
     }
 
     pub fn payload(&self) -> &[u8] {
-        &self.payload
+        self.payload.get_or_init(|| {
+            let Some((value, encode)) = &self.typed else {
+                return Arc::from([]);
+            };
+            encode(value.as_ref())
+        })
+    }
+
+    pub fn typed_payload(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        self.typed.as_ref().map(|(value, _)| value.as_ref())
     }
 
     pub const fn authority(&self) -> (u64, u64, u64) {

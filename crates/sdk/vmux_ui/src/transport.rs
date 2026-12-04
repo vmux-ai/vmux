@@ -16,6 +16,14 @@ pub trait PageHost {
 
     fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError>;
 
+    fn listen_typed(
+        &self,
+        _id: &str,
+        _on_value: TypedListener,
+    ) -> Result<bool, EventListenerError> {
+        Ok(false)
+    }
+
     fn focus_element(&self, _element_id: &str) {}
 
     fn show_element_popover(&self, _element_id: &str) {}
@@ -85,6 +93,8 @@ pub trait PageHost {
 }
 
 pub type BytesListener = Box<dyn FnMut(&[u8]) -> bool>;
+
+pub type TypedListener = Box<dyn FnMut(&dyn std::any::Any) -> bool>;
 
 pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<u32>>>>;
 
@@ -309,6 +319,15 @@ mod tests {
     #[derive(Default)]
     struct LoopbackHost {
         listeners: RefCell<Vec<(String, BytesListener)>>,
+        typed_listeners: RefCell<Vec<(String, TypedListener)>>,
+    }
+
+    impl LoopbackHost {
+        fn send_typed(&self, id: &str, value: &dyn std::any::Any) {
+            self.typed_listeners
+                .borrow_mut()
+                .retain_mut(|(registered, on_value)| registered != id || on_value(value));
+        }
     }
 
     impl PageHost for LoopbackHost {
@@ -322,6 +341,17 @@ mod tests {
         fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
             self.listeners.borrow_mut().push((id.to_string(), on_bytes));
             Ok(())
+        }
+
+        fn listen_typed(
+            &self,
+            id: &str,
+            on_value: TypedListener,
+        ) -> Result<bool, EventListenerError> {
+            self.typed_listeners
+                .borrow_mut()
+                .push((id.to_string(), on_value));
+            Ok(true)
         }
     }
 
@@ -380,6 +410,27 @@ mod tests {
             *seen.borrow(),
             vec![vmux_api::UiStateFrame::Snapshot(SnapshotState { value: 7 })]
         );
+    }
+
+    #[test]
+    fn typed_state_emit_delivers_directly_without_bytes() {
+        let host = Rc::new(LoopbackHost::default());
+        let _scope = HostScope::enter(host.clone());
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let sink = seen.clone();
+        Host::listen_state::<SnapshotState, _>(move |frame| {
+            sink.borrow_mut().push(frame);
+            true
+        })
+        .unwrap();
+        let frame = vmux_api::UiStateFrame::<
+            SnapshotState,
+            <SnapshotState as vmux_api::UiState>::Update,
+        >::Snapshot(SnapshotState { value: 42 });
+
+        host.send_typed(<SnapshotState as vmux_api::BinEvent>::id(), &frame);
+
+        assert_eq!(*seen.borrow(), vec![frame]);
     }
 
     #[derive(Default)]

@@ -446,7 +446,7 @@ fn emit<S>(
                 }
                 let frame = UiStateFrame::<S, S::Update>::Snapshot(retained.clone());
                 updates.navigation_pending = false;
-                updates.pending = Some(UiEmitEvent::encode::<S, _>(entity, authority, &frame));
+                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
                 updates.pending_snapshot = true;
             } else if send_snapshot {
                 let mut state = S::from_updates(updates.retained.take(), pending);
@@ -457,16 +457,13 @@ fn emit<S>(
                 }
                 updates.navigation_pending = false;
                 let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
-                updates.pending = Some(UiEmitEvent::encode::<S, _>(entity, authority, &frame));
+                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
                 updates.pending_snapshot = true;
                 state.retain();
                 updates.retained = Some(state);
             } else {
-                let frame = UiStateFrame::<S, S::Update>::Updates(pending);
-                updates.pending = Some(UiEmitEvent::encode::<S, _>(entity, authority, &frame));
-                let UiStateFrame::Updates(pending) = frame else {
-                    unreachable!();
-                };
+                let frame = UiStateFrame::<S, S::Update>::Updates(pending.clone());
+                updates.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
                 let mut state = S::from_updates(updates.retained.take(), pending);
                 state.retain();
                 updates.retained = Some(state);

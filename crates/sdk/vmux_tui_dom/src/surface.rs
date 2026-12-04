@@ -130,7 +130,7 @@ fn deliver_host_emit(
         return;
     }
     dom.host().set_navigation_revision(revision.0);
-    if dom.deliver_host_bytes(event.id, &event.payload) {
+    if dom.deliver_host_bytes(event.id, event.payload()) {
         event.receipt.mark_delivered();
         dom.tree_mut().mark_dirty();
         if let Some(wake) = wake.as_deref() {

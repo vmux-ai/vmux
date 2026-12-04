@@ -62,7 +62,7 @@ fn deliver(
     let delivered = {
         #[cfg(native_host)]
         if mode.0 {
-            renderer.deliver(entity, event.id, &event.payload)
+            renderer.deliver_event(entity, event)
         } else {
             true
         }

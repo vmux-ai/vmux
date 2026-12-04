@@ -83,19 +83,39 @@ impl UiEmitReceipt {
     }
 }
 
-#[derive(Reflect, Debug, Clone, EntityEvent)]
+#[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct UiEmitEvent {
     #[event_target]
     pub target: Entity,
     pub id: &'static str,
     pub permission: &'static str,
-    pub payload: Arc<[u8]>,
+    #[reflect(ignore)]
+    payload: Arc<std::sync::OnceLock<Arc<[u8]>>>,
+    #[reflect(ignore)]
+    typed: Option<(
+        Arc<dyn std::any::Any + Send + Sync>,
+        fn(&dyn std::any::Any) -> Arc<[u8]>,
+    )>,
     pub generation: u64,
     pub navigation_revision: u64,
     pub ipc_epoch: u64,
     #[reflect(ignore)]
     pub receipt: UiEmitReceipt,
+}
+
+impl std::fmt::Debug for UiEmitEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiEmitEvent")
+            .field("target", &self.target)
+            .field("id", &self.id)
+            .field("permission", &self.permission)
+            .field("generation", &self.generation)
+            .field("navigation_revision", &self.navigation_revision)
+            .field("ipc_epoch", &self.ipc_epoch)
+            .field("receipt", &self.receipt)
+            .finish()
+    }
 }
 
 impl UiEmitEvent {
@@ -110,16 +130,77 @@ impl UiEmitEvent {
             .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
             .into_vec();
         let (generation, navigation_revision, ipc_epoch) = authority;
+        let cached = std::sync::OnceLock::new();
+        let _ = cached.set(payload.into());
         Self {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: payload.into(),
+            payload: Arc::new(cached),
+            typed: None,
             generation,
             navigation_revision,
             ipc_epoch,
             receipt: UiEmitReceipt::default(),
         }
+    }
+
+    pub fn encode_owned<C, P>(target: Entity, authority: (u64, u64, u64), value: P) -> Self
+    where
+        C: HostEvent,
+        P: Send
+            + Sync
+            + 'static
+            + for<'a> rkyv::Serialize<
+                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
+            >,
+    {
+        let (generation, navigation_revision, ipc_epoch) = authority;
+        Self {
+            target,
+            id: C::id(),
+            permission: C::PERMISSION,
+            payload: Arc::new(std::sync::OnceLock::new()),
+            typed: Some((Arc::new(value), Self::encode_any::<C, P>)),
+            generation,
+            navigation_revision,
+            ipc_epoch,
+            receipt: UiEmitReceipt::default(),
+        }
+    }
+
+    fn encode_any<C, P>(value: &dyn std::any::Any) -> Arc<[u8]>
+    where
+        C: HostEvent,
+        P: 'static
+            + for<'a> rkyv::Serialize<
+                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
+            >,
+    {
+        let value = value
+            .downcast_ref::<P>()
+            .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
+        rkyv::to_bytes::<rkyv::rancor::Error>(value)
+            .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
+            .into_vec()
+            .into()
+    }
+
+    pub fn payload(&self) -> &Arc<[u8]> {
+        self.payload.get_or_init(|| {
+            let Some((value, encode)) = &self.typed else {
+                return Arc::from([]);
+            };
+            encode(value.as_ref())
+        })
+    }
+
+    pub fn typed_payload(&self) -> Option<&Arc<dyn std::any::Any + Send + Sync>> {
+        self.typed.as_ref().map(|(value, _)| value)
+    }
+
+    pub fn typed_encoder(&self) -> Option<fn(&dyn std::any::Any) -> Arc<[u8]>> {
+        self.typed.as_ref().map(|(_, encode)| *encode)
     }
 
     pub const fn matches_authority(

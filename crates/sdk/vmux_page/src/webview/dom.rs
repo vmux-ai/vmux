@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tracing::warn;
-use vmux_ui::transport::{HostScope, PageHost};
+use vmux_ui::transport::HostScope;
 
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::element::Element;
@@ -20,7 +20,7 @@ use protocol::{
 };
 #[cfg(test)]
 use protocol::{FRAME_APPLIED, FRAME_FAILED};
-use surface::{DeferredEvent, DeferredEvents, DeferredSends, Listeners, SurfaceHost};
+use surface::{DeferredEvent, DeferredEvents, DeferredSends, SurfaceHost};
 
 mod protocol;
 mod surface;
@@ -30,11 +30,10 @@ mod tests;
 #[derive(Clone)]
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
-    host: Rc<dyn PageHost>,
+    host: Rc<SurfaceHost>,
     reactor: &'static tokio::runtime::Runtime,
     waker: Rc<dyn Wake>,
     selection: Rc<RefCell<EventSelection>>,
-    listeners: Listeners,
     requests: RequestQueue,
     reads: PendingReads,
     lifecycle: Rc<dyn LifecycleSink>,
@@ -65,7 +64,6 @@ impl Dom {
         embed: &Embedding,
         blocked: Rc<Cell<bool>>,
     ) -> Self {
-        let listeners: Listeners = Rc::new(RefCell::new(HashMap::new()));
         let requests =
             RequestQueue::new(embed.ipc_epoch.clone(), embed.navigation_revision.clone());
         let reads = PendingReads::new(embed.lifecycle.clone());
@@ -73,9 +71,10 @@ impl Dom {
         let navigation_revision = embed.navigation_revision.clone();
         let ready_requested = Rc::new(Cell::new(false));
         let deferred_sends = Rc::new(RefCell::new(DeferredSends::default()));
-        let host: Rc<dyn PageHost> = Rc::new(SurfaceHost {
+        let host = Rc::new(SurfaceHost {
             outbox: embed.outbox.clone(),
-            listeners: listeners.clone(),
+            listeners: Rc::new(RefCell::new(HashMap::new())),
+            typed_listeners: Rc::new(RefCell::new(HashMap::new())),
             requests: requests.clone(),
             reads: reads.clone(),
             selection: selection.clone(),
@@ -96,7 +95,6 @@ impl Dom {
             reactor: SurfaceHost::reactor(),
             waker: embed.waker.clone(),
             selection,
-            listeners,
             requests,
             reads,
             lifecycle: embed.lifecycle.clone(),
@@ -169,7 +167,7 @@ impl Dom {
     pub(crate) fn remount(&self, component: crate::PageComponent, instance: crate::Instance) {
         let revision = self.next_navigation_revision();
         self.restart_rendering();
-        self.listeners.borrow_mut().clear();
+        self.host.clear_listeners();
         self.lifecycle.update(LifecycleUpdate::ListenersCleared);
         let _reactor = self.reactor.enter();
         let _host = HostScope::enter(self.host.clone());
@@ -251,8 +249,7 @@ impl Dom {
             page.render_with_waker(&task_waker)
         } else {
             self.mounted.set(true);
-            let batch = page.rebuild_with_waker(&task_waker);
-            Some(batch)
+            Some(page.rebuild_with_waker(&task_waker))
         };
         drop(page);
         if self.ready_requested.replace(false) {
@@ -271,8 +268,7 @@ impl Dom {
         if let Some(instance) = self.pending_instance.borrow_mut().take() {
             page.update_instance(instance);
         }
-        let task_waker = self.waker.task_waker();
-        let batch = page.rebuild_with_waker(&task_waker);
+        let batch = page.rebuild_with_waker(&self.waker.task_waker());
         self.mounted.set(true);
         drop(page);
         if self.ready_requested.replace(false) {
@@ -521,8 +517,10 @@ impl Dom {
     }
 
     pub(crate) fn deliver(&self, id: &str, payload: &[u8]) -> bool {
-        let (listeners, host, waker, lifecycle) =
-            (&self.listeners, &self.host, &self.waker, &self.lifecycle);
-        SurfaceHost::deliver(listeners, self.reactor, host, waker, lifecycle, id, payload)
+        self.host.deliver(self.reactor, id, payload)
+    }
+
+    pub(crate) fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
+        self.host.deliver_typed(self.reactor, id, value)
     }
 }

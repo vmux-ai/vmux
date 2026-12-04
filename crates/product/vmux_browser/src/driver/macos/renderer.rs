@@ -329,7 +329,11 @@ fn forward_host_emit(
         );
         return;
     }
-    if surface.deliver(host_emit.id(), host_emit.payload()) {
+    let delivered = match host_emit.typed_payload() {
+        Some(typed) if surface.deliver_typed(host_emit.id(), typed) => true,
+        _ => surface.deliver(host_emit.id(), host_emit.payload()),
+    };
+    if delivered {
         host_emit.mark_delivered();
     }
 }

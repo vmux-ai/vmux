@@ -12,7 +12,7 @@ impl SignalListener {
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
+                .enable_io()
                 .build()
                 .expect("create shutdown signal runtime");
             runtime.block_on(Self::run_loop(sender, move || {

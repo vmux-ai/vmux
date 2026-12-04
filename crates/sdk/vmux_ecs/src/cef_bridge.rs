@@ -127,13 +127,23 @@ fn forward_emit(
     if !browsers.can_emit_to(&target) {
         return;
     }
-    let bin_event = BinHostEmitEvent::from_raw(
-        target,
-        event.id,
-        event.permission,
-        std::sync::Arc::clone(&event.payload),
-        (event.generation, event.navigation_revision, event.ipc_epoch),
-    );
+    let bin_event = match (event.typed_payload(), event.typed_encoder()) {
+        (Some(typed), Some(encode)) => BinHostEmitEvent::from_typed(
+            target,
+            event.id,
+            event.permission,
+            std::sync::Arc::clone(typed),
+            encode,
+            (event.generation, event.navigation_revision, event.ipc_epoch),
+        ),
+        _ => BinHostEmitEvent::from_raw(
+            target,
+            event.id,
+            event.permission,
+            std::sync::Arc::clone(event.payload()),
+            (event.generation, event.navigation_revision, event.ipc_epoch),
+        ),
+    };
     let receipt = event.receipt.clone();
     commands.queue(move |world: &mut World| {
         let bin_receipt = bin_event.receipt();

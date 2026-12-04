@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, PageHost, TextOffsetAnswer};
+use vmux_ui::transport::{BytesListener, PageHost, TextOffsetAnswer, TypedListener};
 
 use crate::EventRequest;
 use crate::webview::dom_request::{DomRequest, RequestQueue};
@@ -13,6 +13,7 @@ use crate::webview::event_selection::EventSelection;
 use crate::webview::measurement::PendingReads;
 
 pub(super) type Listeners = Rc<RefCell<HashMap<String, Vec<BytesListener>>>>;
+pub(super) type TypedListeners = Rc<RefCell<HashMap<String, Vec<TypedListener>>>>;
 
 pub(super) struct DeferredEvent {
     pub(super) revision: u64,
@@ -101,6 +102,7 @@ impl DeferredEvents {
 pub(super) struct SurfaceHost {
     pub(super) outbox: Rc<dyn Outbox>,
     pub(super) listeners: Listeners,
+    pub(super) typed_listeners: TypedListeners,
     pub(super) requests: RequestQueue,
     pub(super) reads: PendingReads,
     pub(super) selection: Rc<RefCell<EventSelection>>,
@@ -127,13 +129,54 @@ impl SurfaceHost {
     }
 
     pub(super) fn deliver(
-        listeners: &Listeners,
+        self: &Rc<Self>,
+        reactor: &tokio::runtime::Runtime,
+        id: &str,
+        payload: &[u8],
+    ) -> bool {
+        let host: Rc<dyn PageHost> = self.clone();
+        Self::dispatch(
+            &self.listeners,
+            reactor,
+            &host,
+            &self.waker,
+            &self.lifecycle,
+            id,
+            |listener| listener(payload),
+        )
+    }
+
+    pub(super) fn deliver_typed(
+        self: &Rc<Self>,
+        reactor: &tokio::runtime::Runtime,
+        id: &str,
+        value: &dyn std::any::Any,
+    ) -> bool {
+        let host: Rc<dyn PageHost> = self.clone();
+        Self::dispatch(
+            &self.typed_listeners,
+            reactor,
+            &host,
+            &self.waker,
+            &self.lifecycle,
+            id,
+            |listener| listener(value),
+        )
+    }
+
+    pub(super) fn clear_listeners(&self) {
+        self.listeners.borrow_mut().clear();
+        self.typed_listeners.borrow_mut().clear();
+    }
+
+    fn dispatch<L>(
+        listeners: &Rc<RefCell<HashMap<String, Vec<L>>>>,
         reactor: &tokio::runtime::Runtime,
         host: &Rc<dyn PageHost>,
         waker: &Rc<dyn Wake>,
         lifecycle: &Rc<dyn LifecycleSink>,
         id: &str,
-        payload: &[u8],
+        mut call: impl FnMut(&mut L) -> bool,
     ) -> bool {
         let _reactor = reactor.enter();
         let _host = vmux_ui::transport::HostScope::enter(host.clone());
@@ -150,11 +193,9 @@ impl SurfaceHost {
         if registered.is_empty() {
             return false;
         }
-
-        registered.retain_mut(|listener| listener(payload));
+        registered.retain_mut(|listener| call(listener));
         waker.wake();
         lifecycle.update(LifecycleUpdate::HostEventDelivered);
-
         if let Ok(mut borrowed) = listeners.try_borrow_mut() {
             if let Some(mut added) = borrowed.remove(id) {
                 registered.append(&mut added);
@@ -221,6 +262,15 @@ impl PageHost for SurfaceHost {
         self.lifecycle.update(LifecycleUpdate::ListenerRegistered);
 
         Ok(())
+    }
+
+    fn listen_typed(&self, id: &str, on_value: TypedListener) -> Result<bool, EventListenerError> {
+        let mut listeners = self
+            .typed_listeners
+            .try_borrow_mut()
+            .map_err(|_| EventListenerError::Unsupported)?;
+        listeners.entry(id.to_string()).or_default().push(on_value);
+        Ok(true)
     }
 
     fn focus_element(&self, element_id: &str) {
