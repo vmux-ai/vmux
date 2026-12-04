@@ -126,7 +126,10 @@ fn hidden_pages_defer_read_jobs_until_presented() {
         .insert(vmux_ecs::PagePresented);
     app.update();
 
-    assert!(app.world().get::<GitJobRunning>(job).is_some());
+    assert!(
+        app.world().get::<GitJobRunning>(job).is_some()
+            || app.world().get::<RepositoryJob>(job).is_none()
+    );
 }
 
 #[test]

@@ -12,8 +12,8 @@ use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log};
 
 use super::{
     CloseTeam, LeaveScreen, LeaveSession, MobileRoute, OpenSession, OpenTeam, RestartSession,
-    SelectedSession, SessionAdmitPhase, SessionGeneration, StreamConnected, StreamRestartPending,
-    SwitchTabIntent,
+    SelectedSession, SessionAdmitPhase, SessionGeneration, SessionInvalidateSet, StreamConnected,
+    StreamRestartPending, SwitchTabIntent,
 };
 use crate::InvalidateSet;
 use crate::catalog::{RemoteSessionDetails, RemoteSessionItem};
@@ -31,7 +31,10 @@ impl BevyPlugin for SessionNavigationPlugin {
         )
         .add_systems(
             PreUpdate,
-            (leave, open, restart).chain().in_set(InvalidateSet),
+            (leave, open, restart)
+                .chain()
+                .in_set(InvalidateSet)
+                .in_set(SessionInvalidateSet),
         );
     }
 }

@@ -13,14 +13,29 @@ impl SimulatorDeviceDriver {
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
-        let status = axe
-            .command()
-            .args(["screenshot", "--udid", &device.udid, "--output"])
-            .arg(&path)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .ok()?;
+        let mut status = None;
+        for attempt in 0..5 {
+            match axe
+                .command()
+                .args(["screenshot", "--udid", &device.udid, "--output"])
+                .arg(&path)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+            {
+                Ok(result) => {
+                    status = Some(result);
+                    break;
+                }
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 4 =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => return None,
+            }
+        }
+        let status = status?;
         if !status.success() {
             let _ = fs::remove_file(path);
             return None;
