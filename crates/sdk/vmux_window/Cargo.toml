@@ -15,6 +15,7 @@ menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:chrono", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile"]
+relaunch = []
 shutdown-signal = ["dep:tokio", "dep:bevy_winit"]
 macos-glass = [
     "dep:bevy_winit",
@@ -104,6 +105,7 @@ raw-window-handle = { version = "0.6", optional = true }
 [dev-dependencies]
 dioxus = { workspace = true }
 serde = { workspace = true }
+tempfile = "3"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
 
 [lints]

@@ -16,6 +16,8 @@ use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, Page
 pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "diagnostics")]
 pub use driver::diagnostics;
+#[cfg(feature = "relaunch")]
+pub use driver::relaunch;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 
@@ -23,6 +25,7 @@ mod display;
 #[cfg(any(
     feature = "diagnostics",
     feature = "notify",
+    feature = "relaunch",
     feature = "shutdown-signal",
     all(target_os = "macos", feature = "macos-glass"),
 ))]

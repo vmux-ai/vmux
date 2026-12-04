@@ -7,8 +7,20 @@ impl PluginGroup for DesktopPluginGroup {
     fn build(self) -> PluginGroupBuilder {
         #[allow(unused_mut)]
         let mut builder = PluginGroupBuilder::start::<Self>()
-            .add_group(vmux_desktop_host::DesktopHostPluginGroup)
+            .add(crate::window::WindowPlugin)
+            .add(crate::boot_status::BootStatusPlugin)
+            .add(crate::runtime::RuntimePlugin)
+            .add(crate::permission::PermissionsPlugin)
+            .add(crate::os_menu::OsMenuPlugin)
+            .add(crate::relaunch::RelaunchPlugin)
             .add(vmux_tui::TuiWindowPlugin);
+
+        #[cfg(all(target_os = "macos", feature = "native-glass"))]
+        {
+            builder = builder
+                .add(crate::glass::GlassPlugin)
+                .add(crate::splash::SplashPlugin);
+        }
 
         #[cfg(feature = "native-notifications")]
         {
