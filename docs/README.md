@@ -6,7 +6,7 @@
 
 Start with [Start with Vmux](ux/getting-things-done.md), written for someone coming from Chrome.
 
-### Follow a task
+### Use cases
 
 - [Find and book a flight](ux/book-a-flight.md).
 - [Buy something](ux/shopping.md).

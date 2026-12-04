@@ -1,12 +1,12 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, landing, markdown, site};
+use crate::{docs, framework, icons, landing, markdown, site};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and the full execution harness—editor, terminal, Git, knowledge, and Linux VMs.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Pure-Rust Bevy ECS + Dioxus application framework";
-const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, web, TUI, mobile, and service applications in Rust with MIT / Apache-2.0 SDK crates.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust application framework";
+const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, mobile, web, TUI, and server applications in Rust with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
@@ -127,7 +127,7 @@ fn UseCasesRedirect() -> Element {
         document::Meta { http_equiv: "refresh", content: "0;url=/docs" }
         div { class: "flex min-h-screen items-center justify-center bg-bg px-6 text-sm text-text-muted",
             p {
-                "Workflow guides now live in "
+                "Use cases now live in "
                 Link { class: "text-link underline", to: Route::DocsIndex {}, "Docs" }
                 "."
             }
@@ -217,7 +217,7 @@ fn DocsLayout() -> Element {
                             }
                         }
                     }
-                    article { class: "mx-auto max-w-3xl",
+                    article { class: "mx-auto max-w-3xl pb-24 sm:pb-32",
                         Outlet::<Route> {}
                     }
                 }
@@ -243,10 +243,11 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
                         div { class: "space-y-0.5",
                             for i in idxs {
                                 Link {
-                                    class: "action-spring block rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    class: "action-spring group flex items-center gap-2.5 rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
                                     active_class: "border-link bg-white/[0.06] font-medium text-text",
                                     to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
-                                    "{docs::DOCS[i].title}"
+                                    icons::DocIcon { slug: docs::DOCS[i].slug.to_string() }
+                                    span { class: "truncate", "{docs::DOCS[i].title}" }
                                 }
                                 if docs::DOCS[i].slug == active_slug {
                                     Toc {
@@ -264,7 +265,7 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
 }
 
 #[component]
-fn Toc(content: String, active_heading: Signal<String>) -> Element {
+fn Toc(content: String, mut active_heading: Signal<String>) -> Element {
     let headings = markdown::headings(&content);
     if headings.is_empty() {
         return rsx! {};
@@ -283,6 +284,11 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
                     text: heading.text.clone(),
                     level: heading.level,
                     active: heading.id == effective,
+                    on_select: move |target: String| {
+                        active_heading.set(target.clone());
+                        #[cfg(target_arch = "wasm32")]
+                        spy::pin_heading(&target);
+                    },
                 }
             }
         }
@@ -290,7 +296,13 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
 }
 
 #[component]
-fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
+fn TocItem(
+    id: String,
+    text: String,
+    level: u8,
+    active: bool,
+    on_select: EventHandler<String>,
+) -> Element {
     let indent = if level >= 3 { "pl-6" } else { "pl-3" };
     let color = if active {
         "-ml-px border-l-2 border-link font-medium text-link"
@@ -299,17 +311,50 @@ fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
     };
     let class =
         format!("block py-1 text-xs no-underline transition-all duration-150 {indent} {color}");
+    let target_id = id.clone();
     rsx! {
-        a { class: "{class}", href: "#{id}", "{text}" }
+        a {
+            class: "{class}",
+            href: "#{id}",
+            onclick: move |_| on_select.call(target_id.clone()),
+            "{text}"
+        }
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod spy {
+    use std::cell::Cell;
+
     use dioxus::prelude::*;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::JsValue;
     use wasm_bindgen::prelude::Closure;
+
+    thread_local! {
+        static PIN_GENERATION: Cell<u64> = const { Cell::new(0) };
+        static PINNED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn pin_heading(id: &str) {
+        let generation = PIN_GENERATION.with(|slot| {
+            let next = slot.get().wrapping_add(1);
+            slot.set(next);
+            next
+        });
+        PINNED.with(|pinned| pinned.set(true));
+        if let Some(window) = web_sys::window()
+            && let Ok(history) = window.history()
+        {
+            let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("#{id}")));
+        }
+        crate::hooks::schedule_after_ms(750, move || {
+            let current = PIN_GENERATION.with(Cell::get);
+            if current == generation {
+                PINNED.with(|pinned| pinned.set(false));
+            }
+        });
+    }
 
     pub fn setup(mut active: Signal<String>) {
         super::scroll_doc_position();
@@ -324,6 +369,9 @@ mod spy {
         };
         let scope = main.clone();
         let mut update = move || {
+            if PINNED.with(Cell::get) {
+                return;
+            }
             let Ok(list) = scope.query_selector_all("h2[id], h3[id]") else {
                 return;
             };
@@ -339,12 +387,10 @@ mod spy {
                     current = element.id();
                 }
             }
-            let at_bottom = f64::from(scope.scroll_top()) + f64::from(scope.client_height())
-                >= f64::from(scope.scroll_height()) - 8.0;
-            if at_bottom
+            if current.is_empty()
                 && list.length() > 0
                 && let Some(element) = list
-                    .item(list.length() - 1)
+                    .item(0)
                     .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
             {
                 current = element.id();
@@ -362,6 +408,12 @@ mod spy {
             }
         };
         update();
+        let unpin = Closure::<dyn FnMut()>::new(move || {
+            PINNED.with(|pinned| pinned.set(false));
+        });
+        let _ = main.add_event_listener_with_callback("wheel", unpin.as_ref().unchecked_ref());
+        let _ = main.add_event_listener_with_callback("touchmove", unpin.as_ref().unchecked_ref());
+        unpin.forget();
         let callback = Closure::<dyn FnMut()>::new(update);
         let _ = main.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         callback.forget();
