@@ -7,8 +7,8 @@ use std::process::Command;
 use flate2::read::GzDecoder;
 use ring::digest::{Context, SHA256};
 
+use super::client::Preparation;
 use crate::Settings;
-use crate::client::Preparation;
 use crate::root::Root;
 
 pub(crate) struct GuestImage;
@@ -57,12 +57,12 @@ impl GuestImage {
         let root = Root::open(settings)?;
         root.write(
             "sbin/vmux-init",
-            include_str!("guest-init.sh").as_bytes(),
+            include_str!("../guest-init.sh").as_bytes(),
             0o755,
         )?;
         root.write(
             "sbin/vmux-control",
-            include_str!("guest-control.sh").as_bytes(),
+            include_str!("../guest-control.sh").as_bytes(),
             0o755,
         )?;
         Self::prepare_disk(settings, preparation)?;

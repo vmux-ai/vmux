@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use tokio::sync::broadcast;
 use vmux_ecs::event::{CursorShape, TermCursor, TermLine, TermSelectionRange};
 
+use super::render::TermRow;
 use crate::pty::PtyInputWriter;
-use crate::render::TermRow;
 use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
 use crate::viewport::{ProcessSnapshot, ProcessUpdate};

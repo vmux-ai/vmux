@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::Settings;
-use crate::client::Preparation;
+use crate::driver::client::Preparation;
 use crate::http::UnixHttp;
 use crate::root::Root;
 

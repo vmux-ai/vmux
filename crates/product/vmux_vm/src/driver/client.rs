@@ -12,10 +12,10 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use super::image::GuestImage;
 use crate::Settings;
 use crate::engine::{Phase, State};
 use crate::http::UnixHttp;
-use crate::image::GuestImage;
 use crate::process::Executable;
 use crate::ssh::Ssh;
 

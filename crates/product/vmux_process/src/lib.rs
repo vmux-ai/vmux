@@ -7,11 +7,9 @@ pub use service::ProcessServicePlugin;
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
 mod driver;
-mod emulator;
 mod login_shell;
 mod plugin;
 mod pty;
-mod render;
 mod run_marker;
 mod selection;
 mod service;

@@ -6,7 +6,7 @@ use vmux_ecs::event::{TermLine, TermSelectionRange};
 use find::CopyModeFind;
 use motion::{ParagraphMotion, WordEndMotion, WordMotion};
 
-use crate::emulator::TerminalEmulator;
+use crate::driver::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
