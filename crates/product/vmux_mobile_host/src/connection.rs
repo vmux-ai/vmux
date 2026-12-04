@@ -15,12 +15,10 @@ use crate::io::{
     ReadUpgradedCredentialJob, RemoveCredentialsJob,
 };
 use crate::session::MobileRoute;
-pub(crate) use card::{PairCard, PairCardProps};
 use handshake::ConnectionHandshakePlugin;
 use lifecycle::ConnectionLifecyclePlugin;
 use sync::ConnectionSyncPlugin;
 
-mod card;
 mod handshake;
 mod lifecycle;
 mod sync;
@@ -138,13 +136,13 @@ impl ClientOperationSequence {
 }
 
 #[derive(Message)]
-pub(crate) struct PairLinkChanged(pub(crate) String);
+pub struct PairLinkChanged(pub String);
 
 #[derive(Message)]
-pub(crate) struct PairRequest(pub(crate) String);
+pub struct PairRequest(pub String);
 
 #[derive(Message)]
-pub(crate) struct ScanRequest;
+pub struct ScanRequest;
 
 impl ScanRequest {
     pub(crate) fn permitted(&self) -> bool {
@@ -165,7 +163,7 @@ pub(crate) struct CancelScan;
 pub(crate) struct PairingFailure(pub(crate) String);
 
 #[derive(Message)]
-pub(crate) struct DisconnectRequest;
+pub struct DisconnectRequest;
 
 #[derive(Message)]
 pub(crate) struct SourceUnauthorized {

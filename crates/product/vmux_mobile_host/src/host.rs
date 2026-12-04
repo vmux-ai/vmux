@@ -32,13 +32,13 @@ use crate::presentation::{
 use crate::runtime::{MountId, RuntimeHandle};
 use crate::session::{StartChatRequest, SwitchTabIntent};
 
-pub(crate) struct MobileHost {
+pub struct MobileHost {
     runtime: RuntimeHandle,
     mount: MountId,
 }
 
 impl MobileHost {
-    pub(crate) fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
+    pub fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
         let mount = runtime.allocate_mount();
         let host = Rc::new(Self {
             runtime: runtime.clone(),
@@ -61,7 +61,7 @@ impl MobileHost {
     }
 }
 
-pub(crate) struct MountLease {
+pub struct MountLease {
     runtime: RuntimeHandle,
     mount: MountId,
 }

@@ -11671,12 +11671,24 @@ name = "vmux_mobile"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
+ "dioxus",
+ "objc2-ui-kit 0.3.2",
+ "vmux_app",
+ "vmux_mobile_host",
+ "vmux_session",
+ "vmux_start",
+ "vmux_team",
+ "vmux_ui",
+]
+
+[[package]]
+name = "vmux_mobile_host"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
  "bevy_window",
- "crossbeam-channel",
- "dioxus",
- "futures-util",
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",

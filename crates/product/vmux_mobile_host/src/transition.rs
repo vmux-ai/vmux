@@ -1,10 +1,8 @@
 #[cfg(target_os = "ios")]
 mod platform {
     use std::cell::RefCell;
+    use std::ffi::c_void;
 
-    use dioxus::mobile::tao::platform::ios::WindowExtIOS;
-    use dioxus::mobile::wry::WebViewExtIOS;
-    use dioxus::prelude::*;
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_ui_kit::{
@@ -19,6 +17,7 @@ mod platform {
         root_view: Retained<UIView>,
         web_view: Retained<UIView>,
         presented: Option<Retained<UIViewController>>,
+        schedule_dismiss: fn(Box<dyn FnOnce()>),
     }
 
     impl SheetHost {
@@ -60,16 +59,21 @@ mod platform {
     }
 
     impl OpenSession {
-        pub(crate) fn install_sheet(window: &dioxus::mobile::DesktopContext) {
-            let controller: *mut UIViewController = window.window.ui_view_controller().cast();
-            let root: *mut UIView = window.window.ui_view().cast();
-            let webview = window.webview.webview();
-            let web: &UIView = &webview;
+        #[allow(clippy::missing_safety_doc)]
+        pub unsafe fn install_sheet_views(
+            controller: *mut c_void,
+            root: *mut c_void,
+            web: *mut c_void,
+            schedule_dismiss: fn(Box<dyn FnOnce()>),
+        ) {
+            let controller: *mut UIViewController = controller.cast();
+            let root: *mut UIView = root.cast();
+            let web: *mut UIView = web.cast();
             let adopted = unsafe {
                 (
                     Retained::retain(controller),
                     Retained::retain(root),
-                    Retained::retain(std::ptr::from_ref(web).cast_mut()),
+                    Retained::retain(web),
                 )
             };
             let (Some(root_controller), Some(root_view), Some(web_view)) = adopted else {
@@ -81,6 +85,7 @@ mod platform {
                     root_view,
                     web_view,
                     presented: None,
+                    schedule_dismiss,
                 });
             });
         }
@@ -109,7 +114,7 @@ mod platform {
 
     impl LeaveSession {
         pub(crate) fn close_sheet(&self) {
-            let modal = SheetHost::with_mut(|sheet| {
+            let pending = SheetHost::with_mut(|sheet| {
                 let sheet = sheet.as_mut()?;
                 let modal = sheet.presented.take()?;
                 let snapshot = sheet.web_view.snapshotViewAfterScreenUpdates(false);
@@ -119,13 +124,12 @@ mod platform {
                 }
                 SheetHost::size_to_parent(&sheet.web_view, &sheet.root_view);
                 sheet.root_view.addSubview(&sheet.web_view);
-                Some(modal)
+                Some((modal, sheet.schedule_dismiss))
             });
-            if let Some(modal) = modal {
-                spawn(async move {
-                    vmux_ui::platform::Platform::sleep(48).await;
+            if let Some((modal, schedule_dismiss)) = pending {
+                schedule_dismiss(Box::new(move || {
                     modal.dismissViewControllerAnimated_completion(true, None);
-                });
+                }));
             }
         }
     }
@@ -133,10 +137,18 @@ mod platform {
 
 #[cfg(not(target_os = "ios"))]
 mod platform {
+    use std::ffi::c_void;
+
     use crate::session::{LeaveSession, OpenSession};
 
     impl OpenSession {
-        pub(crate) fn install_sheet(_: &dioxus::mobile::DesktopContext) {}
+        pub fn install_sheet_views(
+            _: *mut c_void,
+            _: *mut c_void,
+            _: *mut c_void,
+            _: fn(Box<dyn FnOnce()>),
+        ) {
+        }
 
         pub(crate) fn open_sheet(&self) {}
     }

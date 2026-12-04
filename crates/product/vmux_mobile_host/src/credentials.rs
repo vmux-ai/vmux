@@ -139,15 +139,11 @@ impl Credentials {
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("pair") {
             return Err(translate("mobile-url-invalid"));
         }
-        let mut params = HashMap::new();
-        for (name, value) in parsed.query_pairs() {
-            params.insert(name.into_owned(), value.into_owned());
-        }
+        let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
         let base_url = params
             .get("base")
-            .cloned()
             .ok_or_else(|| translate("mobile-url-no-address"))?;
-        let base = Url::parse(&base_url).map_err(|_| translate("mobile-url-bad-address"))?;
+        let base = Url::parse(base_url).map_err(|_| translate("mobile-url-bad-address"))?;
         if !matches!(base.scheme(), "http" | "https") {
             return Err(translate("mobile-url-scheme"));
         }
@@ -175,12 +171,19 @@ impl Credentials {
         Self::from_parts(parsed, &params)
     }
 
-    fn from_parts(base: Url, params: &HashMap<String, String>) -> Result<Self, String> {
-        let relay_token = Self::required_token(params, "relay_token")?;
-        let pairing_token = Self::required_token(params, "pairing_token")?;
-        let fingerprint = params.get("fp").cloned().unwrap_or_default();
-        let device = params.get("device").cloned().unwrap_or_default();
-        let base_url = Self::normalized_base(base);
+    fn from_parts(mut base: Url, params: &HashMap<String, String>) -> Result<Self, String> {
+        let token = |key: &str| match params.get(key).or_else(|| params.get("token")) {
+            Some(value) if !value.is_empty() => Ok(value.clone()),
+            _ => Err(translate("mobile-url-no-token")),
+        };
+        let relay_token = token("relay_token")?;
+        let pairing_token = token("pairing_token")?;
+        base.set_fragment(None);
+        base.set_query(None);
+        if base.origin().ascii_serialization() == "null" {
+            return Err(translate("mobile-url-no-address"));
+        }
+        let base_url = base.as_str().trim_end_matches('/').to_string();
         if base_url.is_empty() {
             return Err(translate("mobile-url-no-address"));
         }
@@ -189,30 +192,9 @@ impl Credentials {
             relay_token,
             credential: Some(ClientCredential::Pairing(pairing_token)),
             client_id: DeviceId::new(uuid::Uuid::new_v4().simple().to_string()),
-            fingerprint,
-            device,
+            fingerprint: params.get("fp").cloned().unwrap_or_default(),
+            device: params.get("device").cloned().unwrap_or_default(),
         })
-    }
-
-    fn required_token(params: &HashMap<String, String>, key: &str) -> Result<String, String> {
-        let candidate = params.get(key).or_else(|| params.get("token"));
-        match candidate {
-            Some(value) if !value.is_empty() => Ok(value.clone()),
-            _ => Err(translate("mobile-url-no-token")),
-        }
-    }
-
-    fn normalized_base(mut url: Url) -> String {
-        url.set_fragment(None);
-        url.set_query(None);
-        if url.origin().ascii_serialization() == "null" {
-            return String::new();
-        }
-        let mut value = url.to_string();
-        while value.ends_with('/') {
-            value.pop();
-        }
-        value
     }
 }
 

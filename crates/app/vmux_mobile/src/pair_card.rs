@@ -1,7 +1,6 @@
 use dioxus::prelude::*;
+use vmux_mobile_host::ScanRequest;
 use vmux_ui::i18n::translate;
-
-use super::ScanRequest;
 
 #[derive(Props, Clone, PartialEq)]
 pub(crate) struct PairCardProps {

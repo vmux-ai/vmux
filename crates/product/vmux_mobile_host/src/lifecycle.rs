@@ -1,3 +1,5 @@
+pub use platform::LifecycleGuard;
+
 #[cfg(target_os = "ios")]
 mod platform {
     use bevy_ecs::entity::Entity;
@@ -15,7 +17,7 @@ mod platform {
     use crate::runtime::RuntimeHandle;
     use crate::session::MobileRoute;
 
-    pub(crate) struct LifecycleGuard {
+    pub struct LifecycleGuard {
         observer: Option<Retained<LifecycleObserver>>,
     }
 
@@ -31,7 +33,7 @@ mod platform {
     }
 
     impl RuntimeHandle {
-        pub(crate) fn install_lifecycle(&self) -> LifecycleGuard {
+        pub fn install_lifecycle(&self) -> LifecycleGuard {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!(
                     "runtime: the lifecycle observer must be installed on the main thread"
@@ -108,12 +110,12 @@ mod platform {
 
     use crate::runtime::RuntimeHandle;
 
-    pub(crate) struct UnsupportedLifecycleGuard;
+    pub struct LifecycleGuard;
 
     impl RuntimeHandle {
-        pub(crate) fn install_lifecycle(&self) -> UnsupportedLifecycleGuard {
+        pub fn install_lifecycle(&self) -> LifecycleGuard {
             self.report_lifecycle(AppLifecycle::Running);
-            UnsupportedLifecycleGuard
+            LifecycleGuard
         }
     }
 }

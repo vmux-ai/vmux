@@ -1,9 +1,8 @@
+use std::ffi::c_void;
 #[cfg(target_os = "ios")]
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
-#[cfg(target_os = "ios")]
-use dioxus::mobile::tao::platform::ios::WindowExtIOS;
 #[cfg(target_os = "ios")]
 use vmux_qr::QrScanResult;
 use vmux_qr::{QrScannerCopy, QrScannerHost, QrScannerSupport};
@@ -35,7 +34,7 @@ impl CancelScan {
 }
 
 impl ScanRequest {
-    pub(crate) fn unavailable() -> Option<String> {
+    pub fn unavailable() -> Option<String> {
         let copy = Self::copy();
         QrScannerSupport::detect(
             Self.permitted(),
@@ -46,8 +45,11 @@ impl ScanRequest {
     }
 
     #[cfg(target_os = "ios")]
-    pub(crate) fn install_host(window: &dioxus::mobile::DesktopContext, runtime: RuntimeHandle) {
-        let raw = window.window.ui_view_controller().cast();
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe fn install_root_controller(
+        raw_ui_view_controller: *mut c_void,
+        runtime: RuntimeHandle,
+    ) {
         let on_result = Arc::new(move |result: QrScanResult| {
             let ticket = ScanTicket::unpack(result.ticket_id);
             if let Some(outcome) = result.into_result() {
@@ -58,12 +60,12 @@ impl ScanRequest {
             }
         });
         unsafe {
-            QrScannerHost::install_root_controller(raw, on_result);
+            QrScannerHost::install_root_controller(raw_ui_view_controller, on_result);
         }
     }
 
     #[cfg(not(target_os = "ios"))]
-    pub(crate) fn install_host(_: &dioxus::mobile::DesktopContext, _: RuntimeHandle) {}
+    pub fn install_root_controller(_: *mut c_void, _: RuntimeHandle) {}
 
     pub(crate) fn open_with_ticket(
         &self,

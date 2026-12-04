@@ -1,85 +1,39 @@
 #![allow(non_snake_case)]
 
-use bevy_app::{App as BevyApp, AppExit, Plugin};
-use bevy_ecs::schedule::SystemSet;
+use bevy_app::{App as BevyApp, AppExit};
 use dioxus::mobile::tao::event::Event;
+#[cfg(target_os = "ios")]
+use dioxus::mobile::tao::platform::ios::WindowExtIOS;
+#[cfg(target_os = "ios")]
+use dioxus::mobile::wry::WebViewExtIOS;
 use dioxus::prelude::*;
 #[cfg(target_os = "ios")]
-use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
+use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle, UIView};
+use vmux_mobile_host::{
+    CloseTeam, DisconnectRequest, LeaveScreen, Logs, MobileAuthStage, MobileConnectionUiState,
+    MobileHost, MobileHostPlugin, MobileScreenRoute, MobileSessionUiState, OpenSession, OpenTeam,
+    PairLinkChanged, PairRequest, RestartSession, RuntimeHandle, ScanRequest,
+};
 use vmux_ui::back::PageBack;
 use vmux_ui::components::start_hero::{START_BACKDROP_CLASS, StartBackdrop, StartHero};
 use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::translate;
 
-use crate::connection::{DisconnectRequest, PairCard, PairLinkChanged, PairRequest, ScanRequest};
-pub(crate) use crate::domain::MobileDomainPlugin;
-use crate::logs::Logs;
-use crate::presentation::{
-    MobileAuthStage, MobileConnectionUiState, MobileScreenRoute, MobileSessionUiState,
-};
-use crate::runtime::RuntimeHandle;
-use crate::session::{CloseTeam, LeaveScreen, OpenSession, OpenTeam, RestartSession};
+use pair_card::PairCard;
 
-mod actions;
-mod catalog;
-mod connection;
-mod credentials;
-mod domain;
-mod host;
-mod io;
-mod lifecycle;
-mod logs;
-mod presentation;
-mod qr_scanner;
-mod quic;
-mod remote;
-mod runtime;
-mod session;
-mod stream;
-#[cfg(test)]
-mod tests;
-mod transition;
+mod pair_card;
 
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.out.css");
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct AdmitSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct InvalidateSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct CollectSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct MaterializeSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct DecideSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct SubmitSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ProjectSet;
 
 fn main() {
     Logs::start();
     BevyApp::new()
         .add_plugins((
             vmux_app::VmuxPlugin::builder().mobile().build(),
-            MobilePlugin,
+            MobileHostPlugin,
         ))
+        .set_runner(MobileRunner::run)
         .run();
-}
-
-struct MobilePlugin;
-
-impl Plugin for MobilePlugin {
-    fn build(&self, app: &mut BevyApp) {
-        app.add_plugins((MobileDomainPlugin, io::MobileIoPlugin))
-            .set_runner(MobileRunner::run);
-    }
 }
 
 struct MobileRunner;
@@ -137,15 +91,40 @@ fn AppBody() -> Element {
     use_hook({
         let runtime = runtime.clone();
         move || {
-            let window = dioxus::mobile::window();
-            OpenSession::install_sheet(&window);
-            ScanRequest::install_host(&window, runtime);
+            #[cfg(target_os = "ios")]
+            {
+                let window = dioxus::mobile::window();
+                let controller = window.window.ui_view_controller().cast();
+                let root = window.window.ui_view().cast();
+                let webview = window.webview.webview();
+                let web: &UIView = &webview;
+                let web_ptr = std::ptr::from_ref(web).cast_mut().cast();
+                unsafe {
+                    OpenSession::install_sheet_views(controller, root, web_ptr, |dismiss| {
+                        spawn(async move {
+                            vmux_ui::platform::Platform::sleep(48).await;
+                            dismiss();
+                        });
+                    });
+                    ScanRequest::install_root_controller(controller, runtime);
+                }
+            }
+            #[cfg(not(target_os = "ios"))]
+            {
+                OpenSession::install_sheet_views(
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    |_| {},
+                );
+                ScanRequest::install_root_controller(std::ptr::null_mut(), runtime);
+            }
         }
     });
     let lease = use_hook({
         let runtime = runtime.clone();
         move || {
-            let (binding, lease) = host::MobileHost::mount(runtime);
+            let (binding, lease) = MobileHost::mount(runtime);
             provide_context(binding);
             std::rc::Rc::new(std::cell::RefCell::new(Some(lease)))
         }

@@ -30,7 +30,7 @@ impl BevyPlugin for MobilePresentationPlugin {
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]
-pub(crate) enum MobileAuthStage {
+pub enum MobileAuthStage {
     #[default]
     Loading,
     Paired,
@@ -38,7 +38,7 @@ pub(crate) enum MobileAuthStage {
 }
 
 #[vmux_api::contract(Copy, Default, Eq)]
-pub(crate) enum MobileScreenRoute {
+pub enum MobileScreenRoute {
     #[default]
     Start,
     Session,
@@ -46,19 +46,19 @@ pub(crate) enum MobileScreenRoute {
 }
 
 #[vmux_api::ui_state(Default, Eq)]
-pub(crate) struct MobileConnectionUiState {
-    pub(crate) auth: MobileAuthStage,
-    pub(crate) pair_url: String,
-    pub(crate) error: String,
-    pub(crate) reachable: bool,
-    pub(crate) pairing: bool,
+pub struct MobileConnectionUiState {
+    pub auth: MobileAuthStage,
+    pub pair_url: String,
+    pub error: String,
+    pub reachable: bool,
+    pub pairing: bool,
 }
 
 #[vmux_api::ui_state(Default, Eq)]
-pub(crate) struct MobileSessionUiState {
-    pub(crate) route: MobileScreenRoute,
-    pub(crate) selected_sid: String,
-    pub(crate) connected: bool,
+pub struct MobileSessionUiState {
+    pub route: MobileScreenRoute,
+    pub selected_sid: String,
+    pub connected: bool,
 }
 
 #[derive(Message)]

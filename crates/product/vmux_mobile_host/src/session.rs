@@ -74,22 +74,22 @@ pub(crate) struct StreamConnected(pub(crate) bool);
 pub(crate) struct StreamRestartPending;
 
 #[derive(Message)]
-pub(crate) struct OpenSession(pub(crate) SessionId);
+pub struct OpenSession(pub(crate) SessionId);
 
 #[derive(Message)]
 pub(crate) struct LeaveSession;
 
 #[derive(Message)]
-pub(crate) struct RestartSession;
+pub struct RestartSession;
 
 #[derive(Message)]
-pub(crate) struct OpenTeam;
+pub struct OpenTeam;
 
 #[derive(Message)]
-pub(crate) struct CloseTeam;
+pub struct CloseTeam;
 
 #[derive(Message)]
-pub(crate) struct LeaveScreen;
+pub struct LeaveScreen;
 
 #[derive(Message)]
 pub(crate) struct SwitchTabIntent {
