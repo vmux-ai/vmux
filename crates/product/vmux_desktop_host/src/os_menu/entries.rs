@@ -72,6 +72,7 @@ fn setup(
     mut commands: Commands,
     definitions: Query<(Entity, &CommandDefinition)>,
     settings: Option<Res<AppSettings>>,
+    identity: Option<Res<crate::DesktopHostIdentity>>,
     mut state: Single<&mut OsMenuState>,
 ) {
     let locale = settings
@@ -80,29 +81,30 @@ fn setup(
         .unwrap_or_else(Locale::preferred);
     let english = Locale::from(DEFAULT_LOCALE);
     state.locale = locale.clone();
+    let identity = identity.as_deref().cloned().unwrap_or_default();
 
     let bar = commands
         .spawn((Name::new("Application menu bar"), MenuBar))
         .id();
-    spawn_application_menu(&mut commands, bar, &locale);
+    spawn_application_menu(&mut commands, bar, &locale, &identity);
     spawn_command_menus(&mut commands, bar, &definitions, &english, &locale);
     spawn_standard_edit_menu(&mut commands, bar, &locale);
 }
 
-fn spawn_application_menu(commands: &mut Commands, bar: Entity, locale: &Locale) {
-    let app_name = env!("VMUX_BUILD_TITLE").to_string();
-    let version = match env!("VMUX_BUILD_PROFILE") {
-        "local" | "dev" => format!("v{} ({})", env!("CARGO_PKG_VERSION"), env!("VMUX_GIT_HASH")),
-        _ => format!("v{}", env!("CARGO_PKG_VERSION")),
-    };
+fn spawn_application_menu(
+    commands: &mut Commands,
+    bar: Entity,
+    locale: &Locale,
+    identity: &crate::DesktopHostIdentity,
+) {
     commands.spawn((
-        Submenu::new(app_name),
+        Submenu::new(identity.title.clone()),
         ChildOf(bar),
         children![
             (
                 Predefined::About,
                 About {
-                    version: Some(version),
+                    version: Some(identity.version.clone()),
                     copyright: Some(String::new()),
                     ..default()
                 },

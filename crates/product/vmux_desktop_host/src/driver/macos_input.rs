@@ -9,12 +9,13 @@ use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType};
 use vmux_api::input::KeyModifiers;
 
+use crate::driver::window_input::WindowInputInbox;
 use crate::window_interaction::WindowResizeDrag;
 
 pub(crate) struct InputMonitor {
     pub(crate) pointer: vmux_input::PointerInbox,
     pub(crate) wheel: vmux_input::WheelInbox,
-    pub(crate) windows: crate::window_input::WindowInputInbox,
+    pub(crate) windows: WindowInputInbox,
     pub(crate) cef_wake_policy: MessageLoopWakePolicy,
     pub(crate) wake: Arc<dyn Fn(Duration) + Send + Sync>,
 }
@@ -103,7 +104,7 @@ impl InputMonitor {
         if !scroll || !native_webview {
             self.cef_wake_policy.begin_interaction();
         }
-        let location = crate::window_input::WindowInputInbox::physical_position(input.0);
+        let location = WindowInputInbox::physical_position(input.0);
         let position = location.map(|(x, y)| Vec2::new(x, y));
         let capture = direct && self.windows.suppress(source, input.0, position);
         let token = if direct {

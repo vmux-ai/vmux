@@ -1,11 +1,11 @@
 use bevy::prelude::*;
 
-use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
+use vmux_desktop_host::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 use vmux_menu::MenuSet;
 use vmux_setting::AppSettings;
 #[cfg(feature = "recording")]
@@ -72,10 +72,8 @@ impl DesktopTrayState {
         if let Some(source) = [tag, tag.split('-').next().unwrap_or(tag)]
             .into_iter()
             .find_map(|tag| {
-                crate::driver::fs::DesktopFsIo::read_to_string(
-                    &directory.join(format!("{tag}.ftl")),
-                )
-                .ok()
+                crate::driver::DesktopFsIo::read_to_string(&directory.join(format!("{tag}.ftl")))
+                    .ok()
             })
         {
             let _ = locale.register_catalog(&source);

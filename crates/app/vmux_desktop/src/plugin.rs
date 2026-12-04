@@ -1,4 +1,3 @@
-use crate::{os_menu::OsMenuPlugin, permission::PermissionsPlugin, runtime::RuntimePlugin};
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
 
@@ -8,20 +7,8 @@ impl PluginGroup for DesktopPluginGroup {
     fn build(self) -> PluginGroupBuilder {
         #[allow(unused_mut)]
         let mut builder = PluginGroupBuilder::start::<Self>()
-            .add(crate::window::WindowPlugin)
-            .add(vmux_tui::TuiWindowPlugin)
-            .add(crate::boot_status::BootStatusPlugin)
-            .add(RuntimePlugin)
-            .add(PermissionsPlugin)
-            .add(OsMenuPlugin)
-            .add(crate::relaunch::RelaunchPlugin);
-
-        #[cfg(all(target_os = "macos", feature = "native-glass"))]
-        {
-            builder = builder
-                .add(crate::glass::GlassPlugin)
-                .add(crate::splash::SplashPlugin);
-        }
+            .add_group(vmux_desktop_host::DesktopHostPluginGroup)
+            .add(vmux_tui::TuiWindowPlugin);
 
         #[cfg(feature = "native-notifications")]
         {
