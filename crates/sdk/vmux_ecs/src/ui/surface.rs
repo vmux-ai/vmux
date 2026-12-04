@@ -83,6 +83,9 @@ impl UiEmitReceipt {
     }
 }
 
+pub type TypedPayloadEncoder = fn(&dyn std::any::Any) -> Arc<[u8]>;
+type TypedPayload = (Arc<dyn std::any::Any + Send + Sync>, TypedPayloadEncoder);
+
 #[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct UiEmitEvent {
@@ -93,10 +96,8 @@ pub struct UiEmitEvent {
     #[reflect(ignore)]
     payload: Arc<std::sync::OnceLock<Arc<[u8]>>>,
     #[reflect(ignore)]
-    typed: Option<(
-        Arc<dyn std::any::Any + Send + Sync>,
-        fn(&dyn std::any::Any) -> Arc<[u8]>,
-    )>,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
+    typed: Option<TypedPayload>,
     pub generation: u64,
     pub navigation_revision: u64,
     pub ipc_epoch: u64,
@@ -199,7 +200,7 @@ impl UiEmitEvent {
         self.typed.as_ref().map(|(value, _)| value)
     }
 
-    pub fn typed_encoder(&self) -> Option<fn(&dyn std::any::Any) -> Arc<[u8]>> {
+    pub fn typed_encoder(&self) -> Option<TypedPayloadEncoder> {
         self.typed.as_ref().map(|(_, encode)| *encode)
     }
 

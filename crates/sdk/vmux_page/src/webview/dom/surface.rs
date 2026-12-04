@@ -12,8 +12,9 @@ use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox, Wake};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::measurement::PendingReads;
 
-pub(super) type Listeners = Rc<RefCell<HashMap<String, Vec<BytesListener>>>>;
-pub(super) type TypedListeners = Rc<RefCell<HashMap<String, Vec<TypedListener>>>>;
+type ListenerMap<L> = Rc<RefCell<HashMap<String, Vec<L>>>>;
+pub(super) type Listeners = ListenerMap<BytesListener>;
+pub(super) type TypedListeners = ListenerMap<TypedListener>;
 
 pub(super) struct DeferredEvent {
     pub(super) revision: u64,
@@ -170,7 +171,7 @@ impl SurfaceHost {
     }
 
     fn dispatch<L>(
-        listeners: &Rc<RefCell<HashMap<String, Vec<L>>>>,
+        listeners: &ListenerMap<L>,
         reactor: &tokio::runtime::Runtime,
         host: &Rc<dyn PageHost>,
         waker: &Rc<dyn Wake>,

@@ -20,6 +20,9 @@ impl BinHostEmitReceipt {
     }
 }
 
+pub type BinPayloadEncoder = fn(&dyn std::any::Any) -> Arc<[u8]>;
+type BinTypedPayload = (Arc<dyn std::any::Any + Send + Sync>, BinPayloadEncoder);
+
 #[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct BinHostEmitEvent {
@@ -30,10 +33,8 @@ pub struct BinHostEmitEvent {
     #[reflect(ignore)]
     payload: Arc<std::sync::OnceLock<Arc<[u8]>>>,
     #[reflect(ignore)]
-    typed: Option<(
-        Arc<dyn std::any::Any + Send + Sync>,
-        fn(&dyn std::any::Any) -> Arc<[u8]>,
-    )>,
+    #[allow(unknown_lints, vmux_ecs_ownership)]
+    typed: Option<BinTypedPayload>,
     surface_generation: u64,
     navigation_revision: u64,
     ipc_epoch: u64,
@@ -84,7 +85,7 @@ impl BinHostEmitEvent {
         id: &'static str,
         permission: &'static str,
         value: Arc<dyn std::any::Any + Send + Sync>,
-        encode: fn(&dyn std::any::Any) -> Arc<[u8]>,
+        encode: BinPayloadEncoder,
         authority: (u64, u64, u64),
     ) -> Self {
         let (surface_generation, navigation_revision, ipc_epoch) = authority;
