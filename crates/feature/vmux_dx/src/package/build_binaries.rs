@@ -246,14 +246,7 @@ fn compile(
                     *phase = Phase::Done;
                     continue;
                 }
-                *phase = match *phase {
-                    Phase::Cli => Phase::Vm,
-                    Phase::Vm => Phase::Desktop,
-                    Phase::Desktop => Phase::ServiceBuild,
-                    Phase::ServiceBuild => Phase::Helper,
-                    Phase::Helper => Phase::Web,
-                    value => value,
-                };
+                *phase = phase.advance_compile();
                 io.commands.entity(receipt).despawn();
             }
         }
@@ -261,46 +254,13 @@ fn compile(
             continue;
         };
         let mut environment = settings.0.clone();
-        let mut arguments = match *phase {
-            Phase::Start => {
-                *phase = Phase::Cli;
-                [
-                    "build",
-                    "-p",
-                    "vmux_cli",
-                    "--no-default-features",
-                    "--features",
-                    "runtime",
-                    "--release",
-                ]
-                .as_slice()
-            }
-            Phase::Vm => ["build", "-p", "vmux_vm", "--release"].as_slice(),
-            Phase::Desktop => ["build", "-p", "vmux_desktop", "--release"].as_slice(),
-            Phase::ServiceBuild => [
-                "build",
-                "-p",
-                "vmux_app",
-                "--bin",
-                "vmux_service",
-                "--release",
-                "--features",
-                "service-daemon",
-            ]
-            .as_slice(),
-            Phase::Helper => [
-                "build",
-                "-p",
-                "bevy_cef_debug_render_process",
-                "--profile",
-                "cef-helper",
-            ]
-            .as_slice(),
-            _ => continue,
-        }
-        .iter()
-        .map(OsString::from)
-        .collect::<Vec<_>>();
+        let Some(base_arguments) = phase.compile_arguments() else {
+            continue;
+        };
+        let mut arguments = base_arguments
+            .iter()
+            .map(OsString::from)
+            .collect::<Vec<_>>();
         if *phase == Phase::Desktop {
             if let Some(features) = environment.get("VMUX_DESKTOP_FEATURE_SET") {
                 arguments.extend([
