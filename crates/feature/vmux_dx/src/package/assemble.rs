@@ -285,7 +285,7 @@ fn inspect_desktop(
                 continue;
             }
         };
-        let mut required = vec!["Contents/MacOS/vmux_vm".into(), "Contents/MacOS/vmux_desktop".into(), "Contents/MacOS/vmux".into(), "Contents/Frameworks/vmux_desktop Helper.app/Contents/MacOS/vmux_desktop Helper".into(), "Contents/Frameworks/vmux_desktop Helper.app/Contents/Resources/Vmux.icns".into(), "Contents/Frameworks/vmux_desktop Helper (Renderer).app/Contents/MacOS/vmux_desktop Helper (Renderer)".into(), "Contents/Info.plist".into(), "Contents/Resources/Vmux.icns".into(), "Contents/Resources/crash_reporter.cfg".into()];
+        let mut required = vec!["Contents/MacOS/vmux_vm".into(), "Contents/MacOS/vmux_desktop".into(), "Contents/MacOS/vmux".into(), "Contents/Frameworks/vmux_desktop Helper.app/Contents/MacOS/vmux_desktop Helper".into(), "Contents/Frameworks/vmux_desktop Helper (Renderer).app/Contents/MacOS/vmux_desktop Helper (Renderer)".into(), "Contents/Info.plist".into(), "Contents/Resources/Vmux.icns".into(), "Contents/Resources/crash_reporter.cfg".into()];
         required.extend([
             format!(
                 "Contents/Library/LoginItems/{}/Contents/MacOS/{}",

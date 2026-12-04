@@ -424,8 +424,7 @@ fn trim_cef(
         if *phase != Phase::Locales || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
-            (contexts.get(scope.context), bundles.get(entity))
+        let (Ok((checkout, settings)), Ok(_)) = (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
         };
@@ -458,11 +457,6 @@ fn trim_cef(
             }
             io.commands.entity(receipt).despawn();
         }
-        io.request(
-            entity,
-            Purpose::new(PurposeKind::Helpers),
-            ReadDirectory(bundle.0.join("Contents/Frameworks")),
-        );
         *phase = Phase::Resources;
     }
 }
