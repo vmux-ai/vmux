@@ -11703,6 +11703,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_nav"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "vmux_ecs",
+]
+
+[[package]]
 name = "vmux_page"
 version = "0.0.35"
 dependencies = [
@@ -11893,6 +11902,7 @@ dependencies = [
  "vmux_macro",
  "vmux_markdown",
  "vmux_menu",
+ "vmux_nav",
  "vmux_page",
  "vmux_path",
  "vmux_profile",
