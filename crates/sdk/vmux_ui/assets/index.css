@@ -3,19 +3,14 @@
 @source "../src";
 @source "../../../product/vmux_browser/src";
 @source "../../vmux_git/src";
-@source "../../../feature/vmux_service/src";
 
-/* The whole feature bucket, not a list of the pages that existed when someone last edited this.
- *
- * The list this replaces named twelve crates and was missing `vmux_start`, so `m-auto` — used by
- * the launcher and nowhere else — was never generated, and the hero had never once been centred
- * on either platform. A missing utility is not an error: the rule is simply absent and the layout
- * is quietly wrong, which is why it went unnoticed for so long.
- *
- * `build.rs` already enumerates this bucket for change detection, for the reason given there:
- * "what keeps a page added later from being silently unscanned". The same argument applies to
- * what gets compiled, and this was the half still written out by hand. */
+/* Scan the feature bucket automatically so newly added UI pages are never silently missed,
+ * while excluding developer tooling and non-UI host/driver/test directories. */
 @source "../../../feature";
+@source not "../../../feature/vmux_dx";
+@source not "../../../feature/*/src/host";
+@source not "../../../feature/*/src/driver";
+@source not "../../../feature/*/tests";
 @source ".";
 
 /* Matches `theme.css`. The Nerd Font used to sit second and so drew every ordinary character; at

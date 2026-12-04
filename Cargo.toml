@@ -122,9 +122,6 @@ codegen-units = 1
 [profile.dev.package.vmux_cef_core]
 opt-level = 3
 
-[profile.dev.package.vmux_service]
-codegen-units = 1
-
 [profile.release]
 strip = true
 lto = "thin"
