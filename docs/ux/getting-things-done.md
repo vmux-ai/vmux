@@ -1,6 +1,6 @@
 # Start with Vmux
 
-If you use Chrome, start the same way: open a website, search, follow links, and use Back and Forward. Vmux also lets you keep an assistant conversation, notes, files, and commands beside those pages.
+Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a website, search, follow links, and use Back and Forward—then bring an ACP agent and the harness (notes, code editor, Git, terminal, and VMs) beside those pages whenever a task needs them.
 
 ## Try a real task
 

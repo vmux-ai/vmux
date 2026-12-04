@@ -126,12 +126,12 @@ fn ArchitectureTable() -> Element {
                             tr {
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/sdk/* (vmux_sdk)" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "MIT OR Apache-2.0" }
-                                td { class: "px-4 py-3", "34 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, Wry/Dioxus pages, native windows & macOS glass, tray, capture, updater, UI kit, Git, LSP, and TUI DOM." }
+                                td { class: "px-4 py-3", "36 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, SSR web pages, Wry/Dioxus pages, native windows, relaunch & macOS glass, tray, capture, updater, mobile nav & QR scanner, UI kit, Git, LSP, and TUI DOM." }
                             }
                             tr {
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/feature/* & crates/product/*" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "GPL-3.0-or-later" }
-                                td { class: "px-4 py-3", "Vmux workspace capabilities: Chromium/CEF browser host, terminal, code editor, ACP agents, MCP server, layout, and Linux VM." }
+                                td { class: "px-4 py-3", "Vmux Browser + Agent + Harness capabilities: Chromium/CEF browser, ACP agents, remote host/client, native editor, terminal, MCP server, layout, and Linux VM." }
                             }
                             tr {
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/app/*" }

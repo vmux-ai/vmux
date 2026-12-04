@@ -1,6 +1,6 @@
 # Vmux
 
-An open-source Chromium browser, native IDE, and open ACP agent workspace built in Rust.
+**Browser + Agent + Harness** — an open-source Chromium browser, open ACP agent workspace, and native execution harness (editor, terminal, Git, knowledge, Linux VMs) built in Rust.
 
 ![Vmux workspace demo](website/public/vmux-demo.jpg)
 
