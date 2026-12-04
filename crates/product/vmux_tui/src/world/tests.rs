@@ -284,7 +284,7 @@ fn closing_one_of_two_panes_keeps_tui_open() {
             app.world_mut()
                 .write_message(ServiceRequest(ClientMessage::ProcessInput {
                     process_id: pid2,
-                    data: b"\x03exit\r".to_vec(),
+                    data: b"exit\r".to_vec(),
                 }));
             last_send = std::time::Instant::now();
         }
