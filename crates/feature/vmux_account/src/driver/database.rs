@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -15,19 +17,78 @@ impl Database {
             return Err("account IO canceled".into());
         }
         std::fs::create_dir_all(data).map_err(|error| error.to_string())?;
-        let connection =
-            Connection::open(data.join("accounts.sqlite")).map_err(|error| error.to_string())?;
+        let path = data.join("accounts.sqlite");
+        let connection = Connection::open(&path).map_err(|error| error.to_string())?;
         connection
             .busy_timeout(Duration::from_millis(500))
             .map_err(|error| error.to_string())?;
-        connection.execute_batch(
-            "pragma foreign_keys = on;
-             create table if not exists store_meta (id integer primary key check (id = 1), generation integer not null check (generation >= 0));
-             insert or ignore into store_meta values (1, 0);
-             create table if not exists records (id text primary key, value text not null);
-             create table if not exists operations (id text primary key, intent text not null, generation integer not null, receipt text not null);"
-        ).map_err(|error| error.to_string())?;
+        connection
+            .execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
+            .map_err(|error| error.to_string())?;
+        if !Self::is_initialized(&path) {
+            connection
+                .execute_batch(
+                    "pragma journal_mode = wal;
+                     create table if not exists store_meta (id integer primary key check (id = 1), generation integer not null check (generation >= 0));
+                     insert or ignore into store_meta values (1, 0);
+                     create table if not exists records (id text primary key, value text not null);
+                     create table if not exists operations (id text primary key, intent text not null, generation integer not null, receipt text not null);",
+                )
+                .map_err(|error| error.to_string())?;
+            Self::mark_initialized(&path);
+        }
         Ok(connection)
+    }
+
+    #[cfg(not(unix))]
+    fn initialized_paths() -> &'static Mutex<HashSet<PathBuf>> {
+        static INITIALIZED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
+    }
+
+    #[cfg(unix)]
+    fn file_identity(path: &Path) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path)
+            .ok()
+            .map(|metadata| (metadata.dev(), metadata.ino()))
+    }
+
+    #[cfg(unix)]
+    fn initialized_inodes() -> &'static Mutex<HashSet<(u64, u64)>> {
+        static INITIALIZED: OnceLock<Mutex<HashSet<(u64, u64)>>> = OnceLock::new();
+        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
+    }
+
+    fn is_initialized(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            let Some(identity) = Self::file_identity(path) else {
+                return false;
+            };
+            Self::initialized_inodes()
+                .lock()
+                .is_ok_and(|set| set.contains(&identity))
+        }
+        #[cfg(not(unix))]
+        {
+            Self::initialized_paths()
+                .lock()
+                .is_ok_and(|set| set.contains(path))
+        }
+    }
+
+    fn mark_initialized(path: &Path) {
+        #[cfg(unix)]
+        if let Some(identity) = Self::file_identity(path)
+            && let Ok(mut set) = Self::initialized_inodes().lock()
+        {
+            set.insert(identity);
+        }
+        #[cfg(not(unix))]
+        if let Ok(mut set) = Self::initialized_paths().lock() {
+            set.insert(path.to_path_buf());
+        }
     }
 
     pub(crate) fn read(data: &Path) -> Result<Loaded, String> {
