@@ -120,8 +120,9 @@ impl ProxyTransport {
 
     pub(crate) fn pump_sse_channel(
         reader: &mut impl BufRead,
-        sender: &std::sync::mpsc::Sender<Value>,
+        sender: &std::sync::mpsc::SyncSender<Value>,
     ) {
+        const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
         let mut data = String::new();
         let mut line = String::new();
         loop {
@@ -135,6 +136,7 @@ impl ProxyTransport {
             let trimmed = line.trim_end_matches(['\r', '\n']);
             if trimmed.is_empty() {
                 if let Ok(value) = serde_json::from_str::<Value>(data.trim())
+                    && value.get("id").is_some()
                     && sender.send(value).is_err()
                 {
                     return;
@@ -143,10 +145,15 @@ impl ProxyTransport {
                 continue;
             }
             if let Some(value) = trimmed.strip_prefix("data:") {
+                let piece = value.trim();
+                if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
+                    data.clear();
+                    continue;
+                }
                 if !data.is_empty() {
                     data.push('\n');
                 }
-                data.push_str(value.trim());
+                data.push_str(piece);
             }
         }
     }

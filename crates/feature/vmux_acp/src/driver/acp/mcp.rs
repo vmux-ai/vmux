@@ -97,9 +97,6 @@ impl AcpMcpServers {
 
     fn builtin_with_compact(&self, compact_names: &[String]) -> Option<McpServer> {
         let builtin = self.builtin.as_ref()?;
-        if compact_names.is_empty() {
-            return Some(builtin.clone());
-        }
         let McpServer::Stdio(stdio) = builtin else {
             return Some(builtin.clone());
         };

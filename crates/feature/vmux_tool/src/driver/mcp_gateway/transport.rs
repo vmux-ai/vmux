@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
 pub(super) struct StdioConnection {
     child: Child,
     stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    stdout: mpsc::Receiver<Value>,
 }
 
 impl Drop for StdioConnection {
@@ -51,6 +51,7 @@ pub(super) enum ExternalConnection {
 
 impl ExternalConnection {
     const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+    const CHANNEL_BOUND: usize = 64;
 
     pub(super) fn connect(
         server: &McpResolvedServer,
@@ -66,82 +67,16 @@ impl ExternalConnection {
                 env,
                 cwd,
                 ..
-            } => {
-                let mut cmd = Command::new(command);
-                cmd.args(args)
-                    .envs(env)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null());
-                if let Some(dir) = Self::resolve_cwd(cwd.as_deref(), workspace_root.as_deref()) {
-                    cmd.current_dir(dir);
-                }
-                let mut child = cmd.spawn().map_err(|error| {
-                    format!("failed to spawn MCP server {}: {error}", server.id)
-                })?;
-                let stdin = child.stdin.take().ok_or("child stdin unavailable")?;
-                let stdout = child.stdout.take().ok_or("child stdout unavailable")?;
-                Self::Stdio(StdioConnection {
-                    child,
-                    stdin,
-                    stdout: BufReader::new(stdout),
-                })
-            }
-            McpServerSpec::Http {
-                url,
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            } => {
-                let proxy = McpProxy::new(
-                    server.clone(),
-                    profile.clone(),
-                    paths.clone(),
-                    workspace_root,
-                )?;
-                Self::Http {
-                    proxy,
-                    url: url.clone(),
-                    headers: headers.clone(),
-                    header_env: header_env.clone(),
-                    bearer_env: bearer_token_env_var.clone(),
-                    auth: auth.clone(),
-                }
-            }
-            McpServerSpec::Sse {
-                url,
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            } => {
-                let proxy = McpProxy::new(
-                    server.clone(),
-                    profile.clone(),
-                    paths.clone(),
-                    workspace_root,
-                )?;
-                let (endpoint, receiver) = Self::connect_sse(
-                    &proxy,
-                    url,
-                    headers,
-                    header_env,
-                    bearer_token_env_var.as_deref(),
-                    auth,
-                )?;
-                Self::Sse {
-                    proxy,
-                    resource_url: url.clone(),
-                    endpoint,
-                    headers: headers.clone(),
-                    header_env: header_env.clone(),
-                    bearer_env: bearer_token_env_var.clone(),
-                    auth: auth.clone(),
-                    receiver,
-                }
+            } => Self::spawn_stdio(
+                &server.id,
+                command,
+                args,
+                env,
+                cwd.as_deref(),
+                workspace_root.as_deref(),
+            )?,
+            McpServerSpec::Http { .. } | McpServerSpec::Sse { .. } => {
+                Self::connect_remote(server, profile, paths, workspace_root)?
             }
         };
         let _ = connection.send_rpc(
@@ -160,6 +95,118 @@ impl ExternalConnection {
         Ok(connection)
     }
 
+    fn spawn_stdio(
+        server_id: &str,
+        command: &str,
+        args: &[String],
+        env: &BTreeMap<String, String>,
+        cwd: Option<&str>,
+        workspace_root: Option<&Path>,
+    ) -> Result<Self, String> {
+        let mut cmd = Command::new(command);
+        cmd.args(args)
+            .envs(env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(dir) = Self::resolve_cwd(cwd, workspace_root) {
+            cmd.current_dir(dir);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
+        let stdin = child.stdin.take().ok_or("child stdin unavailable")?;
+        let child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
+        let (sender, receiver) = mpsc::sync_channel::<Value>(Self::CHANNEL_BOUND);
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(child_stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                let Ok(read) = reader.read_line(&mut line) else {
+                    return;
+                };
+                if read == 0 {
+                    return;
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(frame) = serde_json::from_str::<Value>(trimmed)
+                    && frame.get("id").is_some()
+                    && sender.send(frame).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        Ok(Self::Stdio(StdioConnection {
+            child,
+            stdin,
+            stdout: receiver,
+        }))
+    }
+
+    fn connect_remote(
+        server: &McpResolvedServer,
+        profile: &Profile,
+        paths: &ProfilePaths,
+        workspace_root: Option<PathBuf>,
+    ) -> Result<Self, String> {
+        let proxy = McpProxy::new(
+            server.clone(),
+            profile.clone(),
+            paths.clone(),
+            workspace_root,
+        )?;
+        match &server.spec {
+            McpServerSpec::Http {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                ..
+            } => Ok(Self::Http {
+                proxy,
+                url: url.clone(),
+                headers: headers.clone(),
+                header_env: header_env.clone(),
+                bearer_env: bearer_token_env_var.clone(),
+                auth: auth.clone(),
+            }),
+            McpServerSpec::Sse {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                ..
+            } => {
+                let (endpoint, receiver) = Self::connect_sse(
+                    &proxy,
+                    url,
+                    headers,
+                    header_env,
+                    bearer_token_env_var.as_deref(),
+                    auth,
+                )?;
+                Ok(Self::Sse {
+                    proxy,
+                    resource_url: url.clone(),
+                    endpoint,
+                    headers: headers.clone(),
+                    header_env: header_env.clone(),
+                    bearer_env: bearer_token_env_var.clone(),
+                    auth: auth.clone(),
+                    receiver,
+                })
+            }
+            McpServerSpec::Stdio { .. } => unreachable!(),
+        }
+    }
+
     pub(super) fn send_rpc(
         &mut self,
         id: u64,
@@ -174,31 +221,7 @@ impl ExternalConnection {
         });
         let encoded = serde_json::to_string(&payload).map_err(|error| error.to_string())?;
         let response = match self {
-            Self::Stdio(stdio) => {
-                writeln!(stdio.stdin, "{encoded}").map_err(|error| error.to_string())?;
-                stdio.stdin.flush().map_err(|error| error.to_string())?;
-                let mut line = String::new();
-                loop {
-                    line.clear();
-                    let read = stdio
-                        .stdout
-                        .read_line(&mut line)
-                        .map_err(|error| error.to_string())?;
-                    if read == 0 {
-                        return Err("external MCP stdio server closed stdout".to_string());
-                    }
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    let Ok(frame) = serde_json::from_str::<Value>(trimmed) else {
-                        continue;
-                    };
-                    if frame.get("id").and_then(Value::as_u64) == Some(id) {
-                        break frame;
-                    }
-                }
-            }
+            Self::Stdio(stdio) => Self::send_stdio_rpc(stdio, id, &encoded)?,
             Self::Http {
                 proxy,
                 url,
@@ -248,19 +271,7 @@ impl ExternalConnection {
                 {
                     frame
                 } else {
-                    let deadline = Instant::now() + Self::RESPONSE_TIMEOUT;
-                    loop {
-                        let remaining = deadline.saturating_duration_since(Instant::now());
-                        if remaining.is_zero() {
-                            return Err("timed out waiting for MCP SSE response".to_string());
-                        }
-                        let frame = receiver
-                            .recv_timeout(remaining)
-                            .map_err(|_| "MCP SSE stream closed before responding".to_string())?;
-                        if frame.get("id").and_then(Value::as_u64) == Some(id) {
-                            break frame;
-                        }
-                    }
+                    Self::await_channel_response(receiver, id, "MCP SSE")?
                 }
             }
         };
@@ -276,6 +287,36 @@ impl ExternalConnection {
             .get("result")
             .cloned()
             .ok_or_else(|| "external MCP response missing result".to_string())
+    }
+
+    fn send_stdio_rpc(
+        stdio: &mut StdioConnection,
+        id: u64,
+        encoded: &str,
+    ) -> Result<Value, String> {
+        writeln!(stdio.stdin, "{encoded}").map_err(|error| error.to_string())?;
+        stdio.stdin.flush().map_err(|error| error.to_string())?;
+        Self::await_channel_response(&stdio.stdout, id, "external MCP stdio")
+    }
+
+    fn await_channel_response(
+        receiver: &mpsc::Receiver<Value>,
+        id: u64,
+        label: &str,
+    ) -> Result<Value, String> {
+        let deadline = Instant::now() + Self::RESPONSE_TIMEOUT;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(format!("timed out waiting for {label} response"));
+            }
+            let frame = receiver
+                .recv_timeout(remaining)
+                .map_err(|_| format!("{label} stream closed or timed out before responding"))?;
+            if frame.get("id").and_then(Value::as_u64) == Some(id) {
+                return Ok(frame);
+            }
+        }
     }
 
     fn send_notification(&mut self, method: &str, params: Value) -> Result<(), String> {
@@ -298,7 +339,7 @@ impl ExternalConnection {
                 bearer_env,
                 auth,
             } => {
-                let _ = proxy.post_http(
+                proxy.post_http(
                     url,
                     url,
                     headers,
@@ -306,7 +347,7 @@ impl ExternalConnection {
                     bearer_env.as_deref(),
                     auth,
                     &encoded,
-                );
+                )?;
                 Ok(())
             }
             Self::Sse {
@@ -319,7 +360,7 @@ impl ExternalConnection {
                 auth,
                 ..
             } => {
-                let _ = proxy.post_http(
+                proxy.post_http(
                     endpoint,
                     resource_url,
                     headers,
@@ -327,7 +368,7 @@ impl ExternalConnection {
                     bearer_env.as_deref(),
                     auth,
                     &encoded,
-                );
+                )?;
                 Ok(())
             }
         }
@@ -343,6 +384,7 @@ impl ExternalConnection {
     ) -> Result<(String, mpsc::Receiver<Value>), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
         let stream_client = Client::builder()
+            .connect_timeout(Duration::from_secs(15))
             .build()
             .map_err(|error| error.to_string())?;
         let response = proxy.open_sse_stream(
@@ -376,7 +418,7 @@ impl ExternalConnection {
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(Self::CHANNEL_BOUND);
         std::thread::spawn(move || {
             ProxyTransport::pump_sse_channel(&mut sse_reader, &sender);
         });

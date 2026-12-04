@@ -252,7 +252,11 @@ impl DescribeToolsQuery {
         Ok(parsed)
     }
 
-    pub(crate) fn render(&self, definitions: &[ToolDefinition]) -> Result<Value, String> {
+    pub(crate) fn render_with_external(
+        &self,
+        definitions: &[ToolDefinition],
+        external: &ExternalListOutcome,
+    ) -> Result<Value, String> {
         let meta = ToolDisclosureMode::meta_tools();
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
@@ -261,6 +265,18 @@ impl DescribeToolsQuery {
         for requested in &self.names {
             let trimmed = requested.trim();
             let normalized = trimmed.strip_prefix("vmux_").unwrap_or(trimmed);
+            if let Some(ext) = external.tools.iter().find(|entry| entry.name == trimmed) {
+                if seen.insert(ext.name.clone()) {
+                    found.push(json!({
+                        "name": ext.name,
+                        "group": ext.server,
+                        "disclosure": ToolDisclosure::Lazy,
+                        "description": ext.description,
+                        "inputSchema": ext.input_schema,
+                    }));
+                }
+                continue;
+            }
             let tool = definitions
                 .iter()
                 .find(|entry| entry.name == trimmed || entry.name == normalized)
@@ -282,7 +298,17 @@ impl DescribeToolsQuery {
         }
 
         if !missing.is_empty() {
-            return Err(format!("unknown tool(s): {}", missing.join(", ")));
+            let mut message = format!("unknown tool(s): {}", missing.join(", "));
+            if !external.server_errors.is_empty() {
+                let details = external
+                    .server_errors
+                    .iter()
+                    .map(|(server, err)| format!("{server}: {err}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                message.push_str(&format!(" ({details})"));
+            }
+            return Err(message);
         }
 
         let payload = json!({ "tools": found });
@@ -426,7 +452,7 @@ fn start_discovery_describe(
             .remove::<ToolCatalog>()
             .remove::<DescribeToolsQuery>()
             .insert(McpExecution::new(async move {
-                let mut definitions = if external_only || !needs_builtin {
+                let definitions = if external_only || !needs_builtin {
                     Vec::new()
                 } else {
                     AgentBridge::merge_live_commands(definitions).await?
@@ -440,20 +466,7 @@ fn start_discovery_describe(
                 } else {
                     ExternalListOutcome::default()
                 };
-                definitions.extend(ExternalCatalog(&external).to_definitions());
-                match query.render(&definitions) {
-                    Ok(rendered) => Ok(rendered),
-                    Err(error) if !external.server_errors.is_empty() => {
-                        let details = external
-                            .server_errors
-                            .iter()
-                            .map(|(server, err)| format!("{server}: {err}"))
-                            .collect::<Vec<_>>()
-                            .join("; ");
-                        Err(format!("{error} ({details})"))
-                    }
-                    Err(error) => Err(error),
-                }
+                query.render_with_external(&definitions, &external)
             }));
     }
 }

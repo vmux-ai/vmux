@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::driver::proxy::ProxyTransport;
-use crate::mcp_config::McpResolvedServer;
+use crate::mcp_config::{McpResolvedServer, McpServerSpec};
 
 pub use handle::McpGatewayHandle;
 use transport::ExternalConnection;
@@ -32,7 +32,13 @@ pub struct ExternalListOutcome {
     pub configured_servers: Vec<String>,
 }
 
+struct ActiveConnection {
+    spec: McpServerSpec,
+    connection: ExternalConnection,
+}
+
 struct CachedTools {
+    spec: McpServerSpec,
     tools: Vec<ExternalToolDefinition>,
     fetched_at: Instant,
 }
@@ -44,7 +50,7 @@ pub struct McpGateway {
     profile_dir: PathBuf,
     cwd: Option<PathBuf>,
     allowed_servers: Option<BTreeSet<String>>,
-    connections: BTreeMap<String, ExternalConnection>,
+    connections: BTreeMap<String, ActiveConnection>,
     tool_cache: BTreeMap<String, CachedTools>,
     next_id: u64,
 }
@@ -52,6 +58,7 @@ pub struct McpGateway {
 impl McpGateway {
     const CACHE_TTL: Duration = Duration::from_secs(60);
     const MAX_CONNECTIONS: usize = 64;
+    const MAX_LIST_PAGES: usize = 20;
     pub const SEPARATOR: &'static str = "__";
 
     pub fn for_current_profile(
@@ -251,44 +258,63 @@ impl McpGateway {
         workspace_root: Option<PathBuf>,
     ) -> Result<Vec<ExternalToolDefinition>, String> {
         if let Some(cached) = self.tool_cache.get(&server.id)
+            && cached.spec == server.spec
             && cached.fetched_at.elapsed() < Self::CACHE_TTL
         {
             return Ok(cached.tools.clone());
         }
-        let value = match self.rpc(server, workspace_root, "tools/list", json!({})) {
-            Ok(value) => value,
-            Err(error) => {
-                self.connections.remove(&server.id);
-                return Err(error);
-            }
-        };
         let mut tools = Vec::new();
-        if let Some(entries) = value.get("tools").and_then(Value::as_array) {
-            for entry in entries {
-                let Some(raw_name) = entry.get("name").and_then(Value::as_str) else {
-                    continue;
-                };
-                let description = entry
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let input_schema = entry
-                    .get("inputSchema")
-                    .cloned()
-                    .unwrap_or_else(|| json!({"type": "object"}));
-                tools.push(ExternalToolDefinition {
-                    name: Self::qualify(&server.id, raw_name),
-                    server: server.id.clone(),
-                    raw_name: raw_name.to_string(),
-                    description,
-                    input_schema,
-                });
+        let mut cursor: Option<String> = None;
+        for _ in 0..Self::MAX_LIST_PAGES {
+            let params = match &cursor {
+                Some(token) => json!({ "cursor": token }),
+                None => json!({}),
+            };
+            let value = match self.rpc(server, workspace_root.clone(), "tools/list", params) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.connections.remove(&server.id);
+                    return Err(error);
+                }
+            };
+            if let Some(entries) = value.get("tools").and_then(Value::as_array) {
+                for entry in entries {
+                    let Some(raw_name) = entry.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let description = entry
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let input_schema = entry
+                        .get("inputSchema")
+                        .cloned()
+                        .unwrap_or_else(|| json!({"type": "object"}));
+                    tools.push(ExternalToolDefinition {
+                        name: Self::qualify(&server.id, raw_name),
+                        server: server.id.clone(),
+                        raw_name: raw_name.to_string(),
+                        description,
+                        input_schema,
+                    });
+                }
             }
+            let next = value
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            if next.is_none() || next == cursor {
+                break;
+            }
+            cursor = next;
         }
         self.tool_cache.insert(
             server.id.clone(),
             CachedTools {
+                spec: server.spec.clone(),
                 tools: tools.clone(),
                 fetched_at: Instant::now(),
             },
@@ -303,6 +329,14 @@ impl McpGateway {
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
+        let stale = self
+            .connections
+            .get(&server.id)
+            .is_some_and(|active| active.spec != server.spec);
+        if stale {
+            self.connections.remove(&server.id);
+            self.tool_cache.remove(&server.id);
+        }
         if !self.connections.contains_key(&server.id) {
             if self.connections.len() >= Self::MAX_CONNECTIONS
                 && let Some(oldest) = self.connections.keys().next().cloned()
@@ -317,14 +351,20 @@ impl McpGateway {
                 workspace_root,
                 init_id,
             )?;
-            self.connections.insert(server.id.clone(), connection);
+            self.connections.insert(
+                server.id.clone(),
+                ActiveConnection {
+                    spec: server.spec.clone(),
+                    connection,
+                },
+            );
         }
         let id = self.next_request_id();
-        let connection = self
+        let active = self
             .connections
             .get_mut(&server.id)
             .ok_or_else(|| format!("missing connection for {}", server.id))?;
-        connection.send_rpc(id, method, params)
+        active.connection.send_rpc(id, method, params)
     }
 
     fn next_request_id(&mut self) -> u64 {
