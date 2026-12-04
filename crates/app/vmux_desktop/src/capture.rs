@@ -244,6 +244,7 @@ fn forward_recording_start_requests(
     mut capture_requests: MessageWriter<CaptureRecordingStartRequest>,
     mut responses: MessageWriter<RecordStartResponse>,
     mut guard: Query<&mut RecordingProfileGuard>,
+    status: Query<&RecordingStatus>,
     output: CaptureOutput,
     source: CaptureSource,
 ) {
@@ -286,7 +287,12 @@ fn forward_recording_start_requests(
                 continue;
             }
         };
-        if let Ok(mut guard) = guard.single_mut() {
+        let idle = status
+            .single()
+            .is_ok_and(|recording| matches!(recording, RecordingStatus::Idle));
+        if let Ok(mut guard) = guard.single_mut()
+            && (guard.0.is_none() || idle)
+        {
             guard.0 = Some(RecordingProfileScope {
                 entity: EntityTarget::new(owner),
                 identity: identity.clone(),
