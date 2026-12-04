@@ -1,3 +1,6 @@
+use std::time::Instant;
+
+use bevy_ecs::prelude::Entity;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyClass};
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSFont,
@@ -7,6 +10,13 @@ use objc2_app_kit::{
     NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+#[derive(Default)]
+pub struct SplashPanelHandle {
+    pub panel: Option<NativeSplashPanel>,
+    pub owner: Option<Entity>,
+    pub fade_started: Option<Instant>,
+}
 
 pub struct NativeSplashPanel {
     window: Option<Retained<NSPanel>>,

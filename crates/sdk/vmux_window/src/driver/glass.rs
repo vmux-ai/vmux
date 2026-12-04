@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ptr::NonNull;
 
 use bevy_ecs::prelude::Entity;
@@ -16,6 +17,9 @@ use objc2_app_kit::{
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tracing::{info, warn};
+
+#[derive(Default)]
+pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
 pub struct NativeWindowGlass {
     glass: Option<Retained<NSGlassEffectView>>,

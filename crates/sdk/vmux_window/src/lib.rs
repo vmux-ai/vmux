@@ -34,8 +34,8 @@ mod shutdown_signal;
 
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub mod macos_glass {
-    pub use crate::driver::glass::NativeWindowGlass;
-    pub use crate::driver::splash::NativeSplashPanel;
+    pub use crate::driver::glass::{NativeWindowGlass, WindowGlassHandles};
+    pub use crate::driver::splash::{NativeSplashPanel, SplashPanelHandle};
 }
 
 #[derive(Resource, Clone)]

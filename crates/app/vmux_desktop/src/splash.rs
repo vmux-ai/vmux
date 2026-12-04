@@ -1,8 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_window::macos_glass::NativeSplashPanel;
+use vmux_window::macos_glass::{NativeSplashPanel, SplashPanelHandle};
 
 use crate::boot_status::{
     Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet, SplashStatus,
@@ -15,7 +15,7 @@ struct SplashFade;
 impl Plugin for SplashPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<SplashFade>::default())
-            .init_non_send::<SplashState>()
+            .init_non_send::<SplashPanelHandle>()
             .add_systems(PostStartup, show)
             .add_systems(
                 Last,
@@ -26,15 +26,8 @@ impl Plugin for SplashPlugin {
     }
 }
 
-#[derive(Default)]
-struct SplashState {
-    panel: Option<NativeSplashPanel>,
-    owner: Option<Entity>,
-    fade_started: Option<Instant>,
-}
-
 fn show(
-    mut state: NonSendMut<SplashState>,
+    mut state: NonSendMut<SplashPanelHandle>,
     boot: Single<(Entity, &SplashStatus, &PageCounts)>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -53,7 +46,7 @@ fn show(
 }
 
 fn dismiss(
-    mut state: NonSendMut<SplashState>,
+    mut state: NonSendMut<SplashPanelHandle>,
     requests: Query<Entity, With<Dismissal>>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -75,7 +68,7 @@ fn dismiss(
 }
 
 fn drain(
-    mut state: NonSendMut<SplashState>,
+    mut state: NonSendMut<SplashPanelHandle>,
     owners: Query<(), With<SplashStatus>>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -107,7 +100,7 @@ fn drain(
     }
 }
 
-fn update_text(state: NonSend<SplashState>, owners: Query<(&SplashStatus, &PageCounts)>) {
+fn update_text(state: NonSend<SplashPanelHandle>, owners: Query<(&SplashStatus, &PageCounts)>) {
     let Some(owner) = state.owner else {
         return;
     };

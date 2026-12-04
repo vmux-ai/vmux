@@ -1,15 +1,14 @@
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use vmux_layout::window::ToggleFullscreenRequest;
-use vmux_window::macos_glass::NativeWindowGlass;
+use vmux_window::macos_glass::{NativeWindowGlass, WindowGlassHandles};
 
 pub(crate) struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<GlassHandles>()
+        app.init_non_send::<WindowGlassHandles>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
             .add_systems(PreUpdate, install_window)
             .add_systems(
@@ -73,11 +72,8 @@ impl WindowGlassState {
     }
 }
 
-#[derive(Default)]
-struct GlassHandles(HashMap<Entity, NativeWindowGlass>);
-
 fn install_window(
-    mut handles: NonSendMut<GlassHandles>,
+    mut handles: NonSendMut<WindowGlassHandles>,
     windows: Query<(Entity, &Window), (Without<WindowGlassState>, Without<vmux_ecs::TuiWindow>)>,
     mut commands: Commands,
 ) {
@@ -122,7 +118,7 @@ fn reveal_window(
 }
 
 fn restore_fullscreen_after_reveal(
-    handles: NonSend<GlassHandles>,
+    handles: NonSend<WindowGlassHandles>,
     primary_window: Query<
         (
             Entity,
@@ -168,7 +164,7 @@ fn activate_revealed_window(
 }
 
 fn toggle_fullscreen(
-    handles: NonSend<GlassHandles>,
+    handles: NonSend<WindowGlassHandles>,
     focused_window: vmux_layout::window::FocusedWindow,
     mut reader: MessageReader<ToggleFullscreenRequest>,
 ) {
@@ -183,7 +179,7 @@ fn toggle_fullscreen(
 }
 
 fn sync_window_visibility(
-    mut handles: NonSendMut<GlassHandles>,
+    mut handles: NonSendMut<WindowGlassHandles>,
     mut clear_color: ResMut<vmux_layout::window::WindowBackground>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
     mut window_q: Query<(
