@@ -227,22 +227,29 @@ fn DocsLayout() -> Element {
 fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
     rsx! {
         for (group, _) in docs::Doc::groups() {
-            div { class: "mb-6",
-                div { class: "mb-2 px-3 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-text-faint", "{group}" }
+            div { class: "mt-6 border-t border-border/80 pt-6 first:mt-0 first:border-t-0 first:pt-0",
+                div { class: "mb-3 flex items-center gap-2 px-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                    "{group}"
+                }
                 for (section, idxs) in docs::Doc::sections(group) {
-                    div { class: "mt-3",
-                        div { class: "mb-1 px-3 text-xs font-medium text-text-muted", "{section}" }
-                        for i in idxs {
-                            Link {
-                                class: "action-spring block rounded-md border-l-2 border-transparent px-3 py-1.5 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-3.5 hover:text-text active:scale-[0.99]",
-                                active_class: "border-link bg-surface font-medium text-text",
-                                to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
-                                "{docs::DOCS[i].title}"
-                            }
-                            if docs::DOCS[i].slug == active_slug {
-                                Toc {
-                                    content: docs::DOCS[i].content.to_string(),
-                                    active_heading,
+                    div { class: "mt-4 first:mt-0",
+                        div { class: "mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-text/85",
+                            "{section}"
+                        }
+                        div { class: "space-y-0.5",
+                            for i in idxs {
+                                Link {
+                                    class: "action-spring block rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    active_class: "border-link bg-white/[0.06] font-medium text-text",
+                                    to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
+                                    "{docs::DOCS[i].title}"
+                                }
+                                if docs::DOCS[i].slug == active_slug {
+                                    Toc {
+                                        content: docs::DOCS[i].content.to_string(),
+                                        active_heading,
+                                    }
                                 }
                             }
                         }
@@ -266,7 +273,7 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
         headings[0].id.clone()
     };
     rsx! {
-        div { class: "mb-2 ml-3 mt-1 border-l border-border",
+        div { class: "mb-2 ml-4 mt-1.5 border-l border-border-strong/70",
             for heading in headings {
                 TocItem {
                     id: heading.id.clone(),
@@ -285,10 +292,10 @@ fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
     let color = if active {
         "-ml-px border-l-2 border-link font-medium text-link"
     } else {
-        "-ml-px border-l-2 border-transparent text-text-faint hover:border-border-strong hover:text-text"
+        "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };
     let class =
-        format!("block py-0.5 text-xs no-underline transition-all duration-150 {indent} {color}");
+        format!("block py-1 text-xs no-underline transition-all duration-150 {indent} {color}");
     rsx! {
         a { class: "{class}", href: "#{id}", "{text}" }
     }
