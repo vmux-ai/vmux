@@ -30,7 +30,8 @@ pub use model::{
     ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
     ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,
-    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
+    SessionMcpScope, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
+    StageId,
 };
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,

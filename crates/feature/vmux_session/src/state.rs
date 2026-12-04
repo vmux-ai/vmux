@@ -3,7 +3,7 @@ use crate::event::{
     ChatComposerMenuState, ChatListSelectionState, ChatMediaState, ChatPromptFocusEffect,
     ChatResumeState, ChatSelectorState, ChatSnapshot, ChatTranscriptState, ChatViewportState,
     ComposerContext, LiveViewState, ModeState, ModelState, SessionDirectorySelection,
-    SessionRepositories,
+    SessionMcpScopeState, SessionRepositories,
 };
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::mcp::McpServersUiState;
@@ -207,10 +207,11 @@ pub struct ChatUiStatePatch {
     pub composer_effect: Option<ChatComposerEffect>,
     pub prompt_focus: Option<ChatPromptFocusEffect>,
     pub mcp: Option<Box<McpServersUiState>>,
+    pub mcp_scope: Option<SessionMcpScopeState>,
     pub live_view: Option<LiveViewState>,
 }
 
-#[vmux_api::ui_state(Default, patch = ChatUiStatePatch, version = 9)]
+#[vmux_api::ui_state(Default, patch = ChatUiStatePatch, version = 10)]
 pub struct ChatUiState {
     pub session_directory: Option<SessionDirectorySelection>,
     pub snapshot: ChatSnapshot,
@@ -235,6 +236,7 @@ pub struct ChatUiState {
     pub composer_effect: ChatComposerEffect,
     pub prompt_focus: Option<ChatPromptFocusEffect>,
     pub mcp: McpServersUiState,
+    pub mcp_scope: SessionMcpScopeState,
     pub live_view: LiveViewState,
 }
 
@@ -306,6 +308,9 @@ impl vmux_api::UiStateProjection<ChatUiStatePatch> for ChatUiState {
         }
         if let Some(mcp) = patch.mcp {
             self.mcp = *mcp;
+        }
+        if let Some(mcp_scope) = patch.mcp_scope {
+            self.mcp_scope = mcp_scope;
         }
         if let Some(live_view) = patch.live_view {
             self.live_view = live_view;

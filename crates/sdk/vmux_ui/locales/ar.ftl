@@ -1403,3 +1403,6 @@ composer-live-view-all-off = تحويل الكل إلى الخلفية الها�
 composer-live-view-terminal = الطرفية
 composer-live-view-editor = المحرر
 composer-live-view-browser = المتصفح
+mcp-session-on = الجلسة: مفعل
+mcp-session-off = الجلسة: متوقف
+mcp-session-toggle-tooltip = تفعيل أو تعطيل خادم MCP هذا للجلسة الحالية

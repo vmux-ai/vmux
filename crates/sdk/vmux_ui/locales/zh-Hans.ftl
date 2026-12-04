@@ -1400,3 +1400,6 @@ composer-live-view-all-off = 全部切换为静默后台
 composer-live-view-terminal = 终端
 composer-live-view-editor = 编辑器
 composer-live-view-browser = 浏览器
+mcp-session-on = 会话：开
+mcp-session-off = 会话：关
+mcp-session-toggle-tooltip = 为当前会话启用或禁用此 MCP 服务器

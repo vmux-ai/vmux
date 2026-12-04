@@ -37,7 +37,8 @@ pub use types::{
     ProviderArchiveCompleted, ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId, ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone,
     ProviderStage, ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate,
-    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
+    SessionMcpScope, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
+    StageId,
 };
 
 #[cfg(host)]
@@ -93,6 +94,7 @@ impl Plugin for EntityPlugin {
         .register_stored::<AgentConversationTitle>()
         .register_stored::<TitlePending>()
         .register_stored::<InitialPromptSubmitted>()
+        .register_stored::<SessionMcpScope>()
         .register_stored::<LiveViewPolicy>()
         .register_stored::<LocalTask>()
         .add_message::<CreateRequest>()

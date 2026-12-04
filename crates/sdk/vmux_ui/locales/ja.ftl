@@ -1383,3 +1383,6 @@ composer-live-view-all-off = すべて静かにバックグラウンド実行
 composer-live-view-terminal = ターミナル
 composer-live-view-editor = エディタ
 composer-live-view-browser = ブラウザ
+mcp-session-on = セッション: オン
+mcp-session-off = セッション: オフ
+mcp-session-toggle-tooltip = 現在のセッションでこの MCP サーバーを有効または無効にする

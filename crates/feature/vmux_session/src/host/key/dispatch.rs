@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
-use vmux_api::mcp::McpServerRequest;
+use vmux_api::mcp::{McpServerRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
 use vmux_command::CommandDispatch;
 
@@ -13,6 +13,7 @@ use super::types::{
 use crate::event::{
     ApprovalDecision, ChatApproval, ChatAttachPaths, ChatChoiceSelected, ChatListChooseRequest,
     ChatListKind, ChatListSelectionState, ChatSlashCommandRequest, ResumeSession, SelectModel,
+    ToggleSessionMcpServer,
 };
 use crate::selector::SelectorMode;
 
@@ -65,12 +66,18 @@ impl ChatLists<'_, '_> {
                 };
                 let entries = self.mcp_entries(caller, query);
                 let server = entries.get(selected)?;
-                commands.trigger(UiInput {
-                    webview: caller,
-                    payload: McpServerRequest {
-                        id: server.id.clone(),
-                    },
-                });
+                let id = server.id.clone();
+                if server.status == McpServerStatus::Configured {
+                    commands.trigger(UiInput {
+                        webview: caller,
+                        payload: ToggleSessionMcpServer { id },
+                    });
+                } else {
+                    commands.trigger(UiInput {
+                        webview: caller,
+                        payload: McpServerRequest { id },
+                    });
+                }
                 Some(None)
             }
             ChatListKind::Session => {

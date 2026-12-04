@@ -56,6 +56,7 @@ impl Plugin for ChatHostPlugin {
             StartPlugin,
             super::key::ChatKeyPlugin,
             super::live_view::LiveViewPlugin,
+            super::mcp_scope::McpScopePlugin,
             super::media::ChatMediaPlugin,
             super::tool::ChatToolPlugin,
             super::composer::ChatComposerPlugin,

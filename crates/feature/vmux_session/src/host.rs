@@ -54,6 +54,8 @@ pub(crate) mod manager_fixture;
 #[cfg(host)]
 mod manager_operations;
 #[cfg(host)]
+mod mcp_scope;
+#[cfg(host)]
 mod media;
 mod model;
 mod presentation;
