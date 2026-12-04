@@ -73,26 +73,31 @@ const WEB_MAIN: &str = r#"use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_sdk::http::HttpServer;
 use vmux_sdk::prelude::*;
 
 fn main() {
     let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
     App::new()
-        .add_plugins((ServerPlugins, WebAppPlugin { addr }))
+        .add_plugins((
+            ServerPlugins,
+            WebPagePlugin::bind(addr).title("__NAME__"),
+            WebAppPlugin,
+        ))
         .run();
 }
 
-struct WebAppPlugin {
-    addr: SocketAddr,
-}
+struct WebAppPlugin;
 
 impl Plugin for WebAppPlugin {
     fn build(&self, app: &mut App) {
-        let addr = self.addr;
-        app.add_systems(Startup, move |mut commands: Commands| {
-            commands.spawn(HttpServer::bind(addr));
-        });
+        app.add_observer(handle_request);
+    }
+}
+
+fn handle_request(trigger: On<WebRequest>, mut web: WebResponder) {
+    let req = trigger.event();
+    if req.is_get("/") {
+        web.page(req.entity, rsx! { HomePage {} });
     }
 }
 
@@ -247,7 +252,7 @@ impl ScaffoldTemplate {
         let ui_deps = "dioxus = \"=0.7.9\"\nrkyv = { version = \"0.8\", features = [\"alloc\"] }\nserde = { version = \"1\", features = [\"derive\"] }\n";
         let (features, extra) = match self {
             Self::Desktop => ("\"window-native\", \"ui\"", ui_deps),
-            Self::Web => ("\"http-server\", \"runner\", \"ui\"", ui_deps),
+            Self::Web => ("\"web\"", "dioxus = \"=0.7.9\"\n"),
             Self::Tui => ("\"ecs\", \"flex\"", ""),
             Self::Mobile => ("\"ui\"", ui_deps),
             Self::Service => ("\"http-server\", \"runner\"", ""),
@@ -426,6 +431,19 @@ mod tests {
                     .any(|line| line.trim_start().starts_with("//")),
                 "generated code has no comments"
             );
+
+            if template == ScaffoldTemplate::Web {
+                assert!(cargo.contains("features = [\"web\"]"), "{cargo}");
+                assert!(cargo.contains("dioxus = \"=0.7.9\""), "{cargo}");
+                assert!(!cargo.contains("rkyv"), "{cargo}");
+                assert!(!cargo.contains("serde"), "{cargo}");
+                assert!(main_rs.contains("WebPagePlugin::bind(addr)"), "{main_rs}");
+                assert!(main_rs.contains("On<WebRequest>"), "{main_rs}");
+                assert!(
+                    main_rs.contains("web.page(req.entity, rsx! { HomePage {} })"),
+                    "{main_rs}"
+                );
+            }
 
             let tailwind_path = plan.root.join("assets/tailwind.css");
             assert_eq!(tailwind_path.is_file(), expect_tailwind);

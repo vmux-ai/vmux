@@ -4,16 +4,15 @@ use bevy_ecs::prelude::*;
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use vmux_app::ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_app::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
-use vmux_app::http::{
+use vmux_sdk::ecs::channel::{AsyncChannelPlugin, MessageSender};
+use vmux_sdk::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
+use vmux_sdk::http::{
     HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
     StatusCode,
 };
-use vmux_app::prelude::*;
+use vmux_sdk::prelude::*;
 
 fn main() {
-    // Run a headless HTTP daemon with graceful shutdown barriers.
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
     let bind_addr: SocketAddr = if headless {
         "127.0.0.1:0".parse().unwrap()
@@ -40,7 +39,6 @@ fn main() {
         .run();
 }
 
-// Composes HTTP health checks with staged shutdown drain barriers.
 struct DaemonServicePlugin {
     bind_addr: SocketAddr,
     headless: bool,
@@ -70,7 +68,6 @@ impl Plugin for DaemonServicePlugin {
     }
 }
 
-// Announces the bound endpoint or runs a `/healthz` smoke test in headless mode.
 fn on_server_bound(
     servers: Query<(Entity, &HttpServerBound), Added<HttpServerBound>>,
     headless: Res<HeadlessSmokeMode>,
@@ -131,7 +128,6 @@ fn serve_health(
     }
 }
 
-// Spawns a ShutdownBarrier so shutdown waits until metrics flush completes.
 fn begin_drain(mut commands: Commands) {
     commands.spawn((DrainBarrier, ShutdownBarrier, Name::new("flush-metrics")));
 }

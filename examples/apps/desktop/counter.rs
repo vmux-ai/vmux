@@ -1,9 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::prelude::*;
+use vmux_sdk::prelude::*;
 
 fn main() {
-    // Configure the native window with the compiled Tailwind stylesheet.
     let mut config = WindowHostConfig::new("Vmux Counter")
         .size(480, 320)
         .page(&COUNTER_PAGE)
@@ -23,7 +22,6 @@ static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
     .titled("Counter")
     .with_permissions(&[CounterUiState::PERMISSION, CounterDelta::PERMISSION]);
 
-// Registers UI state/event channels and counter observers.
 struct CounterPlugin;
 
 impl Plugin for CounterPlugin {
@@ -60,7 +58,6 @@ fn CounterPageView() -> Element {
     }
 }
 
-// Initializes per-page counter state once UI IPC is ready.
 fn attach_counter(
     trigger: On<Add<UiIpcReady>>,
     pages: Query<(), With<HostedPage>>,
@@ -75,7 +72,6 @@ fn attach_counter(
     writer.push(page, CounterUiState { count: 0 });
 }
 
-// Applies +/- events from the UI and pushes the updated snapshot.
 fn apply_delta(
     trigger: On<UiEvent<CounterDelta>>,
     mut counters: Query<&mut CounterValue>,

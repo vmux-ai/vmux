@@ -3,11 +3,10 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use serde::Serialize;
-use vmux_app::http::HttpServerBound;
-use vmux_app::prelude::*;
+use vmux_sdk::http::HttpServerBound;
+use vmux_sdk::prelude::*;
 
 fn main() {
-    // Bind an ephemeral port in headless smoke mode; serve on :3030 otherwise.
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
     let addr: SocketAddr = if headless {
         "127.0.0.1:0".parse().unwrap()
@@ -23,8 +22,6 @@ fn main() {
         HeadlessRunnerPlugin::default()
     };
 
-    // WebPagePlugin binds the HTTP server, wraps Dioxus SSR in an HTML5 shell with
-    // Tailwind CSS, dispatches typed WebRequest events, and handles 404 fallbacks.
     App::new()
         .insert_resource(HeadlessMode(headless))
         .init_resource::<WebCounter>()
@@ -39,7 +36,6 @@ fn main() {
         .run();
 }
 
-// Handles HTML page routes and JSON API endpoints directly from canonical ECS state.
 fn handle_request(
     trigger: On<WebRequest>,
     mut counter: ResMut<WebCounter>,
@@ -103,7 +99,6 @@ fn WebAppPage(count: i64, requests: u64) -> Element {
     }
 }
 
-// Prints the bound URL interactively, or exits cleanly once bound in headless smoke mode.
 fn log_or_exit_on_bind(
     servers: Query<&HttpServerBound, Added<HttpServerBound>>,
     headless: Res<HeadlessMode>,
