@@ -100,13 +100,10 @@ impl HighlightCache {
             let (mut ps, mut hs) = self.befores[i].clone();
             let text: String = rope.line(i).chars().collect();
             let ops = ps.parse_line(&text, ss).unwrap_or_default();
-            let mut spans = Vec::new();
-            for (style, text) in HighlightIterator::new(&mut hs, &ops, &text, &hl) {
-                let span = Highlighter::span(style, text);
-                if !span.text.is_empty() {
-                    spans.push(span);
-                }
-            }
+            let spans = HighlightIterator::new(&mut hs, &ops, &text, &hl)
+                .map(|(style, text)| Highlighter::span(style, text))
+                .filter(|span| !span.text.is_empty())
+                .collect();
             if self.spans.len() <= i {
                 self.spans.resize(i + 1, Vec::new());
             }

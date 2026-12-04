@@ -29,43 +29,32 @@ impl TermSpanPresentation {
     pub(crate) fn foreground(span: &TermSpan) -> Self {
         let inverse = span.flags & FLAG_INVERSE != 0;
         let foreground = if inverse { &span.bg } else { &span.fg };
-
         let mut classes = String::new();
         match foreground {
-            TermColor::Default => {
-                if inverse {
-                    Self::push_class(&mut classes, "text-term-bg");
-                }
-            }
+            TermColor::Default if inverse => classes.push_str("text-term-bg"),
             TermColor::Indexed(index) => {
+                let _ = write!(classes, "text-ansi-{index}");
+            }
+            _ => {}
+        }
+        for (flag, name) in [
+            (FLAG_BOLD, "font-bold"),
+            (FLAG_ITALIC, "italic"),
+            (FLAG_UNDERLINE, "underline"),
+            (FLAG_STRIKETHROUGH, "line-through"),
+            (FLAG_DIM, "opacity-50"),
+        ] {
+            if span.flags & flag != 0 {
                 if !classes.is_empty() {
                     classes.push(' ');
                 }
-                let _ = write!(classes, "text-ansi-{index}");
+                classes.push_str(name);
             }
-            TermColor::Rgb(..) => {}
         }
-        if span.flags & FLAG_BOLD != 0 {
-            Self::push_class(&mut classes, "font-bold");
-        }
-        if span.flags & FLAG_ITALIC != 0 {
-            Self::push_class(&mut classes, "italic");
-        }
-        if span.flags & FLAG_UNDERLINE != 0 {
-            Self::push_class(&mut classes, "underline");
-        }
-        if span.flags & FLAG_STRIKETHROUGH != 0 {
-            Self::push_class(&mut classes, "line-through");
-        }
-        if span.flags & FLAG_DIM != 0 {
-            Self::push_class(&mut classes, "opacity-50");
-        }
-
         let style = match foreground {
             TermColor::Rgb(red, green, blue) => format!("color:rgb({red},{green},{blue})"),
             _ => String::new(),
         };
-
         Self {
             classes,
             style,
@@ -80,7 +69,6 @@ impl TermSpanPresentation {
         if matches!(background, TermColor::Default) && !inverse {
             return None;
         }
-
         let width = if span.grid_cols > 0 {
             span.grid_cols
         } else {
@@ -89,16 +77,13 @@ impl TermSpanPresentation {
         if width == 0 {
             return None;
         }
-
         let mut class = String::from("absolute top-0 bottom-0 z-0 pointer-events-none");
         let mut style = format!(
             "left:calc(var(--cw, 1ch) * {});width:calc(var(--cw, 1ch) * {});",
             span.col, width
         );
         match background {
-            TermColor::Default => {
-                class.push_str(" bg-term-fg");
-            }
+            TermColor::Default => class.push_str(" bg-term-fg"),
             TermColor::Indexed(index) => {
                 let _ = write!(class, " bg-ansi-{index}");
             }
@@ -107,13 +92,6 @@ impl TermSpanPresentation {
             }
         }
         Some(SpanBackgroundOverlay { class, style })
-    }
-
-    fn push_class(classes: &mut String, class: &str) {
-        if !classes.is_empty() {
-            classes.push(' ');
-        }
-        classes.push_str(class);
     }
 
     pub(crate) fn cursor(&self, style: CursorStyle) -> (String, String) {
