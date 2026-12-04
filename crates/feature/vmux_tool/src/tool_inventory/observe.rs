@@ -85,8 +85,9 @@ fn retire(
                                 registry.generation == scan.generation && store == current
                             })
                     }
-                }) && provider.and_then(|provider| providers.get(provider.entity()).ok())
-                    == Some(&accepted.id)
+                }) && provider
+                    .and_then(|provider| providers.get(provider.entity()).ok())
+                    .is_some_and(|provider| provider.0 == accepted.id)
             }
             _ => false,
         };
@@ -161,7 +162,7 @@ fn reconcile(
             continue;
         };
         if let Some(error) = &finished.error {
-            snapshot.error(&format!("{}: {error}", provider.id.0.id()));
+            snapshot.error(&format!("{}: {error}", provider.id.id()));
             commands.entity(entity).insert(Observed);
             continue;
         }
@@ -170,9 +171,7 @@ fn reconcile(
                 continue;
             }
             if package && matches!(status.0, ToolStatus::Installed | ToolStatus::Outdated) {
-                manifest
-                    .desired
-                    .set_package(provider.id.0.id(), &id.0, true);
+                manifest.desired.set_package(provider.id.id(), &id.0, true);
             }
             if dotfile && discovered {
                 manifest.desired.set_dotfile_package(&id.0, true);
@@ -235,10 +234,10 @@ fn project(
             if owner.parent() != entity {
                 continue;
             }
-            let managed = match provider.id.0.id() {
+            let managed = match provider.id.id() {
                 "dotfiles" => manifest.desired.dotfiles.packages.contains(&id.0),
                 "mcp" => observed_managed || manifest.desired.mcp.servers.contains_key(&id.0),
-                _ => manifest.desired.contains(provider.id.0.id(), &id.0),
+                _ => manifest.desired.contains(provider.id.id(), &id.0),
             };
             let operations = if package {
                 crate::observation::Package::operations(
@@ -250,7 +249,7 @@ fn project(
                 operations.0.clone()
             };
             items.push(crate::state::ToolItem {
-                provider: provider.id.0.clone(),
+                provider: provider.id.clone(),
                 id: id.0.clone(),
                 name: name.as_str().to_string(),
                 version: version.0.clone(),
@@ -264,7 +263,7 @@ fn project(
         commands
             .entity(entity)
             .insert(ProjectedCategory(crate::state::ToolCategory {
-                provider: provider.id.0.clone(),
+                provider: provider.id.clone(),
                 items,
             }));
     }

@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::Component;
+use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpServer;
 
 use super::{McpConfigFile, McpConfigScope, McpServerOverride, McpServerSpec, McpTrustStore};
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpResolvedServer {
     pub id: String,
     pub spec: McpServerSpec,

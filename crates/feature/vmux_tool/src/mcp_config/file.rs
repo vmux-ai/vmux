@@ -94,7 +94,7 @@ impl McpConfigFile {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum McpConfigScope {
     LegacyTools,
     #[default]

@@ -402,7 +402,7 @@ struct McpServerClaim {
     operation: Option<Entity>,
 }
 
-#[derive(Component, Clone, Default)]
+#[derive(Component, Clone, Copy, Default)]
 struct McpServerFacts {
     occupied: bool,
     owned: bool,
@@ -425,7 +425,7 @@ struct McpObservationVersion {
     source_tick: Option<bevy::ecs::change_detection::Tick>,
 }
 
-#[derive(Component, Clone)]
+#[derive(Component, Clone, serde::Serialize, serde::Deserialize)]
 struct McpCompletion {
     id: String,
     disconnect: bool,
@@ -453,7 +453,6 @@ struct PendingMcpOperation {
 #[derive(Component, Clone)]
 struct PendingMcpSnapshot {
     generation: u64,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     result: Option<McpCompletion>,
 }
 

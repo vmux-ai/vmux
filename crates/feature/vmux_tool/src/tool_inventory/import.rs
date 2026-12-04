@@ -128,7 +128,7 @@ fn start(
                     requester,
                     store: store_entity,
                     provider: provider_entity,
-                    id: id.clone(),
+                    id: id.0.clone(),
                 },
             ))
             .id();
@@ -136,7 +136,7 @@ fn start(
             Name::new("Observe installed tools"),
             ChildOf(scan),
             EntityTarget::<ToolProviderId>::new(provider_entity),
-            ScanProvider { id: id.clone() },
+            ScanProvider { id: id.0.clone() },
         ));
         commands.entity(requester).insert((
             ImportWaiting { scan },
@@ -208,7 +208,7 @@ fn commit(
                 .insert(ImportOutcome(Err(snapshot.0.error.clone())));
             continue;
         }
-        let result = manifest.imported(&sink.id.0);
+        let result = manifest.imported(&sink.id);
         if result.is_err() || manifest.original.as_ref() == Some(&manifest.desired) {
             commands.entity(entity).insert(ImportOutcome(result));
         } else {
@@ -226,7 +226,7 @@ fn finish_commits(
 ) {
     for (entity, sink, manifest, result) in &scans {
         let result = match &result.0 {
-            Ok(()) => manifest.imported(&sink.id.0),
+            Ok(()) => manifest.imported(&sink.id),
             Err(error) => Err(error.clone()),
         };
         commands.entity(entity).insert(ImportOutcome(result));
@@ -305,7 +305,7 @@ fn drain(
                         crate::package::Published,
                         crate::ToolOperationSucceeded(message),
                     ));
-                    changed.write(crate::ToolInventoryChanged(sink.id.0.clone()));
+                    changed.write(crate::ToolInventoryChanged(sink.id.clone()));
                 }
                 Err(error) => {
                     requester.insert(crate::ToolOperationFailed(error));

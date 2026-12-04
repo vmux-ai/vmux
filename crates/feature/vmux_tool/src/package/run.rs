@@ -149,21 +149,21 @@ fn reconcile(
         if *state != OperationState::Running {
             continue;
         }
-        let present = if change.id.0.is("mcp") {
+        let present = if change.id.is("mcp") {
             manifest.0.mcp.servers.contains_key(&change.item)
         } else {
-            manifest.0.contains(change.id.0.id(), &change.item)
+            manifest.0.contains(change.id.id(), &change.item)
         };
         if present == change.enabled {
             commands.entity(entity).insert(Outcome(Ok(())));
             continue;
         }
-        if change.id.0.is("mcp") {
+        if change.id.is("mcp") {
             manifest.0.mcp.servers.remove(&change.item);
         } else {
             manifest
                 .0
-                .set_package(change.id.0.id(), &change.item, change.enabled);
+                .set_package(change.id.id(), &change.item, change.enabled);
         }
         commands.entity(entity).insert(WriteRequest {
             manifest: manifest.0.clone(),

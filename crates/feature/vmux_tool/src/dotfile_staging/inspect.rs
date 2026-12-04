@@ -39,9 +39,9 @@ fn observe_roots(
         if *state != OperationState::Running {
             continue;
         }
-        let path = match work.request.path.strip_prefix("~") {
+        let path = match work.path.strip_prefix("~") {
             Ok(relative) => store.home().join(relative),
-            Err(_) => work.request.path.clone(),
+            Err(_) => work.path.clone(),
         };
         commands.spawn((
             Name::new("Import source"),
