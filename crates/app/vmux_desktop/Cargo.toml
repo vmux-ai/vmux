@@ -23,6 +23,7 @@ full = [
 ]
 package = ["full"]
 native-glass = [
+    "vmux_window/macos-glass",
     "dep:objc2-io-surface",
     "dep:objc2-metal",
     "dep:objc2-quartz-core",
@@ -95,7 +96,7 @@ vmux_tray = { version = "=0.0.35", path = "../../sdk/vmux_tray", optional = true
 vmux_tui = { package = "vmux_tui_core", version = "=0.0.35", path = "../../product/vmux_tui", features = ["window"] }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false }
 vmux_update = { version = "=0.0.35", path = "../../sdk/vmux_update", optional = true }
-vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["diagnostics"] }
+vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["diagnostics", "shutdown-signal"] }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

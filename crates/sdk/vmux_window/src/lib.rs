@@ -16,12 +16,27 @@ use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, Page
 pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "diagnostics")]
 pub use driver::diagnostics;
+#[cfg(feature = "shutdown-signal")]
+pub use shutdown_signal::ShutdownSignalPlugin;
 
 mod display;
-#[cfg(any(feature = "diagnostics", feature = "notify"))]
+#[cfg(any(
+    feature = "diagnostics",
+    feature = "notify",
+    feature = "shutdown-signal",
+    all(target_os = "macos", feature = "macos-glass"),
+))]
 mod driver;
 #[cfg(feature = "notify")]
 pub mod notify;
+#[cfg(feature = "shutdown-signal")]
+mod shutdown_signal;
+
+#[cfg(all(target_os = "macos", feature = "macos-glass"))]
+pub mod macos_glass {
+    pub use crate::driver::glass::{NativeWindowGlass, WindowGlassHandles};
+    pub use crate::driver::splash::{NativeSplashPanel, SplashPanelHandle};
+}
 
 #[derive(Resource, Clone)]
 pub struct WindowHostConfig {
