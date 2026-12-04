@@ -1,13 +1,11 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::prelude::*;
+use vmux_sdk::prelude::*;
 
 fn main() {
-    // Run a single-frame headless mobile shell projection using ECS + Dioxus SSR.
     App::new().add_plugins(MobileClientPlugin).run();
 }
 
-// Registers the mobile shell UI contract and renders the initial SSR frame.
 struct MobileClientPlugin;
 
 impl Plugin for MobileClientPlugin {
@@ -54,7 +52,6 @@ fn MobileShellView(state: MobileShellUiState) -> Element {
     }
 }
 
-// Spawns the mobile surface entity and seeds its initial UI snapshot.
 fn spawn_mobile_screen(mut writer: UiStateWriter<MobileShellUiState>, mut commands: Commands) {
     let screen = commands
         .spawn((
@@ -102,7 +99,6 @@ fn handle_tab_select(
     );
 }
 
-// Renders the current ECS model to HTML for inspection or native mobile webview embedding.
 fn render_mobile_ui(
     screens: Query<&MobileModel, With<MobileScreen>>,
     mut rendered: ResMut<LastRenderedHtml>,

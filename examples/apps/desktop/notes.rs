@@ -5,11 +5,10 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use dioxus::prelude::*;
 use moonshine_save::prelude::*;
-use vmux_app::ecs::time::BackoffPolicy;
-use vmux_app::prelude::*;
+use vmux_sdk::ecs::time::BackoffPolicy;
+use vmux_sdk::prelude::*;
 
 fn main() {
-    // Use an isolated temp file in headless mode; persist across runs otherwise.
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
     let temp_dir = headless.then(|| tempfile::tempdir().unwrap());
     let store_path = match &temp_dir {
@@ -42,7 +41,6 @@ static NOTES_PAGE: Page = Page::pane("app://notes/", NotesPageView)
     .titled("Notes")
     .with_permissions(&[NotesUiState::PERMISSION, AddNoteRequest::PERMISSION]);
 
-// Wires identity indexing, debounced autosave, and UI state sync.
 struct NotesPlugin;
 
 impl Plugin for NotesPlugin {
@@ -97,7 +95,6 @@ fn NotesPageView() -> Element {
     }
 }
 
-// Spawns previously saved notes and configures the autosave store entity.
 fn seed_notes(mut bootstrap: ResMut<NotesBootstrap>, mut commands: Commands) {
     let titles = std::mem::take(&mut bootstrap.initial_titles);
     for (index, title) in titles.into_iter().enumerate() {
@@ -128,7 +125,6 @@ fn add_note(
     commands.spawn((Note, NoteId(id), Name::new(title.to_string()), Revision(0)));
 }
 
-// Handles debounced write requests from AutoSavePlugin and reports the outcome.
 fn write_notes(
     request: On<StoreWriteRequest<NotesStore>>,
     notes: Query<&Name, With<Note>>,
