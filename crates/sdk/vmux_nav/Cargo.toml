@@ -1,0 +1,18 @@
+[package]
+name = "vmux_nav"
+description = "Reusable canonical Bevy ECS mobile navigation SDK with tabs, stacks, and modals"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "navigation", "mobile", "vmux"]
+categories = ["gui", "game-engines"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+
+[lints]
+workspace = true

@@ -61,6 +61,12 @@ pub use vmux_menu::{
     Entry as MenuEntry, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
     Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
 };
+#[cfg(feature = "nav")]
+pub use vmux_nav::{
+    DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
+    NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute, Route,
+    SelectTab, SelectedTab, Shows,
+};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
     HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostMode, PageHostPlugin,

@@ -29,6 +29,8 @@ pub use vmux_job as job;
 pub use vmux_lsp as lsp;
 #[cfg(feature = "markdown")]
 pub use vmux_markdown as markdown;
+#[cfg(feature = "nav")]
+pub use vmux_nav as nav;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
 #[cfg(feature = "path")]
