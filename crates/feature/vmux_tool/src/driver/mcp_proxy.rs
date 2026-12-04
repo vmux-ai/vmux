@@ -187,7 +187,7 @@ impl McpProxy {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn post_http(
+    pub(crate) fn post_http(
         &mut self,
         post_url: &str,
         resource_url: &str,
@@ -292,7 +292,7 @@ impl McpProxy {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_sse_stream(
+    pub(crate) fn open_sse_stream(
         &self,
         stream_client: &Client,
         url: &str,
@@ -543,6 +543,7 @@ mod tests {
                 },
                 enabled: true,
                 agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
             },
             source: McpConfigScope::Global,
             enabled: true,
@@ -663,6 +664,7 @@ mod tests {
                 auth: McpAuthSpec::OAuth { scopes: Vec::new() },
                 enabled: true,
                 agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
             },
             source: McpConfigScope::Global,
             enabled: true,

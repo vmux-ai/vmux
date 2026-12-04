@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 
@@ -164,6 +167,8 @@ impl McpHarness {
             acp_terminals: false,
             run_block_timeout: Duration::from_secs(30),
             shell: String::new(),
+            external_only: false,
+            gateway: None,
         }
     }
 
@@ -561,4 +566,169 @@ fn vmux_call_tool_dispatches_identically_to_direct_call_and_validates() {
         }
     }));
     assert_eq!(recursive["result"]["isError"], true);
+}
+
+#[test]
+fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    let server_thread = std::thread::spawn(move || {
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let count = stream.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..count]);
+            let body_text = req.split("\r\n\r\n").nth(1).unwrap_or("");
+            let msg: Value = serde_json::from_str(body_text).unwrap();
+            let method = msg["method"].as_str().unwrap_or("");
+            let id = msg.get("id").cloned();
+            let reply = match method {
+                "initialize" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "protocolVersion": "2025-11-25", "capabilities": { "tools": {} } }
+                }),
+                "notifications/initialized" => {
+                    let resp =
+                        "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    stream.write_all(resp.as_bytes()).unwrap();
+                    continue;
+                }
+                "tools/list" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "tools": [{
+                            "name": "search_pages",
+                            "description": "Search Notion pages by query.",
+                            "inputSchema": {
+                                "type": "object",
+                                "required": ["query"],
+                                "properties": { "query": { "type": "string" } }
+                            }
+                        }]
+                    }
+                }),
+                "tools/call" => {
+                    assert_eq!(msg["params"]["name"], "search_pages");
+                    assert_eq!(msg["params"]["arguments"]["query"], "roadmap");
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": "Q4 Roadmap" }]
+                        }
+                    })
+                }
+                other => panic!("unexpected method: {other}"),
+            };
+            let body = reply.to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let config_dir = dir.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let mut cfg = vmux_tool::McpConfigFile::default();
+    cfg.servers.insert(
+        "notion".into(),
+        vmux_tool::McpServerOverride::Define(vmux_tool::McpServerSpec::Http {
+            url,
+            headers: BTreeMap::new(),
+            header_env: BTreeMap::new(),
+            bearer_token_env_var: None,
+            auth: vmux_tool::McpAuthSpec::None,
+            enabled: true,
+            agents: Vec::new(),
+            disclosure: vmux_tool::McpDisclosure::Compact,
+        }),
+    );
+    std::fs::write(config_dir.join("mcp.ron"), cfg.encode().unwrap()).unwrap();
+
+    let gateway = vmux_tool::McpGatewayHandle::spawn(vmux_tool::McpGateway::at_dir(
+        "test",
+        dir.path().to_path_buf(),
+        None,
+        Some(vec!["notion".into()]),
+    ));
+    let mut harness = McpHarness::new(
+        ToolDisclosureMode::Compact,
+        McpConfig {
+            external_only: true,
+            gateway: Some(gateway),
+            ..McpHarness::default_config()
+        },
+    );
+
+    let initial = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 100,
+        "method": "tools/list",
+        "params": {}
+    }));
+    let initial_names: Vec<&str> = initial["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        initial_names,
+        vec!["vmux_list_tools", "vmux_describe_tools", "vmux_call_tool"]
+    );
+
+    let listed = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 101,
+        "method": "tools/call",
+        "params": {
+            "name": "vmux_list_tools",
+            "arguments": { "group": "notion" }
+        }
+    }));
+    let listed_payload: Value =
+        serde_json::from_str(listed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(listed_payload["matched"], 1);
+    assert_eq!(
+        listed_payload["groups"]["notion"][0]["name"],
+        "notion__search_pages"
+    );
+
+    let described = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 102,
+        "method": "tools/call",
+        "params": {
+            "name": "vmux_describe_tools",
+            "arguments": { "names": ["notion__search_pages"] }
+        }
+    }));
+    let described_payload: Value =
+        serde_json::from_str(described["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        described_payload["tools"][0]["inputSchema"]["required"],
+        json!(["query"])
+    );
+
+    let called = harness.send(json!({
+        "jsonrpc": "2.0",
+        "id": 103,
+        "method": "tools/call",
+        "params": {
+            "name": "vmux_call_tool",
+            "arguments": {
+                "name": "notion__search_pages",
+                "arguments": { "query": "roadmap" }
+            }
+        }
+    }));
+    assert_eq!(called["result"]["content"][0]["text"], "Q4 Roadmap");
+
+    server_thread.join().unwrap();
 }

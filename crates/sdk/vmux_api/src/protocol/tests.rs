@@ -523,6 +523,7 @@ fn acp_protocol_messages_roundtrip() {
             url: Some("https://mcp.linear.app/mcp".into()),
             headers: vec![("Authorization".into(), "Bearer token".into())],
             oauth: true,
+            disclosure: ManagedMcpDisclosure::Passthrough,
         }],
         resume_acp_session_id: Some("prev-session".into()),
     }));
@@ -547,6 +548,10 @@ fn acp_protocol_messages_roundtrip() {
     assert_eq!(managed_mcp_servers.len(), 1);
     assert_eq!(managed_mcp_servers[0].name, "linear-vmx");
     assert_eq!(managed_mcp_servers[0].transport, ManagedMcpTransport::Http);
+    assert_eq!(
+        managed_mcp_servers[0].disclosure,
+        ManagedMcpDisclosure::Passthrough
+    );
     assert_eq!(resume_acp_session_id.as_deref(), Some("prev-session"));
 
     let services = [

@@ -7,6 +7,10 @@ pub use cli::ToolCliPlugin;
 pub use connection::McpConnectionPlugin;
 pub use dotfiles::*;
 #[cfg(host)]
+pub use driver::mcp_gateway::{
+    ExternalListOutcome, ExternalToolDefinition, McpGateway, McpGatewayHandle,
+};
+#[cfg(host)]
 pub use driver::mcp_proxy;
 #[cfg(host)]
 pub use driver::mcp_proxy::McpProxy;
@@ -19,7 +23,7 @@ pub use manifest::*;
 pub use mcp::*;
 #[cfg(host)]
 pub use mcp_config::{
-    McpAuthSpec, McpConfigFile, McpConfigScope, McpLayerInput, McpResolvedServer,
+    McpAuthSpec, McpConfigFile, McpConfigScope, McpDisclosure, McpLayerInput, McpResolvedServer,
     McpServerOverride, McpServerPatch, McpServerSpec, McpTrustStore, McpWorkspaceRoot,
 };
 #[cfg(host)]

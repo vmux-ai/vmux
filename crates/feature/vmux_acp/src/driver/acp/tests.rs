@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{
-    AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ApprovalDecision, ManagedMcpServer,
-    ManagedMcpTransport, ServiceMessage, SharedEvent,
+    AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ApprovalDecision, ManagedMcpDisclosure,
+    ManagedMcpServer, ManagedMcpTransport, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::ProcessId;

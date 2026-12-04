@@ -6,10 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
-use vmux_tool::{ToolCatalog, ToolCatalogRequest, ToolDefinition};
+use vmux_tool::{ExternalListOutcome, McpGateway, ToolCatalog, ToolCatalogRequest, ToolDefinition};
 
 use crate::driver::AgentBridge;
-use crate::protocol::{McpExecution, McpRequestId, McpSet};
+use crate::protocol::{McpConfig, McpExecution, McpRequestId, McpSet};
 
 #[cfg(test)]
 mod tests;
@@ -252,7 +252,11 @@ impl DescribeToolsQuery {
         Ok(parsed)
     }
 
-    pub(crate) fn render(&self, definitions: &[ToolDefinition]) -> Result<Value, String> {
+    pub(crate) fn render_with_external(
+        &self,
+        definitions: &[ToolDefinition],
+        external: &ExternalListOutcome,
+    ) -> Result<Value, String> {
         let meta = ToolDisclosureMode::meta_tools();
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
@@ -261,6 +265,18 @@ impl DescribeToolsQuery {
         for requested in &self.names {
             let trimmed = requested.trim();
             let normalized = trimmed.strip_prefix("vmux_").unwrap_or(trimmed);
+            if let Some(ext) = external.tools.iter().find(|entry| entry.name == trimmed) {
+                if seen.insert(ext.name.clone()) {
+                    found.push(json!({
+                        "name": ext.name,
+                        "group": ext.server,
+                        "disclosure": ToolDisclosure::Lazy,
+                        "description": ext.description,
+                        "inputSchema": ext.input_schema,
+                    }));
+                }
+                continue;
+            }
             let tool = definitions
                 .iter()
                 .find(|entry| entry.name == trimmed || entry.name == normalized)
@@ -282,7 +298,17 @@ impl DescribeToolsQuery {
         }
 
         if !missing.is_empty() {
-            return Err(format!("unknown tool(s): {}", missing.join(", ")));
+            let mut message = format!("unknown tool(s): {}", missing.join(", "));
+            if !external.server_errors.is_empty() {
+                let details = external
+                    .server_errors
+                    .iter()
+                    .map(|(server, err)| format!("{server}: {err}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                message.push_str(&format!(" ({details})"));
+            }
+            return Err(message);
         }
 
         let payload = json!({ "tools": found });
@@ -292,46 +318,155 @@ impl DescribeToolsQuery {
     }
 }
 
+pub(crate) struct ExternalCatalog<'a>(pub(crate) &'a ExternalListOutcome);
+
+impl ExternalCatalog<'_> {
+    pub(crate) fn to_definitions(&self) -> Vec<ToolDefinition> {
+        let mut definitions = Vec::with_capacity(self.0.tools.len());
+        for tool in &self.0.tools {
+            let schema = JsonSchema::try_from(tool.input_schema.clone())
+                .unwrap_or_else(|_| JsonSchema::try_from(json!({"type": "object"})).unwrap());
+            definitions.push(ToolDefinition {
+                name: tool.name.clone(),
+                description: tool.description.clone(),
+                input_schema: schema,
+                disclosure: ToolDisclosure::Lazy,
+                group: tool.server.clone(),
+            });
+        }
+        definitions
+    }
+
+    fn merge_list_payload(&self, mut response: Value) -> Value {
+        if self.0.configured_servers.is_empty() && self.0.server_errors.is_empty() {
+            return response;
+        }
+        let Some(text) = response
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+        else {
+            return response;
+        };
+        let Ok(mut payload) = serde_json::from_str::<Value>(text) else {
+            return response;
+        };
+        if let Some(object) = payload.as_object_mut() {
+            let mut groups: BTreeSet<String> = object
+                .get("available_groups")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for server in &self.0.configured_servers {
+                groups.insert(server.clone());
+            }
+            object.insert(
+                "available_groups".to_string(),
+                json!(groups.into_iter().collect::<Vec<_>>()),
+            );
+            if !self.0.server_errors.is_empty() {
+                object.insert("server_errors".to_string(), json!(self.0.server_errors));
+            }
+        }
+        response["content"][0]["text"] = Value::String(payload.to_string());
+        response
+    }
+}
+
 fn start_discovery_list(
     mut commands: Commands,
+    configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog, &ListToolsQuery),
         (Added<ToolCatalog>, With<McpRequestId>),
     >,
 ) {
+    let config = configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
         let definitions = catalog.0.clone();
         let query = query.clone();
+        let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
+        let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
+        let group_filter = query.group.clone();
         commands
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<ListToolsQuery>()
             .insert(McpExecution::new(async move {
-                let definitions = AgentBridge::merge_live_commands(definitions).await?;
-                Ok(query.render(&definitions))
+                let mut definitions = if external_only {
+                    Vec::new()
+                } else {
+                    AgentBridge::merge_live_commands(definitions).await?
+                };
+                let external = if let Some(gateway) = gateway {
+                    tokio::task::spawn_blocking(move || gateway.list_tools(group_filter))
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    ExternalListOutcome::default()
+                };
+                let catalog = ExternalCatalog(&external);
+                definitions.extend(catalog.to_definitions());
+                let rendered = query.render(&definitions);
+                Ok(catalog.merge_list_payload(rendered))
             }));
     }
 }
 
 fn start_discovery_describe(
     mut commands: Commands,
+    configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog, &DescribeToolsQuery),
         (Added<ToolCatalog>, With<McpRequestId>),
     >,
 ) {
+    let config = configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
         let definitions = catalog.0.clone();
         let query = query.clone();
+        let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
+        let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
+        let mut external_servers = BTreeSet::new();
+        let mut needs_builtin = false;
+        for name in &query.names {
+            if let Some((server, _)) = McpGateway::split_qualified_name(name.trim()) {
+                external_servers.insert(server.to_string());
+            } else {
+                needs_builtin = true;
+            }
+        }
+        let external_servers: Vec<String> = external_servers.into_iter().collect();
         commands
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<DescribeToolsQuery>()
             .insert(McpExecution::new(async move {
-                let definitions = AgentBridge::merge_live_commands(definitions).await?;
-                query.render(&definitions)
+                let definitions = if external_only || !needs_builtin {
+                    Vec::new()
+                } else {
+                    AgentBridge::merge_live_commands(definitions).await?
+                };
+                let external = if !external_servers.is_empty()
+                    && let Some(gateway) = gateway
+                {
+                    tokio::task::spawn_blocking(move || gateway.describe_servers(external_servers))
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    ExternalListOutcome::default()
+                };
+                query.render_with_external(&definitions, &external)
             }));
     }
 }

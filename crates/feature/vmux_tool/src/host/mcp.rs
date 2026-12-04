@@ -92,6 +92,7 @@ fn register(
             auth,
             enabled: true,
             agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
         },
         "sse" => McpServerSpec::Sse {
             url: target_value,
@@ -101,6 +102,7 @@ fn register(
             auth,
             enabled: true,
             agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
         },
         _ => McpServerSpec::Stdio {
             command: target_value,
@@ -109,6 +111,7 @@ fn register(
             cwd: None,
             enabled: true,
             agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
         },
     };
     commands.spawn((

@@ -1,15 +1,30 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
+use vmux_api::protocol::ManagedMcpDisclosure;
 
 pub use crate::driver::workspace::McpWorkspaceRoot;
-use crate::{McpServerManifest, McpTransport};
 pub use file::{McpConfigFile, McpConfigScope, McpTrustStore};
 pub use resolve::{McpLayerInput, McpResolvedServer};
 
 mod file;
 mod resolve;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum McpDisclosure {
+    #[default]
+    Compact,
+    Passthrough,
+}
+
+impl From<McpDisclosure> for ManagedMcpDisclosure {
+    fn from(value: McpDisclosure) -> Self {
+        match value {
+            McpDisclosure::Compact => Self::Compact,
+            McpDisclosure::Passthrough => Self::Passthrough,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum McpServerOverride {
@@ -33,6 +48,8 @@ pub enum McpServerSpec {
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
+        #[serde(default)]
+        disclosure: McpDisclosure,
     },
     Http {
         url: String,
@@ -48,6 +65,8 @@ pub enum McpServerSpec {
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
+        #[serde(default)]
+        disclosure: McpDisclosure,
     },
     Sse {
         url: String,
@@ -63,6 +82,8 @@ pub enum McpServerSpec {
         enabled: bool,
         #[serde(default)]
         agents: Vec<String>,
+        #[serde(default)]
+        disclosure: McpDisclosure,
     },
 }
 
@@ -90,37 +111,6 @@ impl McpServerSpec {
         }
     }
 
-    pub fn from_legacy(manifest: &McpServerManifest) -> Option<Self> {
-        match manifest.transport {
-            McpTransport::Stdio => Some(Self::Stdio {
-                command: manifest.command.clone()?,
-                args: manifest.args.clone(),
-                env: manifest.env.clone(),
-                cwd: manifest.cwd.clone(),
-                enabled: true,
-                agents: Vec::new(),
-            }),
-            McpTransport::Http => Some(Self::Http {
-                url: manifest.url.clone()?,
-                headers: manifest.headers.clone(),
-                header_env: manifest.header_env.clone(),
-                bearer_token_env_var: manifest.bearer_token_env_var.clone(),
-                auth: McpAuthSpec::None,
-                enabled: true,
-                agents: Vec::new(),
-            }),
-            McpTransport::Sse => Some(Self::Sse {
-                url: manifest.url.clone()?,
-                headers: manifest.headers.clone(),
-                header_env: manifest.header_env.clone(),
-                bearer_token_env_var: manifest.bearer_token_env_var.clone(),
-                auth: McpAuthSpec::None,
-                enabled: true,
-                agents: Vec::new(),
-            }),
-        }
-    }
-
     pub fn is_enabled(&self) -> bool {
         match self {
             Self::Stdio { enabled, .. }
@@ -137,6 +127,14 @@ impl McpServerSpec {
         }
     }
 
+    pub fn disclosure(&self) -> McpDisclosure {
+        match self {
+            Self::Stdio { disclosure, .. }
+            | Self::Http { disclosure, .. }
+            | Self::Sse { disclosure, .. } => *disclosure,
+        }
+    }
+
     pub fn matches_agent(&self, agent_id: &str) -> bool {
         let agents = match self {
             Self::Stdio { agents, .. } | Self::Http { agents, .. } | Self::Sse { agents, .. } => {
@@ -147,51 +145,7 @@ impl McpServerSpec {
     }
 
     pub fn apply_patch(&mut self, patch: &McpServerPatch) {
-        if let Some(value) = patch.enabled {
-            self.set_enabled(value);
-        }
-        match self {
-            Self::Stdio {
-                args, env, agents, ..
-            } => {
-                if let Some(next_args) = &patch.args {
-                    *args = next_args.clone();
-                }
-                for (key, value) in &patch.env {
-                    env.insert(key.clone(), value.clone());
-                }
-                if let Some(next_agents) = &patch.agents {
-                    *agents = next_agents.clone();
-                }
-            }
-            Self::Http {
-                headers,
-                header_env,
-                bearer_token_env_var,
-                agents,
-                ..
-            }
-            | Self::Sse {
-                headers,
-                header_env,
-                bearer_token_env_var,
-                agents,
-                ..
-            } => {
-                for (key, value) in &patch.headers {
-                    headers.insert(key.clone(), value.clone());
-                }
-                for (key, value) in &patch.header_env {
-                    header_env.insert(key.clone(), value.clone());
-                }
-                if let Some(variable) = &patch.bearer_token_env_var {
-                    *bearer_token_env_var = Some(variable.clone());
-                }
-                if let Some(next_agents) = &patch.agents {
-                    *agents = next_agents.clone();
-                }
-            }
-        }
+        patch.apply_to(self);
     }
 
     pub fn transport_label(&self) -> &'static str {
@@ -230,101 +184,6 @@ impl McpServerSpec {
             _ => None,
         }
     }
-
-    pub fn to_managed(
-        &self,
-        name: &str,
-        env_lookup: impl Fn(&str) -> Option<String>,
-    ) -> ManagedMcpServer {
-        match self {
-            Self::Stdio {
-                command,
-                args,
-                env,
-                cwd,
-                ..
-            } => ManagedMcpServer {
-                name: name.to_string(),
-                transport: ManagedMcpTransport::Stdio,
-                command: Some(command.clone()),
-                args: args.clone(),
-                env: env
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect(),
-                cwd: cwd.clone(),
-                url: None,
-                headers: Vec::new(),
-                oauth: false,
-            },
-            Self::Http {
-                url,
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            } => ManagedMcpServer {
-                name: name.to_string(),
-                transport: ManagedMcpTransport::Http,
-                command: None,
-                args: Vec::new(),
-                env: Vec::new(),
-                cwd: None,
-                url: Some(url.clone()),
-                headers: Self::resolve_headers(
-                    headers,
-                    header_env,
-                    bearer_token_env_var.as_deref(),
-                    env_lookup,
-                ),
-                oauth: matches!(auth, McpAuthSpec::OAuth { .. }),
-            },
-            Self::Sse {
-                url,
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            } => ManagedMcpServer {
-                name: name.to_string(),
-                transport: ManagedMcpTransport::Sse,
-                command: None,
-                args: Vec::new(),
-                env: Vec::new(),
-                cwd: None,
-                url: Some(url.clone()),
-                headers: Self::resolve_headers(
-                    headers,
-                    header_env,
-                    bearer_token_env_var.as_deref(),
-                    env_lookup,
-                ),
-                oauth: matches!(auth, McpAuthSpec::OAuth { .. }),
-            },
-        }
-    }
-
-    fn resolve_headers(
-        headers: &BTreeMap<String, String>,
-        header_env: &BTreeMap<String, String>,
-        bearer_token_env_var: Option<&str>,
-        env_lookup: impl Fn(&str) -> Option<String>,
-    ) -> Vec<(String, String)> {
-        let mut resolved = headers.clone();
-        for (header, variable) in header_env {
-            if let Some(value) = env_lookup(variable) {
-                resolved.insert(header.clone(), value);
-            }
-        }
-        if let Some(variable) = bearer_token_env_var
-            && let Some(value) = env_lookup(variable)
-        {
-            resolved.insert("Authorization".to_string(), format!("Bearer {value}"));
-        }
-        resolved.into_iter().collect()
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +202,70 @@ pub struct McpServerPatch {
     pub bearer_token_env_var: Option<String>,
     #[serde(default)]
     pub agents: Option<Vec<String>>,
+    #[serde(default)]
+    pub disclosure: Option<McpDisclosure>,
+}
+
+impl McpServerPatch {
+    pub fn apply_to(&self, spec: &mut McpServerSpec) {
+        if let Some(value) = self.enabled {
+            spec.set_enabled(value);
+        }
+        match spec {
+            McpServerSpec::Stdio {
+                args,
+                env,
+                agents,
+                disclosure,
+                ..
+            } => {
+                if let Some(next_args) = &self.args {
+                    *args = next_args.clone();
+                }
+                for (key, value) in &self.env {
+                    env.insert(key.clone(), value.clone());
+                }
+                if let Some(next_agents) = &self.agents {
+                    *agents = next_agents.clone();
+                }
+                if let Some(next_disclosure) = self.disclosure {
+                    *disclosure = next_disclosure;
+                }
+            }
+            McpServerSpec::Http {
+                headers,
+                header_env,
+                bearer_token_env_var,
+                agents,
+                disclosure,
+                ..
+            }
+            | McpServerSpec::Sse {
+                headers,
+                header_env,
+                bearer_token_env_var,
+                agents,
+                disclosure,
+                ..
+            } => {
+                for (key, value) in &self.headers {
+                    headers.insert(key.clone(), value.clone());
+                }
+                for (key, value) in &self.header_env {
+                    header_env.insert(key.clone(), value.clone());
+                }
+                if let Some(variable) = &self.bearer_token_env_var {
+                    *bearer_token_env_var = Some(variable.clone());
+                }
+                if let Some(next_agents) = &self.agents {
+                    *agents = next_agents.clone();
+                }
+                if let Some(next_disclosure) = self.disclosure {
+                    *disclosure = next_disclosure;
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,6 +282,7 @@ pub enum McpAuthSpec {
 mod tests {
     use super::*;
     use std::fs;
+    use vmux_api::protocol::ManagedMcpTransport;
 
     impl McpServerSpec {
         fn test_http(url: &str) -> Self {
@@ -370,6 +294,7 @@ mod tests {
                 auth: McpAuthSpec::None,
                 enabled: true,
                 agents: Vec::new(),
+                disclosure: McpDisclosure::Compact,
             }
         }
 
@@ -381,6 +306,7 @@ mod tests {
                 cwd: None,
                 enabled: true,
                 agents: Vec::new(),
+                disclosure: McpDisclosure::Compact,
             }
         }
     }
@@ -544,6 +470,7 @@ mod tests {
             auth: McpAuthSpec::None,
             enabled: true,
             agents: vec!["claude-acp".to_string()],
+            disclosure: McpDisclosure::Compact,
         };
         let resolved = McpResolvedServer {
             id: "linear-vmx".to_string(),

@@ -12,6 +12,13 @@ pub enum ManagedMcpTransport {
     Sse,
 }
 
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum ManagedMcpDisclosure {
+    #[default]
+    Compact,
+    Passthrough,
+}
+
 #[vmux_api::contract(Default, Eq)]
 pub struct ManagedMcpServer {
     pub name: String,
@@ -23,6 +30,7 @@ pub struct ManagedMcpServer {
     pub url: Option<String>,
     pub headers: Vec<(String, String)>,
     pub oauth: bool,
+    pub disclosure: ManagedMcpDisclosure,
 }
 
 #[vmux_api::contract(Eq)]

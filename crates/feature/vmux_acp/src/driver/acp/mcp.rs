@@ -1,10 +1,11 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use agent_client_protocol::schema::v1::{
     EnvVariable, HttpHeader, McpCapabilities, McpServer, McpServerHttp, McpServerSse,
     McpServerStdio,
 };
-use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
+use vmux_api::protocol::{ManagedMcpDisclosure, ManagedMcpServer, ManagedMcpTransport};
 
 #[derive(Default)]
 pub(crate) struct AcpMcpServers {
@@ -74,12 +75,65 @@ impl AcpMcpServers {
         ))
     }
 
+    fn compact_gateway_server(&self, compact_names: &[String]) -> Option<McpServer> {
+        let command = self.proxy_command.as_ref()?;
+        let mut args = self.proxy_prefix_args.clone();
+        args.push("mcp".to_string());
+        args.push("--external-only".to_string());
+        if let Some(profile) = &self.profile {
+            args.push("--profile".to_string());
+            args.push(profile.clone());
+        }
+        if let Some(cwd) = &self.cwd {
+            args.push("--cwd".to_string());
+            args.push(cwd.to_string_lossy().into_owned());
+        }
+        args.push("--servers".to_string());
+        args.push(compact_names.join(","));
+        Some(McpServer::Stdio(
+            McpServerStdio::new("vmux-mcp".to_string(), PathBuf::from(command)).args(args),
+        ))
+    }
+
+    fn builtin_with_compact(&self, compact_names: &[String]) -> Option<McpServer> {
+        let builtin = self.builtin.as_ref()?;
+        let McpServer::Stdio(stdio) = builtin else {
+            return Some(builtin.clone());
+        };
+        let mut args = stdio.args.clone();
+        if let Some(cwd) = &self.cwd {
+            args.push("--cwd".to_string());
+            args.push(cwd.to_string_lossy().into_owned());
+        }
+        args.push("--servers".to_string());
+        args.push(compact_names.join(","));
+        Some(McpServer::Stdio(
+            McpServerStdio::new(stdio.name.clone(), stdio.command.clone())
+                .args(args)
+                .env(stdio.env.clone()),
+        ))
+    }
+
     pub(crate) fn for_capabilities(&self, capabilities: &McpCapabilities) -> Vec<McpServer> {
         let mut servers = Vec::new();
-        if let Some(builtin) = &self.builtin {
-            servers.push(builtin.clone());
-        }
+        let mut compact_names = BTreeSet::new();
+        let mut direct_managed = Vec::new();
         for server in &self.managed {
+            if server.disclosure == ManagedMcpDisclosure::Compact && self.proxy_command.is_some() {
+                compact_names.insert(server.name.clone());
+            } else {
+                direct_managed.push(server);
+            }
+        }
+        let compact_names: Vec<String> = compact_names.into_iter().collect();
+        if let Some(builtin) = self.builtin_with_compact(&compact_names) {
+            servers.push(builtin);
+        } else if !compact_names.is_empty()
+            && let Some(gateway) = self.compact_gateway_server(&compact_names)
+        {
+            servers.push(gateway);
+        }
+        for server in direct_managed {
             let needs_proxy = server.oauth
                 || (server.transport == ManagedMcpTransport::Stdio && server.cwd.is_some())
                 || (server.transport == ManagedMcpTransport::Http && !capabilities.http)
