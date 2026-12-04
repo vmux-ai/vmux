@@ -48,8 +48,9 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
     let app_root = dir.path().join("my_app");
     let cargo_toml = std::fs::read_to_string(app_root.join("Cargo.toml")).unwrap();
     assert!(cargo_toml.contains("name = \"my_app\""), "{cargo_toml}");
+    assert!(cargo_toml.contains("bevy_ecs = \"0.20\""), "{cargo_toml}");
     assert!(cargo_toml.contains("vmux_sdk"), "{cargo_toml}");
-    assert!(cargo_toml.contains("\"window\""), "{cargo_toml}");
+    assert!(cargo_toml.contains("\"window-native\""), "{cargo_toml}");
 
     let main_rs = std::fs::read_to_string(app_root.join("src/main.rs")).unwrap();
     assert!(main_rs.contains("fn main()"), "{main_rs}");
