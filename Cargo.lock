@@ -11302,6 +11302,7 @@ dependencies = [
  "vmux_api",
  "vmux_app",
  "vmux_ecs",
+ "vmux_sdk",
  "vmux_tui_core",
 ]
 

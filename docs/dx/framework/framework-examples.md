@@ -99,6 +99,9 @@ Run any primitive visualizer with `vmux example <name>`.
 | `declarative_menu` | [`examples/primitives/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/declarative_menu.rs) | Typed application menus with `#[vmux_app::menu::menu]` and `MenuActionPlugin`. |
 | `external_feature` | [`examples/primitives/external_feature.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/external_feature.rs) | RON feature manifests and dependency/permission validation via `FeaturePlugin` and `CompositionPlugin`. |
 | `manifest_web_host` | [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs) | Pinned web application envelope validation and `HostedApplicationReady` via `WebHostPlugin`. |
+| `tray` | [`examples/primitives/tray.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/tray.rs) | System tray items and live updates via `vmux_tray::TrayPlugin`, `TrayItem`, `TrayItemUpdate`, and `TrayItemSelected`. |
+| `updater` | [`examples/primitives/updater.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/updater.rs) | Release-channel switching and manual update checks via `vmux_update::UpdatePlugin`, `UpdatePolicy`, and `UpdateStatus`. |
+| `capture` | [`examples/primitives/capture.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/capture.rs) | Window screenshot and recording plugins plus `CaptureSize`/`CropRect` geometry via `vmux_capture`. |
 
 ## Containers
 
