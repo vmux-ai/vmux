@@ -53,44 +53,42 @@ mod window_input;
 #[cfg(any(target_os = "macos", test))]
 mod window_interaction;
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
-pub struct DesktopHostIdentity {
-    pub title: String,
-    pub version: String,
-}
+pub struct VmuxPlugin;
 
-impl Default for DesktopHostIdentity {
-    fn default() -> Self {
-        Self {
-            title: vmux_profile::Product::name().to_string(),
-            version: format!("v{}", env!("CARGO_PKG_VERSION")),
-        }
+impl Plugin for VmuxPlugin {
+    fn build(&self, app: &mut App) {
+        let winit_settings = WakePolicy::foreground(false, false);
+        app.insert_resource(winit_settings).add_plugins((
+            DefaultPlugins
+                .set(Self::window_plugin())
+                .set(bevy::log::LogPlugin {
+                    filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
+                    custom_layer: vmux_window::diagnostics::LogForward::file_layer,
+                    fmt_layer: vmux_window::diagnostics::LogForward::stderr_layer,
+                    ..default()
+                }),
+            vmux_app::VmuxPlugin::builder().desktop().build(),
+            DesktopPluginGroup,
+        ));
     }
 }
 
-impl DesktopHostIdentity {
-    pub const DEFAULT_WINDOW_WIDTH: u32 = 1280;
-    pub const DEFAULT_WINDOW_HEIGHT: u32 = 800;
+impl VmuxPlugin {
+    const DEFAULT_WINDOW_WIDTH: u32 = 1280;
+    const DEFAULT_WINDOW_HEIGHT: u32 = 800;
 
-    pub fn new(title: impl Into<String>, version: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            version: version.into(),
-        }
-    }
-
-    pub fn window_plugin(&self) -> BevyWindowPlugin {
+    fn window_plugin() -> BevyWindowPlugin {
         BevyWindowPlugin {
-            primary_window: Some(self.window_config(false)),
+            primary_window: Some(Self::window_config(false)),
             close_when_requested: false,
             exit_condition: ExitCondition::DontExit,
             ..default()
         }
     }
 
-    pub fn window_config(&self, secondary: bool) -> NativeWindow {
+    pub(crate) fn window_config(secondary: bool) -> NativeWindow {
         NativeWindow {
-            title: self.title.clone(),
+            title: env!("VMUX_BUILD_TITLE").to_string(),
             transparent: true,
             composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
             decorations: true,
@@ -117,40 +115,6 @@ impl DesktopHostIdentity {
     }
 }
 
-pub struct VmuxPlugin;
-
-impl Plugin for VmuxPlugin {
-    fn build(&self, app: &mut App) {
-        let identity = Self::identity();
-        let window_plugin = identity.window_plugin();
-        let winit_settings = WakePolicy::foreground(false, false);
-        app.insert_resource(identity)
-            .insert_resource(winit_settings)
-            .add_plugins((
-                DefaultPlugins.set(window_plugin).set(bevy::log::LogPlugin {
-                    filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
-                    custom_layer: vmux_window::diagnostics::LogForward::file_layer,
-                    fmt_layer: vmux_window::diagnostics::LogForward::stderr_layer,
-                    ..default()
-                }),
-                vmux_app::VmuxPlugin::builder().desktop().build(),
-                DesktopPluginGroup,
-            ));
-    }
-}
-
-impl VmuxPlugin {
-    fn identity() -> DesktopHostIdentity {
-        let version = match env!("VMUX_BUILD_PROFILE") {
-            "local" | "dev" => {
-                format!("v{} ({})", env!("CARGO_PKG_VERSION"), env!("VMUX_GIT_HASH"))
-            }
-            _ => format!("v{}", env!("CARGO_PKG_VERSION")),
-        };
-        DesktopHostIdentity::new(env!("VMUX_BUILD_TITLE"), version)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,14 +124,14 @@ mod tests {
 
     #[test]
     fn primary_window_enables_ime_input() {
-        let window = DesktopHostIdentity::default().window_config(false);
+        let window = VmuxPlugin::window_config(false);
 
         assert!(window.ime_enabled);
     }
 
     #[test]
     fn primary_window_starts_hidden_when_native_glass_needs_backdrop_setup() {
-        let window = DesktopHostIdentity::default().window_config(false);
+        let window = VmuxPlugin::window_config(false);
 
         assert_eq!(
             window.visible,
@@ -177,7 +141,7 @@ mod tests {
 
     #[test]
     fn primary_window_defaults_to_centered_default_size() {
-        let window = DesktopHostIdentity::default().window_config(false);
+        let window = VmuxPlugin::window_config(false);
 
         assert!(matches!(
             window.position,
@@ -185,25 +149,25 @@ mod tests {
         ));
         assert_eq!(
             window.resolution.physical_width(),
-            DesktopHostIdentity::DEFAULT_WINDOW_WIDTH
+            VmuxPlugin::DEFAULT_WINDOW_WIDTH
         );
         assert_eq!(
             window.resolution.physical_height(),
-            DesktopHostIdentity::DEFAULT_WINDOW_HEIGHT
+            VmuxPlugin::DEFAULT_WINDOW_HEIGHT
         );
     }
 
     #[test]
     fn secondary_window_uses_system_positioning() {
         assert_eq!(
-            DesktopHostIdentity::default().window_config(true).position,
+            VmuxPlugin::window_config(true).position,
             WindowPosition::Automatic
         );
     }
 
     #[test]
     fn window_plugin_keeps_app_alive_after_last_window_closes() {
-        let plugin = DesktopHostIdentity::default().window_plugin();
+        let plugin = VmuxPlugin::window_plugin();
 
         assert!(matches!(plugin.exit_condition, ExitCondition::DontExit));
         assert!(!plugin.close_when_requested);

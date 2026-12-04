@@ -109,17 +109,15 @@ fn open_windows(
     mut reader: MessageReader<NewWindowRequest>,
     focused: FocusedWindow,
     focused_space: vmux_layout::space::FocusedSpace,
-    identity: Option<Res<crate::DesktopHostIdentity>>,
     mut commands: Commands,
 ) {
-    let identity = identity.as_deref().cloned().unwrap_or_default();
     for _ in reader.read() {
         let source_space = focused_space.entity();
         if let Some(window) = focused.entity() {
             commands.entity(window).remove::<vmux_ecs::Active>();
         }
         commands.spawn((
-            identity.window_config(true),
+            crate::VmuxPlugin::window_config(true),
             NewWindowWorkspace::from_space(source_space),
             vmux_ecs::Active,
         ));
