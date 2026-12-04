@@ -1,8 +1,6 @@
 use quote::ToTokens;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 use syn::{Attribute, Item};
 
 use super::Workspace;
@@ -11,7 +9,6 @@ use super::file_size::collect_token_lines;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DriverFileStats {
     lines: usize,
-    fingerprint: String,
     has_boundary: bool,
     is_module_index: bool,
 }
@@ -26,14 +23,8 @@ fn driver_files_stay_minimal_and_require_real_external_boundaries() {
             return;
         };
         let current = analyze_driver_file(&file);
-        if current.is_module_index || current.has_boundary {
-            return;
-        }
         let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let base = load_base_source(&root, &rel)
-            .and_then(|text| syn::parse_file(&text).ok())
-            .map(|parsed| analyze_driver_file(&parsed));
-        if let Some(error) = evaluate_driver_purity(&rel, &current, base.as_ref()) {
+        if let Some(error) = evaluate_driver_purity(&rel, &current) {
             violations.push(error);
         }
     });
@@ -46,7 +37,7 @@ fn driver_files_stay_minimal_and_require_real_external_boundaries() {
 }
 
 #[test]
-fn driver_purity_rejects_new_pure_files_accepts_io_and_ratchets_legacy() {
+fn driver_purity_rejects_pure_files_and_accepts_external_boundaries() {
     let pure = syn::parse_file(
         r#"
         pub struct Grid {
@@ -64,7 +55,7 @@ fn driver_purity_rejects_new_pure_files_accepts_io_and_ratchets_legacy() {
     let pure_stats = analyze_driver_file(&pure);
     assert!(!pure_stats.has_boundary);
     assert!(!pure_stats.is_module_index);
-    assert!(evaluate_driver_purity("crates/x/src/driver/grid.rs", &pure_stats, None).is_some());
+    assert!(evaluate_driver_purity("crates/x/src/driver/grid.rs", &pure_stats).is_some());
 
     let io_file = syn::parse_file(
         r#"
@@ -80,7 +71,7 @@ fn driver_purity_rejects_new_pure_files_accepts_io_and_ratchets_legacy() {
     .unwrap();
     let io_stats = analyze_driver_file(&io_file);
     assert!(io_stats.has_boundary);
-    assert!(evaluate_driver_purity("crates/x/src/driver/store.rs", &io_stats, None).is_none());
+    assert!(evaluate_driver_purity("crates/x/src/driver/store.rs", &io_stats).is_none());
 
     let index = syn::parse_file(
         r#"
@@ -91,47 +82,11 @@ fn driver_purity_rejects_new_pure_files_accepts_io_and_ratchets_legacy() {
     .unwrap();
     let index_stats = analyze_driver_file(&index);
     assert!(index_stats.is_module_index);
-
-    let same = pure_stats.clone();
-    assert!(
-        evaluate_driver_purity("crates/x/src/driver/grid.rs", &pure_stats, Some(&same)).is_none()
-    );
-
-    let larger = DriverFileStats {
-        lines: pure_stats.lines + 5,
-        fingerprint: "legacy-larger".into(),
-        has_boundary: false,
-        is_module_index: false,
-    };
-    assert!(
-        evaluate_driver_purity("crates/x/src/driver/grid.rs", &pure_stats, Some(&larger)).is_none()
-    );
-
-    let smaller = DriverFileStats {
-        lines: pure_stats.lines.saturating_sub(2),
-        fingerprint: "legacy-smaller".into(),
-        has_boundary: false,
-        is_module_index: false,
-    };
-    assert!(
-        evaluate_driver_purity("crates/x/src/driver/grid.rs", &pure_stats, Some(&smaller))
-            .is_some()
-    );
+    assert!(evaluate_driver_purity("crates/x/src/driver.rs", &index_stats).is_none());
 }
 
-fn evaluate_driver_purity(
-    rel: &str,
-    current: &DriverFileStats,
-    base: Option<&DriverFileStats>,
-) -> Option<String> {
+fn evaluate_driver_purity(rel: &str, current: &DriverFileStats) -> Option<String> {
     if current.is_module_index || current.has_boundary {
-        return None;
-    }
-    if let Some(prev) = base
-        && !prev.is_module_index
-        && !prev.has_boundary
-        && (current.fingerprint == prev.fingerprint || current.lines < prev.lines)
-    {
         return None;
     }
     Some(format!(
@@ -150,7 +105,6 @@ fn analyze_driver_file(file: &syn::File) -> DriverFileStats {
         .iter()
         .all(|item| matches!(item, Item::Mod(_) | Item::Use(_)));
     let mut lines = BTreeSet::new();
-    let mut normalized = String::new();
     let mut has_boundary = false;
     for item in &prod_items {
         let stream = item.to_token_stream();
@@ -159,13 +113,9 @@ fn analyze_driver_file(file: &syn::File) -> DriverFileStats {
         if text_has_external_boundary(&text) {
             has_boundary = true;
         }
-        normalized.push_str(&text);
-        normalized.push('\n');
     }
-    let fingerprint = format!("{:x}", Sha256::digest(normalized.as_bytes()));
     DriverFileStats {
         lines: lines.len(),
-        fingerprint,
         has_boundary,
         is_module_index,
     }
@@ -222,6 +172,8 @@ fn text_has_external_boundary(text: &str) -> bool {
         "vte ::",
         "agent_client_protocol",
         "lsp_types",
+        "pulldown_cmark",
+        "yaml_rust",
         "syntect",
         "image ::",
         "security_framework",
@@ -320,25 +272,4 @@ fn is_driver_path(rel: &Path) -> bool {
             .components()
             .any(|component| component.as_os_str().to_str() == Some("driver"))
     })
-}
-
-fn load_base_source(root: &Path, rel: &str) -> Option<String> {
-    let mut candidates = vec![rel.to_string()];
-    if let Some(rest) = rel.strip_prefix("crates/sdk/") {
-        candidates.push(format!("crates/util/{rest}"));
-        candidates.push(format!("crates/feature/{rest}"));
-    } else if let Some(rest) = rel.strip_prefix("crates/product/") {
-        candidates.push(format!("crates/util/{rest}"));
-    }
-    for candidate in candidates {
-        let output = Command::new("git")
-            .args(["show", &format!("origin/main:{candidate}")])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        if output.status.success() {
-            return String::from_utf8(output.stdout).ok();
-        }
-    }
-    None
 }

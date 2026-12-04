@@ -25,3 +25,48 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
         .verify_metadata(&metadata)
         .expect("publishable SDK dependency closure must satisfy third-party license policy");
 }
+
+#[test]
+fn publish_workflow_crate_lists_match_publish_catalog() {
+    let root = Workspace::current().0;
+    let workflow = std::fs::read_to_string(root.join(".github/workflows/publish-sdk.yml"))
+        .expect("read .github/workflows/publish-sdk.yml");
+
+    let expected_sdk = vmux_dx::publish_audit::ALL_CRATES
+        .iter()
+        .filter(|spec| spec.in_sdk_closure)
+        .map(|spec| spec.name)
+        .collect::<Vec<_>>();
+    let expected_all = vmux_dx::publish_audit::ALL_CRATES
+        .iter()
+        .map(|spec| spec.name)
+        .collect::<Vec<_>>();
+
+    let actual_sdk = parse_bash_array(&workflow, "SDK_CRATES");
+    let actual_all = parse_bash_array(&workflow, "ALL_CRATES");
+
+    assert_eq!(
+        actual_sdk, expected_sdk,
+        ".github/workflows/publish-sdk.yml SDK_CRATES must match vmux_dx::publish_audit::ALL_CRATES (in_sdk_closure)"
+    );
+    assert_eq!(
+        actual_all, expected_all,
+        ".github/workflows/publish-sdk.yml ALL_CRATES must match vmux_dx::publish_audit::ALL_CRATES"
+    );
+}
+
+fn parse_bash_array(source: &str, name: &str) -> Vec<String> {
+    let header = format!("{name}=(");
+    let start = source
+        .find(&header)
+        .unwrap_or_else(|| panic!("missing {header} in publish-sdk.yml"))
+        + header.len();
+    let rest = &source[start..];
+    let end = rest
+        .find(')')
+        .unwrap_or_else(|| panic!("unterminated {header} in publish-sdk.yml"));
+    rest[..end]
+        .split_whitespace()
+        .map(ToString::to_string)
+        .collect()
+}

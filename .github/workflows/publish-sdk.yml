@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 31 MIT/Apache-2.0 SDK crates; all = all 67 workspace crates)
+        description: Which crates to publish (sdk = 36 MIT/Apache-2.0 SDK crates; all = all 74 workspace crates)
         type: choice
         default: sdk
         options:
@@ -66,12 +66,14 @@ jobs:
           VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vmux_sdk") | .version')
           SDK_CRATES=(
             vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
-            vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
+            vmux_api vmux_channel vmux_menu vmux_tray vmux_store vmux_watch vmux_profile
             vmux_transport
             vmux_ecs
-            vmux_job vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui
+            vmux_nav vmux_job vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui vmux_update
             vmux_page
             vmux_window
+            vmux_capture
+            vmux_qr
             vmux_sdk
             vmux_feature
             vmux_project
@@ -81,18 +83,18 @@ jobs:
           ALL_CRATES=(
             vmux_cef_core
             vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
-            vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
+            vmux_api vmux_channel vmux_menu vmux_tray vmux_store vmux_watch vmux_profile
             vmux_vm vmux_cef
             vmux_transport vmux_ecs
-            vmux_job vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui
-            vmux_page vmux_window vmux_sdk
+            vmux_nav vmux_job vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui vmux_update
+            vmux_page vmux_window vmux_capture vmux_qr vmux_sdk
             vmux_process vmux_feature vmux_project
             vmux_account vmux_container vmux_tui_dom vmux_git vmux_history vmux_service vmux_tool
             vmux_remote vmux_command vmux_mcp vmux_input vmux_session vmux_layout
             vmux_gallery vmux_knowledge vmux_setting vmux_simulator vmux_vault
             vmux_shortcut vmux_space vmux_bookmark vmux_editor vmux_start vmux_team
             vmux_terminal vmux_acp vmux_browser vmux_extension vmux_app
-            vmux_desktop_host vmux_desktop vmux_mobile vmux_tui_core vmux_dx vmux_cli_host vmux_cli
+            vmux_tui_core vmux_desktop_host vmux_desktop vmux_mobile vmux_dx vmux_cli_host vmux_cli
           )
           if [ "$PUBLISH_SCOPE" = "all" ]; then
             CRATES=("${ALL_CRATES[@]}")
