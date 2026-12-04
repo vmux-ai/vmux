@@ -7,10 +7,10 @@ use bevy_tasks::Task;
 use vmux_api::session::{ClientOpId, NewChatRequest, RemoteAgent, RemoteSession, SessionId};
 
 use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome, io_pool, poll_task};
-use crate::credentials::Credentials;
-use crate::quic::StreamFrame;
-use crate::remote::{Api, ApiError};
-use crate::{CollectSet, SubmitSet};
+use crate::client::credentials::Credentials;
+use crate::client::{CollectSet, SubmitSet};
+use crate::driver::quic::StreamFrame;
+use crate::driver::remote::{Api, ApiError};
 
 pub(super) struct IoCatalogPlugin;
 

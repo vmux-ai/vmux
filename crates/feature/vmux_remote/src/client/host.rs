@@ -20,25 +20,25 @@ use vmux_team::roster::RepublishTeam;
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::hooks::transport::{BytesListener, HostBinding, HostPayload, PageHost};
 
-use crate::actions::{
+use crate::client::actions::{
     ApproveCallIntent, AttachPathsIntent, CancelChatIntent, ChangeDraftIntent, EscapeChatIntent,
     MountInterestAdded, MountInterestKind, RemoveAttachmentIntent, SelectModelIntent,
     SetEffortIntent, SubmitPromptIntent,
 };
-use crate::presentation::{
+use crate::client::presentation::{
     MobileConnectionUiState, MobileSessionUiState, RepublishMobileConnection,
     RepublishMobileSession,
 };
-use crate::runtime::{MountId, RuntimeHandle};
-use crate::session::{StartChatRequest, SwitchTabIntent};
+use crate::client::runtime::{MountId, RuntimeHandle};
+use crate::client::session::{StartChatRequest, SwitchTabIntent};
 
-pub(crate) struct MobileHost {
+pub struct MobileHost {
     runtime: RuntimeHandle,
     mount: MountId,
 }
 
 impl MobileHost {
-    pub(crate) fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
+    pub fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
         let mount = runtime.allocate_mount();
         let host = Rc::new(Self {
             runtime: runtime.clone(),
@@ -61,7 +61,7 @@ impl MobileHost {
     }
 }
 
-pub(crate) struct MountLease {
+pub struct MountLease {
     runtime: RuntimeHandle,
     mount: MountId,
 }

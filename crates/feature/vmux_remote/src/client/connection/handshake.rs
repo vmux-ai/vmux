@@ -13,14 +13,14 @@ use super::{
     ConnectionCloseOp, ConnectionNotice, ConnectionOps, ConnectionPairing, ConnectionReachable,
     ConnectionSource, CredentialsLoadOp, PairDraft, RefreshDeadline, SourceEpoch,
 };
-use crate::MaterializeSet;
-use crate::catalog::ReconcileSessions;
-use crate::credentials::CredentialsPath;
-use crate::io::{
+use crate::client::MaterializeSet;
+use crate::client::catalog::ReconcileSessions;
+use crate::client::credentials::CredentialsPath;
+use crate::client::io::{
     CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
     ReadSessionsReceipt,
 };
-use crate::remote::ApiError;
+use crate::driver::remote::ApiError;
 
 pub(super) struct ConnectionHandshakePlugin;
 

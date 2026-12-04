@@ -13,19 +13,19 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Reported;
 
-use crate::catalog::UpdateSessionItem;
-use crate::connection::{
+use crate::client::catalog::UpdateSessionItem;
+use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
-use crate::io::{
+use crate::client::io::{
     OpenStreamJob, OpenStreamReceipt, ReadStreamEventJob, ReadStreamEventReceipt,
     ResetConnectionJob, ResetConnectionReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
 };
-use crate::remote::ApiError;
-use crate::session::{
+use crate::client::session::{
     SelectedSession, SessionGeneration, SessionInvalidateSet, StreamConnected, StreamRestartPending,
 };
-use crate::{DecideSet, InvalidateSet, MaterializeSet};
+use crate::client::{DecideSet, InvalidateSet, MaterializeSet};
+use crate::driver::remote::ApiError;
 
 pub(crate) struct MobileStreamPlugin;
 

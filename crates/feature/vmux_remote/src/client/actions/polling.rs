@@ -16,14 +16,14 @@ use super::{
     MediaOfferDetails, MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState,
     MediaReadOp, MountInterest, MountInterestKind, TeamPollState, TeamReadOp,
 };
-use crate::connection::{
+use crate::client::connection::{
     ActiveConnectionHandle, AuthStage, ConnectionSource, MobileRoot, SourceEpoch,
     SourceUnauthorized,
 };
-use crate::io::{ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
-use crate::remote::ApiError;
-use crate::session::{SelectedSession, SessionGeneration};
-use crate::{DecideSet, MaterializeSet};
+use crate::client::io::{ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
+use crate::client::session::{SelectedSession, SessionGeneration};
+use crate::client::{DecideSet, MaterializeSet};
+use crate::driver::remote::ApiError;
 
 pub(super) struct ActionsPollingPlugin;
 

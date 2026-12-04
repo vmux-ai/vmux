@@ -1,4 +1,9 @@
 #[cfg(target_os = "ios")]
+pub(crate) use platform::LifecycleGuard;
+#[cfg(not(target_os = "ios"))]
+pub(crate) use platform::LifecycleGuard;
+
+#[cfg(target_os = "ios")]
 mod platform {
     use bevy_ecs::entity::Entity;
     use bevy_window::AppLifecycle;
@@ -11,9 +16,7 @@ mod platform {
         UIApplicationWillEnterForegroundNotification,
     };
     use vmux_ecs::EntityTarget;
-
-    use crate::runtime::RuntimeHandle;
-    use crate::session::MobileRoute;
+    use vmux_remote::client::{MobileRoute, RuntimeHandle};
 
     pub(crate) struct LifecycleGuard {
         observer: Option<Retained<LifecycleObserver>>,
@@ -30,18 +33,18 @@ mod platform {
         }
     }
 
-    impl RuntimeHandle {
-        pub(crate) fn install_lifecycle(&self) -> LifecycleGuard {
+    impl LifecycleGuard {
+        pub(crate) fn install(runtime: &RuntimeHandle) -> Self {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!(
                     "runtime: the lifecycle observer must be installed on the main thread"
                 );
-                return LifecycleGuard { observer: None };
+                return Self { observer: None };
             };
             let observer = {
                 let this = LifecycleObserver::alloc(mtm).set_ivars((
                     EntityTarget::<MobileRoute>::new(Entity::PLACEHOLDER),
-                    self.clone(),
+                    runtime.clone(),
                 ));
                 let observer: Retained<LifecycleObserver> = unsafe { msg_send![super(this), init] };
                 observer
@@ -68,7 +71,7 @@ mod platform {
                 );
             }
             tracing::info!("runtime: lifecycle observer installed");
-            LifecycleGuard {
+            Self {
                 observer: Some(observer),
             }
         }
@@ -105,15 +108,14 @@ mod platform {
 #[cfg(not(target_os = "ios"))]
 mod platform {
     use bevy_window::AppLifecycle;
+    use vmux_remote::client::RuntimeHandle;
 
-    use crate::runtime::RuntimeHandle;
+    pub(crate) struct LifecycleGuard(());
 
-    pub(crate) struct UnsupportedLifecycleGuard;
-
-    impl RuntimeHandle {
-        pub(crate) fn install_lifecycle(&self) -> UnsupportedLifecycleGuard {
-            self.report_lifecycle(AppLifecycle::Running);
-            UnsupportedLifecycleGuard
+    impl LifecycleGuard {
+        pub(crate) fn install(runtime: &RuntimeHandle) -> Self {
+            runtime.report_lifecycle(AppLifecycle::Running);
+            Self(())
         }
     }
 }

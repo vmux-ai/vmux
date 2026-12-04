@@ -4,7 +4,7 @@ use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, NonSendMarker, Query, Res};
+use bevy_ecs::system::{Commands, Query, Res};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationRetained};
 use vmux_ui::i18n::translate;
@@ -14,17 +14,17 @@ use super::{
     ClientOperationSequence, ConnectionAttemptOrigin, ConnectionNotice, ConnectionOps,
     ConnectionPairing, ConnectionReachable, ConnectionSource, CredentialPersistence,
     CredentialsLoadOp, DisconnectRequest, MobileRoot, PairDraft, PairLinkChanged, PairRequest,
-    PairingFailure, RefreshDeadline, ScanCompleted, ScanGeneration, ScanRequest, ScanTicket,
-    SourceEpoch, SourceInvalidated, SourceUnauthorized,
+    PairingFailure, RefreshDeadline, ScanCanceled, ScanCompleted, ScanGeneration, ScanOpened,
+    ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated, SourceUnauthorized,
 };
-use crate::actions::{
+use crate::client::actions::{
     ComposerDraft, ComposerEffectRevision, MediaQueryState, ModelPollState, TeamPollState,
 };
-use crate::credentials::{Credentials, CredentialsPath};
-use crate::io::LoadCredentialsJob;
-use crate::presentation::{PublishedConnectionState, PublishedSessionState};
-use crate::session::{LeaveSession, MobileRoute, SessionGeneration, StreamConnected};
-use crate::{AdmitSet, InvalidateSet};
+use crate::client::credentials::{Credentials, CredentialsPath};
+use crate::client::io::LoadCredentialsJob;
+use crate::client::presentation::{PublishedConnectionState, PublishedSessionState};
+use crate::client::session::{LeaveSession, MobileRoute, SessionGeneration, StreamConnected};
+use crate::client::{AdmitSet, InvalidateSet};
 
 pub(super) struct ConnectionLifecyclePlugin;
 
@@ -125,27 +125,23 @@ fn change_link(
 }
 
 fn admit_scan(
-    _main_thread: NonSendMarker,
     mut requests: MessageReader<ScanRequest>,
     mut sources: Query<
         (Entity, &SourceEpoch, &mut ScanGeneration, &mut ActiveScan),
         With<ConnectionSource>,
     >,
-    mut failures: MessageWriter<PairingFailure>,
+    mut opened: MessageWriter<ScanOpened>,
 ) {
     let Ok((source, epoch, mut scan_gen, mut active_scan)) = sources.single_mut() else {
         return;
     };
-    for request in requests.read() {
+    for _ in requests.read() {
         let ticket = ScanTicket {
             source_epoch: epoch.0,
             scan_generation: scan_gen.advance(),
         };
         active_scan.0 = Some(ticket);
-        if let Err(message) = request.open_with_ticket(source, ticket) {
-            active_scan.0 = None;
-            failures.write(PairingFailure(message));
-        }
+        opened.write(ScanOpened { source, ticket });
     }
 }
 
@@ -176,9 +172,9 @@ fn admit_scan_completed(
 }
 
 fn cancel_scan(
-    _main_thread: NonSendMarker,
     mut cancels: MessageReader<CancelScan>,
     mut sources: Query<(&mut ScanGeneration, &mut ActiveScan), With<ConnectionSource>>,
+    mut scan_canceled: MessageWriter<ScanCanceled>,
 ) {
     if cancels.read().count() == 0 {
         return;
@@ -188,7 +184,7 @@ fn cancel_scan(
     };
     scan_gen.advance();
     active_scan.0 = None;
-    CancelScan::cancel_native();
+    scan_canceled.write(ScanCanceled);
 }
 
 fn admit_failure(
@@ -228,6 +224,7 @@ fn admit_pair(
     mut sources: PairSourceQuery,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
+    mut scan_canceled: MessageWriter<ScanCanceled>,
     mut ops_cmd: ConnectionOps,
 ) {
     let Ok((
@@ -250,7 +247,7 @@ fn admit_pair(
         let next_epoch = epoch.advance();
         scan_gen.advance();
         active_scan.0 = None;
-        CancelScan::cancel_native();
+        scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);
         invalidated.write(SourceInvalidated { source });
         if let Some(displaced) = handle.0.take() {
@@ -304,6 +301,7 @@ fn admit_disconnect(
     mut sources: DisconnectSourceQuery,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
+    mut scan_canceled: MessageWriter<ScanCanceled>,
     mut ops_cmd: ConnectionOps,
 ) {
     if requests.read().count() == 0 {
@@ -329,7 +327,7 @@ fn admit_disconnect(
     let next_epoch = epoch.advance();
     scan_gen.advance();
     active_scan.0 = None;
-    CancelScan::cancel_native();
+    scan_canceled.write(ScanCanceled);
     leaves.write(LeaveSession);
     invalidated.write(SourceInvalidated { source });
     if let Some(displaced) = handle.0.take() {
@@ -349,6 +347,7 @@ fn handle_unauthorized(
     mut sources: DisconnectSourceQuery,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
+    mut scan_canceled: MessageWriter<ScanCanceled>,
     mut ops_cmd: ConnectionOps,
 ) {
     for event in unauthorized.read() {
@@ -375,7 +374,7 @@ fn handle_unauthorized(
         let next_epoch = epoch.advance();
         scan_gen.advance();
         active_scan.0 = None;
-        CancelScan::cancel_native();
+        scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);
         invalidated.write(SourceInvalidated { source });
         if let Some(displaced) = handle.0.take() {

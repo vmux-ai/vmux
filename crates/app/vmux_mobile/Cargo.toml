@@ -20,32 +20,20 @@ required-features = ["mobile"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-bevy_tasks = { workspace = true }
 bevy_window = { workspace = true }
-crossbeam-channel = { workspace = true }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-tracing-appender = "0.2"
 dioxus = { version = "=0.7.9", default-features = false, features = [
     "minimal",
     "document",
     "asset",
     "mounted",
 ] }
-futures-util = "0.3"
-rkyv = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
-url = { workspace = true }
-uuid = { workspace = true }
-quinn = { workspace = true }
-vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport" }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["mobile", "host"] }
-vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
+vmux_nav = { version = "=0.0.35", path = "../../sdk/vmux_nav" }
 vmux_qr = { version = "=0.0.35", path = "../../sdk/vmux_qr" }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"] }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
+vmux_remote = { version = "=0.0.35", path = "../../feature/vmux_remote", default-features = false, features = ["client"] }
 vmux_session = { version = "=0.0.35", path = "../../feature/vmux_session" }
 vmux_start = { version = "=0.0.35", path = "../../feature/vmux_start" }
 vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
@@ -71,6 +59,7 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = [
     "UIView",
     "UIViewController",
 ] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 
 [lints]
 workspace = true

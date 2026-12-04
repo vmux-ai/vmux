@@ -6,9 +6,9 @@ use bevy_ecs::system::{Commands, Query};
 use bevy_tasks::Task;
 
 use super::{ConnectionHandle, io_pool, poll_task};
-use crate::credentials::{Credentials, CredentialsPath};
-use crate::remote::{Api, ApiError};
-use crate::{CollectSet, SubmitSet};
+use crate::client::credentials::{Credentials, CredentialsPath};
+use crate::client::{CollectSet, SubmitSet};
+use crate::driver::remote::{Api, ApiError};
 
 pub(super) struct IoTransportPlugin;
 

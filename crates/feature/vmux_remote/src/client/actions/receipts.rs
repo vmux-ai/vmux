@@ -13,16 +13,16 @@ use vmux_session::host::{Models, Reported};
 use super::{
     ModelPollState, ModelsReadOp, MountInterest, MountInterestKind, PromptSendOp, ScopedActionOp,
 };
-use crate::connection::{
+use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
-use crate::io::{
+use crate::client::io::{
     ApproveCallReceipt, CancelChatReceipt, ReadModelsJob, ReadModelsReceipt,
     SelectRemoteModelReceipt, SendPromptReceipt, SetRemoteEffortReceipt,
 };
-use crate::remote::ApiError;
-use crate::session::{SelectedSession, SessionGeneration};
-use crate::{DecideSet, MaterializeSet};
+use crate::client::session::{SelectedSession, SessionGeneration};
+use crate::client::{DecideSet, MaterializeSet};
+use crate::driver::remote::ApiError;
 
 pub(super) struct ActionsReceiptsPlugin;
 

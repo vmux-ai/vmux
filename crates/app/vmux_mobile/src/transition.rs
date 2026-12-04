@@ -1,3 +1,40 @@
+use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
+use bevy_ecs::message::MessageReader;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::NonSendMarker;
+use vmux_remote::client::{InvalidateSet, SessionClosed, SessionOpened};
+
+pub(crate) struct MobileTransitionPlugin;
+
+impl BevyPlugin for MobileTransitionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (close_sheet, open_sheet).chain().after(InvalidateSet),
+        );
+    }
+}
+
+pub(crate) struct MobileSheetHost;
+
+impl MobileSheetHost {
+    pub(crate) fn install(window: &dioxus::mobile::DesktopContext) {
+        platform::SheetHost::install(window);
+    }
+}
+
+fn open_sheet(_main_thread: NonSendMarker, mut opened: MessageReader<SessionOpened>) {
+    if opened.read().count() > 0 {
+        platform::SheetHost::open();
+    }
+}
+
+fn close_sheet(_main_thread: NonSendMarker, mut closed: MessageReader<SessionClosed>) {
+    if closed.read().count() > 0 {
+        platform::SheetHost::close();
+    }
+}
+
 #[cfg(target_os = "ios")]
 mod platform {
     use std::cell::RefCell;
@@ -12,9 +49,7 @@ mod platform {
         UIViewController,
     };
 
-    use crate::session::{LeaveSession, OpenSession};
-
-    struct SheetHost {
+    pub(super) struct SheetHost {
         root_controller: Retained<UIViewController>,
         root_view: Retained<UIView>,
         web_view: Retained<UIView>,
@@ -57,10 +92,8 @@ mod platform {
                 UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight,
             );
         }
-    }
 
-    impl OpenSession {
-        pub(crate) fn install_sheet(window: &dioxus::mobile::DesktopContext) {
+        pub(super) fn install(window: &dioxus::mobile::DesktopContext) {
             let controller: *mut UIViewController = window.window.ui_view_controller().cast();
             let root: *mut UIView = window.window.ui_view().cast();
             let webview = window.webview.webview();
@@ -75,8 +108,8 @@ mod platform {
             let (Some(root_controller), Some(root_view), Some(web_view)) = adopted else {
                 return;
             };
-            SheetHost::with_mut(|slot| {
-                *slot = Some(SheetHost {
+            Self::with_mut(|slot| {
+                *slot = Some(Self {
                     root_controller,
                     root_view,
                     web_view,
@@ -85,8 +118,8 @@ mod platform {
             });
         }
 
-        pub(crate) fn open_sheet(&self) {
-            SheetHost::with_mut(|sheet| {
+        pub(super) fn open() {
+            Self::with_mut(|sheet| {
                 let Some(sheet) = sheet.as_mut() else {
                     return;
                 };
@@ -97,19 +130,17 @@ mod platform {
                     return;
                 };
                 sheet.web_view.removeFromSuperview();
-                SheetHost::size_to_parent(&sheet.web_view, &sheet.root_view);
-                SheetHost::configure_sheet(&modal);
+                Self::size_to_parent(&sheet.web_view, &sheet.root_view);
+                Self::configure_sheet(&modal);
                 sheet
                     .root_controller
                     .presentViewController_animated_completion(&modal, true, None);
                 sheet.presented = Some(modal);
             });
         }
-    }
 
-    impl LeaveSession {
-        pub(crate) fn close_sheet(&self) {
-            let modal = SheetHost::with_mut(|sheet| {
+        pub(super) fn close() {
+            let modal = Self::with_mut(|sheet| {
                 let sheet = sheet.as_mut()?;
                 let modal = sheet.presented.take()?;
                 let snapshot = sheet.web_view.snapshotViewAfterScreenUpdates(false);
@@ -117,7 +148,7 @@ mod platform {
                 if let Some(snapshot) = snapshot {
                     modal.setView(Some(&snapshot));
                 }
-                SheetHost::size_to_parent(&sheet.web_view, &sheet.root_view);
+                Self::size_to_parent(&sheet.web_view, &sheet.root_view);
                 sheet.root_view.addSubview(&sheet.web_view);
                 Some(modal)
             });
@@ -133,15 +164,13 @@ mod platform {
 
 #[cfg(not(target_os = "ios"))]
 mod platform {
-    use crate::session::{LeaveSession, OpenSession};
+    pub(super) struct SheetHost(());
 
-    impl OpenSession {
-        pub(crate) fn install_sheet(_: &dioxus::mobile::DesktopContext) {}
+    impl SheetHost {
+        pub(super) fn install(_: &dioxus::mobile::DesktopContext) {}
 
-        pub(crate) fn open_sheet(&self) {}
-    }
+        pub(super) fn open() {}
 
-    impl LeaveSession {
-        pub(crate) fn close_sheet(&self) {}
+        pub(super) fn close() {}
     }
 }

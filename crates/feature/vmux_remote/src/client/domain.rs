@@ -1,20 +1,25 @@
 use bevy_app::{App as BevyApp, Plugin, PreUpdate};
 use bevy_ecs::schedule::IntoScheduleConfigs;
+use vmux_nav::NavigationPlugin;
 
-use crate::{
+use crate::client::presentation::MobileScreenRoute;
+use crate::client::{
     AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeSet, ProjectSet, SubmitSet, actions,
     catalog, connection, presentation, runtime, session, stream,
 };
 
-pub(crate) struct MobileDomainPlugin;
+pub struct RemoteClientDomainPlugin;
 
-impl Plugin for MobileDomainPlugin {
+impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
         if !app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>() {
             app.add_plugins(vmux_ecs::PrimitivesPlugin);
         }
         if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
             app.add_plugins(vmux_ecs::OperationPlugin);
+        }
+        if !app.is_plugin_added::<NavigationPlugin<MobileScreenRoute>>() {
+            app.add_plugins(NavigationPlugin::<MobileScreenRoute>::default());
         }
         app.configure_sets(
             PreUpdate,

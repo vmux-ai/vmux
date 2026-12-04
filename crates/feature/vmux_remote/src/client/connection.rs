@@ -9,18 +9,16 @@ use vmux_api::session::ClientOpId;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 
-use crate::credentials::{Credentials, CredentialsPath};
-use crate::io::{
+use crate::client::credentials::{Credentials, CredentialsPath};
+use crate::client::io::{
     CloseConnectionJob, ConnectionHandle, OpenConnectionJob, ReadAgentsJob,
     ReadUpgradedCredentialJob, RemoveCredentialsJob,
 };
-use crate::session::MobileRoute;
-pub(crate) use card::{PairCard, PairCardProps};
+use crate::client::session::MobileRoute;
 use handshake::ConnectionHandshakePlugin;
 use lifecycle::ConnectionLifecyclePlugin;
 use sync::ConnectionSyncPlugin;
 
-mod card;
 mod handshake;
 mod lifecycle;
 mod sync;
@@ -38,8 +36,10 @@ impl BevyPlugin for MobileConnectionPlugin {
         .add_message::<PairLinkChanged>()
         .add_message::<PairRequest>()
         .add_message::<ScanRequest>()
+        .add_message::<ScanOpened>()
         .add_message::<ScanCompleted>()
         .add_message::<CancelScan>()
+        .add_message::<ScanCanceled>()
         .add_message::<PairingFailure>()
         .add_message::<DisconnectRequest>()
         .add_message::<SourceUnauthorized>()
@@ -115,9 +115,22 @@ impl ScanGeneration {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ScanTicket {
-    pub(crate) source_epoch: u64,
-    pub(crate) scan_generation: u64,
+pub struct ScanTicket {
+    pub source_epoch: u64,
+    pub scan_generation: u64,
+}
+
+impl ScanTicket {
+    pub fn pack(self) -> u64 {
+        (self.source_epoch << 32) | (self.scan_generation & 0xffff_ffff)
+    }
+
+    pub fn unpack(ticket_id: u64) -> Self {
+        Self {
+            source_epoch: ticket_id >> 32,
+            scan_generation: ticket_id & 0xffff_ffff,
+        }
+    }
 }
 
 #[derive(Component, Default)]
@@ -138,34 +151,37 @@ impl ClientOperationSequence {
 }
 
 #[derive(Message)]
-pub(crate) struct PairLinkChanged(pub(crate) String);
+pub struct PairLinkChanged(pub String);
 
 #[derive(Message)]
-pub(crate) struct PairRequest(pub(crate) String);
+pub struct PairRequest(pub String);
 
 #[derive(Message)]
-pub(crate) struct ScanRequest;
+pub struct ScanRequest;
 
-impl ScanRequest {
-    pub(crate) fn permitted(&self) -> bool {
-        vmux_app::host::Product::camera()
-    }
+#[derive(Message, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScanOpened {
+    pub source: Entity,
+    pub ticket: ScanTicket,
 }
 
 #[derive(Message)]
-pub(crate) struct ScanCompleted {
-    pub(crate) ticket: ScanTicket,
-    pub(crate) result: Result<String, String>,
+pub struct ScanCompleted {
+    pub ticket: ScanTicket,
+    pub result: Result<String, String>,
 }
 
 #[derive(Message)]
-pub(crate) struct CancelScan;
+pub struct CancelScan;
+
+#[derive(Message, Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ScanCanceled;
 
 #[derive(Message)]
 pub(crate) struct PairingFailure(pub(crate) String);
 
 #[derive(Message)]
-pub(crate) struct DisconnectRequest;
+pub struct DisconnectRequest;
 
 #[derive(Message)]
 pub(crate) struct SourceUnauthorized {
