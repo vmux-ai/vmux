@@ -6,7 +6,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use vmux_menu::EventSender;
 
-use crate::{TrayConfig, TrayIconData};
+use crate::{TrayConfig, TrayIconData, TrayItem};
 
 const TRAY_ICON_SIZE: u32 = 16;
 
@@ -105,10 +105,10 @@ impl TrayRuntime {
     pub(crate) fn install(
         &mut self,
         config: &TrayConfig,
+        specs: &[&TrayItem],
         sender: &EventSender,
     ) -> Result<Vec<String>, String> {
-        let bindings = config
-            .items
+        let bindings = specs
             .iter()
             .map(|spec| Self::native_id(&spec.id))
             .collect::<Vec<_>>();
@@ -118,8 +118,8 @@ impl TrayRuntime {
         self.ensure_handler(sender);
 
         let menu = Menu::new();
-        let mut items = HashMap::with_capacity(config.items.len());
-        for (spec, native_id) in config.items.iter().zip(&bindings) {
+        let mut items = HashMap::with_capacity(specs.len());
+        for (spec, native_id) in specs.iter().zip(&bindings) {
             if spec.separator_before {
                 menu.append(&PredefinedMenuItem::separator())
                     .map_err(|error| error.to_string())?;

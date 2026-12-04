@@ -10,9 +10,7 @@ use vmux_menu::MenuSet;
 use vmux_setting::AppSettings;
 #[cfg(feature = "recording")]
 use vmux_tray::TrayIconUpdate;
-use vmux_tray::{
-    TrayConfig, TrayIconData, TrayItemSelected, TrayItemSpec, TrayItemUpdate, TraySet,
-};
+use vmux_tray::{TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet};
 use vmux_ui::i18n::Locale;
 
 const ITEM_TOGGLE: &str = "toggle";
@@ -110,36 +108,53 @@ impl DesktopTrayState {
 
 fn configure(settings: Res<AppSettings>, mut commands: Commands) {
     let locale = DesktopTrayState::locale(&settings);
-    let mut config = TrayConfig::new(vmux_profile::Product::name())
-        .with_icon(DesktopTrayState::product_icon(), true)
-        .with_item(TrayItemSpec::new(
+    let config = TrayConfig::new(vmux_profile::Product::name())
+        .with_icon(DesktopTrayState::product_icon(), true);
+    commands.insert_resource(config);
+    commands.spawn((
+        Name::new("Tray item toggle"),
+        TrayItem::new(
             ITEM_TOGGLE,
             DesktopTrayState::toggle_label(true, &locale),
             true,
-        ));
+            0,
+        ),
+    ));
     #[cfg(feature = "recording")]
     {
-        config = config
-            .with_item(
-                TrayItemSpec::new(ITEM_PAUSE, locale.translate("tray-pause-recording"), false)
-                    .with_separator_before(),
+        commands.spawn((
+            Name::new("Tray item pause"),
+            TrayItem::new(
+                ITEM_PAUSE,
+                locale.translate("tray-pause-recording"),
+                false,
+                1,
             )
-            .with_item(TrayItemSpec::new(
+            .with_separator_before(),
+        ));
+        commands.spawn((
+            Name::new("Tray item resume"),
+            TrayItem::new(
                 ITEM_RESUME,
                 locale.translate("tray-resume-recording"),
                 false,
-            ))
-            .with_item(TrayItemSpec::new(
+                2,
+            ),
+        ));
+        commands.spawn((
+            Name::new("Tray item finish"),
+            TrayItem::new(
                 ITEM_FINISH,
                 locale.translate("tray-finish-recording"),
                 false,
-            ));
+                3,
+            ),
+        ));
     }
-    config = config.with_item(
-        TrayItemSpec::new(ITEM_QUIT, locale.translate("tray-quit"), true).with_separator_before(),
-    );
-
-    commands.insert_resource(config);
+    commands.spawn((
+        Name::new("Tray item quit"),
+        TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 4).with_separator_before(),
+    ));
     commands.spawn((
         Name::new("Desktop tray state"),
         DesktopTrayState {

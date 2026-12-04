@@ -73,8 +73,8 @@ pub use vmux_store::{
 };
 #[cfg(feature = "tray")]
 pub use vmux_tray::{
-    TrayConfig, TrayIconData, TrayIconUpdate, TrayItem, TrayItemSelected, TrayItemSpec,
-    TrayItemUpdate, TrayPlugin, TraySet,
+    TrayConfig, TrayIconData, TrayIconUpdate, TrayItem, TrayItemSelected, TrayItemUpdate,
+    TrayPlugin, TraySet,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
