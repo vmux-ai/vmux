@@ -1,5 +1,5 @@
 use agent_client_protocol::schema::v1::{ContentBlock, ToolCallContent};
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_api::session::AssistantBlock;
 
 use super::TranscriptWriter;

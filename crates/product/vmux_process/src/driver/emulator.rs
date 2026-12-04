@@ -5,8 +5,8 @@ use alacritty_terminal::{
     term::{Config as TermConfig, Term, TermMode},
     vte::ansi::Processor,
 };
-use bevy::platform::cell::SyncCell;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
 use vmux_ecs::event::{CursorShape, TermCursor, TermLine, TermSelectionRange};
 

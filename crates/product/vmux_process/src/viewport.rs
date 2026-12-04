@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::TermMode;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use tokio::sync::broadcast;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 use vmux_ecs::event::{

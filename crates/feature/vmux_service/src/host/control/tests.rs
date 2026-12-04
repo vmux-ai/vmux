@@ -11,7 +11,7 @@ use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
 struct Fixture {
-    app: bevy::prelude::App,
+    app: bevy_app::App,
     connection: Arc<ServiceConnection>,
     installation: Uuid,
     _directory: tempfile::TempDir,
@@ -33,9 +33,9 @@ impl Fixture {
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, exited) = mpsc::channel(1);
         let installation = Uuid::new_v4();
-        let mut app = bevy::prelude::App::new();
+        let mut app = bevy_app::App::new();
         app.add_plugins((
-            bevy::prelude::MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             super::super::server::ServiceDaemonPlugin,
         ));
         app.world_mut().spawn((

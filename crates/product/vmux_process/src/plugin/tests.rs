@@ -45,7 +45,10 @@ impl ProcessFixture {
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (runtime, inboxes) = ProcessRuntime::new(wake);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ProcessPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ProcessPlugin,
+        ));
         app.world_mut()
             .spawn((Name::new("vmux process runtime"), inboxes));
         Self {

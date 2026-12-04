@@ -13,8 +13,8 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bevy::platform::cell::SyncCell;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_platform::cell::SyncCell;
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use tokio::sync::mpsc;
 use vmux_api::protocol::ProcessId;

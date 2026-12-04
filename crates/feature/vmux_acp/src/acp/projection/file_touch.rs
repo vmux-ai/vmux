@@ -1,6 +1,6 @@
 use agent_client_protocol::schema::v1::{ToolCallLocation, ToolCallStatus, ToolKind};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::FileTouchKind;
 use vmux_ecs::Order;
 

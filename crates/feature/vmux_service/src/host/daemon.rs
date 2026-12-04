@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 use vmux_profile::{Product, ServicePaths};
 

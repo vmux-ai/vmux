@@ -28,7 +28,10 @@ impl ProcessHarness {
         let thread = std::thread::spawn(move || {
             let mut wake_rx = wake_rx;
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ProcessPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ProcessPlugin,
+            ));
             app.world_mut()
                 .spawn((Name::new("vmux process runtime"), inboxes));
             loop {

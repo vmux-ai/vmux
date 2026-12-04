@@ -13,11 +13,14 @@ default = []
 
 [dependencies]
 alacritty_terminal = { workspace = true }
-bevy = { workspace = true }
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_platform = "0.20.1"
 portable-pty = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
+tracing = "0.1"
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
@@ -30,6 +33,7 @@ url = { workspace = true }
 libc = "0.2"
 
 [dev-dependencies]
+bevy_time = "0.20.1"
 tempfile = "3"
 
 [lints]

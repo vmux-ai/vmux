@@ -60,7 +60,8 @@ pub(crate) mod live {
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
     use crate::remote::authorization::{RemoteAuthorizationPlugin, RemoteAuthorizations};
-    use bevy::prelude::{App, MinimalPlugins, Name};
+    use bevy_app::App;
+    use bevy_ecs::prelude::Name;
     use std::net::Ipv4Addr;
     use std::sync::Arc;
     use tokio::sync::mpsc;
@@ -132,7 +133,10 @@ pub(crate) mod live {
                 RemoteAuthorizations::with_store(authorization_store.clone(), wake);
             let authorization_runtime = std::thread::spawn(move || {
                 let mut authorization_app = App::new();
-                authorization_app.add_plugins((MinimalPlugins, RemoteAuthorizationPlugin));
+                authorization_app.add_plugins((
+                    (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                    RemoteAuthorizationPlugin,
+                ));
                 authorization_app
                     .world_mut()
                     .spawn((Name::new("remote authorizations"), authorization_runtime));

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use agent_client_protocol::schema::v1::{
     ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
 };
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_api::protocol::FileTouchKind;
 
 use super::file_touch::FileTouchTracker;

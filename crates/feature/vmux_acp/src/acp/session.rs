@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy::prelude::Bundle;
+use bevy_ecs::prelude::Bundle;
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision, ServiceMessage};

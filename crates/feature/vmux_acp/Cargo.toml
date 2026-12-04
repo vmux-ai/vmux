@@ -17,7 +17,7 @@ service = [
     "dep:vmux_spawn",
     "dep:agent-client-protocol",
     "dep:base64",
-    "dep:bevy",
+    "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:image",
     "dep:tempfile",

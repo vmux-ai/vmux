@@ -1,6 +1,7 @@
 use agent_client_protocol::schema::v1::SessionUpdate;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentAttachment, FileTouchKind};
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;

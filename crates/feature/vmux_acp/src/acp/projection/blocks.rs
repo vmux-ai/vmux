@@ -1,5 +1,5 @@
 use agent_client_protocol::schema::v1::{Plan, PlanEntryStatus};
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_api::session::{AssistantBlock, Message, PlanStep};
 
 use super::TranscriptWriter;

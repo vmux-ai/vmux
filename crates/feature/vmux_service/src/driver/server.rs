@@ -270,7 +270,7 @@ mod tests {
         let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, owner) = ProcessRuntime::new(wake);
-        let mut app = bevy::prelude::App::new();
+        let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);
         let (shutdown, _) = mpsc::channel(1);

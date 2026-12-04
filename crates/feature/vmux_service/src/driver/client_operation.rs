@@ -1,4 +1,4 @@
-use bevy::prelude::{Bundle, Component};
+use bevy_ecs::prelude::{Bundle, Component};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;

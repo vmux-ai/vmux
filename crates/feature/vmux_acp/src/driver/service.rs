@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bevy::prelude::{Bundle, Component};
+use bevy_ecs::prelude::{Bundle, Component};
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{

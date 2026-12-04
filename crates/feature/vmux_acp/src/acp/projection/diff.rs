@@ -1,4 +1,4 @@
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 use vmux_api::session::{AssistantBlock, Message};
 
 use super::TranscriptWriter;
