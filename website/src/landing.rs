@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::hooks::use_scroll_parallax;
+use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
 
@@ -107,7 +108,7 @@ pub fn Landing() -> Element {
             main {
                 Hero {}
                 Capabilities {}
-                Workflows {}
+                UseCases {}
                 FrameworkSection {}
             }
             SiteFooter {}
@@ -290,7 +291,7 @@ fn PillarBand(
 }
 
 #[component]
-fn Workflows() -> Element {
+fn UseCases() -> Element {
     rsx! {
         section { class: "border-b border-border",
             div {
@@ -298,8 +299,8 @@ fn Workflows() -> Element {
                 class: "scroll-reveal mx-auto max-w-6xl px-6 py-16 sm:py-24",
                 div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
                     div {
-                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                            "Guides in docs"
+                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                            "Use cases"
                         }
                         h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
                             "From personal tasks to shipping code"
@@ -313,25 +314,25 @@ fn Workflows() -> Element {
                     }
                 }
                 div { class: "mt-8 divide-y divide-border border-y border-border",
-                    WorkflowRow {
+                    UseCaseRow {
                         category: "Engineering",
                         title: "Fix a bug and open a PR",
                         summary: "Reproduce in the browser, edit files, run checks in Terminal, and review the diff before opening a pull request.",
                         slug: "make-a-pr",
                     }
-                    WorkflowRow {
+                    UseCaseRow {
                         category: "Travel",
                         title: "Compare and book a flight",
                         summary: "Keep live airline pages, baggage rules, and total prices open side by side before checking out yourself.",
                         slug: "book-a-flight",
                     }
-                    WorkflowRow {
+                    UseCaseRow {
                         category: "Research",
                         title: "Compare options before buying",
                         summary: "Track specs, reviews, and return policies across tabs and keep a concise shortlist in Knowledge.",
                         slug: "shopping",
                     }
-                    WorkflowRow {
+                    UseCaseRow {
                         category: "Personal",
                         title: "Plan and cook dinner",
                         summary: "Adapt recipes to ingredients on hand, keep timers and substitutions in notes, and reuse what worked.",
@@ -344,12 +345,15 @@ fn Workflows() -> Element {
 }
 
 #[component]
-fn WorkflowRow(category: String, title: String, summary: String, slug: String) -> Element {
+fn UseCaseRow(category: String, title: String, summary: String, slug: String) -> Element {
     rsx! {
         Link {
-            class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3 sm:hover:pl-5",
-            to: Route::DocPage { slug },
-            span { class: "font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-text-muted", "{category}" }
+            class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8.5rem_14.5rem_1fr_auto] sm:items-center sm:gap-6 sm:px-3 sm:hover:pl-5",
+            to: Route::DocPage { slug: slug.clone() },
+            span { class: "inline-flex items-center gap-2 font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-link",
+                DocIcon { slug }
+                "{category}"
+            }
             span { class: "text-sm font-medium text-text transition-colors duration-200 group-hover:text-link", "{title}" }
             span { class: "text-sm text-text-muted", "{summary}" }
             span { class: "hidden text-sm text-text-faint transition-all duration-200 group-hover:translate-x-1.5 group-hover:text-link sm:inline", "→" }

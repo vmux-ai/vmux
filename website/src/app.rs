@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, landing, markdown, site};
+use crate::{docs, framework, icons, landing, markdown, site};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and the full execution harness—editor, terminal, Git, knowledge, and Linux VMs.";
@@ -127,7 +127,7 @@ fn UseCasesRedirect() -> Element {
         document::Meta { http_equiv: "refresh", content: "0;url=/docs" }
         div { class: "flex min-h-screen items-center justify-center bg-bg px-6 text-sm text-text-muted",
             p {
-                "Workflow guides now live in "
+                "Use cases now live in "
                 Link { class: "text-link underline", to: Route::DocsIndex {}, "Docs" }
                 "."
             }
@@ -243,10 +243,11 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
                         div { class: "space-y-0.5",
                             for i in idxs {
                                 Link {
-                                    class: "action-spring block rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    class: "action-spring group flex items-center gap-2.5 rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
                                     active_class: "border-link bg-white/[0.06] font-medium text-text",
                                     to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
-                                    "{docs::DOCS[i].title}"
+                                    icons::DocIcon { slug: docs::DOCS[i].slug.to_string() }
+                                    span { class: "truncate", "{docs::DOCS[i].title}" }
                                 }
                                 if docs::DOCS[i].slug == active_slug {
                                     Toc {
