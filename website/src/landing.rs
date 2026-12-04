@@ -376,7 +376,7 @@ fn FrameworkSection() -> Element {
                         "Build standalone Rust apps on the same core"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "The reusable SDK crates behind Vmux are dual-licensed under MIT and Apache-2.0. Compose Bevy ECS plugins with Dioxus + native WebViews, TUI, HTTP/QUIC services, or headless daemons without shipping Chromium."
+                        "The reusable SDK crates behind Vmux are dual-licensed under MIT and Apache-2.0. Build cross-platform desktop, mobile, web, TUI, and HTTP/QUIC server applications with Bevy ECS and Dioxus without shipping Chromium."
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {

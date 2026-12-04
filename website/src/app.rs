@@ -5,8 +5,8 @@ use crate::{docs, framework, landing, markdown, site};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and the full execution harness—editor, terminal, Git, knowledge, and Linux VMs.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Pure-Rust Bevy ECS + Dioxus application framework";
-const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, web, TUI, mobile, and service applications in Rust with MIT / Apache-2.0 SDK crates.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust application framework";
+const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, mobile, web, TUI, and server applications in Rust with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";

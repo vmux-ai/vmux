@@ -38,10 +38,12 @@ fn Hero() -> Element {
                     "Vmux Framework · Rust · Bevy ECS 0.20 · MIT / Apache-2.0"
                 }
                 h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
-                    "Pure-Rust application framework for desktop, web, TUI, and services."
+                    "Cross-platform application framework."
                 }
                 p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "Compose typed Bevy ECS plugins with Dioxus + native WebViews (`wry`), Tailwind CSS, declarative menus, persistence, and wake-driven async runners—with zero Chromium dependencies unless you opt in."
+                    "Build desktop, mobile, web, TUI, and server applications in pure Rust. Compose typed Bevy ECS plugins with Dioxus, native WebViews ("
+                    code { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-sm text-text", "wry" }
+                    "), Tailwind CSS, declarative menus, persistence, and wake-driven async runners—with zero Chromium dependencies unless you opt in."
                 }
                 div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
