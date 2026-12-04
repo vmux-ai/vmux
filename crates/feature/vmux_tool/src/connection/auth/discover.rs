@@ -2,11 +2,11 @@ use bevy::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
 use super::super::McpCatalogServer;
-use super::super::transport::{
-    AuthorizationServer, ClientRegistration, Http, McpCallback as CallbackListener,
-    ProtectedResource,
-};
 use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
+use crate::driver::oauth::{
+    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
+    OauthTransport as Http, ProtectedResource,
+};
 use crate::storage::{ReadRequest, ReadResult};
 
 pub(super) struct DiscoverPlugin;
@@ -168,7 +168,7 @@ fn protected(requests: ProtectedRequests<'_, '_>, mut commands: Commands) {
             let http = http.clone();
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                http.protected_metadata(&resource)
+                http.discover_protected(&resource)
             }));
         }
     }
@@ -214,7 +214,7 @@ fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands
         let issuer = issuer.clone();
         let http = http.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            http.authorization_metadata(&issuer)
+            http.discover_authorization(&issuer)
         }));
     }
 }

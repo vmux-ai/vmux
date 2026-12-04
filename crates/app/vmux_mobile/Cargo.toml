@@ -28,10 +28,9 @@ dioxus = { version = "=0.7.9", default-features = false, features = [
     "mounted",
 ] }
 tracing = "0.1"
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["mobile", "host"] }
 vmux_nav = { version = "=0.0.35", path = "../../sdk/vmux_nav" }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", features = ["logging"] }
 vmux_qr = { version = "=0.0.35", path = "../../sdk/vmux_qr" }
 vmux_remote = { version = "=0.0.35", path = "../../feature/vmux_remote", default-features = false, features = ["client"] }
 vmux_session = { version = "=0.0.35", path = "../../feature/vmux_session" }

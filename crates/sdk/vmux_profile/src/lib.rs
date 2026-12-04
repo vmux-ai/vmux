@@ -3,14 +3,18 @@ use std::path::{Path, PathBuf};
 pub use lease::DataLease;
 pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
+pub use remote_app::RemoteAppPaths;
 pub use service::{RemotePaths, ServicePaths};
 
 #[cfg(target_os = "macos")]
 pub mod account_credentials;
 mod lease;
+#[cfg(feature = "logging")]
+pub mod logging;
 pub mod mcp_credentials;
 mod product;
 mod relocation;
+mod remote_app;
 pub mod safe_storage;
 mod service;
 
@@ -195,7 +199,6 @@ impl ProfilePaths {
     }
 
     fn native_paths(data: &Path, isolated: bool) -> (PathBuf, PathBuf) {
-        let _ = git_hash();
         if isolated {
             return (data.join("config"), data.join("home"));
         }
@@ -214,9 +217,14 @@ impl ProfilePaths {
     }
 
     pub fn runtime_data(&self) -> PathBuf {
-        match self.build {
-            "release" | "local" => self.data.clone(),
-            other => self.data.join(other),
+        Self::runtime_data_for(&self.data, self.build)
+    }
+
+    pub fn runtime_data_for(shared_data: &Path, build: &str) -> PathBuf {
+        if matches!(build, "release" | "local") {
+            shared_data.to_path_buf()
+        } else {
+            shared_data.join(build)
         }
     }
 
@@ -249,13 +257,9 @@ impl ProfilePaths {
         candidates
             .iter()
             .find(|path| path.exists())
+            .or_else(|| candidates.last())
             .cloned()
-            .unwrap_or_else(|| {
-                candidates
-                    .last()
-                    .cloned()
-                    .expect("settings candidates always include the shared path")
-            })
+            .expect("settings candidates always include the shared path")
     }
 
     pub fn profile(&self) -> PathBuf {
@@ -346,7 +350,7 @@ impl ProfilePaths {
     }
 
     pub fn store(&self) -> PathBuf {
-        let directory = Self::store_dir_for(&self.shared_data(), self.profile.id());
+        let directory = self.shared_data();
         let _ = std::fs::create_dir_all(&directory);
         directory
     }
@@ -387,6 +391,7 @@ impl ProfilePaths {
         candidates
     }
 
+    #[cfg(test)]
     fn store_dir_for(base: &Path, _profile: &str) -> PathBuf {
         base.to_path_buf()
     }

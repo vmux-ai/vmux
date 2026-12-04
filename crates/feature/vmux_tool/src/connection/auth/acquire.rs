@@ -4,12 +4,12 @@ use vmux_ecs::{IoTask, TaskError};
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
 use super::super::McpCatalogServer;
-use super::super::transport::{AuthorizationServer, ClientRegistration, TokenResponse};
 use super::{
     Active, CredentialLease, Credentials, Idle, OriginalCredential, OriginalManifest, Phase,
     PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::ToolStore;
+use crate::driver::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
 use crate::storage::{ReadRequest, ReadResult, StoreLease};
 
 pub(super) struct AcquirePlugin;

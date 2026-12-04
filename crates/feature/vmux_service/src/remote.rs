@@ -4,6 +4,8 @@ pub use vmux_api::session::{
 };
 
 #[cfg(host)]
+pub use exposure::RemoteExposure;
+#[cfg(host)]
 pub(crate) use server::RemotePlugin;
 
 #[cfg(host)]

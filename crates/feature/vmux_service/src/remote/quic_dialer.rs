@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::endpoint::SelfSignedIdentity;
 use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
@@ -54,7 +54,6 @@ struct Registration {
 
 impl Registration {
     const MIN_BUDGET: usize = 1200 + 64;
-    const SETUP: FrameStream = FrameStream::new(16 * 1024);
 
     async fn hold(state: &RemoteState, liveness: &watch::Receiver<bool>) -> SessionEnd {
         let identity = match IdentityStore::current().load_or_create() {
@@ -128,33 +127,32 @@ impl Registration {
         device_id: &DeviceId,
         token: &str,
     ) -> Result<(), SessionEnd> {
-        let (mut send, mut recv) = control
-            .open_bi()
+        let setup = RelaySetup {
+            device_id: device_id.clone(),
+            role: PeerRole::Desktop,
+            token: token.to_string(),
+        };
+        FrameStream::SETUP
+            .round_trip_json::<_, Accepted>(
+                control,
+                MessageType::RELAY_SETUP,
+                &setup,
+                MessageType::RELAY_ACCEPTED,
+            )
             .await
-            .map_err(|error| SessionEnd::unregistered("relay stream", error))?;
-        let frame = Frame::json(
-            MessageType::RELAY_SETUP,
-            &RelaySetup {
-                device_id: device_id.clone(),
-                role: PeerRole::Desktop,
-                token: token.to_string(),
-            },
-        )
-        .map_err(|error| SessionEnd::unregistered("encode setup", error))?;
-        Self::SETUP
-            .open(&mut send, &frame)
-            .await
-            .map_err(|error| SessionEnd::unregistered("write setup", error))?;
-        send.finish()
-            .map_err(|error| SessionEnd::unregistered("finish", error))?;
-        Self::SETUP
-            .accept(&mut recv)
-            .await
-            .map_err(|error| {
-                SessionEnd::from_refusal(control, format!("read acceptance: {error:?}"))
-            })?
-            .read_json::<Accepted>(MessageType::RELAY_ACCEPTED)
-            .map_err(|error| SessionEnd::Unregistered(format!("decode acceptance: {error:?}")))?;
+            .map_err(|error| match error {
+                RoundTripError::OpenStream(error) => {
+                    SessionEnd::unregistered("relay stream", error)
+                }
+                RoundTripError::Encode(error) => SessionEnd::unregistered("encode setup", error),
+                RoundTripError::FrameTooLarge { .. } | RoundTripError::Write(_) => {
+                    SessionEnd::unregistered("write setup", error)
+                }
+                RoundTripError::Finish(error) => SessionEnd::unregistered("finish", error),
+                RoundTripError::Receive(error) => {
+                    SessionEnd::from_refusal(control, format!("read acceptance: {error:?}"))
+                }
+            })?;
         Ok(())
     }
 }
@@ -457,7 +455,7 @@ mod tests {
                 let incoming = server.accept().await.expect("incoming");
                 let connection = incoming.await.expect("connect");
                 let (_send, mut recv) = connection.accept_bi().await.expect("bi");
-                let _ = Registration::SETUP.accept(&mut recv).await;
+                let _ = FrameStream::SETUP.accept(&mut recv).await;
                 connection.close(code.as_u32().into(), b"refused");
                 server.wait_idle().await;
             })

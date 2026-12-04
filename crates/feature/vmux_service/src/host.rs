@@ -1,3 +1,4 @@
+pub use crate::remote::RemoteExposure;
 pub use crate::remote::authorization::{
     AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore,
 };

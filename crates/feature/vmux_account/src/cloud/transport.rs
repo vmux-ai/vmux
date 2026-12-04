@@ -6,7 +6,8 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_job::blocking::Lane;
 use vmux_job::{BlockingCancellation, Job, JobPlugin};
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::SingleWorkerRuntime;
+use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::MessageType;
 use vmux_transport::quic::endpoint::Trust;
 
@@ -82,28 +83,10 @@ impl bevy_app::Plugin for TransportPlugin {
 
 #[derive(Component)]
 pub(super) struct Transport {
-    pub(super) runtime: Arc<NativeRuntime>,
+    pub(super) runtime: Arc<SingleWorkerRuntime>,
     endpoint: quinn::Endpoint,
     pub(super) connection: quinn::Connection,
     watch: tokio::task::JoinHandle<()>,
-}
-
-pub(super) struct NativeRuntime(Option<tokio::runtime::Runtime>);
-
-impl std::ops::Deref for NativeRuntime {
-    type Target = tokio::runtime::Runtime;
-
-    fn deref(&self) -> &Self::Target {
-        self.0.as_ref().expect("owned Account runtime")
-    }
-}
-
-impl Drop for NativeRuntime {
-    fn drop(&mut self) {
-        if let Some(runtime) = self.0.take() {
-            runtime.shutdown_background();
-        }
-    }
 }
 
 impl Drop for Transport {
@@ -130,13 +113,7 @@ impl Job for Open {
     type Output = Result<Transport, String>;
 
     fn run(self) -> Self::Output {
-        let runtime = Arc::new(NativeRuntime(Some(
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .enable_all()
-                .build()
-                .map_err(|error| error.to_string())?,
-        )));
+        let runtime = Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
         let opened = runtime.block_on(async {
             let canceled = Cancellation::wait();
             tokio::select! {
@@ -170,7 +147,7 @@ impl Job for Open {
 #[derive(Clone, Component)]
 #[component(immutable)]
 pub(super) struct RoundTrip {
-    pub(super) runtime: Arc<NativeRuntime>,
+    pub(super) runtime: Arc<SingleWorkerRuntime>,
     pub(super) connection: quinn::Connection,
     pub(super) request: Request,
 }
@@ -184,15 +161,26 @@ impl Job for RoundTrip {
             tokio::select! {
                 _ = canceled => Err("account request canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let (mut send, mut receive) = self.connection.open_bi().await.map_err(|error| error.to_string())?;
-                    let frames = FrameStream::new(16 * 1024);
-                    let frame = Frame::json(MessageType(0x0300), &self.request).map_err(|error| error.to_string())?;
-                    if frame.body.len() > 16 * 1024 { return Err("account request exceeds frame limit".into()); }
-                    frames.open(&mut send, &frame).await.map_err(|error| error.to_string())?;
-                    send.finish().map_err(|error| error.to_string())?;
-                    let frame = frames.accept(&mut receive).await.map_err(|error| format!("invalid account frame: {error:?}"))?;
-                    let response: Response = frame.read_json(MessageType(0x0301)).map_err(|_| "invalid account response")?;
-                    if !self.request.accepts(&response) { return Err("unexpected account response".into()); }
+                    let response: Response = FrameStream::SETUP
+                        .round_trip_json(
+                            &self.connection,
+                            MessageType::ACCOUNT_REQUEST,
+                            &self.request,
+                            MessageType::ACCOUNT_RESPONSE,
+                        )
+                        .await
+                        .map_err(|error| match error {
+                            RoundTripError::FrameTooLarge { .. } => {
+                                "account request exceeds frame limit".to_string()
+                            }
+                            RoundTripError::Receive(inner) => {
+                                format!("invalid account frame: {inner:?}")
+                            }
+                            other => other.to_string(),
+                        })?;
+                    if !self.request.accepts(&response) {
+                        return Err("unexpected account response".into());
+                    }
                     Ok(response)
                 }) => result.map_err(|_| "account request timed out".to_string())?,
             }

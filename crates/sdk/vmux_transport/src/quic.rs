@@ -34,6 +34,9 @@ impl MessageType {
     pub const RELAY_SETUP: Self = Self(0x0200);
     pub const RELAY_ACCEPTED: Self = Self(0x0201);
 
+    pub const ACCOUNT_REQUEST: Self = Self(0x0300);
+    pub const ACCOUNT_RESPONSE: Self = Self(0x0301);
+
     pub const fn protocol(self) -> Protocol {
         match (self.0 >> 8) as u8 {
             0x00 => Protocol::Transport,

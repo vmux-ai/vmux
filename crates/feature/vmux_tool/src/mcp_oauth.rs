@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use ring::digest::{SHA256, digest};
 use vmux_profile::mcp_credentials::{
     McpCredentialAccess, McpCredentialStorage, McpOauthCredentials,
 };
@@ -8,7 +7,7 @@ use vmux_profile::safe_storage::SafeStorageName;
 use vmux_profile::{Profile, ProfilePaths};
 use zeroize::Zeroize;
 
-use crate::driver::oauth::OauthTransport;
+use crate::driver::oauth::{OauthCallback, OauthTransport};
 
 pub struct McpOauthFlow {
     profile: Profile,
@@ -112,41 +111,35 @@ impl McpOauthFlow {
         scopes: &[String],
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let (listener, redirect_uri) = OauthTransport::bind_callback()?;
+        let callback = OauthCallback::bind()?;
         let protected = self.transport.discover_protected(resource_url)?;
         let issuer = protected
             .authorization_servers
             .first()
             .ok_or_else(|| "MCP server did not advertise an authorization server".to_string())?;
         let authorization = self.transport.discover_authorization(issuer)?;
-        let registration = self.transport.register(&authorization, &redirect_uri)?;
+        let registration = self
+            .transport
+            .register(&authorization, &callback.redirect)?;
         let verifier = format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let challenge = OauthTransport::base64_url(digest(&SHA256, verifier.as_bytes()).as_ref());
+        let challenge = OauthTransport::pkce_challenge(&verifier);
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let mut auth_url = self.transport.endpoint_url(
-            &authorization.authorization_endpoint,
-            "OAuth authorization endpoint",
+        let auth_url = self.transport.authorization_url(
+            &authorization,
+            &registration,
+            &callback.redirect,
+            &challenge,
+            &state,
+            resource_url,
+            scopes,
         )?;
-        auth_url
-            .query_pairs_mut()
-            .append_pair("response_type", "code")
-            .append_pair("client_id", &registration.client_id)
-            .append_pair("redirect_uri", &redirect_uri)
-            .append_pair("code_challenge", &challenge)
-            .append_pair("code_challenge_method", "S256")
-            .append_pair("state", &state)
-            .append_pair("resource", resource_url);
-        if !scopes.is_empty() {
-            auth_url
-                .query_pairs_mut()
-                .append_pair("scope", &scopes.join(" "));
-        }
         open_url(auth_url.as_str())?;
-        let code = OauthTransport::wait_for_callback(listener, &state)?;
+        let redirect_uri = callback.redirect.clone();
+        let code = callback.wait(&state)?;
         let token = self.transport.exchange(
             &authorization.token_endpoint,
             &registration,

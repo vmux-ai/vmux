@@ -89,8 +89,7 @@ daemon = [
     "vmux_runner/host",
     "dep:tokio",
     "dep:tracing",
-    "dep:tracing-appender",
-    "dep:tracing-subscriber",
+    "vmux_profile?/logging",
     "dep:vmux_acp",
     "dep:vmux_service",
     "dep:vmux_transport",
@@ -220,8 +219,6 @@ vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool", optional = 
 vmux_vault = { version = "=0.0.35", path = "../../feature/vmux_vault", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
-tracing-appender = { version = "0.2", optional = true }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }

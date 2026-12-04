@@ -178,35 +178,16 @@ struct ServiceStop;
 impl ServiceStop {
     fn current() -> std::io::Result<()> {
         let paths = ServicePaths::current();
-        let data = vmux_profile::ProfilePaths::current().shared_data();
-        let _desktop = crate::driver::service::ServiceFsIo::lock_desktop_exclusive(
-            &data.join("desktop.lock"),
-        )?;
+        let _desktop = vmux_profile::DataLease::reserve_desktop()?;
         #[cfg(target_os = "macos")]
         if !ServiceStart::detached() {
             LaunchAgent::current().bootout()?;
         }
-        if let Ok(mut stream) = crate::driver::service::ServiceFsIo::connect_unix(&paths.socket()) {
-            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-            stream.set_write_timeout(Some(Duration::from_secs(1)))?;
-            ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)?;
-            let mut reader = std::io::BufReader::new(&mut stream);
-            let _ = ServiceCodec::read_service_blocking(&mut reader)?;
-        }
-        let lock = crate::driver::service::ServiceFsIo::open_lock_file(&paths.daemon_lock())?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            if crate::driver::service::ServiceFsIo::try_lock_and_unlock(&lock)? {
-                return Ok(());
-            }
-            if std::time::Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "Vmux service did not stop",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
+        super::RuntimeHandoff::shutdown_runtime(
+            &paths.socket(),
+            &paths.daemon_lock(),
+            Duration::from_secs(5),
+        )
     }
 }
 
@@ -297,14 +278,17 @@ fn pair(
                 let _ = std::fs::remove_file(remote.relay_url());
                 let _ = std::fs::remove_file(remote.relay_registration());
             }
-            let _credential = crate::AccountRelayCredential::wait(Duration::from_secs(5))?;
+            let prepared = crate::pairing::PreparedPairing::prepare(
+                &crate::RemoteAuthorizationStore::current(),
+                Duration::from_secs(5),
+            )?;
             agent.ensure_running(DaemonBinary::current()?.path())?;
-            let pairing_token = crate::RemoteAuthorizationStore::current().pairing_token()?;
-            std::fs::write(super::RemotePaths::current().state(), b"enabled\n")?;
-            let relay = crate::pairing::Relay::from_env();
-            relay.persist()?;
-            let pairing_url =
-                relay.wait_for_pairing("", &pairing_token, Duration::from_secs(20))?;
+            crate::RemoteExposure::set_enabled(true)?;
+            let pairing_url = prepared.relay.wait_for_pairing(
+                "",
+                &prepared.pairing_token,
+                Duration::from_secs(20),
+            )?;
             println!("paste into Vmux Remote: {pairing_url}");
             Ok(0)
         })();

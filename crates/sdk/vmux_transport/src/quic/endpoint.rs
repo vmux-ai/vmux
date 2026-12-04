@@ -75,6 +75,20 @@ impl SelfSignedIdentity {
         Endpoint::server(config, address).map_err(|error| format!("QUIC bind failed: {error}"))
     }
 
+    pub fn server_endpoint_on(
+        &self,
+        socket: Arc<dyn quinn::AsyncUdpSocket>,
+    ) -> Result<Endpoint, String> {
+        let config = self.server_config()?;
+        Endpoint::new_with_abstract_socket(
+            quinn::EndpointConfig::default(),
+            Some(config),
+            socket,
+            Arc::new(quinn::TokioRuntime),
+        )
+        .map_err(|error| format!("tunnel endpoint failed: {error}"))
+    }
+
     pub fn server_config(&self) -> Result<ServerConfig, String> {
         self.server_config_offering(vec![ALPN.to_vec()])
     }

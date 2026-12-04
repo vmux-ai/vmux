@@ -1,10 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, OperationCompleted, TaskError};
 
-use super::super::transport::{
-    AuthorizationServer, ClientRegistration, Http, McpCallback as CallbackListener,
-    ProtectedResource, TokenResponse,
-};
 use super::super::{McpCatalogServer, McpCompletion};
 use super::{
     Active, CallbackState, Code, CredentialLease, CredentialRestored, CredentialWritten,
@@ -12,6 +8,10 @@ use super::{
     PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::ToolStore;
+use crate::driver::oauth::{
+    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
+    OauthTransport as Http, ProtectedResource, TokenResponse,
+};
 use crate::storage::{StoreLease, WriteRequest, WriteResult};
 
 pub(super) struct CommitPlugin;

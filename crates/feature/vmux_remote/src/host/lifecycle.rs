@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::access::Devices;
@@ -12,7 +11,8 @@ use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
 use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_feature::flag::Decision;
-use vmux_service::{AccountRelayCredential, RemoteAuthorizationStore, RemotePaths};
+use vmux_service::pairing::PreparedPairing;
+use vmux_service::{RemoteAuthorizationStore, RemoteExposure};
 
 pub(super) struct RemoteLifecyclePlugin;
 
@@ -66,7 +66,7 @@ fn reconcile(
         if !available {
             if !account.signed_in() && state.enabled {
                 state.enabled = false;
-                let _ = std::fs::remove_file(RemotePaths::current().state());
+                let _ = RemoteExposure::clear();
             }
             if !ServiceObservation::known(service) {
                 state.phase = if !account.signed_in() {
@@ -144,7 +144,7 @@ fn request(
     if !enabled {
         visibility.0 = None;
     }
-    if let Err(error) = persist_enabled(enabled) {
+    if let Err(error) = RemoteExposure::set_enabled(enabled) {
         state.error = error.to_string();
         if enabled {
             state.phase = RemotePhase::Error;
@@ -216,7 +216,7 @@ fn disable(
             .entity(request.target)
             .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         visibility.0 = None;
-        if let Err(error) = remove_if_exists(&RemotePaths::current().state()) {
+        if let Err(error) = RemoteExposure::clear() {
             if !ServiceObservation::known(service) {
                 state.phase = RemotePhase::Error;
             }
@@ -340,34 +340,14 @@ fn poll_registration(
 fn prepare_remote_pairing(
     authorizations: &RemoteAuthorizationStore,
 ) -> Result<RemotePairingRegistration, String> {
-    let _credential =
-        AccountRelayCredential::wait(Duration::from_secs(5)).map_err(|error| error.to_string())?;
-    let pairing_token = authorizations
-        .pairing_token()
+    let prepared = PreparedPairing::prepare(authorizations, Duration::from_secs(5))
         .map_err(|error| error.to_string())?;
-    let relay = vmux_service::pairing::Relay::from_env();
-    relay.persist().map_err(|error| error.to_string())?;
     let now = Instant::now();
     Ok(RemotePairingRegistration {
-        relay,
+        relay: prepared.relay,
         relay_token: String::new(),
-        pairing_token,
+        pairing_token: prepared.pairing_token,
         deadline: now + Duration::from_secs(20),
         next_check: now,
     })
-}
-
-fn persist_enabled(enabled: bool) -> std::io::Result<()> {
-    let path = RemotePaths::current().state();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, if enabled { "enabled\n" } else { "disabled\n" })
-}
-
-fn remove_if_exists(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }

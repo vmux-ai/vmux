@@ -14,7 +14,7 @@ native = ["dep:bevy_input", "dep:bevy_winit", "dep:raw-window-handle", "vmux_run
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
-diagnostics = ["dep:bevy_log", "dep:chrono", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile"]
+diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
 shutdown-signal = ["dep:tokio", "dep:bevy_winit"]
 macos-glass = [
@@ -33,7 +33,6 @@ bevy_ecs = { workspace = true }
 bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
 bevy_window = { workspace = true }
-chrono = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
 tracing-appender = { version = "0.2", optional = true }

@@ -1,8 +1,8 @@
-use super::transport::{
-    AuthorizationServer, ClientRegistration, Http, McpCallback as CallbackListener,
-    ProtectedResource, TokenResponse,
-};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
+use crate::driver::oauth::{
+    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
+    OauthTransport as Http, ProtectedResource, TokenResponse,
+};
 use crate::storage::StoreLease;
 use crate::{ToolStore, ToolsManifest};
 use bevy::prelude::*;
@@ -213,27 +213,6 @@ struct Pkce {
 
 #[derive(Component, Clone)]
 pub(super) struct CallbackState(pub(super) String);
-
-impl Pkce {
-    fn encode_challenge(bytes: &[u8]) -> String {
-        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let first = chunk[0];
-            let second = chunk.get(1).copied().unwrap_or_default();
-            let third = chunk.get(2).copied().unwrap_or_default();
-            encoded.push(table[(first >> 2) as usize] as char);
-            encoded.push(table[(((first & 0b11) << 4) | (second >> 4)) as usize] as char);
-            if chunk.len() > 1 {
-                encoded.push(table[(((second & 0b1111) << 2) | (third >> 6)) as usize] as char);
-            }
-            if chunk.len() > 2 {
-                encoded.push(table[(third & 0b111111) as usize] as char);
-            }
-        }
-        encoded
-    }
-}
 
 #[derive(Component)]
 struct Code(Option<String>);
