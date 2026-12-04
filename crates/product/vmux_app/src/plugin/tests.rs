@@ -111,7 +111,12 @@ mod core_tests {
         }
     }
 
-    #[cfg(all(feature = "cli", feature = "account-local", feature = "jobs"))]
+    #[cfg(all(
+        feature = "cli",
+        feature = "acp",
+        feature = "account-local",
+        feature = "jobs"
+    ))]
     #[test]
     fn compiled_feature_suite_composes_without_duplicate_plugin_or_schedule_panics() {
         let mut app = App::new();
