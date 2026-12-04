@@ -50,7 +50,7 @@ fn HomeView() -> Element {
 }
 
 fn attach_home(
-    trigger: On<Add<UiIpcReady>>,
+    trigger: On<Add, UiIpcReady>,
     pages: Query<(), With<HostedPage>>,
     mut writer: UiStateWriter<HomeUiState>,
 ) {
@@ -66,7 +66,7 @@ struct HomeUiState {
 }
 
 #[ui_event(Eq)]
-struct HomeEvent;
+struct HomeEvent {}
 "#;
 
 const WEB_MAIN: &str = r#"use std::net::SocketAddr;
@@ -173,7 +173,7 @@ struct MobileUiState {
 }
 
 #[ui_event(Eq)]
-struct MobileEvent;
+struct MobileEvent {}
 "#;
 
 const SERVICE_MAIN: &str = r#"use std::net::SocketAddr;
@@ -244,15 +244,16 @@ impl ScaffoldTemplate {
 
     fn cargo_toml(self, name: &str) -> String {
         let version = env!("CARGO_PKG_VERSION");
+        let ui_deps = "dioxus = \"=0.7.9\"\nrkyv = { version = \"0.8\", features = [\"alloc\"] }\nserde = { version = \"1\", features = [\"derive\"] }\n";
         let (features, extra) = match self {
-            Self::Desktop => ("\"window\"", "dioxus = \"0.7\"\n"),
-            Self::Web => ("\"http-server\", \"runner\", \"ui\"", "dioxus = \"0.7\"\n"),
+            Self::Desktop => ("\"window-native\", \"ui\"", ui_deps),
+            Self::Web => ("\"http-server\", \"runner\", \"ui\"", ui_deps),
             Self::Tui => ("\"ecs\", \"flex\"", ""),
-            Self::Mobile => ("\"ui\"", "dioxus = \"0.7\"\n"),
+            Self::Mobile => ("\"ui\"", ui_deps),
             Self::Service => ("\"http-server\", \"runner\"", ""),
         };
         format!(
-            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbevy_ecs = \"0.18\"\n{extra}vmux_sdk = {{ version = \"{version}\", features = [{features}] }}\n"
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbevy_ecs = \"0.20\"\n{extra}vmux_sdk = {{ version = \"{version}\", features = [{features}] }}\n"
         )
     }
 
@@ -411,6 +412,7 @@ mod tests {
 
             let cargo = fs::read_to_string(plan.root.join("Cargo.toml")).unwrap();
             assert!(cargo.contains(&format!("name = \"{name}\"")), "{cargo}");
+            assert!(cargo.contains("bevy_ecs = \"0.20\""), "{cargo}");
             assert!(cargo.contains("vmux_sdk"), "{cargo}");
 
             let main_rs = fs::read_to_string(plan.root.join("src/main.rs")).unwrap();
