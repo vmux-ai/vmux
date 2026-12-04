@@ -306,6 +306,15 @@ fn schedule_check(
         }
     }
     let (entity, mut checker, deadline) = checker.into_inner();
+    if checker.in_flight {
+        if deadline.is_some() {
+            commands
+                .entity(entity)
+                .remove::<Deadline<UpdatePollDeadline>>();
+        }
+        checker.poll_due = false;
+        return;
+    }
     let channel_changed = checker
         .channel
         .as_deref()
@@ -316,10 +325,10 @@ fn schedule_check(
     if checker.channel.is_none() || channel_changed {
         checker.channel = Some(policy.active_channel.clone());
     }
-    if force && !checker.in_flight {
+    if force {
         checker.done = false;
     }
-    if checker.done || checker.in_flight {
+    if checker.done {
         if deadline.is_some() {
             commands
                 .entity(entity)
@@ -582,5 +591,44 @@ mod tests {
         );
         let mut query = app.world_mut().query::<&UpdateChecker>();
         assert!(!query.single(app.world()).unwrap().done);
+    }
+
+    #[test]
+    fn channel_change_during_in_flight_check_survives_install_completion() {
+        let config = UpdateConfig::new("1.0.0")
+            .with_endpoint("stable", "https://example.com/stable")
+            .with_endpoint("preview", "");
+        let policy = UpdatePolicy {
+            active_channel: "stable".to_string(),
+            auto_check: false,
+        };
+        let (mut app, _) = test_app(config, policy);
+        app.update();
+
+        {
+            let mut query = app.world_mut().query::<&mut UpdateChecker>();
+            let mut checker = query.single_mut(app.world_mut()).unwrap();
+            checker.in_flight = true;
+        }
+        app.world_mut()
+            .resource_mut::<UpdatePolicy>()
+            .active_channel = "preview".to_string();
+        app.update();
+
+        {
+            let mut query = app.world_mut().query::<&UpdateChecker>();
+            let checker = query.single(app.world()).unwrap();
+            checker.channels.push_done(Ok(Some("1.1.0".into())));
+        }
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<UpdateStatus>(),
+            UpdateStatus::unavailable()
+        );
+        let mut query = app.world_mut().query::<&UpdateChecker>();
+        let checker = query.single(app.world()).unwrap();
+        assert!(!checker.done);
+        assert_eq!(checker.channel.as_deref(), Some("preview"));
     }
 }
