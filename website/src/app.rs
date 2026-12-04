@@ -3,8 +3,8 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::{docs, framework, landing, markdown, site};
 
-const PRODUCT_TITLE: &str = "Vmux — Open-source Chromium browser, IDE, and ACP agent workspace";
-const PRODUCT_DESCRIPTION: &str = "Browse, create, and run any ACP agent alongside a native Rust editor, terminal, and Git in one Chromium-based workspace.";
+const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
+const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and the full execution harness—editor, terminal, Git, knowledge, and Linux VMs.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Pure-Rust Bevy ECS + Dioxus application framework";
 const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, web, TUI, mobile, and service applications in Rust with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
@@ -88,7 +88,7 @@ fn Home() -> Element {
         Metadata {
             title: PRODUCT_TITLE.to_string(),
             description: PRODUCT_DESCRIPTION.to_string(),
-            keywords: "vmux, chromium browser, ACP agents, Rust IDE, terminal, open source".to_string(),
+            keywords: "vmux, browser, agent, harness, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
             url: SITE_URL.to_string(),
         }
         landing::Landing {}
@@ -101,7 +101,7 @@ fn HomeStatic() -> Element {
         Metadata {
             title: PRODUCT_TITLE.to_string(),
             description: PRODUCT_DESCRIPTION.to_string(),
-            keywords: "vmux, chromium browser, ACP agents, Rust IDE, terminal, open source".to_string(),
+            keywords: "vmux, browser, agent, harness, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
             url: SITE_URL.to_string(),
         }
         landing::Landing {}

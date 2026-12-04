@@ -29,13 +29,13 @@ fn Hero() -> Element {
         section { class: "border-b border-border",
             div { class: "mx-auto max-w-6xl px-6 pb-16 pt-16 sm:pb-24 sm:pt-24",
                 p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                    "Chromium · Rust · Open ACP · macOS 13+"
+                    "Browser + Agent + Harness · Open Source · Rust · macOS 13+"
                 }
                 h1 { class: "mt-4 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
-                    "Browse, create, and run agents in one workspace."
+                    "Browser + Agent + Harness."
                 }
                 p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "Vmux combines a Chromium browser with any ACP agent, native editor, terminal, and Git—built for personal projects, solo creators, and engineering teams."
+                    "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a native execution harness—editor, terminal, Git, knowledge, Docker VMs, and remote iPhone control."
                 }
                 div { class: "mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
@@ -58,8 +58,8 @@ fn DemoFrame() -> Element {
         figure { id: "demo", class: "mt-12 scroll-mt-20",
             div { class: "overflow-hidden rounded-lg border border-border bg-surface",
                 div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
-                    span { "vmux · desktop workspace" }
-                    span { "browser · agent · editor · terminal" }
+                    span { "vmux · browser + agent + harness" }
+                    span { "chromium · acp · editor · terminal" }
                 }
                 video {
                     class: "block h-auto w-full bg-black",
@@ -70,7 +70,7 @@ fn DemoFrame() -> Element {
                     r#loop: true,
                     playsinline: true,
                     preload: "metadata",
-                    aria_label: "Vmux workspace demo showing browser, agent, editor, and terminal",
+                    aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
                 }
             }
             figcaption { class: "mt-3 text-xs text-text-faint",
@@ -87,20 +87,21 @@ fn Capabilities() -> Element {
             div { class: "mx-auto grid max-w-6xl divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0",
                 CapabilityColumn {
                     index: "01",
-                    label: "Personal & creative",
-                    title: "Turn ideas and research into finished work",
-                    body: "Plan trips, compare products, keep reusable notes, or build and preview a personal site with live pages open beside your workspace.",
+                    label: "Browser",
+                    title: "A real Chromium browser built for side-by-side work",
+                    body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
                     links: vec![
+                        ("Browser".to_string(), "browser".to_string()),
                         ("Start with Vmux".to_string(), "getting-things-done".to_string()),
-                        ("Knowledge".to_string(), "knowledge".to_string()),
                         ("Bookmarks".to_string(), "bookmarks".to_string()),
+                        ("Knowledge".to_string(), "knowledge".to_string()),
                     ],
                 }
                 CapabilityColumn {
                     index: "02",
-                    label: "Open agent harness",
+                    label: "Agent",
                     title: "Bring any ACP agent without lock-in",
-                    body: "Run Claude, Codex, Gemini, or custom ACP agents alongside live browser sessions with explicit tool approvals and full diff visibility.",
+                    body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
                     links: vec![
                         ("Agents".to_string(), "agents".to_string()),
                         ("Projects & Sessions".to_string(), "workspace".to_string()),
@@ -109,9 +110,9 @@ fn Capabilities() -> Element {
                 }
                 CapabilityColumn {
                     index: "03",
-                    label: "Chromium + native IDE",
-                    title: "Full engineering stack when a task needs it",
-                    body: "Stay in one window for Chromium web tabs, code editing, Git diffs, local terminals, Docker Linux VMs, and encrypted iPhone access.",
+                    label: "Harness",
+                    title: "The execution layer—IDE, terminal, Git, and VMs",
+                    body: "Everything humans and agents need to turn context into finished work: native code editor, Git diffs, local terminals, Docker Linux VMs, and encrypted iPhone access.",
                     links: vec![
                         ("Code & Git".to_string(), "code-and-git".to_string()),
                         ("Terminal".to_string(), "terminal".to_string()),
