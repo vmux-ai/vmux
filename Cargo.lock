@@ -11674,16 +11674,11 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "bevy_window",
- "block2 0.6.2",
  "crossbeam-channel",
  "dioxus",
- "dispatch2",
  "futures-util",
  "objc2 0.6.4",
- "objc2-av-foundation",
- "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "quinn",
  "rkyv",
@@ -11699,6 +11694,7 @@ dependencies = [
  "vmux_app",
  "vmux_ecs",
  "vmux_path",
+ "vmux_qr",
  "vmux_session",
  "vmux_start",
  "vmux_team",
@@ -11811,6 +11807,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_qr"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.4",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "objc2-ui-kit 0.3.2",
+]
+
+[[package]]
 name = "vmux_quic"
 version = "0.0.35"
 dependencies = [
@@ -11884,6 +11896,7 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_profile",
+ "vmux_qr",
  "vmux_quic",
  "vmux_runner",
  "vmux_spawn",

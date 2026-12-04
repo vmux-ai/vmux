@@ -1,13 +1,12 @@
 use std::cell::{Cell, RefCell};
 use std::ptr;
 
-use bevy_ecs::entity::Entity;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_av_foundation::{
-    AVCaptureMetadataOutput, AVCaptureMetadataOutputObjectsDelegate, AVCaptureSession,
-    AVCaptureSessionRuntimeErrorNotification, AVCaptureVideoPreviewLayer,
+    AVCaptureConnection, AVCaptureMetadataOutput, AVCaptureMetadataOutputObjectsDelegate,
+    AVCaptureSession, AVCaptureSessionRuntimeErrorNotification, AVCaptureVideoPreviewLayer,
     AVMetadataMachineReadableCodeObject, AVMetadataObject,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -18,19 +17,16 @@ use objc2_ui_kit::{
     NSTextAlignment, UIApplication, UIApplicationOpenSettingsURLString, UIButton, UIButtonType,
     UIColor, UIControlEvents, UIControlState, UIFont, UILabel, UIViewController,
 };
-use vmux_ecs::EntityTarget;
-use vmux_ui::i18n::translate;
 
-use crate::connection::{ActiveScan, CancelScan, ScanCompleted, ScanTicket};
-use crate::runtime::RuntimeHandle;
+use crate::{QrResultCallback, QrScanResult, QrScannerCopy};
 
 pub(super) struct ScannerHost {
     pub(super) root_controller: *mut UIViewController,
     pub(super) root_generation: u64,
-    pub(super) active: Option<ScanTicket>,
+    pub(super) active: Option<u64>,
     pub(super) controller: Option<Retained<ScannerController>>,
-    pub(super) requesting: Option<ScanTicket>,
-    pub(super) runtime: Option<RuntimeHandle>,
+    pub(super) requesting: Option<u64>,
+    pub(super) on_result: Option<QrResultCallback>,
 }
 
 impl ScannerHost {
@@ -41,22 +37,23 @@ impl ScannerHost {
             active: None,
             controller: None,
             requesting: None,
-            runtime: None,
+            on_result: None,
         }
+    }
+
+    fn with_cell<R>(f: impl FnOnce(&RefCell<Self>) -> R) -> R {
+        thread_local! {
+            static HOST: RefCell<ScannerHost> = const { RefCell::new(ScannerHost::empty()) };
+        }
+        HOST.with(f)
     }
 
     pub(super) fn with<R>(f: impl FnOnce(&Self) -> R) -> R {
-        thread_local! {
-            static HOST: RefCell<ScannerHost> = const { RefCell::new(ScannerHost::empty()) };
-        }
-        HOST.with_borrow(f)
+        Self::with_cell(|cell| f(&cell.borrow()))
     }
 
     pub(super) fn with_mut<R>(f: impl FnOnce(&mut Self) -> R) -> R {
-        thread_local! {
-            static HOST: RefCell<ScannerHost> = const { RefCell::new(ScannerHost::empty()) };
-        }
-        HOST.with_borrow_mut(f)
+        Self::with_cell(|cell| f(&mut cell.borrow_mut()))
     }
 
     pub(super) fn next_root_generation() -> u64 {
@@ -72,9 +69,10 @@ impl ScannerHost {
 }
 
 pub(super) struct ScannerIvars {
-    ticket: ScanTicket,
+    ticket_id: u64,
     root_generation: u64,
     capture: Option<Capture>,
+    session_error: String,
     title: Retained<UILabel>,
     cancel: Retained<UIButton>,
     settings: Retained<UIButton>,
@@ -89,7 +87,7 @@ define_class!(
     #[unsafe(super(UIViewController))]
     #[thread_kind = MainThreadOnly]
     #[name = "VmuxQrScannerController"]
-    #[ivars = (EntityTarget<ActiveScan>, ScannerIvars)]
+    #[ivars = ScannerIvars]
     pub(super) struct ScannerController;
 
     impl ScannerController {
@@ -100,12 +98,12 @@ define_class!(
             }
             let Some(view) = self.view() else { return };
             view.setBackgroundColor(Some(&UIColor::blackColor()));
-            match &self.ivars().1.capture {
+            match &self.ivars().capture {
                 Some(capture) => view.layer().addSublayer(&capture.preview),
-                None => view.addSubview(&self.ivars().1.settings),
+                None => view.addSubview(&self.ivars().settings),
             }
-            view.addSubview(&self.ivars().1.title);
-            view.addSubview(&self.ivars().1.cancel);
+            view.addSubview(&self.ivars().title);
+            view.addSubview(&self.ivars().cancel);
         }
 
         #[unsafe(method(viewDidLayoutSubviews))]
@@ -117,29 +115,29 @@ define_class!(
             let bounds = view.bounds();
             let safe = view.safeAreaInsets();
             let width = (bounds.size.width - 64.0).max(0.0);
-            if let Some(capture) = &self.ivars().1.capture {
+            if let Some(capture) = &self.ivars().capture {
                 capture.preview.setFrame(bounds);
             }
-            let title_top = if self.ivars().1.capture.is_some() {
+            let title_top = if self.ivars().capture.is_some() {
                 safe.top + 54.0
             } else {
                 (bounds.size.height * 0.32).max(safe.top + 54.0)
             };
-            let title_height = if self.ivars().1.capture.is_some() {
+            let title_height = if self.ivars().capture.is_some() {
                 56.0
             } else {
                 140.0
             };
-            self.ivars().1.title.setFrame(CGRect::new(
+            self.ivars().title.setFrame(CGRect::new(
                 CGPoint::new(32.0, title_top),
                 CGSize::new(width, title_height),
             ));
-            self.ivars().1.cancel.setFrame(CGRect::new(
+            self.ivars().cancel.setFrame(CGRect::new(
                 CGPoint::new(18.0, safe.top + 8.0),
                 CGSize::new(76.0, 40.0),
             ));
-            if self.ivars().1.capture.is_none() {
-                self.ivars().1.settings.setFrame(CGRect::new(
+            if self.ivars().capture.is_none() {
+                self.ivars().settings.setFrame(CGRect::new(
                     CGPoint::new(32.0, title_top + title_height + 24.0),
                     CGSize::new(width, 48.0),
                 ));
@@ -169,7 +167,9 @@ define_class!(
 
         #[unsafe(method(sessionRuntimeError:))]
         fn session_runtime_error(&self, _notification: &NSNotification) {
-            close_controller(self, Some(Err(translate("mobile-qr-session-error"))));
+            let ticket_id = self.ivars().ticket_id;
+            let message = self.ivars().session_error.clone();
+            close_controller(self, Some(QrScanResult::error(ticket_id, message)));
         }
     }
 
@@ -181,7 +181,7 @@ define_class!(
             &self,
             _output: &AVCaptureMetadataOutput,
             metadata_objects: &NSArray<AVMetadataObject>,
-            _connection: &objc2_av_foundation::AVCaptureConnection,
+            _connection: &AVCaptureConnection,
         ) {
             for object in metadata_objects {
                 let Some(code) = object.downcast_ref::<AVMetadataMachineReadableCodeObject>()
@@ -191,7 +191,11 @@ define_class!(
                 let Some(value) = (unsafe { code.stringValue() }) else {
                     continue;
                 };
-                close_controller(self, Some(Ok(value.to_string())));
+                let ticket_id = self.ivars().ticket_id;
+                close_controller(
+                    self,
+                    Some(QrScanResult::payload(ticket_id, value.to_string())),
+                );
                 return;
             }
         }
@@ -200,11 +204,11 @@ define_class!(
 
 pub(super) fn new_controller(
     marker: MainThreadMarker,
-    source: Entity,
-    ticket: ScanTicket,
+    ticket_id: u64,
     root_generation: u64,
     capture: Option<Capture>,
     message: &str,
+    copy: &QrScannerCopy,
 ) -> Retained<ScannerController> {
     let denied = capture.is_none();
     let title = UILabel::initWithFrame(UILabel::alloc(marker), CGRect::ZERO);
@@ -218,7 +222,7 @@ pub(super) fn new_controller(
 
     let cancel = UIButton::buttonWithType(UIButtonType::System, marker);
     cancel.setTitle_forState(
-        Some(&NSString::from_str(&translate("mobile-qr-cancel"))),
+        Some(&NSString::from_str(&copy.cancel)),
         UIControlState::Normal,
     );
     cancel.setTitleColor_forState(Some(&UIColor::whiteColor()), UIControlState::Normal);
@@ -227,24 +231,22 @@ pub(super) fn new_controller(
 
     let settings = UIButton::buttonWithType(UIButtonType::System, marker);
     settings.setTitle_forState(
-        Some(&NSString::from_str(&translate("mobile-qr-open-settings"))),
+        Some(&NSString::from_str(&copy.open_settings)),
         UIControlState::Normal,
     );
     settings.setTitleColor_forState(Some(&UIColor::blackColor()), UIControlState::Normal);
     settings.setBackgroundColor(Some(&UIColor::whiteColor()));
     settings.layer().setCornerRadius(16.0);
 
-    let this = ScannerController::alloc(marker).set_ivars((
-        EntityTarget::new(source),
-        ScannerIvars {
-            ticket,
-            root_generation,
-            capture,
-            title,
-            cancel,
-            settings,
-        },
-    ));
+    let this = ScannerController::alloc(marker).set_ivars(ScannerIvars {
+        ticket_id,
+        root_generation,
+        capture,
+        session_error: copy.session_error.clone(),
+        title,
+        cancel,
+        settings,
+    });
     let this: Retained<ScannerController> = unsafe { msg_send![super(this), init] };
     bind_controller(&this);
     this
@@ -252,25 +254,20 @@ pub(super) fn new_controller(
 
 fn bind_controller(controller: &ScannerController) {
     unsafe {
+        controller.ivars().cancel.addTarget_action_forControlEvents(
+            Some(controller),
+            sel!(cancel),
+            UIControlEvents::TouchUpInside,
+        );
         controller
             .ivars()
-            .1
-            .cancel
-            .addTarget_action_forControlEvents(
-                Some(controller),
-                sel!(cancel),
-                UIControlEvents::TouchUpInside,
-            );
-        controller
-            .ivars()
-            .1
             .settings
             .addTarget_action_forControlEvents(
                 Some(controller),
                 sel!(openSettings),
                 UIControlEvents::TouchUpInside,
             );
-        if let Some(capture) = &controller.ivars().1.capture {
+        if let Some(capture) = &controller.ivars().capture {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
                 controller,
                 sel!(sessionRuntimeError:),
@@ -282,7 +279,7 @@ fn bind_controller(controller: &ScannerController) {
 }
 
 pub(super) fn stop_capture(controller: &ScannerController) {
-    if let Some(capture) = &controller.ivars().1.capture {
+    if let Some(capture) = &controller.ivars().capture {
         unsafe {
             NSNotificationCenter::defaultCenter().removeObserver(controller);
             capture.session.stopRunning();
@@ -290,11 +287,11 @@ pub(super) fn stop_capture(controller: &ScannerController) {
     }
 }
 
-fn close_controller(controller: &ScannerController, result: Option<Result<String, String>>) {
-    let ticket = controller.ivars().1.ticket;
-    let root_generation = controller.ivars().1.root_generation;
+fn close_controller(controller: &ScannerController, result: Option<QrScanResult>) {
+    let ticket_id = controller.ivars().ticket_id;
+    let root_generation = controller.ivars().root_generation;
     let deliver = ScannerHost::with_mut(|host| {
-        if host.active != Some(ticket) {
+        if host.active != Some(ticket_id) {
             return false;
         }
         host.active = None;
@@ -303,30 +300,14 @@ fn close_controller(controller: &ScannerController, result: Option<Result<String
     });
     stop_capture(controller);
     if deliver && let Some(result) = result {
-        report(ticket, result);
+        report(result);
     }
     controller.dismissViewControllerAnimated_completion(true, None);
 }
 
-pub(super) fn report(ticket: ScanTicket, result: Result<String, String>) {
-    ScannerHost::with(|host| {
-        let Some(runtime) = host.runtime.as_ref() else {
-            return;
-        };
-        runtime.send(ScanCompleted { ticket, result });
-    });
-}
-
-impl CancelScan {
-    pub(crate) fn cancel_native() {
-        let displaced = ScannerHost::with_mut(|host| {
-            host.active = None;
-            host.requesting = None;
-            host.controller.take()
-        });
-        if let Some(previous) = displaced {
-            stop_capture(&previous);
-            previous.dismissViewControllerAnimated_completion(true, None);
-        }
+pub(super) fn report(result: QrScanResult) {
+    let callback = ScannerHost::with(|host| host.on_result.clone());
+    if let Some(on_result) = callback {
+        on_result(result);
     }
 }
