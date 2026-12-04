@@ -264,7 +264,22 @@ esac
         fixture.script("curl", "#!/bin/sh\nexit 99\n");
         fixture.script("tailwindcss", "#!/bin/sh\nprintf 'tailwindcss v4.2.4\\n'\n");
         fixture.script("lipo", "#!/bin/sh\nprintf 'arm64\\n'\n");
-        fixture.script("otool", "#!/bin/sh\nprintf 'fixture (compatibility version 1520.0.6, current version 1520.0.6)\\n'\n");
+        let cef_manifest: toml::Table = std::fs::read_to_string(source.join("cef/manifest.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let cef_version = cef_manifest["cef_version"].as_str().unwrap();
+        let cef_parts: Vec<u64> = cef_version
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap())
+            .collect();
+        let cef_compat = format!("{}.0.{}", cef_parts[0] * 10 + cef_parts[1], cef_parts[2]);
+        fixture.script(
+            "otool",
+            &format!(
+                "#!/bin/sh\nprintf 'fixture (compatibility version {cef_compat}, current version {cef_compat})\\n'\n"
+            ),
+        );
         fixture.script(
             "nm",
             "#!/bin/sh\nprintf '000 T _cef_set_os_crypt_keys\\n'\n",
