@@ -58,8 +58,6 @@ pub mod relay;
 
 #[cfg(feature = "cloud")]
 mod sync;
-#[cfg(feature = "profile-sync")]
-mod sync_store;
 
 #[cfg(feature = "profile-sync")]
 mod sync_runtime;

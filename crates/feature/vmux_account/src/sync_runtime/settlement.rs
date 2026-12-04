@@ -12,9 +12,9 @@ use super::{
     Attempts, Busy, Context, Delayed, Enumerated, Outbound, Pause, ProfileSyncFlag, Refresh,
     RemoteDeleted, RemoteRevision, Results, SyncPhase, SyncedRevision,
 };
+use crate::driver::sync_store::Store;
 use crate::mutations::{NoUpload, WriteRequest};
 use crate::sync::{Checkpoint, Origin, Pending};
-use crate::sync_store::Store;
 use crate::{Account, Owner, Profile, Root, Set, SyncEnabled};
 
 pub(super) struct SettlementPlugin;

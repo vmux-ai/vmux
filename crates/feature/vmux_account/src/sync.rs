@@ -43,7 +43,7 @@ pub struct Pending {
 }
 
 #[cfg(feature = "profile-sync")]
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Checkpoint {
     pub profile_id: Uuid,
     pub remote_revision: u64,

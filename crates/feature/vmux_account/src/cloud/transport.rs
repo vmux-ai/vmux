@@ -119,8 +119,8 @@ impl Drop for Transport {
 #[derive(Clone, Component)]
 #[component(immutable)]
 pub(super) struct Open {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) server: Server,
+    pub(super) host: String,
+    pub(super) port: u16,
     pub(super) wake: Option<Waker>,
     pub(super) trust: Trust,
     pub(super) local_only: bool,
@@ -142,10 +142,10 @@ impl Job for Open {
             tokio::select! {
                 _ = canceled => Err("account connection canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let address = vmux_transport::quic::endpoint::resolve_preferring_ipv4(&self.server.host, self.server.port).await?;
+                    let address = vmux_transport::quic::endpoint::resolve_preferring_ipv4(&self.host, self.port).await?;
                     if self.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
                     let endpoint = self.trust.endpoint(address)?;
-                    let connection = endpoint.connect(address, &self.server.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
+                    let connection = endpoint.connect(address, &self.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
                     Ok::<_, String>((endpoint, connection))
                 }) => result.map_err(|_| "account connection timed out".to_string())?,
             }

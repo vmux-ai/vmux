@@ -12,9 +12,9 @@ use super::{
     RemoteProfile, Results, SentOn, SyncPhase,
 };
 use crate::cloud::transport::Reply;
+use crate::driver::sync_store::Store;
 use crate::mutations::Target;
 use crate::sync::{Origin, Pending, UploadRequest};
-use crate::sync_store::Store;
 use crate::wire::{ProfileChange, Response};
 use crate::{Location, Root};
 

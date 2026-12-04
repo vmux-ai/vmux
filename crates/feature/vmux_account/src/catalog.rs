@@ -67,10 +67,10 @@ pub struct ReadCompleted {
 pub struct Loaded {
     pub generation: u64,
     pub records: Vec<Record>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub directories: Vec<DirectoryObservation>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DirectoryObservation {
     pub id: String,
     pub name: Option<String>,

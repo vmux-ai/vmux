@@ -58,7 +58,8 @@ fn open(
         let operation = Open {
             trust,
             local_only: certificate.is_some(),
-            server: request.server.clone(),
+            host: request.server.host.clone(),
+            port: request.server.port,
             wake: wake.as_ref().map(|wake| wake.0.clone()),
         };
         commands
