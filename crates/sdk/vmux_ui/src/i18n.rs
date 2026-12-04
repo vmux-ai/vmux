@@ -111,12 +111,12 @@ impl Locale {
     }
 
     pub fn direction(&self) -> CharacterDirection {
-        self.identifier()
+        LanguageIdentifier::from_str(&self.0)
             .map_or(CharacterDirection::LTR, |id| id.character_direction())
     }
 
     pub fn name(&self) -> &str {
-        self.embedded_source()
+        Self::embedded_source_for(&self.0)
             .and_then(|s| {
                 s.lines()
                     .find_map(|line| line.strip_prefix("locale-name = "))
@@ -193,41 +193,31 @@ impl Locale {
         Ok(())
     }
 
-    fn default_locale() -> Self {
-        Self(DEFAULT_LOCALE.to_string())
-    }
-
     fn resolve_tag(&self) -> Cow<'_, str> {
         let has_external = Self::with_external(|catalogs| !catalogs.is_empty());
-        if !has_external && self.embedded_source().is_some() {
+        if !has_external && Self::embedded_source_for(&self.0).is_some() {
             return Cow::Borrowed(self.0.as_str());
         }
-        let Some(identifier) = self.identifier() else {
+        let Ok(identifier) = LanguageIdentifier::from_str(&self.0) else {
             return Cow::Borrowed(DEFAULT_LOCALE);
         };
         let exact = identifier.to_string();
         let language = identifier.language.as_str();
-        if has_external && Self::with_external(|c| c.contains_key(&exact)) {
-            return Cow::Owned(exact);
-        }
-        if has_external && Self::with_external(|c| c.contains_key(language)) {
-            return Cow::Owned(language.to_string());
+        if has_external {
+            if Self::with_external(|c| c.contains_key(&exact)) {
+                return Cow::Owned(exact);
+            }
+            if Self::with_external(|c| c.contains_key(language)) {
+                return Cow::Owned(language.to_string());
+            }
         }
         if Self::embedded_source_for(&exact).is_some() {
-            return Cow::Owned(exact);
+            Cow::Owned(exact)
+        } else if Self::embedded_source_for(language).is_some() {
+            Cow::Owned(language.to_string())
+        } else {
+            Cow::Borrowed(DEFAULT_LOCALE)
         }
-        if Self::embedded_source_for(language).is_some() {
-            return Cow::Owned(language.to_string());
-        }
-        Cow::Borrowed(DEFAULT_LOCALE)
-    }
-
-    fn identifier(&self) -> Option<LanguageIdentifier> {
-        LanguageIdentifier::from_str(&self.0).ok()
-    }
-
-    fn embedded_source(&self) -> Option<&'static str> {
-        Self::embedded_source_for(&self.0)
     }
 
     fn embedded_source_for(tag: &str) -> Option<&'static str> {
@@ -253,7 +243,7 @@ impl Locale {
 
     fn bundle(&self) -> FluentBundle<FluentResource> {
         let source = Self::with_external(|catalogs| catalogs.get(&self.0).cloned())
-            .or_else(|| self.embedded_source().map(str::to_string))
+            .or_else(|| Self::embedded_source_for(&self.0).map(str::to_string))
             .unwrap_or_else(|| {
                 Self::embedded_source_for(DEFAULT_LOCALE)
                     .unwrap()
@@ -264,7 +254,7 @@ impl Locale {
     }
 
     fn bundle_from_source(&self, source: &str) -> Result<FluentBundle<FluentResource>, String> {
-        let identifier = self.identifier().expect("normalized locale must parse");
+        let identifier = LanguageIdentifier::from_str(&self.0).expect("normalized locale");
         let resource = FluentResource::try_new(source.to_string())
             .map_err(|(_, errors)| format!("{errors:?}"))?;
         let mut bundle = FluentBundle::new(vec![identifier]);
@@ -283,7 +273,7 @@ impl From<&str> for Locale {
             .unwrap_or(tag)
             .replace('_', "-");
         let Ok(identifier) = LanguageIdentifier::from_str(&tag) else {
-            return Self::default_locale();
+            return Self(DEFAULT_LOCALE.to_string());
         };
         Self(identifier.to_string())
     }
@@ -317,7 +307,7 @@ mod tests {
                 .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim()))
                 .collect()
         };
-        let english = Locale::default_locale().embedded_source().unwrap();
+        let english = Locale::embedded_source_for(DEFAULT_LOCALE).unwrap();
         let disk_locales: BTreeSet<String> =
             std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
                 .unwrap()
