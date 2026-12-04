@@ -275,7 +275,7 @@ fn pop_to_root<R: Route>(
     screens: Query<(Entity, &ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
-    if requests.read().next().is_none() {
+    if requests.read().count() == 0 {
         return;
     }
     let Ok(tab_entity) = selected_tab.single() else {
