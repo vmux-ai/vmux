@@ -1,5 +1,9 @@
 use std::net::SocketAddr;
 
+use crate::{
+    HeaderName, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
+    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
+};
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Query, Res, Resource,
@@ -9,10 +13,6 @@ use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
 use dioxus::prelude::Element;
 use serde::Serialize;
-use vmux_http::{
-    HeaderName, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
-};
 
 #[cfg(test)]
 mod tests;

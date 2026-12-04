@@ -10773,8 +10773,6 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "dioxus",
- "dioxus-ssr",
  "serde",
  "tempfile",
  "tokio",
@@ -11469,6 +11467,8 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bytes",
+ "dioxus",
+ "dioxus-ssr",
  "http",
  "http-body-util",
  "hyper",

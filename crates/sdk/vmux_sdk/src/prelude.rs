@@ -42,6 +42,10 @@ pub use vmux_ecs::{
 };
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
+#[cfg(feature = "web")]
+pub use vmux_http::{
+    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+};
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
     Job, JobOwner, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake, JobsPlugin,

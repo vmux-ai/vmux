@@ -8,10 +8,17 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["bevy", "ecs", "http", "server", "hyper"]
 categories = ["web-programming::http-server", "asynchronous"]
+
+[features]
+default = []
+web = ["dep:dioxus", "dep:dioxus-ssr"]
+
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bytes = { workspace = true }
+dioxus = { workspace = true, optional = true }
+dioxus-ssr = { version = "=0.7.9", optional = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
