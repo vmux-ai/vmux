@@ -8,7 +8,7 @@ use vmux_layout::cef::LayoutCef;
 use vmux_layout::space::Space;
 use vmux_layout::stack::Stack;
 
-pub(crate) struct BootStatusPlugin;
+pub struct BootStatusPlugin;
 
 struct SplashTimeout;
 

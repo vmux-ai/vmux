@@ -15,6 +15,7 @@ use vmux_flex::prelude::*;
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::driver::macos_input::{HistoryScroll, InputMonitor};
+use crate::driver::window_input::WindowInputInbox;
 use crate::window_interaction::WindowFrame;
 
 pub(super) struct RuntimePlatformPlugin;
@@ -99,7 +100,7 @@ fn install_activation_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut handles: NonSendMut<NativeInputHandles>,
     pointers: Res<vmux_input::PointerInbox>,
-    windows: NonSend<crate::window_input::WindowInputInbox>,
+    windows: NonSend<WindowInputInbox>,
     wheel: Res<vmux_input::WheelInbox>,
 ) {
     let Some(proxy) = proxy else {
@@ -319,7 +320,7 @@ fn install_input_wake_monitor(
     cef_wake_policy: Res<MessageLoopWakePolicy>,
     pointer_inbox: Res<vmux_input::PointerInbox>,
     wheel_inbox: Res<vmux_input::WheelInbox>,
-    window_inputs: NonSend<crate::window_input::WindowInputInbox>,
+    window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
     let Some(proxy) = proxy else {
@@ -390,7 +391,7 @@ fn install_input_wake_monitor(
 fn install_live_resize_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     pointers: Res<vmux_input::PointerInbox>,
-    window_inputs: NonSend<crate::window_input::WindowInputInbox>,
+    window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
     let Some(proxy) = proxy else {

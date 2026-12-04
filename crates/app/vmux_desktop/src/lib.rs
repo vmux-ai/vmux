@@ -5,16 +5,12 @@
 )]
 
 use bevy::prelude::*;
-use bevy::window::{
-    CompositeAlphaMode, ExitCondition, MonitorSelection, Window as NativeWindow, WindowPlugin,
-    WindowPosition, WindowResolution,
-};
+use vmux_desktop_host::{DesktopHostIdentity, WakePolicy};
 
 use crate::plugin::DesktopPluginGroup;
 
 #[cfg(test)]
 mod archive_tests;
-mod boot_status;
 #[cfg(any(feature = "recording", feature = "screenshots"))]
 mod capture;
 #[cfg(any(
@@ -23,92 +19,45 @@ mod capture;
     not(feature = "updater")
 ))]
 mod disabled_features;
+#[cfg(feature = "tray")]
 mod driver;
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
-mod glass;
-#[cfg(target_os = "macos")]
-mod macos;
-mod os_menu;
-mod permission;
 mod plugin;
-mod relaunch;
-mod runtime;
-#[cfg(all(target_os = "macos", feature = "native-glass"))]
-mod splash;
-#[cfg(target_os = "macos")]
-mod window_input;
-
 #[cfg(feature = "tray")]
 mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;
-mod window;
-#[cfg(any(target_os = "macos", test))]
-mod window_interaction;
 
 pub struct VmuxPlugin;
 
 impl Plugin for VmuxPlugin {
     fn build(&self, app: &mut App) {
-        let winit_settings = runtime::WakePolicy::foreground(false, false);
-        app.insert_resource(winit_settings).add_plugins((
-            DefaultPlugins
-                .set(Self::window())
-                .set(bevy::log::LogPlugin {
+        let identity = Self::identity();
+        let window_plugin = identity.window_plugin();
+        let winit_settings = WakePolicy::foreground(false, false);
+        app.insert_resource(identity)
+            .insert_resource(winit_settings)
+            .add_plugins((
+                DefaultPlugins.set(window_plugin).set(bevy::log::LogPlugin {
                     filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
                     custom_layer: vmux_window::diagnostics::LogForward::file_layer,
                     fmt_layer: vmux_window::diagnostics::LogForward::stderr_layer,
                     ..default()
                 }),
-            vmux_app::VmuxPlugin::builder().desktop().build(),
-            DesktopPluginGroup,
-        ));
+                vmux_app::VmuxPlugin::builder().desktop().build(),
+                DesktopPluginGroup,
+            ));
     }
 }
 
 impl VmuxPlugin {
-    const DEFAULT_WINDOW_WIDTH: u32 = 1280;
-    const DEFAULT_WINDOW_HEIGHT: u32 = 800;
-
-    fn window() -> WindowPlugin {
-        WindowPlugin {
-            primary_window: Some(Self::window_config(false)),
-            close_when_requested: false,
-            exit_condition: ExitCondition::DontExit,
-            ..default()
-        }
-    }
-
-    pub(crate) fn window_config(secondary: bool) -> NativeWindow {
-        NativeWindow {
-            title: Self::window_title(),
-            transparent: true,
-            composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
-            decorations: true,
-            titlebar_shown: true,
-            titlebar_transparent: true,
-            titlebar_show_title: false,
-            titlebar_show_buttons: false,
-            movable_by_window_background: false,
-            fullsize_content_view: true,
-            resizable: true,
-            ime_enabled: true,
-            visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
-            position: if secondary {
-                WindowPosition::Automatic
-            } else {
-                WindowPosition::Centered(MonitorSelection::Primary)
-            },
-            resolution: WindowResolution::new(
-                Self::DEFAULT_WINDOW_WIDTH,
-                Self::DEFAULT_WINDOW_HEIGHT,
-            ),
-            ..default()
-        }
-    }
-
-    fn window_title() -> String {
-        env!("VMUX_BUILD_TITLE").to_string()
+    fn identity() -> DesktopHostIdentity {
+        let version = match env!("VMUX_BUILD_PROFILE") {
+            "local" | "dev" => {
+                format!("v{} ({})", env!("CARGO_PKG_VERSION"), env!("VMUX_GIT_HASH"))
+            }
+            _ => format!("v{}", env!("CARGO_PKG_VERSION")),
+        };
+        DesktopHostIdentity::new(env!("VMUX_BUILD_TITLE"), version)
     }
 }
 
@@ -134,8 +83,8 @@ mod tests {
                         .feature_flags(feature_flags)
                         .build(),
                 )
-                .add_message::<crate::runtime::HideAllWindowsRequest>()
-                .add_plugins(crate::window::WindowPlugin);
+                .add_message::<vmux_desktop_host::HideAllWindowsRequest>()
+                .add_plugins(vmux_desktop_host::WindowPlugin);
             vmux_browser::BrowserPlugin::configure_schedule(&mut app).add_systems(
                 Update,
                 cef_create_probe.in_set(bevy_cef::prelude::CefSystems::CreateAndResize),
@@ -194,56 +143,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn primary_window_enables_ime_input() {
-        let window = VmuxPlugin::window_config(false);
-
-        assert!(window.ime_enabled);
-    }
-
-    #[test]
-    fn primary_window_starts_hidden_when_native_glass_needs_backdrop_setup() {
-        let window = VmuxPlugin::window_config(false);
-
-        assert_eq!(
-            window.visible,
-            !cfg!(all(target_os = "macos", feature = "native-glass"))
-        );
-    }
-
-    #[test]
-    fn primary_window_defaults_to_centered_default_size() {
-        let window = VmuxPlugin::window_config(false);
-
-        assert!(matches!(
-            window.position,
-            WindowPosition::Centered(MonitorSelection::Primary)
-        ));
-        assert_eq!(
-            window.resolution.physical_width(),
-            VmuxPlugin::DEFAULT_WINDOW_WIDTH
-        );
-        assert_eq!(
-            window.resolution.physical_height(),
-            VmuxPlugin::DEFAULT_WINDOW_HEIGHT
-        );
-    }
-
-    #[test]
-    fn secondary_window_uses_system_positioning() {
-        assert_eq!(
-            VmuxPlugin::window_config(true).position,
-            WindowPosition::Automatic
-        );
-    }
-
-    #[test]
-    fn window_plugin_keeps_app_alive_after_last_window_closes() {
-        let plugin = VmuxPlugin::window();
-
-        assert!(matches!(plugin.exit_condition, ExitCondition::DontExit));
-        assert!(!plugin.close_when_requested);
     }
 }

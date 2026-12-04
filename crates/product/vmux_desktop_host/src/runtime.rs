@@ -20,6 +20,7 @@ impl Plugin for RuntimePlugin {
         app.add_plugins(crate::macos::RuntimePlatformPlugin);
 
         app.add_plugins(vmux_window::ShutdownSignalPlugin)
+            .init_resource::<WakePolicy>()
             .add_message::<HideAllWindowsRequest>()
             .add_message::<vmux_input::HideWindowsShortcut>()
             .add_systems(Update, hide_all_windows)
@@ -41,15 +42,15 @@ impl Plugin for RuntimePlugin {
 }
 
 #[derive(Message, Debug, Clone, Copy)]
-pub(crate) struct HideAllWindowsRequest;
+pub struct HideAllWindowsRequest;
 
 #[cfg(feature = "tray")]
 #[derive(Message, Debug, Clone, Copy)]
-pub(crate) struct ShowAllWindowsRequest;
+pub struct ShowAllWindowsRequest;
 
 #[cfg(feature = "tray")]
 #[derive(Message, Debug, Clone, Copy)]
-pub(crate) struct QuitRequest;
+pub struct QuitRequest;
 
 #[cfg(feature = "tray")]
 #[derive(Component)]
@@ -92,20 +93,41 @@ fn start_quit_confirmation(
     }
 }
 
-pub(crate) struct WakePolicy;
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct WakePolicy {
+    focused_frame_interval: Duration,
+    unfocused_frame_interval: Duration,
+    hidden_frame_interval: Duration,
+    background_cef_wake_interval: Duration,
+    min_foreground_cef_wake_interval: Duration,
+}
+
+impl Default for WakePolicy {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 impl WakePolicy {
-    const FOCUSED_FRAME_INTERVAL: Duration = Duration::from_secs(1);
-    const UNFOCUSED_FRAME_INTERVAL: Duration = Duration::from_secs(1);
-    const HIDDEN_FRAME_INTERVAL: Duration = Duration::from_secs(60);
-    const BACKGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_secs(1);
+    const DEFAULT: Self = Self {
+        focused_frame_interval: Duration::from_secs(1),
+        unfocused_frame_interval: Duration::from_secs(1),
+        hidden_frame_interval: Duration::from_secs(60),
+        background_cef_wake_interval: Duration::from_secs(1),
+        min_foreground_cef_wake_interval: Self::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
+    };
     const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = if cfg!(target_os = "macos") {
         Duration::from_millis(250)
     } else {
         Duration::from_nanos(33_333_333)
     };
 
-    pub(crate) fn foreground(
+    pub fn foreground(live_resize: bool, pointer_inside_windowed_page: bool) -> WinitSettings {
+        Self::DEFAULT.foreground_settings(live_resize, pointer_inside_windowed_page)
+    }
+
+    fn foreground_settings(
+        &self,
         live_resize: bool,
         pointer_inside_windowed_page: bool,
     ) -> WinitSettings {
@@ -118,7 +140,7 @@ impl WakePolicy {
             }
         } else {
             UpdateMode::Reactive {
-                wait: Self::FOCUSED_FRAME_INTERVAL,
+                wait: self.focused_frame_interval,
                 react_to_device_events: false,
                 react_to_user_events: true,
                 react_to_window_events: !pointer_inside_windowed_page,
@@ -126,32 +148,33 @@ impl WakePolicy {
         };
         WinitSettings {
             focused_mode,
-            unfocused_mode: UpdateMode::reactive_low_power(Self::UNFOCUSED_FRAME_INTERVAL),
+            unfocused_mode: UpdateMode::reactive_low_power(self.unfocused_frame_interval),
         }
     }
 
-    fn hidden() -> WinitSettings {
+    fn hidden(&self) -> WinitSettings {
         WinitSettings {
-            focused_mode: UpdateMode::reactive_low_power(Self::HIDDEN_FRAME_INTERVAL),
-            unfocused_mode: UpdateMode::reactive_low_power(Self::HIDDEN_FRAME_INTERVAL),
+            focused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
+            unfocused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
         }
     }
 
-    fn foreground_cef(refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
+    fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
         let display = windowless_frame_interval_from_refresh_millihertz(
             refresh_rates.into_iter().flatten().max(),
         );
-        display.max(Self::MIN_FOREGROUND_CEF_WAKE_INTERVAL)
+        display.max(self.min_foreground_cef_wake_interval)
     }
 
     fn cef(
+        &self,
         all_hidden: bool,
         any_visible: bool,
         any_focused: bool,
         foreground_interval: Duration,
     ) -> Duration {
         if all_hidden || !any_visible || !any_focused {
-            Self::BACKGROUND_CEF_WAKE_INTERVAL
+            self.background_cef_wake_interval
         } else {
             foreground_interval
         }
@@ -159,6 +182,7 @@ impl WakePolicy {
 }
 
 fn sync_winit_power_mode(
+    policy: Res<WakePolicy>,
     mut settings: ResMut<WinitSettings>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
     windows: Query<&Window>,
@@ -179,20 +203,20 @@ fn sync_winit_power_mode(
         window.focused && regions.is_some_and(|regions| regions.layout || regions.windowed)
     });
     let next = if all_hidden {
-        WakePolicy::hidden()
+        policy.hidden()
     } else {
-        WakePolicy::foreground(live_resize, pointer_inside_windowed_page)
+        policy.foreground_settings(live_resize, pointer_inside_windowed_page)
     };
     if settings.focused_mode != next.focused_mode || settings.unfocused_mode != next.unfocused_mode
     {
         *settings = next;
     }
-    if let Some(policy) = wake_policy {
-        policy.set_min_wake_interval(WakePolicy::cef(
+    if let Some(cef_policy) = wake_policy {
+        cef_policy.set_min_wake_interval(policy.cef(
             all_hidden,
             any_visible,
             any_focused,
-            WakePolicy::foreground_cef(monitors.iter().map(|m| m.refresh_rate_millihertz)),
+            policy.foreground_cef(monitors.iter().map(|m| m.refresh_rate_millihertz)),
         ));
     }
 }
@@ -496,7 +520,7 @@ mod tests {
 
     #[test]
     fn hidden_power_mode_ignores_stale_window_focus() {
-        let settings = WakePolicy::hidden();
+        let settings = WakePolicy::default().hidden();
 
         assert_eq!(
             settings.focused_mode,
@@ -510,31 +534,31 @@ mod tests {
 
     #[test]
     fn cef_wake_policy_uses_the_platform_foreground_cap() {
+        let policy = WakePolicy::default();
         assert_eq!(
-            WakePolicy::foreground_cef([Some(60_000)]),
+            policy.foreground_cef([Some(60_000)]),
             WakePolicy::MIN_FOREGROUND_CEF_WAKE_INTERVAL
         );
         assert_eq!(
-            WakePolicy::foreground_cef([Some(144_000)]),
+            policy.foreground_cef([Some(144_000)]),
             WakePolicy::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
             "a faster panel must not make the app wake faster"
         );
         #[cfg(target_os = "macos")]
         assert_eq!(
-            WakePolicy::foreground_cef([Some(20_000)]),
+            policy.foreground_cef([Some(20_000)]),
             WakePolicy::MIN_FOREGROUND_CEF_WAKE_INTERVAL
         );
         #[cfg(not(target_os = "macos"))]
         assert_eq!(
-            WakePolicy::foreground_cef([Some(20_000)]),
+            policy.foreground_cef([Some(20_000)]),
             Duration::from_millis(50)
         );
         assert!(
-            WakePolicy::foreground_cef([Some(2_000)])
-                > WakePolicy::MIN_FOREGROUND_CEF_WAKE_INTERVAL
+            policy.foreground_cef([Some(2_000)]) > WakePolicy::MIN_FOREGROUND_CEF_WAKE_INTERVAL
         );
         assert_eq!(
-            WakePolicy::cef(false, true, true, Duration::from_millis(7)),
+            policy.cef(false, true, true, Duration::from_millis(7)),
             Duration::from_millis(7)
         );
     }
@@ -542,19 +566,20 @@ mod tests {
     #[test]
     fn cef_wake_policy_throttles_visible_unfocused() {
         assert_eq!(
-            WakePolicy::cef(false, true, false, Duration::from_millis(7)),
+            WakePolicy::default().cef(false, true, false, Duration::from_millis(7)),
             Duration::from_secs(1)
         );
     }
 
     #[test]
     fn cef_wake_policy_throttles_hidden() {
+        let policy = WakePolicy::default();
         assert_eq!(
-            WakePolicy::cef(false, false, true, Duration::from_millis(7)),
+            policy.cef(false, false, true, Duration::from_millis(7)),
             Duration::from_secs(1)
         );
         assert_eq!(
-            WakePolicy::cef(true, true, true, Duration::from_millis(7)),
+            policy.cef(true, true, true, Duration::from_millis(7)),
             Duration::from_secs(1)
         );
     }

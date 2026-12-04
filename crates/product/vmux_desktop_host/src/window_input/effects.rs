@@ -8,9 +8,8 @@ use objc2_app_kit::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
 
-use super::{
-    WindowEffect, WindowGestureFinished, WindowInputInbox, WindowInputPhase, WindowNativeDrag,
-};
+use super::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
+use crate::driver::window_input::WindowInputInbox;
 use crate::window_interaction::{WindowFrame, WindowResizeDrag, WindowTitlebarGesture};
 
 pub(super) struct WindowInputEffectsPlugin;
@@ -36,7 +35,7 @@ fn effects(
         {
             continue;
         }
-        let Some(event) = inbox.0.borrow_mut().handles.remove(&request.token) else {
+        let Some(event) = inbox.mailbox_mut().handles.remove(&request.token) else {
             continue;
         };
         let Some(mtm) = objc2::MainThreadMarker::new() else {
@@ -121,7 +120,7 @@ fn effects(
             }
         }
     }
-    inbox.0.borrow_mut().handles.clear();
+    inbox.mailbox_mut().handles.clear();
 }
 
 fn publish(
@@ -137,7 +136,7 @@ fn publish(
     >,
     drags: Query<(), With<vmux_layout::pane::PaneDrag>>,
 ) {
-    let mut mailbox = inbox.0.borrow_mut();
+    let mut mailbox = inbox.mailbox_mut();
     mailbox.captured.clear();
     mailbox.windowed.clear();
     mailbox.layout.clear();
