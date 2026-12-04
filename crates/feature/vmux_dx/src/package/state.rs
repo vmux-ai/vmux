@@ -8,6 +8,7 @@ pub(super) enum Phase {
     #[default]
     Start,
     Cli,
+    Vm,
     Desktop,
     ServiceBuild,
     Helper,

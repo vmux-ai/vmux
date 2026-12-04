@@ -247,7 +247,8 @@ fn compile(
                     continue;
                 }
                 *phase = match *phase {
-                    Phase::Cli => Phase::Desktop,
+                    Phase::Cli => Phase::Vm,
+                    Phase::Vm => Phase::Desktop,
                     Phase::Desktop => Phase::ServiceBuild,
                     Phase::ServiceBuild => Phase::Helper,
                     Phase::Helper => Phase::Web,
@@ -263,8 +264,17 @@ fn compile(
         let mut arguments = match *phase {
             Phase::Start => {
                 *phase = Phase::Cli;
-                vec!["build", "-p", "vmux_cli", "-p", "vmux_vm", "--release"]
+                vec![
+                    "build",
+                    "-p",
+                    "vmux_cli",
+                    "--no-default-features",
+                    "--features",
+                    "runtime",
+                    "--release",
+                ]
             }
+            Phase::Vm => vec!["build", "-p", "vmux_vm", "--release"],
             Phase::Desktop => vec!["build", "-p", "vmux_desktop", "--release"],
             Phase::ServiceBuild => vec![
                 "build",
