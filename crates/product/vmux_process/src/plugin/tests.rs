@@ -8,7 +8,7 @@ pub use tokio::sync::{broadcast, mpsc};
 pub use vmux_api::protocol::CopyModeKey;
 
 pub(super) use super::*;
-pub(super) use crate::emulator::ServiceEventProxy;
+pub(super) use crate::driver::emulator::ServiceEventProxy;
 pub(super) use crate::viewport::ViewportPace;
 pub(super) use crate::{ProcessLaunch, ProcessRuntime, ProcessSnapshot};
 

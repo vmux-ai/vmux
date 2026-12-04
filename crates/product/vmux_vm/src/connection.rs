@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder, futures_lite::future};
 
 use crate::Settings;
-use crate::client::EngineClient;
 use crate::control::GuestControl;
+use crate::driver::client::EngineClient;
 use crate::engine::{Deadline, Engine, EngineSet, Failure, ForcedShutdown, Machine, Phase};
 use crate::ports::PortForwarder;
 use crate::process::Process;

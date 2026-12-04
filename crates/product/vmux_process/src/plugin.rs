@@ -10,8 +10,8 @@ use vmux_api::ProcessId;
 use inspect::InspectPlugin;
 use interact::InteractPlugin;
 
+use crate::driver::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
-use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
 use crate::selection::{ProcessCopyMode, ProcessSelection};

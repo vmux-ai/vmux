@@ -6,8 +6,8 @@ use super::{
     ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRunCompletion, ProcessSize,
     ProcessStepSet, ProcessUpdates,
 };
+use crate::driver::emulator::ProcessEmulator;
 use crate::driver::runtime::{self, RuntimeInbox};
-use crate::emulator::ProcessEmulator;
 use crate::pty::ProcessPty;
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::viewport::{ProcessTerminalMode, ProcessViewport};

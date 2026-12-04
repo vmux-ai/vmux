@@ -1,5 +1,5 @@
 use super::ProcessSelection;
-use crate::emulator::TerminalEmulator;
+use crate::driver::emulator::TerminalEmulator;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyModeCharClass {
