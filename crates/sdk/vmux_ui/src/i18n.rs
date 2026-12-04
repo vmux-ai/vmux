@@ -1,19 +1,18 @@
-use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
-use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt;
+use std::path::Path;
 use std::str::FromStr;
 use unic_langid::{CharacterDirection, LanguageIdentifier};
+
+use crate::driver::LocaleCatalog;
 
 pub const DEFAULT_LOCALE: &str = "en-US";
 
 pub fn translate(id: &str) -> String {
-    Locale::translate_current(id, &[])
+    LocaleCatalog::translate_current(id, &[])
 }
 
 pub fn translate_with(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-    Locale::translate_current(id, args)
+    LocaleCatalog::translate_current(id, args)
 }
 
 pub fn translate_humanized(id: &str) -> String {
@@ -21,59 +20,15 @@ pub fn translate_humanized(id: &str) -> String {
     if translated != id {
         return translated;
     }
-    Locale::humanize(id)
+    LocaleCatalog::humanize(id)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Locale(String);
 
 impl Locale {
-    const EMBEDDED_CATALOGS: &'static [(&'static str, &'static str)] = &[
-        ("ar", include_str!("../locales/ar.ftl")),
-        ("de", include_str!("../locales/de.ftl")),
-        ("en-US", include_str!("../locales/en-US.ftl")),
-        ("es", include_str!("../locales/es.ftl")),
-        ("fr", include_str!("../locales/fr.ftl")),
-        ("it", include_str!("../locales/it.ftl")),
-        ("ja", include_str!("../locales/ja.ftl")),
-        ("ko", include_str!("../locales/ko.ftl")),
-        ("nl", include_str!("../locales/nl.ftl")),
-        ("pl", include_str!("../locales/pl.ftl")),
-        ("pt-BR", include_str!("../locales/pt-BR.ftl")),
-        ("ru", include_str!("../locales/ru.ftl")),
-        ("uk", include_str!("../locales/uk.ftl")),
-        ("zh-Hans", include_str!("../locales/zh-Hans.ftl")),
-        ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
-    ];
-
-    fn with_current<R>(f: impl FnOnce(&mut (Locale, Option<String>)) -> R) -> R {
-        thread_local! {
-            static CURRENT: RefCell<(Locale, Option<String>)> =
-                RefCell::new((Locale::preferred(), None));
-        }
-        CURRENT.with_borrow_mut(f)
-    }
-
-    fn with_bundles<R>(
-        f: impl FnOnce(&mut HashMap<String, FluentBundle<FluentResource>>) -> R,
-    ) -> R {
-        thread_local! {
-            static BUNDLES: RefCell<HashMap<String, FluentBundle<FluentResource>>> =
-                RefCell::new(HashMap::new());
-        }
-        BUNDLES.with_borrow_mut(f)
-    }
-
-    fn with_external<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
-        thread_local! {
-            static EXTERNAL: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
-        }
-        EXTERNAL.with_borrow_mut(f)
-    }
-
     pub fn preferred() -> Self {
-        sys_locale::get_locale()
-            .map_or_else(|| Self::from(DEFAULT_LOCALE), |t| Self::from(t.as_str()))
+        LocaleCatalog::preferred()
     }
 
     pub fn requested(override_locale: Option<&str>) -> Self {
@@ -84,22 +39,17 @@ impl Locale {
     }
 
     pub fn current() -> Self {
-        Self::with_current(|(current, _)| current.clone())
+        LocaleCatalog::current()
     }
 
     pub fn available() -> impl Iterator<Item = Self> {
-        Self::EMBEDDED_CATALOGS
+        LocaleCatalog::EMBEDDED_CATALOGS
             .iter()
             .map(|(tag, _)| Self::from(*tag))
     }
 
     pub fn make_current(&self) {
-        Self::with_current(|(current, cached)| {
-            if *current != *self {
-                *current = self.clone();
-                *cached = None;
-            }
-        });
+        LocaleCatalog::make_current(self);
     }
 
     pub fn as_str(&self) -> &str {
@@ -116,14 +66,7 @@ impl Locale {
     }
 
     pub fn name(&self) -> &str {
-        Self::embedded_source_for(&self.0)
-            .and_then(|s| {
-                s.lines()
-                    .find_map(|line| line.strip_prefix("locale-name = "))
-            })
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .unwrap_or(&self.0)
+        LocaleCatalog::name(&self.0)
     }
 
     pub fn translate(&self, id: &str) -> String {
@@ -135,133 +78,34 @@ impl Locale {
         if translated != id {
             translated
         } else {
-            Self::humanize(id)
+            LocaleCatalog::humanize(id)
         }
-    }
-
-    fn humanize(id: &str) -> String {
-        let mut value = id
-            .split(['_', '-'])
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        if let Some(first) = value.chars().next() {
-            value.replace_range(
-                ..first.len_utf8(),
-                &first.to_uppercase().collect::<String>(),
-            );
-        }
-        value
-    }
-
-    fn translate_current(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        Self::with_current(|(current, cached)| {
-            let tag = cached.get_or_insert_with(|| current.resolve_tag().into_owned());
-            Self::format_fallback(tag.as_str(), id, args)
-        })
     }
 
     pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        Self::format_fallback(self.resolve_tag().as_ref(), id, args)
+        LocaleCatalog::translate_with(self, id, args)
     }
 
-    fn format_fallback(tag: &str, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        let fluent_args = (!args.is_empty()).then(|| {
-            let mut map = FluentArgs::with_capacity(args.len());
-            for (name, value) in args {
-                match value {
-                    TranslationValue::String(v) => map.set(*name, *v),
-                    TranslationValue::Number(v) => map.set(*name, *v),
-                }
-            }
-            map
-        });
-        Self::format_tag(tag, id, fluent_args.as_ref())
-            .or_else(|| {
-                (tag != DEFAULT_LOCALE)
-                    .then(|| Self::format_tag(DEFAULT_LOCALE, id, fluent_args.as_ref()))
-                    .flatten()
+    pub fn slash_commands(&self, include_model: bool) -> Vec<vmux_api::chat::SlashCommandEntry> {
+        let commands = vmux_api::chat::SlashCommand::DEFAULTS
+            .iter()
+            .copied()
+            .chain(include_model.then_some(vmux_api::chat::SlashCommand::Model));
+        commands
+            .map(|command| vmux_api::chat::SlashCommandEntry {
+                command,
+                description: self.translate(command.description_key()),
+                delegated: command.delegated(),
             })
-            .unwrap_or_else(|| id.to_string())
+            .collect()
+    }
+
+    pub fn load_overrides(&self, dir: &Path) {
+        LocaleCatalog::load_overrides(self, dir);
     }
 
     pub fn register_catalog(&self, source: &str) -> Result<(), String> {
-        let bundle = self.bundle_from_source(source)?;
-        Self::with_external(|catalogs| catalogs.insert(self.0.clone(), source.to_string()));
-        Self::with_bundles(|bundles| bundles.insert(self.0.clone(), bundle));
-        Self::with_current(|(_, cached)| *cached = None);
-        Ok(())
-    }
-
-    fn resolve_tag(&self) -> Cow<'_, str> {
-        let has_external = Self::with_external(|catalogs| !catalogs.is_empty());
-        if !has_external && Self::embedded_source_for(&self.0).is_some() {
-            return Cow::Borrowed(self.0.as_str());
-        }
-        let Ok(identifier) = LanguageIdentifier::from_str(&self.0) else {
-            return Cow::Borrowed(DEFAULT_LOCALE);
-        };
-        let exact = identifier.to_string();
-        let language = identifier.language.as_str();
-        if has_external {
-            if Self::with_external(|c| c.contains_key(&exact)) {
-                return Cow::Owned(exact);
-            }
-            if Self::with_external(|c| c.contains_key(language)) {
-                return Cow::Owned(language.to_string());
-            }
-        }
-        if Self::embedded_source_for(&exact).is_some() {
-            Cow::Owned(exact)
-        } else if Self::embedded_source_for(language).is_some() {
-            Cow::Owned(language.to_string())
-        } else {
-            Cow::Borrowed(DEFAULT_LOCALE)
-        }
-    }
-
-    fn embedded_source_for(tag: &str) -> Option<&'static str> {
-        Self::EMBEDDED_CATALOGS
-            .iter()
-            .find_map(|&(candidate, source)| (candidate == tag).then_some(source))
-    }
-
-    fn format_tag(tag: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
-        Self::with_bundles(|bundles| {
-            let bundle = match bundles.get(tag) {
-                Some(bundle) => bundle,
-                None => bundles
-                    .entry(tag.to_string())
-                    .or_insert_with(|| Self(tag.to_string()).bundle()),
-            };
-            let pattern = bundle.get_message(id)?.value()?;
-            let mut errors = Vec::new();
-            let value = bundle.format_pattern(pattern, args, &mut errors);
-            errors.is_empty().then(|| value.into_owned())
-        })
-    }
-
-    fn bundle(&self) -> FluentBundle<FluentResource> {
-        let source = Self::with_external(|catalogs| catalogs.get(&self.0).cloned())
-            .or_else(|| Self::embedded_source_for(&self.0).map(str::to_string))
-            .unwrap_or_else(|| {
-                Self::embedded_source_for(DEFAULT_LOCALE)
-                    .unwrap()
-                    .to_string()
-            });
-        self.bundle_from_source(&source)
-            .unwrap_or_else(|error| panic!("invalid {self} Fluent catalog: {error}"))
-    }
-
-    fn bundle_from_source(&self, source: &str) -> Result<FluentBundle<FluentResource>, String> {
-        let identifier = LanguageIdentifier::from_str(&self.0).expect("normalized locale");
-        let resource = FluentResource::try_new(source.to_string())
-            .map_err(|(_, errors)| format!("{errors:?}"))?;
-        let mut bundle = FluentBundle::new(vec![identifier]);
-        bundle
-            .add_resource(resource)
-            .map_err(|e| format!("{e:?}"))?;
-        Ok(bundle)
+        LocaleCatalog::register_catalog(&self.0, source)
     }
 }
 
@@ -307,7 +151,7 @@ mod tests {
                 .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim()))
                 .collect()
         };
-        let english = Locale::embedded_source_for(DEFAULT_LOCALE).unwrap();
+        let english = LocaleCatalog::embedded_source(DEFAULT_LOCALE).unwrap();
         let disk_locales: BTreeSet<String> =
             std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
                 .unwrap()
@@ -316,13 +160,13 @@ mod tests {
                 .filter(|path| path.extension().is_some_and(|ext| ext == "ftl"))
                 .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
                 .collect();
-        let embedded_locales: BTreeSet<String> = Locale::EMBEDDED_CATALOGS
+        let embedded_locales: BTreeSet<String> = LocaleCatalog::EMBEDDED_CATALOGS
             .iter()
             .map(|(locale, _)| (*locale).to_string())
             .collect();
         assert_eq!(disk_locales, embedded_locales);
-        for &(locale, source) in Locale::EMBEDDED_CATALOGS {
-            Locale::from(locale).bundle();
+        for &(locale, source) in LocaleCatalog::EMBEDDED_CATALOGS {
+            LocaleCatalog::bundle(locale);
             assert_eq!(
                 message_ids(english),
                 message_ids(source),
@@ -420,5 +264,41 @@ mod tests {
         Locale::from("en-US").make_current();
         assert_eq!(translate("common-open"), "Open");
         previous.make_current();
+    }
+
+    #[test]
+    fn load_overrides_applies_language_then_region_and_preserves_valid_catalogs_on_error() {
+        let dir = std::env::temp_dir().join(format!("vmux-i18n-overrides-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pt.ftl"), "common-open = Abrir PT\n").unwrap();
+        std::fs::write(dir.join("pt-PT.ftl"), "common-open = Abrir PT-PT\n").unwrap();
+
+        let locale = Locale::from("pt-PT");
+        locale.load_overrides(&dir);
+        assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
+        assert_eq!(Locale::from("pt").translate("common-open"), "Abrir PT");
+
+        std::fs::write(dir.join("pt-PT.ftl"), "not valid = { $unterminated\n").unwrap();
+        locale.load_overrides(&dir);
+        assert_eq!(locale.translate("common-open"), "Abrir PT-PT");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slash_commands_localize_descriptions_and_toggle_model() {
+        let english = Locale::from("en-US");
+        let base = english.slash_commands(false);
+        assert_eq!(base.len(), 3);
+        assert_eq!(base[0].description, "Attach files");
+        assert_eq!(base[1].description, "Resume a past session");
+        assert_eq!(base[2].description, "Manage MCP servers");
+
+        let japanese = Locale::from("ja");
+        let with_model = japanese.slash_commands(true);
+        assert_eq!(with_model.len(), 4);
+        assert_eq!(with_model[0].description, "ファイルを添付");
+        assert_eq!(with_model[3].description, "モデルを選択");
     }
 }

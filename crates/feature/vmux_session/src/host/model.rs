@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::session::RemoteModelState;
 
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
-#[cfg(host)]
+#[cfg(all(test, host))]
 use crate::event::SlashCommand;
 use crate::event::{ModeState, ModelOptionEntry, ModelState, SlashCommandEntry, SlashCommands};
 
@@ -145,7 +145,11 @@ fn emit_picker(
 }
 
 #[cfg(host)]
-fn publish_state(trigger: On<ChatModelStateChanged>, mut commands: Commands) {
+fn publish_state(
+    trigger: On<ChatModelStateChanged>,
+    locale: Option<Res<vmux_command::ResolvedLocale>>,
+    mut commands: Commands,
+) {
     let event = trigger.event();
     commands
         .entity(event.webview)
@@ -156,30 +160,11 @@ fn publish_state(trigger: On<ChatModelStateChanged>, mut commands: Commands) {
             &event.state,
         ),
     );
-    let mut commands_list = vec![
-        SlashCommandEntry {
-            command: SlashCommand::Upload,
-            description: "Attach files".to_string(),
-            delegated: false,
-        },
-        SlashCommandEntry {
-            command: SlashCommand::Resume,
-            description: "Resume a past session".to_string(),
-            delegated: true,
-        },
-        SlashCommandEntry {
-            command: SlashCommand::Mcp,
-            description: vmux_ui::i18n::translate("mcp-command-description"),
-            delegated: true,
-        },
-    ];
-    if !event.state.models.is_empty() {
-        commands_list.push(SlashCommandEntry {
-            command: SlashCommand::Model,
-            description: "Select model".to_string(),
-            delegated: false,
-        });
-    }
+    let locale = locale
+        .as_deref()
+        .map(|resolved| resolved.0.clone())
+        .unwrap_or_else(vmux_ui::i18n::Locale::current);
+    let commands_list = locale.slash_commands(!event.state.models.is_empty());
     commands
         .entity(event.webview)
         .insert(SlashCommandProjection(SlashCommands {

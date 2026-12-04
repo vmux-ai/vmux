@@ -10,13 +10,7 @@ pub struct ChatAttachment {
     pub media_url: String,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ChatSubmitAttachment {
-    pub path: String,
-    pub name: String,
-    pub mime_type: String,
-    pub size: u64,
-}
+pub type ChatSubmitAttachment = crate::protocol::AgentAttachment;
 
 impl From<&ChatAttachment> for ChatSubmitAttachment {
     fn from(attachment: &ChatAttachment) -> Self {
@@ -25,6 +19,19 @@ impl From<&ChatAttachment> for ChatSubmitAttachment {
             name: attachment.name.clone(),
             mime_type: attachment.mime_type.clone(),
             size: attachment.size,
+        }
+    }
+}
+
+impl From<&crate::protocol::AgentAttachment> for ChatAttachment {
+    fn from(attachment: &crate::protocol::AgentAttachment) -> Self {
+        Self {
+            path: attachment.path.clone(),
+            name: attachment.name.clone(),
+            mime_type: attachment.mime_type.clone(),
+            size: attachment.size,
+            preview_data_url: String::new(),
+            media_url: String::new(),
         }
     }
 }
@@ -150,6 +157,19 @@ pub struct ChatMediaEntry {
     pub mime_type: String,
     pub is_dir: bool,
     pub preview_data_url: String,
+}
+
+impl From<&crate::session::RemoteMediaEntry> for ChatMediaEntry {
+    fn from(entry: &crate::session::RemoteMediaEntry) -> Self {
+        Self {
+            path: entry.path.clone(),
+            name: entry.name.clone(),
+            parent: entry.parent.clone(),
+            mime_type: entry.mime_type.clone(),
+            is_dir: entry.is_dir,
+            preview_data_url: entry.preview_data_url.clone(),
+        }
+    }
 }
 
 impl ChatMediaEntry {

@@ -47,6 +47,27 @@ impl MediaKind {
         }
     }
 
+    pub fn attachment_mime(path: &str) -> &'static str {
+        if let Some(mime) = Self::mime(path) {
+            return mime;
+        }
+        match Self::extension(path).as_str() {
+            "tif" | "tiff" => "image/tiff",
+            "heic" | "heif" => "image/heic",
+            "json" => "application/json",
+            "csv" => "text/csv",
+            "html" | "htm" => "text/html",
+            "md" | "markdown" => "text/markdown",
+            "txt" | "rs" | "toml" | "ron" | "yaml" | "yml" | "js" | "ts" | "tsx" | "jsx"
+            | "css" | "sh" | "zsh" | "bash" | "py" | "go" | "c" | "h" | "cc" | "cpp" | "hpp"
+            | "java" | "kt" | "swift" => "text/plain",
+            "zip" => "application/zip",
+            "gz" => "application/gzip",
+            "tar" => "application/x-tar",
+            _ => "application/octet-stream",
+        }
+    }
+
     pub fn requires_native_video(path: &str) -> bool {
         matches!(Self::extension(path).as_str(), "mp4" | "m4v" | "mov")
     }
@@ -100,5 +121,27 @@ mod tests {
         assert_eq!(MediaKind::image_mime("a.png"), Some("image/png"));
         assert_eq!(MediaKind::image_mime("a.mp4"), None);
         assert_eq!(MediaKind::image_mime("a.pdf"), None);
+    }
+
+    #[test]
+    fn attachment_mime_covers_media_documents_and_source_fallbacks() {
+        assert_eq!(MediaKind::attachment_mime("photo.PNG"), "image/png");
+        assert_eq!(MediaKind::attachment_mime("shot.heic"), "image/heic");
+        assert_eq!(MediaKind::attachment_mime("shot.heif"), "image/heic");
+        assert_eq!(MediaKind::attachment_mime("scan.tiff"), "image/tiff");
+        assert_eq!(
+            MediaKind::attachment_mime("README.markdown"),
+            "text/markdown"
+        );
+        assert_eq!(MediaKind::attachment_mime("lib.rs"), "text/plain");
+        assert_eq!(MediaKind::attachment_mime("data.json"), "application/json");
+        assert_eq!(
+            MediaKind::attachment_mime("archive.tar"),
+            "application/x-tar"
+        );
+        assert_eq!(
+            MediaKind::attachment_mime("blob.unknown"),
+            "application/octet-stream"
+        );
     }
 }

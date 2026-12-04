@@ -33,29 +33,9 @@ pub enum ChatBlock {
     },
 }
 
-#[vmux_api::contract(Eq)]
-pub struct ChatSubagent {
-    pub call_id: String,
-    pub provider: String,
-    pub title: String,
-    pub status: String,
-    pub activity: String,
-    pub agent_name: Option<String>,
-    pub thread_id: Option<String>,
-    pub parent_thread_id: Option<String>,
-    pub child_thread_ids: Vec<String>,
-    pub parent_call_id: Option<String>,
-    pub prompt: Option<String>,
-    pub model: Option<String>,
-    pub reasoning_effort: Option<String>,
-    pub raw_input: String,
-}
+pub type ChatSubagent = crate::session::SubagentBlock;
 
-#[vmux_api::contract(Eq)]
-pub struct ChatPlanStep {
-    pub content: String,
-    pub status: String,
-}
+pub type ChatPlanStep = crate::session::PlanStep;
 
 #[vmux_api::contract(Eq)]
 pub enum ChatTurnRow {

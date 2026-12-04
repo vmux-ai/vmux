@@ -43,7 +43,7 @@ impl Plugin for SettingsPersistencePlugin {
                     .chain()
                     .in_set(SettingsPersistenceSet),
             )
-            .add_systems(Update, sync_search_engine);
+            .add_systems(Update, (sync_search_engine, sync_resolved_locale));
     }
 }
 
@@ -233,12 +233,13 @@ fn load_settings(
     if migrate_projects {
         saves.write(SettingsSaveRequest);
     }
-    vmux_ui::i18n::Locale::requested(Some(&settings.appearance.locale)).make_current();
+    let locale = vmux_ui::i18n::Locale::requested(Some(&settings.appearance.locale));
+    let locales = profile.paths().map(|paths| paths.config().join("locales"));
+    crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
+    locale.make_current();
 
     commands.insert_resource(settings.layout.clone());
-    commands.insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(Some(
-        &settings.appearance.locale,
-    ))));
+    commands.insert_resource(ResolvedLocale(locale));
     commands.insert_resource(ConfirmCloseSettings {
         enabled: settings
             .terminal
@@ -317,6 +318,8 @@ fn reload_settings_on_change(
                     info!("Settings reloaded from {}", path.0.display());
                     let locale =
                         vmux_ui::i18n::Locale::requested(Some(&new_settings.appearance.locale));
+                    let locales = path.0.parent().map(|dir| dir.join("locales"));
+                    crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
                     locale.make_current();
                     resolved_locale.0 = locale;
                     *layout_settings = new_settings.layout.clone();
@@ -347,6 +350,30 @@ fn sync_search_engine(
     if search_engine.0 != settings.browser.search_engine {
         search_engine.0.clone_from(&settings.browser.search_engine);
     }
+}
+
+fn sync_resolved_locale(
+    settings: Option<Res<AppSettings>>,
+    profile: vmux_ecs::profile::CurrentProfile,
+    mut resolved_locale: Option<ResMut<ResolvedLocale>>,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    if !settings.is_changed() {
+        return;
+    }
+    let Some(resolved_locale) = resolved_locale.as_mut() else {
+        return;
+    };
+    let next = vmux_ui::i18n::Locale::requested(Some(&settings.appearance.locale));
+    if resolved_locale.0 == next {
+        return;
+    }
+    let locales = profile.paths().map(|paths| paths.config().join("locales"));
+    crate::driver::SettingsFileIo::load_locale(&next, locales.as_deref());
+    next.make_current();
+    resolved_locale.0 = next;
 }
 
 impl AppSettings {

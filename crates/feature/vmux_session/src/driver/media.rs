@@ -44,8 +44,4 @@ impl MediaFsIo {
         let metadata = std::fs::metadata(path).ok()?;
         metadata.is_file().then_some(metadata.len())
     }
-
-    pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
-    }
 }

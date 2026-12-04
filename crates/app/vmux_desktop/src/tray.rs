@@ -6,8 +6,8 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
+use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::MenuSet;
-use vmux_setting::AppSettings;
 #[cfg(feature = "recording")]
 use vmux_tray::TrayIconUpdate;
 use vmux_tray::{TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet};
@@ -63,24 +63,6 @@ impl DesktopTrayState {
         }
     }
 
-    fn locale(settings: &AppSettings) -> Locale {
-        let locale = Locale::requested(Some(&settings.appearance.locale));
-        let directory = vmux_ecs::profile::ProfilePaths::current()
-            .config()
-            .join("locales");
-        let tag = locale.as_str();
-        if let Some(source) = [tag, tag.split('-').next().unwrap_or(tag)]
-            .into_iter()
-            .find_map(|tag| {
-                crate::driver::DesktopFsIo::read_to_string(&directory.join(format!("{tag}.ftl")))
-                    .ok()
-            })
-        {
-            let _ = locale.register_catalog(&source);
-        }
-        locale
-    }
-
     fn product_icon() -> TrayIconData {
         TrayIconData::from_png(vmux_profile::Product::tray_icon())
     }
@@ -104,8 +86,8 @@ impl DesktopTrayState {
     }
 }
 
-fn configure(settings: Res<AppSettings>, mut commands: Commands) {
-    let locale = DesktopTrayState::locale(&settings);
+fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
+    let locale = locale.0.clone();
     let config = TrayConfig::new(vmux_profile::Product::name())
         .with_icon(DesktopTrayState::product_icon(), true);
     commands.insert_resource(config);
@@ -206,40 +188,36 @@ fn handle_selection(
 fn sync_menu_state(
     mut state: Single<&mut DesktopTrayState>,
     windows: Query<&Window>,
-    settings: Res<AppSettings>,
+    locale: Res<ResolvedLocale>,
     mut updates: MessageWriter<TrayItemUpdate>,
 ) {
     let any_visible = windows.iter().any(|window| window.visible);
-    if state.last_any_visible == Some(any_visible) && !settings.is_changed() {
-        return;
-    }
-    let locale = DesktopTrayState::locale(&settings);
-    if state.last_any_visible == Some(any_visible) && state.last_locale == locale {
+    if state.last_any_visible == Some(any_visible) && !locale.is_changed() {
         return;
     }
     state.last_any_visible = Some(any_visible);
-    state.last_locale.clone_from(&locale);
+    state.last_locale.clone_from(&locale.0);
     updates.write(TrayItemUpdate::label(
         ITEM_TOGGLE,
-        DesktopTrayState::toggle_label(any_visible, &locale),
+        DesktopTrayState::toggle_label(any_visible, &locale.0),
     ));
     updates.write(TrayItemUpdate::label(
         ITEM_QUIT,
-        locale.translate("tray-quit"),
+        locale.0.translate("tray-quit"),
     ));
     #[cfg(feature = "recording")]
     {
         updates.write(TrayItemUpdate::label(
             ITEM_PAUSE,
-            locale.translate("tray-pause-recording"),
+            locale.0.translate("tray-pause-recording"),
         ));
         updates.write(TrayItemUpdate::label(
             ITEM_RESUME,
-            locale.translate("tray-resume-recording"),
+            locale.0.translate("tray-resume-recording"),
         ));
         updates.write(TrayItemUpdate::label(
             ITEM_FINISH,
-            locale.translate("tray-finish-recording"),
+            locale.0.translate("tray-finish-recording"),
         ));
     }
 }
@@ -281,8 +259,8 @@ fn sync_recording(
 
 #[cfg(test)]
 mod tests {
-    use super::DesktopTrayState;
-    use vmux_ui::i18n::Locale;
+    use super::*;
+    use bevy::ecs::message::Messages;
 
     #[test]
     fn toggle_label_reflects_visibility() {
@@ -298,5 +276,42 @@ mod tests {
             DesktopTrayState::toggle_label(false, &Locale::from("ja")),
             "ウインドウを開く"
         );
+    }
+
+    #[test]
+    fn tray_menu_uses_custom_ftl_overrides_from_resolved_locale() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("en-NZ.ftl"),
+            "tray-open-window = Custom Open\ntray-quit = Custom Quit\n",
+        )
+        .unwrap();
+        let locale = Locale::from("en-NZ");
+        locale.load_overrides(dir.path());
+
+        let mut app = App::new();
+        app.add_message::<TrayItemUpdate>()
+            .insert_resource(ResolvedLocale(locale.clone()))
+            .add_systems(Update, sync_menu_state);
+        app.world_mut().spawn(DesktopTrayState {
+            last_any_visible: None,
+            last_locale: locale,
+            #[cfg(feature = "recording")]
+            last_status: None,
+        });
+
+        app.world_mut().run_schedule(Update);
+
+        let updates: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<TrayItemUpdate>>()
+            .drain()
+            .collect();
+        assert!(updates.iter().any(|update| {
+            update.id == ITEM_TOGGLE && update.label.as_deref() == Some("Custom Open")
+        }));
+        assert!(updates.iter().any(|update| {
+            update.id == ITEM_QUIT && update.label.as_deref() == Some("Custom Quit")
+        }));
     }
 }

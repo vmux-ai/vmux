@@ -29,6 +29,7 @@ service = [
     "dep:vmux_path",
     "dep:vmux_process",
     "dep:vmux_session",
+    "vmux_session/thumbnail",
     "dep:vmux_transport",
 ]
 app = [

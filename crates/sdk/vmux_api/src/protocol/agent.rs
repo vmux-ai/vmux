@@ -207,7 +207,7 @@ pub enum AgentRunStatus {
     Errored(String),
 }
 
-#[vmux_api::contract(Eq)]
+#[vmux_api::contract(Default, Eq)]
 pub struct AgentAttachment {
     pub path: String,
     pub name: String,

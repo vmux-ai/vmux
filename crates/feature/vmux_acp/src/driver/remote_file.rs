@@ -1,9 +1,7 @@
 use std::fs::{DirEntry, FileType, Metadata, ReadDir};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use base64::Engine;
 use bevy::prelude::Component;
 
 #[derive(Component, Clone)]
@@ -40,30 +38,7 @@ impl FileFacts {
     }
 
     pub(crate) fn mime(path: &Path) -> String {
-        if let Some(mime) = vmux_api::media::MediaKind::mime(&path.to_string_lossy()) {
-            return mime.to_string();
-        }
-        let extension = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        match extension.as_str() {
-            "tif" | "tiff" => "image/tiff",
-            "heic" | "heif" => "image/heic",
-            "json" => "application/json",
-            "csv" => "text/csv",
-            "html" | "htm" => "text/html",
-            "md" | "markdown" => "text/markdown",
-            "txt" | "rs" | "toml" | "ron" | "yaml" | "yml" | "js" | "ts" | "tsx" | "jsx"
-            | "css" | "sh" | "zsh" | "bash" | "py" | "go" | "c" | "h" | "cc" | "cpp" | "hpp"
-            | "java" | "kt" | "swift" => "text/plain",
-            "zip" => "application/zip",
-            "gz" => "application/gzip",
-            "tar" => "application/x-tar",
-            _ => "application/octet-stream",
-        }
-        .to_string()
+        vmux_api::media::MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
 
     pub(crate) fn batch(paths: Vec<(usize, PathBuf)>) -> Vec<(usize, Self)> {
@@ -128,34 +103,5 @@ impl EntryFacts {
             name,
             file_type,
         }
-    }
-}
-
-pub(crate) struct Thumbnail;
-
-impl Thumbnail {
-    pub(crate) fn read(path: PathBuf, limit: u64, edge: u32) -> String {
-        let Ok(file) = std::fs::File::open(path) else {
-            return String::new();
-        };
-        let mut bytes = Vec::new();
-        if file.take(limit + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > limit {
-            return String::new();
-        }
-        let Ok(image) = image::load_from_memory(&bytes) else {
-            return String::new();
-        };
-        let thumbnail = image.thumbnail(edge, edge);
-        let mut output = std::io::Cursor::new(Vec::new());
-        if thumbnail
-            .write_to(&mut output, image::ImageFormat::Png)
-            .is_err()
-        {
-            return String::new();
-        }
-        format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(output.into_inner())
-        )
     }
 }

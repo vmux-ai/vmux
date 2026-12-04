@@ -1,9 +1,6 @@
-#[cfg(feature = "host")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tracing::warn;
-#[cfg(feature = "host")]
 use vmux_ui::i18n::Locale;
 
 use crate::core::runtime::{AppSettings, AppearanceSettings};
@@ -46,18 +43,9 @@ impl SettingsFileIo {
         AppearanceSettings::parse_ron(&source)
     }
 
-    #[cfg(feature = "host")]
     pub(crate) fn load_locale(locale: &Locale, directory: Option<&Path>) {
-        let Some(directory) = directory else {
-            return;
-        };
-        let tag = locale.as_str();
-        for tag in [tag, tag.split('-').next().unwrap_or(tag)] {
-            let Ok(source) = std::fs::read_to_string(directory.join(format!("{tag}.ftl"))) else {
-                continue;
-            };
-            let _ = locale.register_catalog(&source);
-            break;
+        if let Some(directory) = directory {
+            locale.load_overrides(directory);
         }
     }
 }

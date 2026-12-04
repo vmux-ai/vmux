@@ -4,7 +4,7 @@ use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use vmux_setting::AppSettings;
+use vmux_layout::settings::ResolvedLocale;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 #[cfg(target_os = "macos")]
@@ -162,7 +162,7 @@ fn drain_media_requests(
     mut store: Single<(Entity, &mut MediaPermissionStore)>,
     mut commands: Commands,
     _main_thread: NonSendMarker,
-    settings: Res<AppSettings>,
+    locale: Res<ResolvedLocale>,
 ) {
     let (entity, store) = &mut *store;
     while let Ok(request) = receiver.0.try_recv() {
@@ -179,7 +179,7 @@ fn drain_media_requests(
         let allow = match resolution {
             Resolution::Grant => true,
             Resolution::Deny => false,
-            Resolution::Prompt => match prompt_native(&request.origin, categories, &settings) {
+            Resolution::Prompt => match prompt_native(&request.origin, categories, &locale.0) {
                 Some(decision) => {
                     store.record(&request.origin, categories, decision);
                     commands.entity(*entity).insert(MediaPermissionDirty);
@@ -214,14 +214,9 @@ fn persist_media_permissions(
 }
 
 #[cfg(target_os = "macos")]
-fn prompt_native(
-    origin: &str,
-    categories: RequestCategories,
-    settings: &AppSettings,
-) -> Option<bool> {
+fn prompt_native(origin: &str, categories: RequestCategories, locale: &Locale) -> Option<bool> {
     let mtm = MainThreadMarker::new()?;
-    let locale = Locale::requested(Some(&settings.appearance.locale));
-    let devices = categories.phrase(&locale);
+    let devices = categories.phrase(locale);
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Informational);
     alert.setMessageText(&NSString::from_str(&locale.translate_with(
@@ -257,11 +252,7 @@ fn prompt_native(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn prompt_native(
-    _origin: &str,
-    _categories: RequestCategories,
-    _settings: &AppSettings,
-) -> Option<bool> {
+fn prompt_native(_origin: &str, _categories: RequestCategories, _locale: &Locale) -> Option<bool> {
     None
 }
 

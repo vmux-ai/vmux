@@ -297,7 +297,7 @@ pub enum AssistantBlock {
     },
 }
 
-#[vmux_api::contract]
+#[vmux_api::contract(Eq)]
 pub struct SubagentBlock {
     pub call_id: String,
     pub provider: String,
@@ -315,7 +315,7 @@ pub struct SubagentBlock {
     pub raw_input: String,
 }
 
-#[vmux_api::contract]
+#[vmux_api::contract(Eq)]
 pub struct PlanStep {
     pub content: String,
     pub status: String,
@@ -396,6 +396,68 @@ pub enum RemoteEvent {
     Approval {
         approval: Option<RemoteApproval>,
     },
+}
+
+impl RemoteEvent {
+    pub fn from_shared(event: crate::protocol::SharedEvent) -> Option<Self> {
+        match event {
+            crate::protocol::SharedEvent::AgentDelta { sid, text } => Some(Self::Delta {
+                session_id: SessionId::from(sid),
+                text,
+            }),
+            crate::protocol::SharedEvent::AgentRunStatusChanged { status, .. } => {
+                Some(Self::Status {
+                    status: RemoteStatus::from(&status),
+                })
+            }
+            crate::protocol::SharedEvent::AgentAwaitingApproval {
+                call_id,
+                name,
+                args,
+                ..
+            } => Some(Self::Approval {
+                approval: Some(RemoteApproval {
+                    call_id,
+                    name,
+                    args,
+                }),
+            }),
+            crate::protocol::SharedEvent::AgentApprovalResolved { .. } => {
+                Some(Self::Approval { approval: None })
+            }
+            crate::protocol::SharedEvent::AgentMessagesSnapshot { sid, messages } => {
+                let session_id = SessionId::from(sid);
+                let events = ConversationEvent::from_messages(&session_id, 0, &messages);
+                Some(Self::Snapshot {
+                    session_id,
+                    through_seq: events.len() as u64,
+                    events,
+                })
+            }
+            crate::protocol::SharedEvent::Session { session } => Some(Self::Session {
+                session: Box::new(session),
+            }),
+            crate::protocol::SharedEvent::AcpAgentInfo { .. }
+            | crate::protocol::SharedEvent::AcpWorkspaceChanged { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CreatedChatReceipt {
+    pub client_op_id: ClientOpId,
+    pub session_id: SessionId,
+}
+
+impl CreatedChatReceipt {
+    pub fn parse(expected_op_id: &ClientOpId, json: &str) -> Option<SessionId> {
+        let receipt: Self = serde_json::from_str(json).ok()?;
+        if receipt.client_op_id != *expected_op_id || receipt.session_id.as_str().trim().is_empty()
+        {
+            return None;
+        }
+        Some(receipt.session_id)
+    }
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -530,5 +592,52 @@ mod tests {
         );
         assert_eq!(InlineMediaQuery::parse("mail@example.com"), None);
         assert_eq!(InlineMediaQuery::parse("inspect @image.png next"), None);
+    }
+
+    #[test]
+    fn created_chat_receipt_validates_op_id_and_session_id() {
+        let op = ClientOpId::new("mobile:1:1");
+        assert_eq!(
+            CreatedChatReceipt::parse(
+                &op,
+                r#"{"client_op_id":"mobile:1:1","session_id":"sid-42"}"#
+            ),
+            Some(SessionId::new("sid-42"))
+        );
+        assert_eq!(
+            CreatedChatReceipt::parse(
+                &op,
+                r#"{"client_op_id":"mobile:1:2","session_id":"sid-42"}"#
+            ),
+            None
+        );
+        assert_eq!(
+            CreatedChatReceipt::parse(&op, r#"{"client_op_id":"mobile:1:1","session_id":"   "}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn remote_event_maps_shared_events() {
+        assert_eq!(
+            RemoteEvent::from_shared(crate::protocol::SharedEvent::AgentDelta {
+                sid: "sid-1".into(),
+                text: "hi".into(),
+            }),
+            Some(RemoteEvent::Delta {
+                session_id: SessionId::new("sid-1"),
+                text: "hi".into(),
+            })
+        );
+        assert_eq!(
+            RemoteEvent::from_shared(crate::protocol::SharedEvent::AcpWorkspaceChanged {
+                sid: "sid-1".into(),
+                name: "vmux".into(),
+                branch: "main".into(),
+                cwd: "/tmp".into(),
+                workspace_cwd: "/tmp".into(),
+            }),
+            None
+        );
     }
 }
