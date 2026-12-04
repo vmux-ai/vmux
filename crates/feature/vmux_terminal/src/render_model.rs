@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use crate::event::{FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH};
 use crate::event::{FLAG_UNDERLINE, TermColor, TermSpan};
 use vmux_api::terminal::CursorStyle;
@@ -19,36 +21,44 @@ pub(crate) struct TermSpanPresentation {
 
 impl TermSpanPresentation {
     pub(crate) fn new(span: &TermSpan) -> Self {
-        let (foreground, background) = if span.flags & FLAG_INVERSE != 0 {
-            (&span.bg, &span.fg)
-        } else {
-            (&span.fg, &span.bg)
-        };
+        let mut presentation = Self::foreground(span);
+        presentation.background = Self::background_overlay(span);
+        presentation
+    }
 
-        let mut classes = Vec::new();
+    pub(crate) fn foreground(span: &TermSpan) -> Self {
+        let inverse = span.flags & FLAG_INVERSE != 0;
+        let foreground = if inverse { &span.bg } else { &span.fg };
+
+        let mut classes = String::new();
         match foreground {
             TermColor::Default => {
-                if span.flags & FLAG_INVERSE != 0 {
-                    classes.push("text-term-bg".into());
+                if inverse {
+                    Self::push_class(&mut classes, "text-term-bg");
                 }
             }
-            TermColor::Indexed(index) => classes.push(format!("text-ansi-{index}")),
+            TermColor::Indexed(index) => {
+                if !classes.is_empty() {
+                    classes.push(' ');
+                }
+                let _ = write!(classes, "text-ansi-{index}");
+            }
             TermColor::Rgb(..) => {}
         }
         if span.flags & FLAG_BOLD != 0 {
-            classes.push("font-bold".into());
+            Self::push_class(&mut classes, "font-bold");
         }
         if span.flags & FLAG_ITALIC != 0 {
-            classes.push("italic".into());
+            Self::push_class(&mut classes, "italic");
         }
         if span.flags & FLAG_UNDERLINE != 0 {
-            classes.push("underline".into());
+            Self::push_class(&mut classes, "underline");
         }
         if span.flags & FLAG_STRIKETHROUGH != 0 {
-            classes.push("line-through".into());
+            Self::push_class(&mut classes, "line-through");
         }
         if span.flags & FLAG_DIM != 0 {
-            classes.push("opacity-50".into());
+            Self::push_class(&mut classes, "opacity-50");
         }
 
         let style = match foreground {
@@ -56,42 +66,54 @@ impl TermSpanPresentation {
             _ => String::new(),
         };
 
+        Self {
+            classes,
+            style,
+            background: None,
+            suggestion: span.flags & FLAG_DIM != 0 || matches!(span.fg, TermColor::Indexed(8)),
+        }
+    }
+
+    pub(crate) fn background_overlay(span: &TermSpan) -> Option<SpanBackgroundOverlay> {
+        let inverse = span.flags & FLAG_INVERSE != 0;
+        let background = if inverse { &span.fg } else { &span.bg };
+        if matches!(background, TermColor::Default) && !inverse {
+            return None;
+        }
+
         let width = if span.grid_cols > 0 {
             span.grid_cols
         } else {
             span.text.chars().count() as u16
         };
-        let background = if width == 0 {
-            None
-        } else {
-            let mut class = "absolute top-0 bottom-0 z-0 pointer-events-none".to_string();
-            let mut style = format!(
-                "left:calc(var(--cw, 1ch) * {});width:calc(var(--cw, 1ch) * {});",
-                span.col, width
-            );
-            match background {
-                TermColor::Default if span.flags & FLAG_INVERSE == 0 => None,
-                TermColor::Default => {
-                    class.push_str(" bg-term-fg");
-                    Some(SpanBackgroundOverlay { class, style })
-                }
-                TermColor::Indexed(index) => {
-                    class.push_str(&format!(" bg-ansi-{index}"));
-                    Some(SpanBackgroundOverlay { class, style })
-                }
-                TermColor::Rgb(red, green, blue) => {
-                    style.push_str(&format!("background:rgb({red},{green},{blue});"));
-                    Some(SpanBackgroundOverlay { class, style })
-                }
-            }
-        };
-
-        Self {
-            classes: classes.join(" "),
-            style,
-            background,
-            suggestion: span.flags & FLAG_DIM != 0 || matches!(span.fg, TermColor::Indexed(8)),
+        if width == 0 {
+            return None;
         }
+
+        let mut class = String::from("absolute top-0 bottom-0 z-0 pointer-events-none");
+        let mut style = format!(
+            "left:calc(var(--cw, 1ch) * {});width:calc(var(--cw, 1ch) * {});",
+            span.col, width
+        );
+        match background {
+            TermColor::Default => {
+                class.push_str(" bg-term-fg");
+            }
+            TermColor::Indexed(index) => {
+                let _ = write!(class, " bg-ansi-{index}");
+            }
+            TermColor::Rgb(red, green, blue) => {
+                let _ = write!(style, "background:rgb({red},{green},{blue});");
+            }
+        }
+        Some(SpanBackgroundOverlay { class, style })
+    }
+
+    fn push_class(classes: &mut String, class: &str) {
+        if !classes.is_empty() {
+            classes.push(' ');
+        }
+        classes.push_str(class);
     }
 
     pub(crate) fn cursor(&self, style: CursorStyle) -> (String, String) {
@@ -236,5 +258,47 @@ mod tests {
         let presentation = TermSpanPresentation::new(&span);
         assert!(!presentation.classes.contains("bg-term-fg"));
         assert!(presentation.background.is_some());
+    }
+
+    #[test]
+    fn foreground_and_background_overlay_match_full_presentation() {
+        let cases = [
+            TermSpan {
+                text: "plain".into(),
+                ..TermSpan::default()
+            },
+            TermSpan {
+                text: "styled".into(),
+                fg: TermColor::Indexed(3),
+                bg: TermColor::Rgb(10, 20, 30),
+                flags: FLAG_BOLD | FLAG_ITALIC | FLAG_UNDERLINE | FLAG_STRIKETHROUGH | FLAG_DIM,
+                col: 5,
+                grid_cols: 6,
+            },
+            TermSpan {
+                text: "inverted".into(),
+                fg: TermColor::Rgb(1, 2, 3),
+                bg: TermColor::Indexed(7),
+                flags: FLAG_INVERSE,
+                col: 2,
+                grid_cols: 8,
+            },
+        ];
+
+        for span in &cases {
+            let full = TermSpanPresentation::new(span);
+            let fg = TermSpanPresentation::foreground(span);
+            let bg = TermSpanPresentation::background_overlay(span);
+            assert_eq!(fg.classes, full.classes);
+            assert_eq!(fg.style, full.style);
+            assert_eq!(bg, full.background);
+        }
+        assert!(TermSpanPresentation::background_overlay(&cases[0]).is_none());
+        assert!(
+            TermSpanPresentation::foreground(&cases[0])
+                .classes
+                .is_empty()
+        );
+        assert!(TermSpanPresentation::foreground(&cases[0]).style.is_empty());
     }
 }

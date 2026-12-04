@@ -1,8 +1,12 @@
+use std::sync::OnceLock;
+
 pub use dark::GITHUB_DARK;
 pub use light::GITHUB_LIGHT;
 use syntect::highlighting::{
     Color, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
+#[cfg(feature = "syntaxes")]
+use syntect::parsing::SyntaxSet;
 
 mod dark;
 mod light;
@@ -28,6 +32,22 @@ pub struct Palette {
 impl Palette {
     pub fn for_scheme(dark: bool) -> Self {
         if dark { GITHUB_DARK } else { GITHUB_LIGHT }
+    }
+
+    pub fn cached_theme(dark: bool) -> &'static Theme {
+        static DARK: OnceLock<Theme> = OnceLock::new();
+        static LIGHT: OnceLock<Theme> = OnceLock::new();
+        if dark {
+            DARK.get_or_init(|| GITHUB_DARK.theme())
+        } else {
+            LIGHT.get_or_init(|| GITHUB_LIGHT.theme())
+        }
+    }
+
+    #[cfg(feature = "syntaxes")]
+    pub fn syntax_set() -> &'static SyntaxSet {
+        static SET: OnceLock<SyntaxSet> = OnceLock::new();
+        SET.get_or_init(two_face::syntax::extra_newlines)
     }
 
     pub fn theme(&self) -> Theme {

@@ -10,7 +10,7 @@ use crate::host::highlight::Highlighter;
 #[derive(bevy::prelude::Component)]
 pub struct HighlightCache {
     syntax: &'static SyntaxReference,
-    theme: Theme,
+    theme: &'static Theme,
     dark: bool,
     befores: Vec<(ParseState, HighlightState)>,
     spans: Vec<Vec<StyledSpan>>,
@@ -73,7 +73,7 @@ impl HighlightCache {
     }
 
     fn initial(&self) -> (ParseState, HighlightState) {
-        let hl = SyntectHighlighter::new(&self.theme);
+        let hl = SyntectHighlighter::new(self.theme);
         (
             ParseState::new(self.syntax),
             HighlightState::new(&hl, ScopeStack::new()),
@@ -94,7 +94,7 @@ impl HighlightCache {
             return;
         }
         let ss = Highlighter::syntax_set();
-        let hl = SyntectHighlighter::new(&self.theme);
+        let hl = SyntectHighlighter::new(self.theme);
         while self.befores.len() <= line && self.befores.len() - 1 < total {
             let i = self.befores.len() - 1;
             let (mut ps, mut hs) = self.befores[i].clone();
@@ -140,7 +140,7 @@ impl HighlightCache {
     }
 
     fn plain_window(&self, rope: &Rope, start: usize, end: usize) -> Vec<FileLine> {
-        let fg = Highlighter::foreground(&self.theme, self.dark);
+        let fg = Highlighter::foreground(self.theme, self.dark);
         let mut out = Vec::with_capacity(end - start);
         for i in start..end {
             let text: String = rope

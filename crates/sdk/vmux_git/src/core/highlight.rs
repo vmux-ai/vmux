@@ -1,92 +1,42 @@
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
-use syntect::easy::HighlightLines;
-use syntect::highlighting::{FontStyle, Style, Theme};
-use syntect::parsing::{SyntaxReference, SyntaxSet};
+use syntect::highlighting::{
+    FontStyle, HighlightIterator, HighlightState, Highlighter as SyntectHighlighter, Style,
+};
+use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
 #[cfg(test)]
 use syntect::util::LinesWithEndings;
 use vmux_syntax::Palette;
 
 use crate::event::StyledSpan;
 
-struct Assets {
-    syntaxes: SyntaxSet,
-    light: Theme,
-    dark: Theme,
-}
-
-impl Assets {
-    fn shared() -> &'static Self {
-        static ASSETS: OnceLock<Assets> = OnceLock::new();
-        ASSETS.get_or_init(|| Self {
-            syntaxes: two_face::syntax::extra_newlines(),
-            light: Palette::for_scheme(false).theme(),
-            dark: Palette::for_scheme(true).theme(),
-        })
-    }
-
-    fn syntax(&self, path: &Path) -> &SyntaxReference {
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .and_then(|extension| self.syntaxes.find_syntax_by_extension(extension))
-            .unwrap_or_else(|| self.syntaxes.find_syntax_plain_text())
-    }
-}
-
 pub(crate) struct Highlighter;
 
 impl Highlighter {
+    fn syntax(path: &Path) -> &'static SyntaxReference {
+        let syntaxes = Palette::syntax_set();
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .and_then(|extension| syntaxes.find_syntax_by_extension(extension))
+            .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
+    }
+
     #[cfg(test)]
     pub(crate) fn file(content: &str, path: &Path) -> Vec<Vec<StyledSpan>> {
-        let assets = Assets::shared();
-        let syntax = assets.syntax(path);
-        let mut light = HighlightLines::new(syntax, &assets.light);
-        let mut dark = HighlightLines::new(assets.syntax(path), &assets.dark);
+        let mut state = FileHighlightState::new(Self::syntax(path));
         let mut lines = Vec::new();
         for (index, line) in LinesWithEndings::from(content).enumerate() {
             if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                 break;
             }
-            let light = light
-                .highlight_line(line, &assets.syntaxes)
-                .unwrap_or_default();
-            let dark = dark
-                .highlight_line(line, &assets.syntaxes)
-                .unwrap_or_default();
-            lines.push(Self::spans(light, dark));
+            lines.push(state.highlight_line(line));
         }
         lines
     }
 
     pub(crate) fn line(text: &str, path: &Path) -> Vec<StyledSpan> {
-        let assets = Assets::shared();
-        let syntax = assets.syntax(path);
-        let mut light = HighlightLines::new(syntax, &assets.light);
-        let mut dark = HighlightLines::new(syntax, &assets.dark);
-        let light = light
-            .highlight_line(text, &assets.syntaxes)
-            .unwrap_or_default();
-        let dark = dark
-            .highlight_line(text, &assets.syntaxes)
-            .unwrap_or_default();
-        Self::spans(light, dark)
-    }
-
-    fn spans(light: Vec<(Style, &str)>, dark: Vec<(Style, &str)>) -> Vec<StyledSpan> {
-        light
-            .into_iter()
-            .zip(dark)
-            .map(|((light, light_text), (dark, dark_text))| {
-                let text = if light_text == dark_text {
-                    light_text
-                } else {
-                    dark_text
-                };
-                Self::span(light, dark, text)
-            })
-            .filter(|span| !span.text.is_empty())
-            .collect()
+        let mut state = FileHighlightState::new(Self::syntax(path));
+        state.highlight_line(text)
     }
 
     fn span(light: Style, dark: Style, text: &str) -> StyledSpan {
@@ -113,8 +63,43 @@ pub(crate) struct FileHighlight {
 }
 
 struct FileHighlightState {
-    light: HighlightLines<'static>,
-    dark: HighlightLines<'static>,
+    parse: ParseState,
+    light: HighlightState,
+    dark: HighlightState,
+}
+
+impl FileHighlightState {
+    fn new(syntax: &SyntaxReference) -> Self {
+        let light = SyntectHighlighter::new(Palette::cached_theme(false));
+        let dark = SyntectHighlighter::new(Palette::cached_theme(true));
+        Self {
+            parse: ParseState::new(syntax),
+            light: HighlightState::new(&light, ScopeStack::new()),
+            dark: HighlightState::new(&dark, ScopeStack::new()),
+        }
+    }
+
+    fn highlight_line(&mut self, line: &str) -> Vec<StyledSpan> {
+        let syntaxes = Palette::syntax_set();
+        let ops = self.parse.parse_line(line, syntaxes).unwrap_or_default();
+        let light_hl = SyntectHighlighter::new(Palette::cached_theme(false));
+        let dark_hl = SyntectHighlighter::new(Palette::cached_theme(true));
+        let light_iter = HighlightIterator::new(&mut self.light, &ops, line, &light_hl);
+        let dark_iter = HighlightIterator::new(&mut self.dark, &ops, line, &dark_hl);
+        let mut spans = Vec::new();
+        for ((light, light_text), (dark, dark_text)) in light_iter.zip(dark_iter) {
+            let text = if light_text == dark_text {
+                light_text
+            } else {
+                dark_text
+            };
+            let span = Highlighter::span(light, dark, text);
+            if !span.text.is_empty() {
+                spans.push(span);
+            }
+        }
+        spans
+    }
 }
 
 impl FileHighlight {
@@ -142,12 +127,8 @@ impl FileHighlight {
         if number == 0 {
             return Ok(None);
         }
-        let assets = Assets::shared();
         if self.state.is_none() {
-            self.state = Some(FileHighlightState {
-                light: HighlightLines::new(assets.syntax(&self.path), &assets.light),
-                dark: HighlightLines::new(assets.syntax(&self.path), &assets.dark),
-            });
+            self.state = Some(FileHighlightState::new(Highlighter::syntax(&self.path)));
         }
         let state = self
             .state
@@ -164,15 +145,7 @@ impl FileHighlight {
                 .find('\n')
                 .map_or(remainder.len(), |index| index + 1);
             let line = &remainder[..length];
-            let light = state
-                .light
-                .highlight_line(line, &assets.syntaxes)
-                .unwrap_or_default();
-            let dark = state
-                .dark
-                .highlight_line(line, &assets.syntaxes)
-                .unwrap_or_default();
-            self.lines.push(Highlighter::spans(light, dark));
+            self.lines.push(state.highlight_line(line));
             #[cfg(test)]
             {
                 self.highlighted_lines += 1;

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::OnceLock;
 
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{FontStyle, Style};
@@ -35,8 +34,7 @@ impl Highlighter {
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
 
     pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        static SET: OnceLock<SyntaxSet> = OnceLock::new();
-        SET.get_or_init(two_face::syntax::extra_newlines)
+        vmux_syntax::Palette::syntax_set()
     }
 
     pub(crate) fn syntax(path: &Path) -> &'static syntect::parsing::SyntaxReference {
@@ -47,8 +45,8 @@ impl Highlighter {
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
     }
 
-    pub(crate) fn theme(dark: bool) -> syntect::highlighting::Theme {
-        vmux_syntax::Palette::for_scheme(dark).theme()
+    pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
+        vmux_syntax::Palette::cached_theme(dark)
     }
 
     pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
@@ -75,7 +73,7 @@ impl Highlighter {
             .or_else(|| syntaxes.find_syntax_by_extension(lang_token))
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
         let theme = Self::theme(dark);
-        let mut highlighter = HighlightLines::new(syntax, &theme);
+        let mut highlighter = HighlightLines::new(syntax, theme);
         let mut lines = Vec::new();
         for (index, line) in LinesWithEndings::from(code).enumerate() {
             let ranges = highlighter
@@ -102,7 +100,7 @@ impl Highlighter {
         let syntaxes = Self::syntax_set();
         let syntax = Self::syntax(path);
         let theme = Self::theme(dark);
-        let mut h = HighlightLines::new(syntax, &theme);
+        let mut h = HighlightLines::new(syntax, theme);
 
         let mut lines = Vec::new();
         for (idx, line) in LinesWithEndings::from(content).enumerate() {
@@ -158,7 +156,7 @@ impl Highlighter {
 
     fn plain(content: &str, dark: bool) -> HighlightedFile {
         let theme = Self::theme(dark);
-        let fg = Self::foreground(&theme, dark);
+        let fg = Self::foreground(theme, dark);
         let mut lines = Vec::new();
         for (idx, line) in LinesWithEndings::from(content).enumerate() {
             lines.push(FileLine {

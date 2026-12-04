@@ -66,8 +66,7 @@ rfd = { workspace = true, optional = true }
 syntect = { workspace = true }
 similar = "2"
 tempfile = "3"
-two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
-vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax" }
+vmux_syntax = { version = "=0.0.35", path = "../vmux_syntax", features = ["syntaxes"] }
 
 [lints]
 workspace = true
