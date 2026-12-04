@@ -1,4 +1,8 @@
+use std::collections::HashSet;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -23,12 +27,72 @@ impl Store {
     }
 
     fn connect(data: &Path) -> Result<Connection, String> {
-        let connection = Connection::open(Self::path(data)).map_err(|error| error.to_string())?;
+        let path = Self::path(data);
+        let connection = Connection::open(&path).map_err(|error| error.to_string())?;
         connection
             .busy_timeout(Duration::from_secs(2))
             .map_err(|error| error.to_string())?;
-        Self::schema(&connection)?;
+        connection
+            .execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
+            .map_err(|error| error.to_string())?;
+        if !Self::is_initialized(&path) {
+            connection
+                .execute_batch("pragma journal_mode = wal;")
+                .map_err(|error| error.to_string())?;
+            Self::schema(&connection)?;
+            Self::mark_initialized(&path);
+        }
         Ok(connection)
+    }
+
+    #[cfg(not(unix))]
+    fn initialized_paths() -> &'static Mutex<HashSet<PathBuf>> {
+        static INITIALIZED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
+    }
+
+    #[cfg(unix)]
+    fn file_identity(path: &Path) -> Option<(u64, u64)> {
+        std::fs::metadata(path)
+            .ok()
+            .map(|metadata| (metadata.dev(), metadata.ino()))
+    }
+
+    #[cfg(unix)]
+    fn initialized_inodes() -> &'static Mutex<HashSet<(u64, u64)>> {
+        static INITIALIZED: OnceLock<Mutex<HashSet<(u64, u64)>>> = OnceLock::new();
+        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
+    }
+
+    fn is_initialized(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            let Some(identity) = Self::file_identity(path) else {
+                return false;
+            };
+            Self::initialized_inodes()
+                .lock()
+                .is_ok_and(|set| set.contains(&identity))
+        }
+        #[cfg(not(unix))]
+        {
+            Self::initialized_paths()
+                .lock()
+                .is_ok_and(|set| set.contains(path))
+        }
+    }
+
+    fn mark_initialized(path: &Path) {
+        #[cfg(unix)]
+        if let Some(identity) = Self::file_identity(path)
+            && let Ok(mut set) = Self::initialized_inodes().lock()
+        {
+            set.insert(identity);
+        }
+        #[cfg(not(unix))]
+        if let Ok(mut set) = Self::initialized_paths().lock() {
+            set.insert(path.to_path_buf());
+        }
     }
 
     pub(crate) fn schema(connection: &Connection) -> Result<(), String> {
@@ -42,6 +106,8 @@ impl Store {
                 account_id text not null,
                 value text not null
             );
+            create index if not exists idx_profile_outbox_origin_seq
+                on profile_outbox (server, account_id, sequence);
             create table if not exists profile_checkpoint (
                 profile_id text not null, server text not null, account_id text not null,
                 remote_revision integer not null, local_revision integer not null,
@@ -558,5 +624,38 @@ mod tests {
         let later = Store::load(fixture.directory.path(), &fixture.origin, through, None).unwrap();
         assert_eq!(later.pending.len(), 1);
         assert_eq!(later.pending[0].1.operation_id, appended);
+    }
+
+    #[test]
+    fn connection_enables_wal_normal_sync_and_outbox_origin_index() {
+        let fixture = Fixture::new();
+        let connection = Store::connect(fixture.directory.path()).unwrap();
+        let journal_mode: String = connection
+            .query_row("pragma journal_mode", [], |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = connection
+            .query_row("pragma synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(synchronous, 1);
+
+        let mut plan = connection
+            .prepare(
+                "explain query plan select sequence, value from profile_outbox where server=?1 and account_id=?2 and sequence>?3 and sequence<=?4 order by sequence limit 17",
+            )
+            .unwrap();
+        let details: Vec<String> = plan
+            .query_map(params!["s", "a", 0u32, 10u32], |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect();
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.contains("idx_profile_outbox_origin_seq")),
+            "expected composite outbox index in query plan, got {details:?}"
+        );
     }
 }
