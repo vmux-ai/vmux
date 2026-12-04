@@ -47,7 +47,7 @@ pub(super) struct DiffJob {
     pub(super) content: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum DiffScopeKind {
     File,
     Branch,
@@ -55,7 +55,7 @@ pub(super) enum DiffScopeKind {
     Stash,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct DiffScope {
     pub(super) kind: DiffScopeKind,
     pub(super) reference: String,

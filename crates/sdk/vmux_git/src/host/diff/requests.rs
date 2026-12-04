@@ -35,8 +35,7 @@ impl Plugin for DiffRequestsPlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct GitDiffTarget {
     pub(super) repo_root: PathBuf,
     pub(super) path: PathBuf,

@@ -48,14 +48,13 @@ fn freeze(
     );
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
+#[derive(serde::Deserialize)]
 struct Entry {
     owner: String,
     manifest: FeatureManifest,
 }
 
 #[derive(Resource)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub struct Registry(HashMap<FeatureId, Entry>);
 
 impl Registry {
