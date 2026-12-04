@@ -1,5 +1,8 @@
 use bevy::prelude::*;
-use bevy::window::{Monitor, MonitorSelection, PrimaryWindow, WindowPosition};
+use bevy::window::{
+    CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryWindow,
+    WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
+};
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::WindowFullscreen;
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
@@ -12,6 +15,43 @@ use vmux_layout::window::{
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use bevy::window::WindowMode;
+
+pub(crate) const DEFAULT_WINDOW_WIDTH: u32 = 1280;
+pub(crate) const DEFAULT_WINDOW_HEIGHT: u32 = 800;
+
+pub(crate) fn primary_plugin() -> BevyWindowPlugin {
+    BevyWindowPlugin {
+        primary_window: Some(config(false)),
+        close_when_requested: false,
+        exit_condition: ExitCondition::DontExit,
+        ..default()
+    }
+}
+
+pub(crate) fn config(secondary: bool) -> Window {
+    Window {
+        title: env!("VMUX_BUILD_TITLE").to_string(),
+        transparent: true,
+        composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
+        decorations: true,
+        titlebar_shown: true,
+        titlebar_transparent: true,
+        titlebar_show_title: false,
+        titlebar_show_buttons: false,
+        movable_by_window_background: false,
+        fullsize_content_view: true,
+        resizable: true,
+        ime_enabled: true,
+        visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
+        position: if secondary {
+            WindowPosition::Automatic
+        } else {
+            WindowPosition::Centered(MonitorSelection::Primary)
+        },
+        resolution: WindowResolution::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+        ..default()
+    }
+}
 
 pub struct WindowPlugin;
 
@@ -117,7 +157,7 @@ fn open_windows(
             commands.entity(window).remove::<vmux_ecs::Active>();
         }
         commands.spawn((
-            crate::VmuxPlugin::window_config(true),
+            config(true),
             NewWindowWorkspace::from_space(source_space),
             vmux_ecs::Active,
         ));

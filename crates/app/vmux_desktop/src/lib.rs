@@ -5,10 +5,6 @@
 )]
 
 use bevy::prelude::*;
-use bevy::window::{
-    CompositeAlphaMode, ExitCondition, MonitorSelection, Window as NativeWindow,
-    WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
-};
 
 pub use boot_status::BootStatusPlugin;
 pub use os_menu::OsMenuPlugin;
@@ -60,7 +56,7 @@ impl Plugin for VmuxPlugin {
         let winit_settings = WakePolicy::foreground(false, false);
         app.insert_resource(winit_settings).add_plugins((
             DefaultPlugins
-                .set(Self::window_plugin())
+                .set(window::primary_plugin())
                 .set(bevy::log::LogPlugin {
                     filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
                     custom_layer: vmux_window::diagnostics::LogForward::file_layer,
@@ -73,65 +69,24 @@ impl Plugin for VmuxPlugin {
     }
 }
 
-impl VmuxPlugin {
-    const DEFAULT_WINDOW_WIDTH: u32 = 1280;
-    const DEFAULT_WINDOW_HEIGHT: u32 = 800;
-
-    fn window_plugin() -> BevyWindowPlugin {
-        BevyWindowPlugin {
-            primary_window: Some(Self::window_config(false)),
-            close_when_requested: false,
-            exit_condition: ExitCondition::DontExit,
-            ..default()
-        }
-    }
-
-    pub(crate) fn window_config(secondary: bool) -> NativeWindow {
-        NativeWindow {
-            title: env!("VMUX_BUILD_TITLE").to_string(),
-            transparent: true,
-            composite_alpha_mode: CompositeAlphaMode::PostMultiplied,
-            decorations: true,
-            titlebar_shown: true,
-            titlebar_transparent: true,
-            titlebar_show_title: false,
-            titlebar_show_buttons: false,
-            movable_by_window_background: false,
-            fullsize_content_view: true,
-            resizable: true,
-            ime_enabled: true,
-            visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
-            position: if secondary {
-                WindowPosition::Automatic
-            } else {
-                WindowPosition::Centered(MonitorSelection::Primary)
-            },
-            resolution: WindowResolution::new(
-                Self::DEFAULT_WINDOW_WIDTH,
-                Self::DEFAULT_WINDOW_HEIGHT,
-            ),
-            ..default()
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy::ecs::schedule::{ScheduleLabel, Schedules};
+    use bevy::window::{ExitCondition, MonitorSelection, WindowPosition};
 
     fn cef_create_probe() {}
 
     #[test]
     fn primary_window_enables_ime_input() {
-        let window = VmuxPlugin::window_config(false);
+        let window = window::config(false);
 
         assert!(window.ime_enabled);
     }
 
     #[test]
     fn primary_window_starts_hidden_when_native_glass_needs_backdrop_setup() {
-        let window = VmuxPlugin::window_config(false);
+        let window = window::config(false);
 
         assert_eq!(
             window.visible,
@@ -141,7 +96,7 @@ mod tests {
 
     #[test]
     fn primary_window_defaults_to_centered_default_size() {
-        let window = VmuxPlugin::window_config(false);
+        let window = window::config(false);
 
         assert!(matches!(
             window.position,
@@ -149,25 +104,22 @@ mod tests {
         ));
         assert_eq!(
             window.resolution.physical_width(),
-            VmuxPlugin::DEFAULT_WINDOW_WIDTH
+            window::DEFAULT_WINDOW_WIDTH
         );
         assert_eq!(
             window.resolution.physical_height(),
-            VmuxPlugin::DEFAULT_WINDOW_HEIGHT
+            window::DEFAULT_WINDOW_HEIGHT
         );
     }
 
     #[test]
     fn secondary_window_uses_system_positioning() {
-        assert_eq!(
-            VmuxPlugin::window_config(true).position,
-            WindowPosition::Automatic
-        );
+        assert_eq!(window::config(true).position, WindowPosition::Automatic);
     }
 
     #[test]
     fn window_plugin_keeps_app_alive_after_last_window_closes() {
-        let plugin = VmuxPlugin::window_plugin();
+        let plugin = window::primary_plugin();
 
         assert!(matches!(plugin.exit_condition, ExitCondition::DontExit));
         assert!(!plugin.close_when_requested);
