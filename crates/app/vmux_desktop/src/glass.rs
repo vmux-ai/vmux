@@ -1,23 +1,9 @@
 use std::collections::HashMap;
-use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::winit::WINIT_WINDOWS;
-use objc2::{
-    ClassType, MainThreadMarker, MainThreadOnly,
-    rc::Retained,
-    runtime::{AnyClass, AnyObject},
-};
-use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSPanel, NSView, NSWindowCollectionBehavior,
-    NSWindowDidMoveNotification, NSWindowDidResizeNotification, NSWindowOrderingMode,
-    NSWindowStyleMask,
-};
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_layout::window::ToggleFullscreenRequest;
+use vmux_window::macos_glass::NativeWindowGlass;
 
 pub(crate) struct GlassPlugin;
 
@@ -90,160 +76,31 @@ impl WindowGlassState {
 #[derive(Default)]
 struct GlassHandles(HashMap<Entity, NativeWindowGlass>);
 
-struct NativeWindowGlass {
-    glass: Option<Retained<NSGlassEffectView>>,
-    backdrop_window: Option<Retained<NSPanel>>,
-    parent_window: Option<Retained<objc2_app_kit::NSWindow>>,
-    observers: Vec<Retained<AnyObject>>,
-}
-
-impl NativeWindowGlass {
-    fn attach_observers(&mut self) {
-        let (Some(backdrop), Some(parent)) = (&self.backdrop_window, &self.parent_window) else {
-            return;
-        };
-        let follower = backdrop.clone();
-        let tracked = parent.clone();
-        let block = block2::RcBlock::new(move |_n: NonNull<NSNotification>| {
-            let follower: &objc2_app_kit::NSWindow = follower.as_super();
-            follower.setFrame_display(tracked.frame(), false);
-        });
-        let center = NSNotificationCenter::defaultCenter();
-        let names = unsafe { [NSWindowDidResizeNotification, NSWindowDidMoveNotification] };
-        for name in names {
-            let token = unsafe {
-                center.addObserverForName_object_queue_usingBlock(
-                    Some(name),
-                    Some(parent),
-                    None,
-                    &block,
-                )
-            };
-            let raw = Retained::into_raw(token) as *mut AnyObject;
-            if let Some(observer) = unsafe { Retained::from_raw(raw) } {
-                self.observers.push(observer);
-            }
-        }
-    }
-
-    fn content_view_ptr(entity: Entity) -> Option<*mut core::ffi::c_void> {
-        WINIT_WINDOWS.with_borrow(|windows| {
-            let id = windows.entity_to_winit.get(&entity)?;
-            let wrapper = windows.windows.get(id)?;
-            let handle = wrapper.window_handle().ok()?;
-            match handle.as_raw() {
-                RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr()),
-                _ => None,
-            }
-        })
-    }
-}
-
-impl Drop for NativeWindowGlass {
-    fn drop(&mut self) {
-        if self.observers.is_empty() {
-            return;
-        }
-        let center = NSNotificationCenter::defaultCenter();
-        for token in self.observers.drain(..) {
-            unsafe {
-                center.removeObserver(&token);
-            }
-        }
-    }
-}
-
 fn install_window(
     mut handles: NonSendMut<GlassHandles>,
     windows: Query<(Entity, &Window), (Without<WindowGlassState>, Without<vmux_ecs::TuiWindow>)>,
     mut commands: Commands,
 ) {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
     for (entity, window) in &windows {
-        let Some(ns_view) = NativeWindowGlass::content_view_ptr(entity) else {
+        let Some(native) = NativeWindowGlass::install(entity) else {
             continue;
         };
-        let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
-        let Some(parent_window) = content.window() else {
-            continue;
-        };
-        if AnyClass::get(c"NSGlassEffectView").is_none() {
-            warn!("glass: NSGlassEffectView unavailable (needs macOS 26+)");
-            commands.entity(entity).insert(WindowGlassState {
+        let state = if native.is_installed() {
+            WindowGlassState {
+                visible: true,
+                shadowed: false,
+                revealed: window.visible,
+                revealed_at: window.visible.then(Instant::now),
+                active_confirmed: window.visible,
+            }
+        } else {
+            WindowGlassState {
                 revealed: window.visible,
                 ..default()
-            });
-            handles.0.insert(
-                entity,
-                NativeWindowGlass {
-                    glass: None,
-                    backdrop_window: None,
-                    parent_window: None,
-                    observers: Vec::new(),
-                },
-            );
-            continue;
-        }
-        let frame = parent_window.frame();
-        let backdrop_window = NSPanel::initWithContentRect_styleMask_backing_defer(
-            NSPanel::alloc(mtm),
-            frame,
-            NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-            NSBackingStoreType::Buffered,
-            false,
-        );
-        let clear_color = NSColor::clearColor();
-        let backdrop: &objc2_app_kit::NSWindow = backdrop_window.as_super();
-        backdrop.setOpaque(false);
-        backdrop.setBackgroundColor(Some(&clear_color));
-        backdrop.setHasShadow(false);
-        backdrop.setIgnoresMouseEvents(true);
-        backdrop.setCanHide(false);
-        backdrop.setHidesOnDeactivate(false);
-        backdrop_window.setFloatingPanel(false);
-        backdrop_window.setBecomesKeyOnlyIfNeeded(true);
-        backdrop.setCollectionBehavior(
-            NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::IgnoresCycle,
-        );
-        let glass: Retained<NSGlassEffectView> = NSGlassEffectView::new(mtm);
-        glass.setStyle(NSGlassEffectViewStyle::Clear);
-        glass.setTintColor(Some(&NSColor::clearColor()));
-        let glass_view: &NSView = &glass;
-        glass_view.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(frame.size.width, frame.size.height),
-        ));
-        glass_view.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        backdrop.setContentView(Some(glass_view));
-        unsafe {
-            parent_window.addChildWindow_ordered(backdrop, NSWindowOrderingMode::Below);
-        }
-        parent_window.setHasShadow(false);
-        let mut native = NativeWindowGlass {
-            glass: Some(glass),
-            backdrop_window: Some(backdrop_window),
-            parent_window: Some(parent_window),
-            observers: Vec::new(),
+            }
         };
-        native.attach_observers();
         handles.0.insert(entity, native);
-        commands.entity(entity).insert(WindowGlassState {
-            visible: true,
-            shadowed: false,
-            revealed: window.visible,
-            revealed_at: window.visible.then(Instant::now),
-            active_confirmed: window.visible,
-        });
-        info!(
-            ?entity,
-            "glass: NSGlassEffectView installed in nonactivating child-window backdrop"
-        );
+        commands.entity(entity).insert(state);
     }
 }
 
@@ -283,15 +140,10 @@ fn restore_fullscreen_after_reveal(
         return;
     }
     if pending.0
-        && let Some(parent_window) = handles
-            .0
-            .get(&window)
-            .and_then(|native| native.parent_window.as_ref())
-        && !parent_window
-            .styleMask()
-            .contains(NSWindowStyleMask::FullScreen)
+        && let Some(native) = handles.0.get(&window)
+        && !native.is_fullscreen()
     {
-        parent_window.toggleFullScreen(None);
+        native.toggle_fullscreen();
     }
     commands
         .entity(window)
@@ -322,12 +174,11 @@ fn toggle_fullscreen(
 ) {
     let toggle = reader.read().count() > 0;
     if toggle
-        && let Some(parent_window) = focused_window
+        && let Some(native) = focused_window
             .entity()
             .and_then(|window| handles.0.get(&window))
-            .and_then(|native| native.parent_window.as_ref())
     {
-        parent_window.toggleFullScreen(None);
+        native.toggle_fullscreen();
     }
 }
 
@@ -359,18 +210,13 @@ fn sync_window_visibility(
             bevy::window::WindowMode::BorderlessFullscreen(_)
                 | bevy::window::WindowMode::Fullscreen(..)
         );
-        let native_fullscreen = native
-            .parent_window
-            .as_ref()
-            .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
+        let native_fullscreen = native.is_fullscreen();
         let fullscreen = bevy_fullscreen || native_fullscreen;
         if focused_window.entity() == Some(entity) {
             focused_fullscreen = fullscreen;
             if exit_fullscreen {
                 if native_fullscreen {
-                    if let Some(parent_window) = &native.parent_window {
-                        parent_window.toggleFullScreen(None);
-                    }
+                    native.toggle_fullscreen();
                 } else {
                     window.mode = bevy::window::WindowMode::Windowed;
                 }
@@ -381,29 +227,22 @@ fn sync_window_visibility(
         }
 
         let visible = !fullscreen;
-        if let (Some(backdrop_window), Some(parent_window)) =
-            (&native.backdrop_window, &native.parent_window)
-        {
-            let backdrop_window: &objc2_app_kit::NSWindow = backdrop_window.as_super();
-            backdrop_window.setFrame_display(parent_window.frame(), false);
+        if native.has_backdrop() {
+            native.sync_backdrop_frame();
             let shadowed = WindowGlassState::focus_shadow_visible(
                 focused_window.entity() == Some(entity),
                 window.visible,
                 fullscreen,
             );
             if state.shadowed != shadowed {
-                backdrop_window.setHasShadow(shadowed);
-                backdrop_window.invalidateShadow();
+                native.set_backdrop_shadow(shadowed);
                 state.shadowed = shadowed;
             }
         }
         if state.visible == visible {
             continue;
         }
-        if let Some(effect) = &native.glass {
-            let glass_view: &NSView = effect;
-            glass_view.setHidden(!visible);
-        }
+        native.set_glass_visible(visible);
         state.visible = visible;
     }
 
@@ -422,30 +261,9 @@ fn keep_surface_background(
     windows: Query<(Entity, &vmux_ecs::WindowFullscreen), With<Window>>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
-    if MainThreadMarker::new().is_none() {
-        return;
-    }
+    let background = WindowGlassState::fullscreen_background(appearance.0);
     for (entity, fullscreen) in &windows {
-        let Some(ns_view) = NativeWindowGlass::content_view_ptr(entity) else {
-            continue;
-        };
-        let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
-        content.setWantsLayer(true);
-        let Some(layer) = content.layer() else {
-            continue;
-        };
-        let color = if fullscreen.0 {
-            let [red, green, blue] = WindowGlassState::fullscreen_background(appearance.0);
-            NSColor::colorWithSRGBRed_green_blue_alpha(red.into(), green.into(), blue.into(), 1.0)
-        } else {
-            NSColor::clearColor()
-        };
-        layer.setOpaque(fullscreen.0);
-        layer.setBackgroundColor(Some(&color.CGColor()));
-        if let Some(window) = content.window() {
-            window.setOpaque(fullscreen.0);
-            window.setBackgroundColor(Some(&color));
-        }
+        NativeWindowGlass::apply_surface_background(entity, fullscreen.0.then_some(background));
     }
 }
 

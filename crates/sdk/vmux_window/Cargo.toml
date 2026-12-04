@@ -15,6 +15,16 @@ menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:chrono", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile"]
+shutdown-signal = ["dep:tokio", "dep:bevy_winit"]
+macos-glass = [
+    "dep:bevy_winit",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
+    "dep:raw-window-handle",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -23,6 +33,7 @@ bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
 bevy_window = { workspace = true }
 chrono = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 tracing = "0.1"
 tracing-appender = { version = "0.2", optional = true }
 tracing-subscriber = { version = "0.3", features = ["fmt"], optional = true }
@@ -40,11 +51,42 @@ bevy_winit = { workspace = true, optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6", optional = true }
 objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+    "NSAnimation",
+    "NSColor",
+    "NSControl",
+    "NSFont",
+    "NSGlassEffectView",
+    "NSGraphics",
+    "NSPanel",
+    "NSProgressIndicator",
+    "NSResponder",
+    "NSScreen",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "NSVisualEffectView",
+    "NSWindow",
+], optional = true }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "block2",
     "NSBundle",
     "NSError",
+    "NSGeometry",
+    "NSNotification",
+    "NSOperation",
     "NSString",
+], optional = true }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+    "std",
+    "CALayer",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
 ], optional = true }
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
     "std",
@@ -56,7 +98,7 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
     "block2",
 ], optional = true }
 
-[target.'cfg(target_os = "windows")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
