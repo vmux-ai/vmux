@@ -8,6 +8,9 @@
                 arguments: [
                     (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID")),
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE")),
+                    (id: "cwd", long: Some("cwd"), value_name: Some("DIR")),
+                    (id: "servers", long: Some("servers"), value_name: Some("SERVERS")),
+                    (id: "external_only", long: Some("external-only"), flag: true),
                     (id: "acp_session", long: Some("acp-session"), flag: true),
                     (id: "acp_terminals", long: Some("acp-terminals"), flag: true),
                     (id: "full_tools", long: Some("full-tools"), flag: true),

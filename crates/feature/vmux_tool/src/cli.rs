@@ -165,15 +165,17 @@ struct WaitingMcpSync {
 #[derive(Component)]
 struct McpCliTarget;
 
-impl McpCliTarget {
-    fn for_invocation(invocation: &CliInvocation, store: &ToolStore) -> PathBuf {
-        if let Some(dir) = invocation.value_os("local") {
+struct McpCliInvocation<'a>(&'a CliInvocation);
+
+impl McpCliInvocation<'_> {
+    fn target_path(&self, store: &ToolStore) -> PathBuf {
+        if let Some(dir) = self.0.value_os("local") {
             let root = crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.primary_root)
                 .unwrap_or_else(|| PathBuf::from(dir));
             return root.join(".vmux").join("mcp.local.ron");
         }
-        if let Some(dir) = invocation.value_os("project") {
+        if let Some(dir) = self.0.value_os("project") {
             let root = crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.checkout_root)
                 .unwrap_or_else(|| PathBuf::from(dir));
@@ -182,13 +184,14 @@ impl McpCliTarget {
         store.mcp_config_path()
     }
 
-    fn build_spec(invocation: &CliInvocation) -> Result<crate::McpServerSpec, String> {
-        if let Some(command) = invocation.value("command") {
-            let args = invocation
+    fn build_spec(&self) -> Result<crate::McpServerSpec, String> {
+        if let Some(command) = self.0.value("command") {
+            let args = self
+                .0
                 .value("args")
                 .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                 .unwrap_or_default();
-            let cwd = invocation.value("cwd").map(str::to_string);
+            let cwd = self.0.value("cwd").map(str::to_string);
             return Ok(crate::McpServerSpec::Stdio {
                 command: command.to_string(),
                 args,
@@ -196,12 +199,14 @@ impl McpCliTarget {
                 cwd,
                 enabled: true,
                 agents: Vec::new(),
+                disclosure: crate::McpDisclosure::Compact,
             });
         }
-        if let Some(url) = invocation.value("url") {
-            let bearer = invocation.value("bearer_env").map(str::to_string);
-            let auth = if invocation.flag("oauth") {
-                let scopes = invocation
+        if let Some(url) = self.0.value("url") {
+            let bearer = self.0.value("bearer_env").map(str::to_string);
+            let auth = if self.0.flag("oauth") {
+                let scopes = self
+                    .0
                     .value("scopes")
                     .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default();
@@ -209,7 +214,8 @@ impl McpCliTarget {
             } else {
                 crate::McpAuthSpec::None
             };
-            let transport = invocation
+            let transport = self
+                .0
                 .value("transport")
                 .unwrap_or("http")
                 .to_ascii_lowercase();
@@ -222,6 +228,7 @@ impl McpCliTarget {
                     auth,
                     enabled: true,
                     agents: Vec::new(),
+                    disclosure: crate::McpDisclosure::Compact,
                 }),
                 "http" => Ok(crate::McpServerSpec::Http {
                     url: url.to_string(),
@@ -231,6 +238,7 @@ impl McpCliTarget {
                     auth,
                     enabled: true,
                     agents: Vec::new(),
+                    disclosure: crate::McpDisclosure::Compact,
                 }),
                 other => Err(format!("unsupported MCP transport: {other}")),
             };

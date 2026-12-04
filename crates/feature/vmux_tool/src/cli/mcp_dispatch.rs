@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 
 use super::{
-    McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
-    WaitingMcpSync, WaitingMcpTrust,
+    McpCliInvocation, McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList,
+    WaitingMcpMutation, WaitingMcpSync, WaitingMcpTrust,
 };
 use crate::ToolStore;
 
@@ -89,9 +89,9 @@ fn route_write(
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                match McpCliTarget::build_spec(invocation) {
+                match McpCliInvocation(invocation).build_spec() {
                     Ok(spec) => {
-                        let path = McpCliTarget::for_invocation(invocation, &store);
+                        let path = McpCliInvocation(invocation).target_path(&store);
                         target.insert((
                             WaitingMcpMutation,
                             McpCliTarget,
@@ -113,7 +113,7 @@ fn route_write(
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let path = McpCliTarget::for_invocation(invocation, &store);
+                let path = McpCliInvocation(invocation).target_path(&store);
                 target.insert((
                     WaitingMcpMutation,
                     McpCliTarget,
@@ -131,7 +131,7 @@ fn route_write(
                     continue;
                 };
                 let enable = invocation.command == "tool.mcp.enable";
-                let path = McpCliTarget::for_invocation(invocation, &store);
+                let path = McpCliInvocation(invocation).target_path(&store);
                 let entry = if enable {
                     crate::McpServerOverride::Enable
                 } else {

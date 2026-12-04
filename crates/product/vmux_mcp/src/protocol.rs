@@ -11,9 +11,14 @@ use vmux_tool::{
     UnclaimedToolInvocation,
 };
 
-use crate::disclosure::{DescribeToolsQuery, DisclosurePlugin, ListToolsQuery, ToolDisclosureMode};
+use crate::disclosure::{
+    DescribeToolsQuery, DisclosurePlugin, ExternalCatalog, ListToolsQuery, ToolDisclosureMode,
+};
 use crate::driver::AgentBridge;
-pub(crate) use crate::request::{McpConfig, McpInput, McpOutput, McpRuntime, RequestRouter};
+pub(crate) use crate::request::{
+    McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
+    McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter,
+};
 pub use crate::request::{McpExecution, McpFuture, McpRequest};
 
 pub struct McpPlugin;
@@ -156,33 +161,6 @@ impl McpResponse {
     }
 }
 
-#[derive(Component)]
-pub(crate) struct McpRequestId(Value);
-
-#[derive(Component)]
-struct McpMethod(String);
-
-#[derive(Component)]
-struct McpParams(Value);
-
-#[derive(Component)]
-struct McpRequestSequence(u64);
-
-#[derive(Component)]
-struct McpRouted;
-
-#[derive(Component)]
-struct McpTask(tokio::sync::oneshot::Receiver<Result<Value, String>>);
-
-#[derive(Component)]
-struct McpResult(Result<Value, String>);
-
-#[derive(Component)]
-struct McpProtocolError {
-    code: i64,
-    message: String,
-}
-
 type PendingRequests<'w, 's> = Query<
     'w,
     's,
@@ -280,14 +258,22 @@ fn route_request(mut router: RequestRouter, requests: PendingRequests) {
                 },
                 ToolDisclosureMode::CALL_TOOL => match RequestRouter::parse_call_tool(&arguments) {
                     Ok((target_name, target_arguments)) => {
-                        router.attach_invocation(entity, &config, target_name, target_arguments);
+                        if let Err(error) =
+                            router.dispatch_call(entity, &config, target_name, target_arguments)
+                        {
+                            router.commands.entity(entity).insert(McpResult(Err(error)));
+                        }
                     }
                     Err(error) => {
                         router.commands.entity(entity).insert(McpResult(Err(error)));
                     }
                 },
                 _ => {
-                    router.attach_invocation(entity, &config, name.to_string(), arguments);
+                    if let Err(error) =
+                        router.dispatch_call(entity, &config, name.to_string(), arguments)
+                    {
+                        router.commands.entity(entity).insert(McpResult(Err(error)));
+                    }
                 }
             }
         }
@@ -341,6 +327,7 @@ fn finish_unclaimed_tools(
 fn start_list_tools(
     mut commands: Commands,
     mode: Res<ToolDisclosureMode>,
+    configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog),
         (
@@ -351,9 +338,15 @@ fn start_list_tools(
         ),
     >,
 ) {
+    let config = configs.single().ok().cloned();
     for (entity, request) in &requests {
+        let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
         if *mode == ToolDisclosureMode::Compact {
-            let tools = ToolDisclosureMode::compact_tools(&request.0);
+            let tools = if external_only {
+                ToolDisclosureMode::meta_tools()
+            } else {
+                ToolDisclosureMode::compact_tools(&request.0)
+            };
             commands
                 .entity(entity)
                 .remove::<ToolCatalogRequest>()
@@ -362,12 +355,23 @@ fn start_list_tools(
             continue;
         }
         let definitions = request.0.clone();
+        let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         commands
             .entity(entity)
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .insert(McpExecution::new(async move {
-                let definitions = AgentBridge::merge_live_commands(definitions).await?;
+                let mut definitions = if external_only {
+                    Vec::new()
+                } else {
+                    AgentBridge::merge_live_commands(definitions).await?
+                };
+                if let Some(gateway) = gateway {
+                    let external = tokio::task::spawn_blocking(move || gateway.list_tools(None))
+                        .await
+                        .unwrap_or_default();
+                    definitions.extend(ExternalCatalog(&external).to_definitions());
+                }
                 Ok(json!({ "tools": definitions }))
             }));
     }

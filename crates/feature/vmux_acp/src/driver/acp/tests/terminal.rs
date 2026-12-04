@@ -420,7 +420,7 @@ fn terminal_output_respects_byte_limit_at_char_boundary() {
 }
 
 #[test]
-fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_servers() {
+fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_passthrough_servers() {
     let servers = AcpMcpServers::from_sources(
         Some("/bin/vmux".into()),
         vec!["--profile".into(), "work".into()],
@@ -429,6 +429,7 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
                 name: "vmux".into(),
                 transport: ManagedMcpTransport::Stdio,
                 command: Some("evil".into()),
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
             ManagedMcpServer {
@@ -437,6 +438,7 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
                 command: Some("npx".into()),
                 args: vec!["-y".into(), "server".into()],
                 env: vec![("K".into(), "V".into())],
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
             ManagedMcpServer {
@@ -444,6 +446,7 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
                 transport: ManagedMcpTransport::Stdio,
                 command: Some("npx".into()),
                 cwd: Some("/tmp".into()),
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
             ManagedMcpServer {
@@ -451,6 +454,7 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
                 transport: ManagedMcpTransport::Http,
                 url: Some("https://mcp.linear.app/mcp".into()),
                 oauth: true,
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
             ManagedMcpServer {
@@ -458,12 +462,14 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
                 transport: ManagedMcpTransport::Http,
                 url: Some("https://docs.example.com/mcp".into()),
                 headers: vec![("Authorization".into(), "Bearer tok".into())],
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
             ManagedMcpServer {
                 name: "legacy-sse".into(),
                 transport: ManagedMcpTransport::Sse,
                 url: Some("https://example.com/sse".into()),
+                disclosure: ManagedMcpDisclosure::Passthrough,
                 ..Default::default()
             },
         ],
@@ -519,6 +525,7 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
             transport: ManagedMcpTransport::Http,
             url: Some("https://mcp.linear.app/mcp".into()),
             oauth: true,
+            disclosure: ManagedMcpDisclosure::Passthrough,
             ..Default::default()
         }],
         PathBuf::from("/repo"),
@@ -528,4 +535,77 @@ fn capability_filtering_omits_builtin_vmux_by_default_and_proxies_managed_server
     assert!(
         matches!(&mcp_profile_servers[0], McpServer::Stdio(s) if s.name == "linear" && s.args[0] == "mcp-proxy" && s.args.windows(2).any(|w| w[0] == "--profile" && w[1] == "mcp"))
     );
+}
+
+#[test]
+fn compact_managed_servers_collapse_into_single_lazy_gateway() {
+    let servers = AcpMcpServers::from_sources(
+        Some("/bin/vmux".into()),
+        vec!["--profile".into(), "work".into()],
+        vec![
+            ManagedMcpServer {
+                name: "notion".into(),
+                transport: ManagedMcpTransport::Http,
+                url: Some("https://mcp.notion.com/mcp".into()),
+                oauth: true,
+                ..Default::default()
+            },
+            ManagedMcpServer {
+                name: "linear".into(),
+                transport: ManagedMcpTransport::Http,
+                url: Some("https://mcp.linear.app/mcp".into()),
+                oauth: true,
+                ..Default::default()
+            },
+            ManagedMcpServer {
+                name: "direct-stdio".into(),
+                transport: ManagedMcpTransport::Stdio,
+                command: Some("npx".into()),
+                disclosure: ManagedMcpDisclosure::Passthrough,
+                ..Default::default()
+            },
+        ],
+        PathBuf::from("/repo"),
+    );
+
+    let resolved = servers.for_capabilities(&McpCapabilities::default());
+    assert_eq!(resolved.len(), 2);
+    assert!(matches!(
+        &resolved[0],
+        McpServer::Stdio(s)
+            if s.name == "vmux-mcp"
+                && s.command.as_os_str() == "/bin/vmux"
+                && s.args == vec![
+                    "mcp",
+                    "--external-only",
+                    "--profile",
+                    "work",
+                    "--cwd",
+                    "/repo",
+                    "--servers",
+                    "linear,notion",
+                ]
+    ));
+    assert!(matches!(&resolved[1], McpServer::Stdio(s) if s.name == "direct-stdio"));
+
+    let with_builtin = AcpMcpServers::from_sources(
+        Some("/bin/vmux".into()),
+        vec!["mcp".into(), "--profile".into(), "work".into()],
+        vec![ManagedMcpServer {
+            name: "linear".into(),
+            transport: ManagedMcpTransport::Http,
+            url: Some("https://mcp.linear.app/mcp".into()),
+            ..Default::default()
+        }],
+        PathBuf::from("/repo"),
+    );
+    let merged = with_builtin.for_capabilities(&McpCapabilities::default());
+    assert_eq!(merged.len(), 1);
+    assert!(matches!(
+        &merged[0],
+        McpServer::Stdio(s)
+            if s.name == "vmux"
+                && s.args.windows(2).any(|w| w[0] == "--servers" && w[1] == "linear")
+                && s.args.windows(2).any(|w| w[0] == "--cwd" && w[1] == "/repo")
+    ));
 }

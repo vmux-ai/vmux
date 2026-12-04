@@ -5,8 +5,44 @@ use bevy_ecs::prelude::Component;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 
-use super::{McpServerOverride, McpServerSpec};
-use crate::{McpManifest, McpServerManifest};
+use super::{McpAuthSpec, McpDisclosure, McpServerOverride, McpServerSpec};
+use crate::{McpManifest, McpServerManifest, McpTransport};
+
+impl McpServerSpec {
+    pub fn from_legacy(manifest: &McpServerManifest) -> Option<Self> {
+        match manifest.transport {
+            McpTransport::Stdio => Some(Self::Stdio {
+                command: manifest.command.clone()?,
+                args: manifest.args.clone(),
+                env: manifest.env.clone(),
+                cwd: manifest.cwd.clone(),
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: McpDisclosure::Compact,
+            }),
+            McpTransport::Http => Some(Self::Http {
+                url: manifest.url.clone()?,
+                headers: manifest.headers.clone(),
+                header_env: manifest.header_env.clone(),
+                bearer_token_env_var: manifest.bearer_token_env_var.clone(),
+                auth: McpAuthSpec::None,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: McpDisclosure::Compact,
+            }),
+            McpTransport::Sse => Some(Self::Sse {
+                url: manifest.url.clone()?,
+                headers: manifest.headers.clone(),
+                header_env: manifest.header_env.clone(),
+                bearer_token_env_var: manifest.bearer_token_env_var.clone(),
+                auth: McpAuthSpec::None,
+                enabled: true,
+                agents: Vec::new(),
+                disclosure: McpDisclosure::Compact,
+            }),
+        }
+    }
+}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpConfigFile {

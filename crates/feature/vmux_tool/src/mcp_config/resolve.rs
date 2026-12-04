@@ -2,9 +2,101 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_api::protocol::ManagedMcpServer;
+use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
 
-use super::{McpConfigFile, McpConfigScope, McpServerOverride, McpServerSpec, McpTrustStore};
+use super::{
+    McpAuthSpec, McpConfigFile, McpConfigScope, McpServerOverride, McpServerSpec, McpTrustStore,
+};
+
+impl McpServerSpec {
+    pub fn to_managed(
+        &self,
+        name: &str,
+        env_lookup: impl Fn(&str) -> Option<String>,
+    ) -> ManagedMcpServer {
+        match self {
+            Self::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+                disclosure,
+                ..
+            } => ManagedMcpServer {
+                name: name.to_string(),
+                transport: ManagedMcpTransport::Stdio,
+                command: Some(command.clone()),
+                args: args.clone(),
+                env: env
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect(),
+                cwd: cwd.clone(),
+                url: None,
+                headers: Vec::new(),
+                oauth: false,
+                disclosure: (*disclosure).into(),
+            },
+            Self::Http {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                disclosure,
+                ..
+            }
+            | Self::Sse {
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                disclosure,
+                ..
+            } => ManagedMcpServer {
+                name: name.to_string(),
+                transport: match self {
+                    Self::Http { .. } => ManagedMcpTransport::Http,
+                    _ => ManagedMcpTransport::Sse,
+                },
+                command: None,
+                args: Vec::new(),
+                env: Vec::new(),
+                cwd: None,
+                url: Some(url.clone()),
+                headers: Self::resolve_headers(
+                    headers,
+                    header_env,
+                    bearer_token_env_var.as_deref(),
+                    env_lookup,
+                ),
+                oauth: matches!(auth, McpAuthSpec::OAuth { .. }),
+                disclosure: (*disclosure).into(),
+            },
+        }
+    }
+
+    fn resolve_headers(
+        headers: &BTreeMap<String, String>,
+        header_env: &BTreeMap<String, String>,
+        bearer_token_env_var: Option<&str>,
+        env_lookup: impl Fn(&str) -> Option<String>,
+    ) -> Vec<(String, String)> {
+        let mut resolved = headers.clone();
+        for (header, variable) in header_env {
+            if let Some(value) = env_lookup(variable) {
+                resolved.insert(header.clone(), value);
+            }
+        }
+        if let Some(variable) = bearer_token_env_var
+            && let Some(value) = env_lookup(variable)
+        {
+            resolved.insert("Authorization".to_string(), format!("Bearer {value}"));
+        }
+        resolved.into_iter().collect()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpResolvedServer {

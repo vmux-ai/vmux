@@ -118,6 +118,39 @@ impl ProxyTransport {
         }
     }
 
+    pub(crate) fn pump_sse_channel(
+        reader: &mut impl BufRead,
+        sender: &std::sync::mpsc::Sender<Value>,
+    ) {
+        let mut data = String::new();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let Ok(count) = reader.read_line(&mut line) else {
+                return;
+            };
+            if count == 0 {
+                return;
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                if let Ok(value) = serde_json::from_str::<Value>(data.trim())
+                    && sender.send(value).is_err()
+                {
+                    return;
+                }
+                data.clear();
+                continue;
+            }
+            if let Some(value) = trimmed.strip_prefix("data:") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                data.push_str(value.trim());
+            }
+        }
+    }
+
     pub(crate) fn parse_sse_frames(body: &str) -> Result<Vec<Value>, String> {
         let mut frames = Vec::new();
         let mut data = String::new();
@@ -169,12 +202,11 @@ impl ProxyTransport {
         Self::write_frame(writer, &payload)
     }
 
-    pub(crate) fn resolve_server(
+    pub(crate) fn resolve_servers(
         config_dir: &Path,
         profile_dir: &Path,
         cwd: Option<&Path>,
-        server_id: &str,
-    ) -> Result<(McpResolvedServer, Option<PathBuf>), String> {
+    ) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
         let workspace = cwd.and_then(crate::McpWorkspaceRoot::resolve);
         let mut input = crate::McpLayerInput::default();
         if let Ok(text) =
@@ -220,8 +252,17 @@ impl ProxyTransport {
         } else {
             None
         };
-        let server = input
-            .resolve()
+        Ok((input.resolve(), checkout_root))
+    }
+
+    pub(crate) fn resolve_server(
+        config_dir: &Path,
+        profile_dir: &Path,
+        cwd: Option<&Path>,
+        server_id: &str,
+    ) -> Result<(McpResolvedServer, Option<PathBuf>), String> {
+        let (servers, checkout_root) = Self::resolve_servers(config_dir, profile_dir, cwd)?;
+        let server = servers
             .into_iter()
             .find(|candidate| candidate.id == server_id)
             .ok_or_else(|| format!("MCP server not found: {server_id}"))?;

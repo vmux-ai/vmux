@@ -55,6 +55,23 @@ impl McpConfig {
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
         let disclosure_mode = ToolDisclosureMode::from_flag(invocation.flag("full_tools"));
+        let cwd = invocation
+            .value("cwd")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::current_dir().ok());
+        let servers = invocation.value("servers").map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+        let external_only = invocation.flag("external_only");
+        let gateway = vmux_tool::McpGatewayHandle::spawn(
+            vmux_tool::McpGateway::for_current_profile(profile.as_deref(), cwd, servers),
+        );
         Ok((
             Self {
                 anchor,
@@ -62,6 +79,8 @@ impl McpConfig {
                 acp_terminals: invocation.flag("acp_terminals"),
                 run_block_timeout: Duration::from_secs(run_timeout_secs),
                 shell: invocation.value("shell").unwrap_or_default().to_string(),
+                external_only,
+                gateway: Some(gateway),
             },
             profile,
             disclosure_mode,

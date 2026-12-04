@@ -23,6 +23,8 @@ pub(crate) struct McpConfig {
     pub(crate) acp_terminals: bool,
     pub(crate) run_block_timeout: Duration,
     pub(crate) shell: String,
+    pub(crate) external_only: bool,
+    pub(crate) gateway: Option<vmux_tool::McpGatewayHandle>,
 }
 
 #[derive(SystemParam)]
@@ -41,6 +43,30 @@ impl RequestRouter<'_, '_> {
         if config.acp_terminals {
             request.insert(AcpTerminalContext);
         }
+    }
+
+    pub(crate) fn dispatch_call(
+        &mut self,
+        entity: Entity,
+        config: &McpConfig,
+        name: String,
+        arguments: Value,
+    ) -> Result<(), String> {
+        if vmux_tool::McpGateway::split_qualified_name(&name).is_some() {
+            let Some(gateway) = config.gateway.clone() else {
+                return Err(format!("external MCP gateway unavailable for tool: {name}"));
+            };
+            self.commands
+                .entity(entity)
+                .insert(McpExecution::new(async move {
+                    tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
+                        .await
+                        .map_err(|error| error.to_string())?
+                }));
+            return Ok(());
+        }
+        self.attach_invocation(entity, config, name, arguments);
+        Ok(())
     }
 
     pub(crate) fn attach_invocation(
@@ -156,6 +182,33 @@ impl McpRequest {
     pub fn profile(&self) -> Option<&str> {
         self.profile.as_deref()
     }
+}
+
+#[derive(Component)]
+pub(crate) struct McpRequestId(pub(crate) Value);
+
+#[derive(Component)]
+pub(crate) struct McpMethod(pub(crate) String);
+
+#[derive(Component)]
+pub(crate) struct McpParams(pub(crate) Value);
+
+#[derive(Component)]
+pub(crate) struct McpRequestSequence(pub(crate) u64);
+
+#[derive(Component)]
+pub(crate) struct McpRouted;
+
+#[derive(Component)]
+pub(crate) struct McpTask(pub(crate) tokio::sync::oneshot::Receiver<Result<Value, String>>);
+
+#[derive(Component)]
+pub(crate) struct McpResult(pub(crate) Result<Value, String>);
+
+#[derive(Component)]
+pub(crate) struct McpProtocolError {
+    pub(crate) code: i64,
+    pub(crate) message: String,
 }
 
 pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;

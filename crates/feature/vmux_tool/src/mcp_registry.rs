@@ -206,6 +206,7 @@ mod tests {
                     auth: McpAuthSpec::None,
                     enabled: true,
                     agents: Vec::new(),
+                    disclosure: crate::McpDisclosure::Compact,
                 }),
                 summary: "saved linear-mistral".into(),
             })
@@ -225,6 +226,7 @@ mod tests {
                     cwd: None,
                     enabled: true,
                     agents: Vec::new(),
+                    disclosure: crate::McpDisclosure::Compact,
                 }),
                 summary: "saved repo-server".into(),
             })
