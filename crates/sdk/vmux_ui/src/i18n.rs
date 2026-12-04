@@ -1,4 +1,5 @@
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -8,15 +9,19 @@ use unic_langid::{CharacterDirection, LanguageIdentifier};
 pub const DEFAULT_LOCALE: &str = "en-US";
 
 pub fn translate(id: &str) -> String {
-    Locale::current().translate(id)
+    Locale::translate_current(id, &[])
 }
 
 pub fn translate_with(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-    Locale::current().translate_with(id, args)
+    Locale::translate_current(id, args)
 }
 
 pub fn translate_humanized(id: &str) -> String {
-    Locale::current().translate_humanized(id)
+    let translated = translate(id);
+    if translated != id {
+        return translated;
+    }
+    Locale::humanize(id)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -41,11 +46,12 @@ impl Locale {
         ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
     ];
 
-    fn with_current_slot<R>(f: impl FnOnce(&mut Locale) -> R) -> R {
+    fn with_current<R>(f: impl FnOnce(&mut (Locale, Option<String>)) -> R) -> R {
         thread_local! {
-            static CURRENT_LOCALE: RefCell<Locale> = RefCell::new(Locale::preferred());
+            static CURRENT: RefCell<(Locale, Option<String>)> =
+                RefCell::new((Locale::preferred(), None));
         }
-        CURRENT_LOCALE.with_borrow_mut(f)
+        CURRENT.with_borrow_mut(f)
     }
 
     fn with_bundles<R>(
@@ -58,34 +64,27 @@ impl Locale {
         BUNDLES.with_borrow_mut(f)
     }
 
-    fn with_external_catalogs<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
+    fn with_external<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
         thread_local! {
-            static EXTERNAL_CATALOGS: RefCell<HashMap<String, String>> =
-                RefCell::new(HashMap::new());
+            static EXTERNAL: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
         }
-        EXTERNAL_CATALOGS.with_borrow_mut(f)
+        EXTERNAL.with_borrow_mut(f)
     }
 
     pub fn preferred() -> Self {
-        let Some(tag) = sys_locale::get_locale() else {
-            return Self::from(DEFAULT_LOCALE);
-        };
-        Self::from(tag.as_str())
+        sys_locale::get_locale()
+            .map_or_else(|| Self::from(DEFAULT_LOCALE), |t| Self::from(t.as_str()))
     }
 
     pub fn requested(override_locale: Option<&str>) -> Self {
-        let Some(tag) = override_locale else {
-            return Self::preferred();
-        };
-        let trimmed = tag.trim();
-        if trimmed.is_empty() || matches!(trimmed, "system" | "auto" | "device") {
-            return Self::preferred();
+        match override_locale.map(str::trim) {
+            None | Some("" | "system" | "auto" | "device") => Self::preferred(),
+            Some(tag) => Self::from(tag),
         }
-        Self::from(tag)
     }
 
     pub fn current() -> Self {
-        Self::with_current_slot(|current| current.clone())
+        Self::with_current(|(current, _)| current.clone())
     }
 
     pub fn available() -> impl Iterator<Item = Self> {
@@ -95,7 +94,12 @@ impl Locale {
     }
 
     pub fn make_current(&self) {
-        Self::with_current_slot(|current| *current = self.clone());
+        Self::with_current(|(current, cached)| {
+            if *current != *self {
+                *current = self.clone();
+                *cached = None;
+            }
+        });
     }
 
     pub fn as_str(&self) -> &str {
@@ -107,17 +111,14 @@ impl Locale {
     }
 
     pub fn direction(&self) -> CharacterDirection {
-        let Some(identifier) = self.identifier() else {
-            return CharacterDirection::LTR;
-        };
-        identifier.character_direction()
+        LanguageIdentifier::from_str(&self.0)
+            .map_or(CharacterDirection::LTR, |id| id.character_direction())
     }
 
     pub fn name(&self) -> &str {
-        self.embedded_source()
-            .and_then(|source| {
-                source
-                    .lines()
+        Self::embedded_source_for(&self.0)
+            .and_then(|s| {
+                s.lines()
                     .find_map(|line| line.strip_prefix("locale-name = "))
             })
             .map(str::trim)
@@ -132,9 +133,10 @@ impl Locale {
     pub fn translate_humanized(&self, id: &str) -> String {
         let translated = self.translate(id);
         if translated != id {
-            return translated;
+            translated
+        } else {
+            Self::humanize(id)
         }
-        Self::humanize(id)
     }
 
     fn humanize(id: &str) -> String {
@@ -144,106 +146,106 @@ impl Locale {
             .collect::<Vec<_>>()
             .join(" ");
         if let Some(first) = value.chars().next() {
-            let upper = first.to_uppercase().collect::<String>();
-            value.replace_range(..first.len_utf8(), &upper);
+            value.replace_range(
+                ..first.len_utf8(),
+                &first.to_uppercase().collect::<String>(),
+            );
         }
         value
     }
 
-    pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        let mut fluent_args = FluentArgs::new();
-        for (name, value) in args {
-            match value {
-                TranslationValue::String(value) => fluent_args.set(*name, *value),
-                TranslationValue::Number(value) => fluent_args.set(*name, *value),
-            }
-        }
+    fn translate_current(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
+        Self::with_current(|(current, cached)| {
+            let tag = cached.get_or_insert_with(|| current.resolve_tag().into_owned());
+            Self::format_fallback(tag.as_str(), id, args)
+        })
+    }
 
-        let catalog = self.catalog();
-        if let Some(message) = catalog.format(id, &fluent_args) {
-            return message;
-        }
-        let english = Self::default_locale();
-        if catalog != english
-            && let Some(message) = english.format(id, &fluent_args)
-        {
-            return message;
-        }
-        id.to_string()
+    pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
+        Self::format_fallback(self.resolve_tag().as_ref(), id, args)
+    }
+
+    fn format_fallback(tag: &str, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
+        let fluent_args = (!args.is_empty()).then(|| {
+            let mut map = FluentArgs::with_capacity(args.len());
+            for (name, value) in args {
+                match value {
+                    TranslationValue::String(v) => map.set(*name, *v),
+                    TranslationValue::Number(v) => map.set(*name, *v),
+                }
+            }
+            map
+        });
+        Self::format_tag(tag, id, fluent_args.as_ref())
+            .or_else(|| {
+                (tag != DEFAULT_LOCALE)
+                    .then(|| Self::format_tag(DEFAULT_LOCALE, id, fluent_args.as_ref()))
+                    .flatten()
+            })
+            .unwrap_or_else(|| id.to_string())
     }
 
     pub fn register_catalog(&self, source: &str) -> Result<(), String> {
         let bundle = self.bundle_from_source(source)?;
-        Self::with_external_catalogs(|catalogs| {
-            catalogs.insert(self.0.clone(), source.to_string());
-        });
-        Self::with_bundles(|bundles| {
-            bundles.insert(self.0.clone(), bundle);
-        });
+        Self::with_external(|catalogs| catalogs.insert(self.0.clone(), source.to_string()));
+        Self::with_bundles(|bundles| bundles.insert(self.0.clone(), bundle));
+        Self::with_current(|(_, cached)| *cached = None);
         Ok(())
     }
 
-    fn default_locale() -> Self {
-        Self(DEFAULT_LOCALE.to_string())
-    }
-
-    fn catalog(&self) -> Self {
-        let Some(identifier) = self.identifier() else {
-            return Self::default_locale();
+    fn resolve_tag(&self) -> Cow<'_, str> {
+        let has_external = Self::with_external(|catalogs| !catalogs.is_empty());
+        if !has_external && Self::embedded_source_for(&self.0).is_some() {
+            return Cow::Borrowed(self.0.as_str());
+        }
+        let Ok(identifier) = LanguageIdentifier::from_str(&self.0) else {
+            return Cow::Borrowed(DEFAULT_LOCALE);
         };
-        let exact = Self(identifier.to_string());
-        if exact.has_external_catalog() {
-            return exact;
-        }
-        let language = Self(identifier.language.as_str().to_string());
-        if language.has_external_catalog() {
-            return language;
-        }
-        if exact.embedded_source().is_some() {
-            return exact;
-        }
-        if language.embedded_source().is_some() {
-            return language;
-        }
-        Self::default_locale()
-    }
-
-    fn identifier(&self) -> Option<LanguageIdentifier> {
-        LanguageIdentifier::from_str(&self.0).ok()
-    }
-
-    fn embedded_source(&self) -> Option<&'static str> {
-        for &(tag, source) in Self::EMBEDDED_CATALOGS {
-            if tag == self.0 {
-                return Some(source);
+        let exact = identifier.to_string();
+        let language = identifier.language.as_str();
+        if has_external {
+            if Self::with_external(|c| c.contains_key(&exact)) {
+                return Cow::Owned(exact);
+            }
+            if Self::with_external(|c| c.contains_key(language)) {
+                return Cow::Owned(language.to_string());
             }
         }
-        None
+        if Self::embedded_source_for(&exact).is_some() {
+            Cow::Owned(exact)
+        } else if Self::embedded_source_for(language).is_some() {
+            Cow::Owned(language.to_string())
+        } else {
+            Cow::Borrowed(DEFAULT_LOCALE)
+        }
     }
 
-    fn has_external_catalog(&self) -> bool {
-        Self::with_external_catalogs(|catalogs| catalogs.contains_key(&self.0))
+    fn embedded_source_for(tag: &str) -> Option<&'static str> {
+        Self::EMBEDDED_CATALOGS
+            .iter()
+            .find_map(|&(candidate, source)| (candidate == tag).then_some(source))
     }
 
-    fn format(&self, id: &str, args: &FluentArgs<'_>) -> Option<String> {
+    fn format_tag(tag: &str, id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
         Self::with_bundles(|bundles| {
-            let bundle = bundles
-                .entry(self.0.clone())
-                .or_insert_with(|| self.bundle());
-            let message = bundle.get_message(id)?;
-            let pattern = message.value()?;
+            let bundle = match bundles.get(tag) {
+                Some(bundle) => bundle,
+                None => bundles
+                    .entry(tag.to_string())
+                    .or_insert_with(|| Self(tag.to_string()).bundle()),
+            };
+            let pattern = bundle.get_message(id)?.value()?;
             let mut errors = Vec::new();
-            let value = bundle.format_pattern(pattern, Some(args), &mut errors);
+            let value = bundle.format_pattern(pattern, args, &mut errors);
             errors.is_empty().then(|| value.into_owned())
         })
     }
 
     fn bundle(&self) -> FluentBundle<FluentResource> {
-        let source = Self::with_external_catalogs(|catalogs| catalogs.get(&self.0).cloned())
-            .or_else(|| self.embedded_source().map(str::to_string))
+        let source = Self::with_external(|catalogs| catalogs.get(&self.0).cloned())
+            .or_else(|| Self::embedded_source_for(&self.0).map(str::to_string))
             .unwrap_or_else(|| {
-                Self::default_locale()
-                    .embedded_source()
+                Self::embedded_source_for(DEFAULT_LOCALE)
                     .unwrap()
                     .to_string()
             });
@@ -252,13 +254,13 @@ impl Locale {
     }
 
     fn bundle_from_source(&self, source: &str) -> Result<FluentBundle<FluentResource>, String> {
-        let identifier = self.identifier().expect("normalized locale must parse");
+        let identifier = LanguageIdentifier::from_str(&self.0).expect("normalized locale");
         let resource = FluentResource::try_new(source.to_string())
             .map_err(|(_, errors)| format!("{errors:?}"))?;
         let mut bundle = FluentBundle::new(vec![identifier]);
         bundle
             .add_resource(resource)
-            .map_err(|errors| format!("{errors:?}"))?;
+            .map_err(|e| format!("{e:?}"))?;
         Ok(bundle)
     }
 }
@@ -271,7 +273,7 @@ impl From<&str> for Locale {
             .unwrap_or(tag)
             .replace('_', "-");
         let Ok(identifier) = LanguageIdentifier::from_str(&tag) else {
-            return Self::default_locale();
+            return Self(DEFAULT_LOCALE.to_string());
         };
         Self(identifier.to_string())
     }
@@ -305,7 +307,7 @@ mod tests {
                 .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim()))
                 .collect()
         };
-        let english = Locale::default_locale().embedded_source().unwrap();
+        let english = Locale::embedded_source_for(DEFAULT_LOCALE).unwrap();
         let disk_locales: BTreeSet<String> =
             std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
                 .unwrap()
@@ -403,5 +405,20 @@ mod tests {
             .unwrap();
         assert_eq!(Locale::from("fr-FR").translate("common-open"), "Ouvrir");
         assert_eq!(Locale::from("fr-FR").translate("common-close"), "Close");
+    }
+
+    #[test]
+    fn current_locale_translation_invalidates_cache_on_switch_and_registration() {
+        let previous = Locale::current();
+        Locale::from("sv-SE").make_current();
+        assert_eq!(translate("common-open"), "Open");
+        Locale::from("sv")
+            .register_catalog("common-open = Öppna")
+            .unwrap();
+        assert_eq!(translate("common-open"), "Öppna");
+        assert_eq!(translate("common-close"), "Close");
+        Locale::from("en-US").make_current();
+        assert_eq!(translate("common-open"), "Open");
+        previous.make_current();
     }
 }

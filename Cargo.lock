@@ -11223,7 +11223,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "two-face",
  "unicode-segmentation",
  "unicode-width",
  "url",
@@ -11400,7 +11399,6 @@ dependencies = [
  "syntect",
  "tempfile",
  "tracing",
- "two-face",
  "url",
  "vmux_api",
  "vmux_cef",
@@ -12155,6 +12153,7 @@ name = "vmux_syntax"
 version = "0.0.35"
 dependencies = [
  "syntect",
+ "two-face",
 ]
 
 [[package]]

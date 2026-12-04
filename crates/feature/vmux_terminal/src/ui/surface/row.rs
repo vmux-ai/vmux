@@ -21,7 +21,7 @@ pub(super) fn TerminalRow(
         div {
             class: "relative isolate h-[var(--ch,1.2em)] whitespace-pre",
             for (span_idx, span) in line.spans.iter().enumerate() {
-                if let Some(background) = TermSpanPresentation::new(span).background {
+                if let Some(background) = TermSpanPresentation::background_overlay(span) {
                     div {
                         key: "bg-{span_idx}",
                         class: "{background.class}",
@@ -79,7 +79,7 @@ fn TermSpanView(
 ) -> Element {
     let span = &span;
     let cursor = cursor.as_ref();
-    let presentation = TermSpanPresentation::new(span);
+    let presentation = TermSpanPresentation::foreground(span);
     let classes = &presentation.classes;
     let style = &presentation.style;
 

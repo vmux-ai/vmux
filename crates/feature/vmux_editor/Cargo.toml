@@ -62,7 +62,6 @@ syntect = { workspace = true }
 tar = "0.4"
 tempfile = "3"
 tracing = "0.1"
-two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 unicode-segmentation = "1"
 url = { workspace = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command" }
@@ -72,7 +71,7 @@ vmux_mcp = { version = "=0.0.35", path = "../../product/vmux_mcp" }
 vmux_runner = { version = "=0.0.35", path = "../../sdk/vmux_runner", features = ["winit"] }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport" }
-vmux_syntax = { version = "=0.0.35", path = "../../sdk/vmux_syntax" }
+vmux_syntax = { version = "=0.0.35", path = "../../sdk/vmux_syntax", features = ["syntaxes"] }
 vmux_space = { version = "=0.0.35", path = "../vmux_space" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
