@@ -392,6 +392,40 @@ pub struct CleanupRequest {
     pub providers: Vec<ProviderSessionKey>,
 }
 
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
+#[reflect(Component)]
+#[require(Save)]
+#[type_path = "vmux_session"]
+pub struct SessionMcpScope {
+    pub disabled_servers: Vec<String>,
+}
+
+impl SessionMcpScope {
+    pub fn is_enabled(&self, id: &str) -> bool {
+        !self.disabled_servers.iter().any(|entry| entry == id)
+    }
+
+    pub fn toggle(&mut self, id: &str) -> bool {
+        let trimmed = id.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if let Some(pos) = self
+            .disabled_servers
+            .iter()
+            .position(|entry| entry == trimmed)
+        {
+            self.disabled_servers.remove(pos);
+            true
+        } else {
+            self.disabled_servers.push(trimmed.to_string());
+            self.disabled_servers.sort();
+            self.disabled_servers.dedup();
+            false
+        }
+    }
+}
+
 #[derive(EntityEvent, Clone, Copy, Debug)]
 pub struct Cleanup {
     #[event_target]

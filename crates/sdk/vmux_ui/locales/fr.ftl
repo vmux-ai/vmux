@@ -1403,3 +1403,6 @@ composer-live-view-all-off = Tout passer en arrière-plan
 composer-live-view-terminal = Terminal
 composer-live-view-editor = Éditeur
 composer-live-view-browser = Navigateur
+mcp-session-on = Session : Oui
+mcp-session-off = Session : Non
+mcp-session-toggle-tooltip = Activer ou désactiver ce serveur MCP pour la session en cours

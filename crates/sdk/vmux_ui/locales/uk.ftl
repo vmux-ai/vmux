@@ -1403,3 +1403,6 @@ composer-live-view-all-off = Перевести все у фон
 composer-live-view-terminal = Термінал
 composer-live-view-editor = Редактор
 composer-live-view-browser = Браузер
+mcp-session-on = Сесія: Увімк
+mcp-session-off = Сесія: Вимк
+mcp-session-toggle-tooltip = Увімкнути або вимкнути цей MCP-сервер для поточної сесії

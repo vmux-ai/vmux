@@ -7,7 +7,7 @@ use super::super::format::ResumeMenuState;
 use super::Chat;
 use crate::event::{
     ChatComposerMenuKind, ChatComposerMenuState, ChatListKind, ModelOptionEntry, SetLiveViewPolicy,
-    SlashCommandEntry,
+    SlashCommandEntry, ToggleSessionMcpServer,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -107,6 +107,11 @@ impl Chat {
             editor,
             browser,
         });
+        PromptFocus::end(PROMPT_INPUT_ID);
+    }
+
+    pub fn toggle_session_mcp_server(&self, id: String) {
+        let _ = send(&ToggleSessionMcpServer { id });
         PromptFocus::end(PROMPT_INPUT_ID);
     }
 }

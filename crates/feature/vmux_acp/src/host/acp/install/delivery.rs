@@ -5,7 +5,7 @@ use bevy::prelude::{
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{Cwd, ProcessAnchor};
-use vmux_session::{AgentId, RunState, Session, SessionId};
+use vmux_session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
 use vmux_setting::AppSettings;
 
 use super::{InstallContext, InstallPhase};
@@ -135,6 +135,7 @@ fn deliver(
             Option<&AcpSessionId>,
             &AcpInstallWaiter,
             Option<&vmux_tool::McpResolveResult>,
+            Option<&SessionMcpScope>,
             &mut RunState,
         ),
         (
@@ -156,7 +157,7 @@ fn deliver(
         let has_waiters = related.iter().any(|entity| {
             waiters
                 .get(*entity)
-                .is_ok_and(|(_, sid, agent, _, _, _, waiter, _, _)| waiter.matches(sid, agent))
+                .is_ok_and(|(_, sid, agent, _, _, _, waiter, _, _, _)| waiter.matches(sid, agent))
         });
         if has_waiters && outcome.launch.is_ok() && connected.is_none() {
             continue;
@@ -164,18 +165,18 @@ fn deliver(
         let waiting_mcp = has_profile
             && outcome.launch.is_ok()
             && related.iter().any(|entity| {
-                waiters
-                    .get(*entity)
-                    .is_ok_and(|(_, sid, agent, _, _, _, waiter, resolved, _)| {
+                waiters.get(*entity).is_ok_and(
+                    |(_, sid, agent, _, _, _, waiter, resolved, _, _)| {
                         waiter.matches(sid, agent) && resolved.is_none()
-                    })
+                    },
+                )
             });
         if waiting_mcp {
             continue;
         }
         let outcome = job.outcome.take().unwrap();
         for entity in related {
-            let Ok((_, sid, agent, cwd, anchor, resume, waiter, resolved, mut state)) =
+            let Ok((_, sid, agent, cwd, anchor, resume, waiter, resolved, mcp_scope, mut state)) =
                 waiters.get_mut(entity)
             else {
                 continue;
@@ -186,7 +187,16 @@ fn deliver(
             match &outcome.launch {
                 Ok(launch) => {
                     let managed_mcp_servers = resolved
-                        .map(|result| result.managed.clone())
+                        .map(|result| {
+                            result
+                                .managed
+                                .iter()
+                                .filter(|server| {
+                                    mcp_scope.is_none_or(|scope| scope.is_enabled(&server.name))
+                                })
+                                .cloned()
+                                .collect()
+                        })
                         .unwrap_or_default();
                     service_requests.write(ServiceRequest(launch.message_for(
                         sid,
@@ -220,5 +230,90 @@ fn deliver(
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use bevy::prelude::*;
+    use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
+    use vmux_ecs::service::ServiceConnected;
+
+    use super::*;
+
+    #[test]
+    fn deliver_filters_managed_mcp_servers_by_session_mcp_scope() {
+        let mut app = App::new();
+        app.add_message::<ServiceRequest>()
+            .add_message::<AcpPackageChanged>()
+            .add_plugins(DeliveryPlugin);
+        app.world_mut().spawn(ServiceConnected);
+        let job = app
+            .world_mut()
+            .spawn(AcpInstallJob {
+                package: None,
+                task: None,
+                outcome: Some(AcpInstallOutcome {
+                    launch: Ok(AcpLaunch {
+                        command: "agent".into(),
+                        args: Vec::new(),
+                        env: Vec::new(),
+                    }),
+                }),
+            })
+            .id();
+        app.world_mut().spawn((
+            Session,
+            SessionId("s1".into()),
+            AgentId("claude-acp".into()),
+            Cwd(PathBuf::from("/tmp")),
+            ProcessAnchor(ProcessId::new()),
+            RunState::Idle,
+            AcpInstallWaiter {
+                job,
+                sid: "s1".into(),
+                agent_id: "claude-acp".into(),
+            },
+            SessionMcpScope {
+                disabled_servers: vec!["notion".into()],
+            },
+            vmux_tool::McpResolveResult {
+                managed: vec![
+                    ManagedMcpServer {
+                        name: "linear".into(),
+                        transport: ManagedMcpTransport::Http,
+                        url: Some("https://mcp.linear.app/mcp".into()),
+                        ..Default::default()
+                    },
+                    ManagedMcpServer {
+                        name: "notion".into(),
+                        transport: ManagedMcpTransport::Http,
+                        url: Some("https://mcp.notion.com/mcp".into()),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        ));
+
+        app.update();
+
+        let requests: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(requests.len(), 1);
+        let ClientMessage::SpawnAcpAgentWithMcp(spawn) = &requests[0].0 else {
+            panic!("expected SpawnAcpAgentWithMcp");
+        };
+        let names: Vec<&str> = spawn
+            .managed_mcp_servers
+            .iter()
+            .map(|server| server.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["linear"]);
     }
 }

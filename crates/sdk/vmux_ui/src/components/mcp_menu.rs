@@ -10,6 +10,8 @@ pub fn McpMenu(
     entries: Vec<McpServerEntry>,
     selected: usize,
     #[props(default)] placement: PromptPopupPlacement,
+    #[props(default)] disabled_servers: Vec<String>,
+    #[props(default)] on_toggle_session: Option<EventHandler<String>>,
     on_select: EventHandler<usize>,
     on_hover: EventHandler<usize>,
     on_dismiss: EventHandler<()>,
@@ -45,18 +47,45 @@ pub fn McpMenu(
                         let server_pending = pending == server.id;
                         let status = McpServerText::status(server.status, server_pending);
                         let description = McpServerText::description(&server);
+                        let scopeable = matches!(
+                            server.status,
+                            McpServerStatus::Connected | McpServerStatus::Configured
+                        );
+                        let session_enabled = !disabled_servers.iter().any(|id| id == &server.id);
+                        let toggle_id = server.id.clone();
+                        let row_disabled = (server.status == McpServerStatus::Configured
+                            && on_toggle_session.is_none())
+                            || (!pending.is_empty() && !server_pending);
                         rsx! {
                             button {
                                 key: "mcp-{server.id}",
                                 r#type: "button",
                                 class: PromptMenuRow::class(index == selected),
-                                disabled: server.status == McpServerStatus::Configured
-                                    || !pending.is_empty() && !server_pending,
+                                disabled: row_disabled,
                                 onclick: move |_| on_select.call(index),
                                 onmouseenter: move |_| on_hover.call(index),
                                 span { class: "flex min-w-0 flex-1 flex-col",
                                     span { class: "truncate text-sm text-foreground", "{server.name}" }
                                     span { class: "truncate text-xs text-muted-foreground", "{description}" }
+                                }
+                                if scopeable && let Some(toggle) = on_toggle_session {
+                                    span {
+                                        class: if session_enabled {
+                                            "shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success hover:bg-success/25"
+                                        } else {
+                                            "shrink-0 rounded-full bg-foreground/8 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-foreground/15"
+                                        },
+                                        title: translate("mcp-session-toggle-tooltip"),
+                                        onclick: move |event| {
+                                            event.stop_propagation();
+                                            toggle.call(toggle_id.clone());
+                                        },
+                                        if session_enabled {
+                                            {translate("mcp-session-on")}
+                                        } else {
+                                            {translate("mcp-session-off")}
+                                        }
+                                    }
                                 }
                                 span { class: McpServerText::status_class(server.status, server_pending),
                                     if server.status == McpServerStatus::Connected && !server_pending {

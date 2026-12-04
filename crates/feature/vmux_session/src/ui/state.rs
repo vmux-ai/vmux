@@ -13,6 +13,7 @@ pub use transcript::{Transcript, use_transcript};
 
 use crate::event::{
     ChatComposerEffect, ChatListKind, ChatListSelectionState, ChatSelectorState, LiveViewState,
+    SessionMcpScopeState,
 };
 use crate::state::ChatUiState;
 
@@ -59,6 +60,7 @@ pub struct Chat {
     pub selector: ChatValue<ChatSelectorState>,
     pub(super) selection: Memo<Option<ChatListSelectionState>>,
     pub live_view: Memo<LiveViewState>,
+    pub mcp_scope: Memo<SessionMcpScopeState>,
     pub menu: ChatMenu,
 }
 
@@ -131,6 +133,7 @@ pub fn use_chat(session: String) -> Chat {
         selector,
         selection: use_memo(move || root.read().list_selection),
         live_view: use_memo(move || root.read().live_view),
+        mcp_scope: use_memo(move || root.read().mcp_scope.clone()),
         menu: ChatMenu {
             state: use_memo(move || root.read().composer_menu.clone()),
         },

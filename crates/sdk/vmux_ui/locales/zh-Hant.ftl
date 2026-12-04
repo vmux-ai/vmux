@@ -1400,3 +1400,6 @@ composer-live-view-all-off = 全部切換為靜默背景
 composer-live-view-terminal = 終端機
 composer-live-view-editor = 編輯器
 composer-live-view-browser = 瀏覽器
+mcp-session-on = 工作階段：開
+mcp-session-off = 工作階段：關
+mcp-session-toggle-tooltip = 為目前工作階段啟用或停用此 MCP 伺服器

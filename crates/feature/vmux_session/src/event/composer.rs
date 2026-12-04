@@ -216,6 +216,24 @@ impl From<crate::LiveViewPolicy> for SetLiveViewPolicy {
     }
 }
 
+#[vmux_api::contract(Default, Eq)]
+pub struct SessionMcpScopeState {
+    pub disabled_servers: Vec<String>,
+}
+
+impl From<&crate::SessionMcpScope> for SessionMcpScopeState {
+    fn from(scope: &crate::SessionMcpScope) -> Self {
+        Self {
+            disabled_servers: scope.disabled_servers.clone(),
+        }
+    }
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ToggleSessionMcpServer {
+    pub id: String,
+}
+
 #[vmux_api::contract(Copy, Eq)]
 pub enum ChatComposerMenuKind {
     Effort,

@@ -1400,3 +1400,6 @@ composer-live-view-all-off = 모두 백그라운드로 전환
 composer-live-view-terminal = 터미널
 composer-live-view-editor = 편집기
 composer-live-view-browser = 브라우저
+mcp-session-on = 세션: 켜짐
+mcp-session-off = 세션: 꺼짐
+mcp-session-toggle-tooltip = 현재 세션에서 이 MCP 서버를 사용하거나 끕니다

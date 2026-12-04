@@ -1391,3 +1391,6 @@ composer-live-view-all-off = Switch all to quiet background
 composer-live-view-terminal = Terminal
 composer-live-view-editor = Editor
 composer-live-view-browser = Browser
+mcp-session-on = Session: On
+mcp-session-off = Session: Off
+mcp-session-toggle-tooltip = Enable or disable this MCP server for the current session
