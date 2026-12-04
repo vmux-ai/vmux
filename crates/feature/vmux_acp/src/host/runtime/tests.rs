@@ -716,20 +716,8 @@ fn live_acp_config_state_updates_only_matching_session() {
     });
     app.update();
 
-    let model = app
-        .world()
-        .get::<AcpSessionConfigState>(matching)
-        .unwrap()
-        .category("model")
-        .unwrap()
-        .clone();
-    let pending: Vec<_> = app
-        .world_mut()
-        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
-        .iter(app.world())
-        .filter(|(parent, _)| parent.parent() == matching)
-        .map(|(_, entry)| entry.clone())
-        .collect();
+    let model = model_config(app.world(), matching);
+    let pending = pending_for(&mut app, matching);
     let display = pending
         .iter()
         .find(|entry| entry.config_id == model.config_id)
@@ -745,6 +733,24 @@ fn live_acp_config_state_updates_only_matching_session() {
             .get::<AcpSessionConfigState>(unrelated)
             .is_none()
     );
+}
+
+fn model_config(world: &World, session: Entity) -> AcpSessionConfig {
+    world
+        .get::<AcpSessionConfigState>(session)
+        .unwrap()
+        .category("model")
+        .unwrap()
+        .clone()
+}
+
+fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
+    app.world_mut()
+        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
+        .iter(app.world())
+        .filter(|(parent, _)| parent.parent() == session)
+        .map(|(_, entry)| entry.clone())
+        .collect()
 }
 
 #[test]
@@ -807,20 +813,8 @@ fn config_results_preserve_latest_pending_selection() {
     });
     app.update();
 
-    let model = app
-        .world()
-        .get::<AcpSessionConfigState>(entity)
-        .unwrap()
-        .category("model")
-        .unwrap()
-        .clone();
-    let pending: Vec<_> = app
-        .world_mut()
-        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
-        .iter(app.world())
-        .filter(|(parent, _)| parent.parent() == entity)
-        .map(|(_, entry)| entry.clone())
-        .collect();
+    let model = model_config(app.world(), entity);
+    let pending = pending_for(&mut app, entity);
     assert_eq!(model.current_value, "opus");
     assert_eq!(pending[0].request_id, 2);
     assert_eq!(
@@ -837,14 +831,7 @@ fn config_results_preserve_latest_pending_selection() {
             succeeded: false,
         });
     app.update();
-    let pending: Vec<_> = app
-        .world_mut()
-        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
-        .iter(app.world())
-        .filter(|(parent, _)| parent.parent() == entity)
-        .map(|(_, entry)| entry.clone())
-        .collect();
-    assert_eq!(pending[0].request_id, 2);
+    assert_eq!(pending_for(&mut app, entity)[0].request_id, 2);
 
     app.world_mut()
         .write_message(AcpSessionConfigSelectionResult {
@@ -855,21 +842,8 @@ fn config_results_preserve_latest_pending_selection() {
             succeeded: false,
         });
     app.update();
-    let model = app
-        .world()
-        .get::<AcpSessionConfigState>(entity)
-        .unwrap()
-        .category("model")
-        .unwrap()
-        .clone();
-    let pending: Vec<_> = app
-        .world_mut()
-        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
-        .iter(app.world())
-        .filter(|(parent, _)| parent.parent() == entity)
-        .map(|(_, entry)| entry.clone())
-        .collect();
-    assert!(pending.is_empty());
+    let model = model_config(app.world(), entity);
+    assert!(pending_for(&mut app, entity).is_empty());
     assert_eq!(
         AcpSessionConfigState::display_name(&model, &model.current_value),
         "opus"
@@ -892,22 +866,9 @@ fn config_results_preserve_latest_pending_selection() {
             succeeded: true,
         });
     app.update();
-    let model = app
-        .world()
-        .get::<AcpSessionConfigState>(entity)
-        .unwrap()
-        .category("model")
-        .unwrap()
-        .clone();
-    let pending: Vec<_> = app
-        .world_mut()
-        .query::<(&ChildOf, &PendingAcpSessionConfig)>()
-        .iter(app.world())
-        .filter(|(parent, _)| parent.parent() == entity)
-        .map(|(_, entry)| entry.clone())
-        .collect();
+    let model = model_config(app.world(), entity);
     assert_eq!(model.current_value, "fable");
-    assert!(pending.is_empty());
+    assert!(pending_for(&mut app, entity).is_empty());
 }
 
 #[test]
