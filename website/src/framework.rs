@@ -126,7 +126,7 @@ fn ArchitectureTable() -> Element {
                             tr {
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/sdk/* (vmux_sdk)" }
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "MIT OR Apache-2.0" }
-                                td { class: "px-4 py-3", "31 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, Wry/Dioxus pages, native windows, UI kit, Git, LSP, and TUI DOM." }
+                                td { class: "px-4 py-3", "34 publishable crates: ECS vocabulary, async tasks, HTTP/QUIC servers, Wry/Dioxus pages, native windows & macOS glass, tray, capture, updater, UI kit, Git, LSP, and TUI DOM." }
                             }
                             tr {
                                 td { class: "px-4 py-3 font-mono text-xs text-text", "crates/feature/* & crates/product/*" }
