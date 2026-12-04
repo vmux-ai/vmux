@@ -2,17 +2,15 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
+use crate::web::{WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer};
+use crate::{
+    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerPlugin,
+    HttpServerSet, StatusCode, TokioRuntimePlugin,
+};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, With};
 use dioxus::prelude::*;
 use serde::Serialize;
-use vmux_http::{
-    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet,
-    StatusCode,
-};
-
-use crate::ServerPlugins;
-use crate::prelude::{WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer};
 
 #[derive(Resource, Default)]
 struct CounterState {
@@ -108,7 +106,8 @@ fn handle_counter_routes(
 fn serves_ssr_html_post_mutations_json_and_404_fallback() {
     let mut app = App::new();
     app.add_plugins((
-        ServerPlugins,
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
         WebPagePlugin::bind("127.0.0.1:0".parse().unwrap())
             .title("Vmux & Web <App>")
             .stylesheet("body{background:#09090b}"),
@@ -242,7 +241,8 @@ fn serve_custom_route(requests: Query<(Entity, &HttpRequest)>, mut web: WebRespo
 fn multiple_observers_and_route_systems_compose_without_clobbering() {
     let mut app = App::new();
     app.add_plugins((
-        ServerPlugins,
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
         WebPagePlugin::bind("127.0.0.1:0".parse().unwrap()).title("Plain Title"),
     ))
     .init_resource::<ContestedReplies>()
@@ -315,7 +315,8 @@ fn handle_manual_http_server(mut requests: Query<(&HttpRequest, &mut HttpRespond
 fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
     let mut app = App::new();
     app.add_plugins((
-        ServerPlugins,
+        TokioRuntimePlugin::default(),
+        HttpServerPlugin,
         WebPagePlugin::bind("127.0.0.1:0".parse().unwrap()),
     ))
     .add_systems(

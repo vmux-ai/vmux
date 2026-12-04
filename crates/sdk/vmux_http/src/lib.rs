@@ -21,11 +21,17 @@ use vmux_ecs::{
 };
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
+#[cfg(feature = "web")]
+pub use web::{
+    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+};
 
 mod driver;
 mod message;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "web")]
+mod web;
 
 pub(crate) type IncomingRequest = (ChildOf, HttpRequest, HttpResponder);
 

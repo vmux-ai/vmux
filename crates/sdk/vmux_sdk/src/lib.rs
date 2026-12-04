@@ -19,6 +19,10 @@ pub use vmux_ecs as ecs;
 pub use vmux_flex as flex;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
+#[cfg(feature = "web")]
+pub use vmux_http::{
+    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+};
 #[cfg(feature = "jobs")]
 pub use vmux_job as job;
 #[cfg(feature = "lsp")]
