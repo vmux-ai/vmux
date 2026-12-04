@@ -50,7 +50,7 @@ pub struct EditOutcome {
     pub yank: Option<RegisterValue>,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct CaretMemory {
     preferred_vertical_col: Option<usize>,
     replaced: Vec<Option<char>>,

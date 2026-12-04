@@ -7,7 +7,7 @@ pub mod mapping;
 pub mod vim;
 pub mod vscode;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Mods {
     pub ctrl: bool,
     pub alt: bool,
@@ -25,7 +25,7 @@ impl Mods {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeyInput {
     pub key: String,
     pub mods: Mods,

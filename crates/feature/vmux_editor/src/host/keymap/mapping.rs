@@ -1,7 +1,7 @@
 use crate::edit::command::EditMode;
 use crate::keymap::{KeyInput, Mods};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct MapScope {
     normal: bool,
     insert: bool,
@@ -111,7 +111,7 @@ impl KeyInput {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Mapping {
     scope: MapScope,
     lhs: Vec<KeyInput>,
@@ -126,7 +126,6 @@ pub(crate) enum MatchResult {
 
 #[derive(Clone, Default)]
 pub(crate) struct Mappings {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     entries: Vec<Mapping>,
 }
 

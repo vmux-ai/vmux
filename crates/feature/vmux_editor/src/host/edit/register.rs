@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RegisterKind {
     #[default]
     Charwise,
@@ -8,7 +8,7 @@ pub enum RegisterKind {
     Blockwise,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RegisterValue {
     pub text: String,
     pub kind: RegisterKind,
@@ -32,7 +32,6 @@ impl RegisterValue {
 
 #[derive(bevy::prelude::Component, Default)]
 pub struct Registers {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     slots: BTreeMap<char, RegisterValue>,
     pub clipboard_shadow: String,
 }

@@ -1,12 +1,11 @@
 use crate::host::editor::{Edit, EditReadOnly};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::task::Wake;
 
 use crate::driver::fold::{FileWake, FilesystemPlugin};
 use crate::host::fold_preferences::{
-    Collapsed, FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State,
-    Ticket, UpdateRequest,
+    FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State, Ticket,
+    UpdateRequest,
 };
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
@@ -40,18 +39,8 @@ struct Binding {
     ticket: Ticket,
     path: PathBuf,
     revision: Option<Revision>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    projected: Collapsed,
+    projected: BTreeSet<u32>,
     initialized: bool,
-}
-
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct EventLoopWake(vmux_runner::WinitWake);
-
-impl Wake for EventLoopWake {
-    fn wake(self: Arc<Self>) {
-        self.0.now();
-    }
 }
 
 fn bind(
@@ -69,8 +58,7 @@ fn bind(
     if wake.is_none()
         && let Some(proxy) = proxy
     {
-        let wake = EventLoopWake(vmux_runner::WinitWake::beside(Some(&proxy)));
-        commands.insert_resource(FileWake(Arc::new(wake).into()));
+        commands.insert_resource(FileWake(vmux_runner::WinitWake::waker(Some(&proxy))));
     }
 }
 
@@ -105,7 +93,7 @@ fn attach(
             ticket: ticket.clone(),
             path,
             revision: None,
-            projected: Collapsed::default(),
+            projected: BTreeSet::new(),
             initialized: false,
         });
     }
@@ -125,11 +113,10 @@ fn forward(
         {
             continue;
         }
-        let current: std::collections::BTreeSet<_> =
-            editor.folds.collapsed.iter().copied().collect();
-        let collapse = current.difference(&binding.projected.0).copied().collect();
-        let mut expand = std::collections::BTreeSet::new();
-        for line in binding.projected.0.difference(&current) {
+        let current: BTreeSet<_> = editor.folds.collapsed.iter().copied().collect();
+        let collapse = current.difference(&binding.projected).copied().collect();
+        let mut expand = BTreeSet::new();
+        for line in binding.projected.difference(&current) {
             if editor
                 .folds
                 .regions
@@ -173,11 +160,11 @@ fn project(
         if dirty {
             continue;
         }
-        let mut projected = Collapsed::default();
+        let mut projected = BTreeSet::new();
         if let Some((_, collapsed, _)) = record {
             for region in &editor.folds.regions {
                 if collapsed.0.contains(&region.start) {
-                    projected.0.insert(region.start);
+                    projected.insert(region.start);
                 }
             }
         }
@@ -189,12 +176,12 @@ fn project(
                 .collapsed
                 .iter()
                 .copied()
-                .collect::<std::collections::BTreeSet<_>>()
-                == projected.0
+                .collect::<BTreeSet<_>>()
+                == projected
         {
             continue;
         }
-        editor.folds.collapsed = projected.0.iter().copied().collect();
+        editor.folds.collapsed = projected.iter().copied().collect();
         editor.folds.reconcile();
         editor.sync_fold_view();
         binding.projected = projected;

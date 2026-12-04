@@ -1,6 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::task::Wake;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -47,17 +45,7 @@ fn bind(
     if wake.is_none()
         && let Some(proxy) = proxy
     {
-        let wake = EventLoopWake(vmux_runner::WinitWake::beside(Some(&proxy)));
-        commands.insert_resource(FileWake(Arc::new(wake).into()));
-    }
-}
-
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct EventLoopWake(vmux_runner::WinitWake);
-
-impl Wake for EventLoopWake {
-    fn wake(self: Arc<Self>) {
-        self.0.now();
+        commands.insert_resource(FileWake(vmux_runner::WinitWake::waker(Some(&proxy))));
     }
 }
 
