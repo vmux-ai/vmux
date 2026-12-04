@@ -1,0 +1,27 @@
+[package]
+name = "vmux_tray"
+description = "Reusable Bevy ECS system tray icon and menu backed by tray-icon"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "tray", "desktop", "vmux"]
+categories = ["gui", "os"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tracing = "0.1"
+tray-icon = "0.24"
+vmux_menu = { version = "=0.0.35", path = "../vmux_menu" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+[lints]
+workspace = true

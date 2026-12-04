@@ -11111,7 +11111,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tray-icon 0.24.0",
  "url",
  "vmux_acp",
  "vmux_api",
@@ -11142,6 +11141,7 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_tool",
+ "vmux_tray",
  "vmux_tui_core",
  "vmux_ui",
  "vmux_update",
@@ -11879,6 +11879,7 @@ dependencies = [
  "vmux_test",
  "vmux_time",
  "vmux_transport",
+ "vmux_tray",
  "vmux_ui",
  "vmux_update",
  "vmux_watch",
@@ -12308,6 +12309,20 @@ dependencies = [
  "vmux_profile",
  "webpki-roots",
  "zeroize",
+]
+
+[[package]]
+name = "vmux_tray"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "gtk",
+ "image",
+ "objc2-foundation 0.3.2",
+ "tracing",
+ "tray-icon 0.24.0",
+ "vmux_menu",
 ]
 
 [[package]]

@@ -1,6 +1,4 @@
 use bevy::prelude::*;
-use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tray_icon::{TrayIcon, TrayIconBuilder};
 
 use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(feature = "recording")]
@@ -8,302 +6,57 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
-use vmux_menu::{Entry, MenuSet, Selection};
+use vmux_menu::MenuSet;
 use vmux_setting::AppSettings;
+#[cfg(feature = "recording")]
+use vmux_tray::TrayIconUpdate;
+use vmux_tray::{
+    TrayConfig, TrayIconData, TrayItemSelected, TrayItemSpec, TrayItemUpdate, TraySet,
+};
 use vmux_ui::i18n::Locale;
+
+const ITEM_TOGGLE: &str = "toggle";
+const ITEM_QUIT: &str = "quit";
+#[cfg(feature = "recording")]
+const ITEM_PAUSE: &str = "pause";
+#[cfg(feature = "recording")]
+const ITEM_RESUME: &str = "resume";
+#[cfg(feature = "recording")]
+const ITEM_FINISH: &str = "finish";
 
 pub(crate) struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        app.init_non_send::<TrayRuntime>()
-            .add_systems(Startup, setup.after(vmux_setting::SettingsLoadSet))
+        app.add_plugins(vmux_tray::TrayPlugin::default())
+            .add_systems(
+                Startup,
+                configure
+                    .after(vmux_setting::SettingsLoadSet)
+                    .before(TraySet::Setup),
+            )
             .add_systems(
                 Update,
-                (toggle_visibility, quit_from, control_recording_from).in_set(MenuSet::Dispatch),
+                handle_selection
+                    .in_set(MenuSet::Dispatch)
+                    .after(TraySet::Dispatch),
             )
-            .add_systems(Update, (sync_menu_state, sync_recording));
+            .add_systems(
+                Update,
+                (sync_menu_state, sync_recording).before(TraySet::Apply),
+            );
     }
 }
 
 #[derive(Component)]
-struct ToggleTrayVisibility;
-
-#[derive(Component)]
-struct QuitFromTray;
-
-#[cfg(feature = "recording")]
-#[derive(Component)]
-struct PauseRecordingFromTray;
-
-#[cfg(feature = "recording")]
-#[derive(Component)]
-struct ResumeRecordingFromTray;
-
-#[cfg(feature = "recording")]
-#[derive(Component)]
-struct FinishRecordingFromTray;
-
-struct TrayHandle {
-    _tray: TrayIcon,
-    toggle: MenuItem,
-    quit: MenuItem,
-    #[cfg(feature = "recording")]
-    pause: MenuItem,
-    #[cfg(feature = "recording")]
-    resume: MenuItem,
-    #[cfg(feature = "recording")]
-    done: MenuItem,
+struct DesktopTrayState {
     last_any_visible: Option<bool>,
     last_locale: Locale,
     #[cfg(feature = "recording")]
     last_status: Option<RecordingStatus>,
 }
 
-#[derive(Default)]
-struct TrayRuntime(Option<TrayHandle>);
-
-fn setup(settings: Res<AppSettings>, mut runtime: NonSendMut<TrayRuntime>, mut commands: Commands) {
-    let locale = TrayHandle::locale(&settings);
-    let menu = Menu::new();
-    let toggle = MenuItem::new(TrayHandle::toggle_label(true, &locale), true, None);
-    #[cfg(feature = "recording")]
-    let pause = MenuItem::new(locale.translate("tray-pause-recording"), false, None);
-    #[cfg(feature = "recording")]
-    let resume = MenuItem::new(locale.translate("tray-resume-recording"), false, None);
-    #[cfg(feature = "recording")]
-    let done = MenuItem::new(locale.translate("tray-finish-recording"), false, None);
-    let quit = MenuItem::new(locale.translate("tray-quit"), true, None);
-    let toggle_id = toggle.id().0.clone();
-    let quit_id = quit.id().0.clone();
-    #[cfg(feature = "recording")]
-    let pause_id = pause.id().0.clone();
-    #[cfg(feature = "recording")]
-    let resume_id = resume.id().0.clone();
-    #[cfg(feature = "recording")]
-    let done_id = done.id().0.clone();
-
-    #[cfg(feature = "recording")]
-    let append_result = menu.append_items(&[
-        &toggle,
-        &PredefinedMenuItem::separator(),
-        &pause,
-        &resume,
-        &done,
-        &PredefinedMenuItem::separator(),
-        &quit,
-    ]);
-    #[cfg(not(feature = "recording"))]
-    let append_result = menu.append_items(&[&toggle, &PredefinedMenuItem::separator(), &quit]);
-    if let Err(e) = append_result {
-        tracing::error!(error = %e, "failed to append tray menu items");
-        return;
-    }
-
-    let icon = match TrayHandle::icon() {
-        Ok(icon) => icon,
-        Err(error) => {
-            tracing::error!(%error, "failed to decode product tray icon");
-            return;
-        }
-    };
-    let tray = match TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_tooltip(vmux_profile::Product::name())
-        .with_icon(icon)
-        .with_icon_as_template(true)
-        .build()
-    {
-        Ok(t) => t,
-        Err(e) => {
-            tracing::error!(error = %e, "failed to build tray icon");
-            return;
-        }
-    };
-
-    runtime.0 = Some(TrayHandle {
-        _tray: tray,
-        toggle,
-        quit,
-        #[cfg(feature = "recording")]
-        pause,
-        #[cfg(feature = "recording")]
-        resume,
-        #[cfg(feature = "recording")]
-        done,
-        last_any_visible: None,
-        last_locale: locale,
-        #[cfg(feature = "recording")]
-        last_status: None,
-    });
-    commands.spawn((
-        Name::new("Toggle tray visibility"),
-        Entry::identified(toggle_id),
-        ToggleTrayVisibility,
-    ));
-    commands.spawn((
-        Name::new("Quit from tray"),
-        Entry::identified(quit_id),
-        QuitFromTray,
-    ));
-    #[cfg(feature = "recording")]
-    commands.spawn((
-        Name::new("Pause recording from tray"),
-        Entry::identified(pause_id),
-        PauseRecordingFromTray,
-    ));
-    #[cfg(feature = "recording")]
-    commands.spawn((
-        Name::new("Resume recording from tray"),
-        Entry::identified(resume_id),
-        ResumeRecordingFromTray,
-    ));
-    #[cfg(feature = "recording")]
-    commands.spawn((
-        Name::new("Finish recording from tray"),
-        Entry::identified(done_id),
-        FinishRecordingFromTray,
-    ));
-}
-
-fn toggle_visibility(
-    mut selections: MessageReader<Selection>,
-    menu_items: Query<(), With<ToggleTrayVisibility>>,
-    windows: Query<&Window>,
-    mut hide_windows: MessageWriter<HideAllWindowsRequest>,
-    mut show_windows: MessageWriter<ShowAllWindowsRequest>,
-) {
-    if !selections
-        .read()
-        .any(|selection| menu_items.contains(selection.target()))
-    {
-        return;
-    }
-    let any_visible = windows.iter().any(|w| w.visible);
-    if any_visible {
-        hide_windows.write(HideAllWindowsRequest);
-    } else {
-        show_windows.write(ShowAllWindowsRequest);
-    }
-}
-
-fn quit_from(
-    mut selections: MessageReader<Selection>,
-    menu_items: Query<(), With<QuitFromTray>>,
-    mut quit: MessageWriter<QuitRequest>,
-) {
-    if selections
-        .read()
-        .any(|selection| menu_items.contains(selection.target()))
-    {
-        quit.write(QuitRequest);
-    }
-}
-
-fn control_recording_from(
-    mut selections: MessageReader<Selection>,
-    #[cfg(feature = "recording")] pause: Query<(), With<PauseRecordingFromTray>>,
-    #[cfg(feature = "recording")] resume: Query<(), With<ResumeRecordingFromTray>>,
-    #[cfg(feature = "recording")] finish: Query<(), With<FinishRecordingFromTray>>,
-    #[cfg(feature = "recording")] mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
-    #[cfg(feature = "recording")] mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
-    #[cfg(feature = "recording")] mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
-) {
-    #[cfg(feature = "recording")]
-    for selection in selections.read() {
-        let target = selection.target();
-        if pause.contains(target) {
-            pause_requests.write(CaptureRecordingPauseRequest);
-        } else if resume.contains(target) {
-            resume_requests.write(CaptureRecordingResumeRequest);
-        } else if finish.contains(target) {
-            finish_requests.write(CaptureRecordingFinishRequest);
-        }
-    }
-    #[cfg(not(feature = "recording"))]
-    for _ in selections.read() {}
-}
-
-fn sync_menu_state(
-    mut runtime: NonSendMut<TrayRuntime>,
-    windows: Query<&Window>,
-    settings: Res<AppSettings>,
-) {
-    let Some(handle) = runtime.0.as_mut() else {
-        return;
-    };
-    let any_visible = windows.iter().any(|w| w.visible);
-    if handle.last_any_visible == Some(any_visible) && !settings.is_changed() {
-        return;
-    }
-    let locale = TrayHandle::locale(&settings);
-    if handle.last_any_visible == Some(any_visible) && handle.last_locale == locale {
-        return;
-    }
-    handle.last_any_visible = Some(any_visible);
-    handle.last_locale.clone_from(&locale);
-    handle
-        .toggle
-        .set_text(TrayHandle::toggle_label(any_visible, &locale));
-    handle.quit.set_text(locale.translate("tray-quit"));
-    #[cfg(feature = "recording")]
-    {
-        handle
-            .pause
-            .set_text(locale.translate("tray-pause-recording"));
-        handle
-            .resume
-            .set_text(locale.translate("tray-resume-recording"));
-        handle
-            .done
-            .set_text(locale.translate("tray-finish-recording"));
-    }
-}
-
-fn sync_recording(
-    #[cfg(feature = "recording")] status: Query<&RecordingStatus>,
-    #[cfg(feature = "recording")] mut runtime: NonSendMut<TrayRuntime>,
-) {
-    #[cfg(feature = "recording")]
-    {
-        let Ok(status) = status.single() else {
-            return;
-        };
-        let Some(handle) = runtime.0.as_mut() else {
-            return;
-        };
-        if handle.last_status == Some(*status) {
-            return;
-        }
-        handle.last_status = Some(*status);
-
-        let recording = !matches!(*status, RecordingStatus::Idle);
-        let icon = if recording {
-            TrayHandle::recording_icon()
-        } else {
-            match TrayHandle::icon() {
-                Ok(icon) => icon,
-                Err(error) => {
-                    tracing::error!(%error, "failed to decode product tray icon");
-                    return;
-                }
-            }
-        };
-        let _ = handle
-            ._tray
-            .set_icon_with_as_template(Some(icon), !recording);
-
-        handle
-            .pause
-            .set_enabled(matches!(*status, RecordingStatus::Recording));
-        handle
-            .resume
-            .set_enabled(matches!(*status, RecordingStatus::Paused));
-        handle.done.set_enabled(recording);
-    }
-}
-
-impl TrayHandle {
+impl DesktopTrayState {
     fn toggle_label(any_visible: bool, locale: &Locale) -> String {
         if any_visible {
             locale.translate("tray-close-window")
@@ -332,20 +85,12 @@ impl TrayHandle {
         locale
     }
 
-    fn icon() -> Result<tray_icon::Icon, String> {
-        let image = image::load_from_memory_with_format(
-            vmux_profile::Product::tray_icon(),
-            image::ImageFormat::Png,
-        )
-        .map_err(|error| error.to_string())?;
-        let rgba = image
-            .resize_exact(16, 16, image::imageops::FilterType::Lanczos3)
-            .into_rgba8();
-        tray_icon::Icon::from_rgba(rgba.into_raw(), 16, 16).map_err(|error| error.to_string())
+    fn product_icon() -> TrayIconData {
+        TrayIconData::from_png(vmux_profile::Product::tray_icon())
     }
 
     #[cfg(feature = "recording")]
-    fn recording_icon() -> tray_icon::Icon {
+    fn recording_icon() -> TrayIconData {
         let mut rgba = Vec::with_capacity(16 * 16 * 4);
         let (cx, cy, r) = (7.5_f32, 7.5_f32, 5.5_f32);
         for y in 0..16 {
@@ -359,27 +104,185 @@ impl TrayHandle {
                 }
             }
         }
-        tray_icon::Icon::from_rgba(rgba, 16, 16).expect("valid recording rgba")
+        TrayIconData::from_rgba(rgba, 16, 16)
+    }
+}
+
+fn configure(settings: Res<AppSettings>, mut commands: Commands) {
+    let locale = DesktopTrayState::locale(&settings);
+    let mut config = TrayConfig::new(vmux_profile::Product::name())
+        .with_icon(DesktopTrayState::product_icon(), true)
+        .with_item(TrayItemSpec::new(
+            ITEM_TOGGLE,
+            DesktopTrayState::toggle_label(true, &locale),
+            true,
+        ));
+    #[cfg(feature = "recording")]
+    {
+        config = config
+            .with_item(
+                TrayItemSpec::new(ITEM_PAUSE, locale.translate("tray-pause-recording"), false)
+                    .with_separator_before(),
+            )
+            .with_item(TrayItemSpec::new(
+                ITEM_RESUME,
+                locale.translate("tray-resume-recording"),
+                false,
+            ))
+            .with_item(TrayItemSpec::new(
+                ITEM_FINISH,
+                locale.translate("tray-finish-recording"),
+                false,
+            ));
+    }
+    config = config.with_item(
+        TrayItemSpec::new(ITEM_QUIT, locale.translate("tray-quit"), true).with_separator_before(),
+    );
+
+    commands.insert_resource(config);
+    commands.spawn((
+        Name::new("Desktop tray state"),
+        DesktopTrayState {
+            last_any_visible: None,
+            last_locale: locale,
+            #[cfg(feature = "recording")]
+            last_status: None,
+        },
+    ));
+}
+
+fn handle_selection(
+    mut selections: MessageReader<TrayItemSelected>,
+    windows: Query<&Window>,
+    mut hide_windows: MessageWriter<HideAllWindowsRequest>,
+    mut show_windows: MessageWriter<ShowAllWindowsRequest>,
+    mut quit: MessageWriter<QuitRequest>,
+    #[cfg(feature = "recording")] mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
+    #[cfg(feature = "recording")] mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
+    #[cfg(feature = "recording")] mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
+) {
+    for selection in selections.read() {
+        match selection.id.as_str() {
+            ITEM_TOGGLE => {
+                if windows.iter().any(|window| window.visible) {
+                    hide_windows.write(HideAllWindowsRequest);
+                } else {
+                    show_windows.write(ShowAllWindowsRequest);
+                }
+            }
+            ITEM_QUIT => {
+                quit.write(QuitRequest);
+            }
+            #[cfg(feature = "recording")]
+            ITEM_PAUSE => {
+                pause_requests.write(CaptureRecordingPauseRequest);
+            }
+            #[cfg(feature = "recording")]
+            ITEM_RESUME => {
+                resume_requests.write(CaptureRecordingResumeRequest);
+            }
+            #[cfg(feature = "recording")]
+            ITEM_FINISH => {
+                finish_requests.write(CaptureRecordingFinishRequest);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn sync_menu_state(
+    mut state: Single<&mut DesktopTrayState>,
+    windows: Query<&Window>,
+    settings: Res<AppSettings>,
+    mut updates: MessageWriter<TrayItemUpdate>,
+) {
+    let any_visible = windows.iter().any(|window| window.visible);
+    if state.last_any_visible == Some(any_visible) && !settings.is_changed() {
+        return;
+    }
+    let locale = DesktopTrayState::locale(&settings);
+    if state.last_any_visible == Some(any_visible) && state.last_locale == locale {
+        return;
+    }
+    state.last_any_visible = Some(any_visible);
+    state.last_locale.clone_from(&locale);
+    updates.write(TrayItemUpdate::label(
+        ITEM_TOGGLE,
+        DesktopTrayState::toggle_label(any_visible, &locale),
+    ));
+    updates.write(TrayItemUpdate::label(
+        ITEM_QUIT,
+        locale.translate("tray-quit"),
+    ));
+    #[cfg(feature = "recording")]
+    {
+        updates.write(TrayItemUpdate::label(
+            ITEM_PAUSE,
+            locale.translate("tray-pause-recording"),
+        ));
+        updates.write(TrayItemUpdate::label(
+            ITEM_RESUME,
+            locale.translate("tray-resume-recording"),
+        ));
+        updates.write(TrayItemUpdate::label(
+            ITEM_FINISH,
+            locale.translate("tray-finish-recording"),
+        ));
+    }
+}
+
+fn sync_recording(
+    #[cfg(feature = "recording")] mut state: Single<&mut DesktopTrayState>,
+    #[cfg(feature = "recording")] status: Query<&RecordingStatus>,
+    #[cfg(feature = "recording")] mut icon_updates: MessageWriter<TrayIconUpdate>,
+    #[cfg(feature = "recording")] mut item_updates: MessageWriter<TrayItemUpdate>,
+) {
+    #[cfg(feature = "recording")]
+    {
+        let Ok(status) = status.single() else {
+            return;
+        };
+        if state.last_status == Some(*status) {
+            return;
+        }
+        state.last_status = Some(*status);
+
+        let recording = !matches!(*status, RecordingStatus::Idle);
+        let icon = if recording {
+            DesktopTrayState::recording_icon()
+        } else {
+            DesktopTrayState::product_icon()
+        };
+        icon_updates.write(TrayIconUpdate::new(icon, !recording));
+        item_updates.write(TrayItemUpdate::enabled(
+            ITEM_PAUSE,
+            matches!(*status, RecordingStatus::Recording),
+        ));
+        item_updates.write(TrayItemUpdate::enabled(
+            ITEM_RESUME,
+            matches!(*status, RecordingStatus::Paused),
+        ));
+        item_updates.write(TrayItemUpdate::enabled(ITEM_FINISH, recording));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::TrayHandle;
+    use super::DesktopTrayState;
     use vmux_ui::i18n::Locale;
 
     #[test]
     fn toggle_label_reflects_visibility() {
         assert_eq!(
-            TrayHandle::toggle_label(true, &Locale::from("en-US")),
+            DesktopTrayState::toggle_label(true, &Locale::from("en-US")),
             "Close Window"
         );
         assert_eq!(
-            TrayHandle::toggle_label(false, &Locale::from("en-US")),
+            DesktopTrayState::toggle_label(false, &Locale::from("en-US")),
             "Open Window"
         );
         assert_eq!(
-            TrayHandle::toggle_label(false, &Locale::from("ja")),
+            DesktopTrayState::toggle_label(false, &Locale::from("ja")),
             "ウインドウを開く"
         );
     }
