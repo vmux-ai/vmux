@@ -52,9 +52,12 @@ pub fn use_scroll_parallax() {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
     use dioxus::prelude::spawn;
     use serde::Deserialize;
-    use std::collections::HashMap;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_futures::JsFuture;
@@ -126,9 +129,6 @@ mod wasm {
     }
 
     pub fn attach_scroll_parallax() {
-        use std::cell::Cell;
-        use std::rc::Rc;
-
         thread_local! {
             static ATTACHED: Cell<bool> = const { Cell::new(false) };
         }
@@ -188,6 +188,12 @@ mod wasm {
         });
 
         update();
+
+        if let Some(document) = window.document()
+            && let Some(root) = document.document_element()
+        {
+            let _ = root.set_attribute("data-reveal-ready", "true");
+        }
 
         if ATTACHED.with(Cell::get) {
             return;

@@ -197,7 +197,7 @@
             transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .js .scroll-reveal:not([data-visible="true"]) {
+    [data-reveal-ready="true"] .scroll-reveal:not([data-visible="true"]) {
         opacity: 0;
         transform: translate3d(0, 24px, 0);
     }
@@ -261,7 +261,7 @@
         will-change: auto;
     }
 
-    .js .scroll-reveal:not([data-visible="true"]) {
+    [data-reveal-ready="true"] .scroll-reveal:not([data-visible="true"]) {
         opacity: 1 !important;
         transform: none !important;
     }

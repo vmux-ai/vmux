@@ -407,6 +407,12 @@ mod spy {
             }
         };
         update();
+        let unpin = Closure::<dyn FnMut()>::new(move || {
+            PINNED.with(|pinned| pinned.set(false));
+        });
+        let _ = main.add_event_listener_with_callback("wheel", unpin.as_ref().unchecked_ref());
+        let _ = main.add_event_listener_with_callback("touchmove", unpin.as_ref().unchecked_ref());
+        unpin.forget();
         let callback = Closure::<dyn FnMut()>::new(update);
         let _ = main.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         callback.forget();
