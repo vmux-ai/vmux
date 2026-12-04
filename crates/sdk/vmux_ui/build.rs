@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     emit_platform_cfg();
-    generate_i18n_catalogs();
     Bundle::build();
 }
 
@@ -24,56 +23,11 @@ fn emit_platform_cfg() {
     }
 }
 
-fn generate_i18n_catalogs() {
-    let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let locales_dir = manifest_dir.join("locales");
-    println!("cargo:rerun-if-changed={}", locales_dir.display());
-    let mut locales = fs::read_dir(&locales_dir)
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "ftl"))
-        .filter_map(|path| {
-            println!("cargo:rerun-if-changed={}", path.display());
-            path.file_stem()
-                .and_then(|stem| stem.to_str())
-                .map(str::to_string)
-        })
-        .collect::<Vec<_>>();
-    locales.sort();
-    assert!(locales.iter().any(|locale| locale == "en-US"));
-
-    let catalogs = locales
-        .iter()
-        .map(|locale| {
-            format!(
-                "    (\"{locale}\", include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/locales/{locale}.ftl\"))),\n"
-            )
-        })
-        .collect::<String>();
-    let available = locales
-        .iter()
-        .map(|locale| format!("    \"{locale}\",\n"))
-        .collect::<String>();
-    let generated = format!(
-        "pub const EMBEDDED_CATALOGS: &[(&str, &str)] = &[\n{catalogs}];\n\npub const AVAILABLE_LOCALES: &[&str] = &[\n{available}];\n"
-    );
-    let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("i18n_catalogs.rs");
-    if fs::read_to_string(&output).ok().as_deref() != Some(generated.as_str()) {
-        fs::write(output, generated).unwrap();
-    }
-}
-
 struct Bundle;
 
 impl Bundle {
     const SKIP_ENV: &str = "VMUX_SKIP_DX_BUILD";
-    const SCANNED: &[&str] = &[
-        "../../product/vmux_browser/src",
-        "../vmux_git/src",
-        "src",
-        "../../feature/vmux_service/src",
-    ];
+    const SCANNED: &[&str] = &["../../product/vmux_browser/src", "../vmux_git/src", "src"];
 
     fn build() {
         let skip_env = Self::SKIP_ENV;
@@ -125,16 +79,18 @@ impl Bundle {
 
     fn write_bundle_stamp(dist: &Path) {
         let stamp = dist.join(".bundle-stamp");
-        let _ = fs::remove_file(&stamp);
         let mut files = Vec::new();
         Self::collect_files(dist, dist, &mut files);
+        files.retain(|relative| relative != ".bundle-stamp");
         files.sort();
         let mut manifest = String::new();
         for relative in files {
             let digest = Sha256::digest(fs::read(dist.join(&relative)).expect("bundle file"));
             manifest.push_str(&format!("{digest:x}  {relative}\n"));
         }
-        fs::write(&stamp, manifest).expect("bundle stamp");
+        if fs::read_to_string(&stamp).ok().as_deref() != Some(manifest.as_str()) {
+            fs::write(&stamp, manifest).expect("bundle stamp");
+        }
     }
 
     fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
@@ -159,8 +115,25 @@ impl Bundle {
         });
         let mut sources = Vec::new();
         for entry in entries {
-            let path = entry.expect("bucket entry").path().join("src");
-            if path.is_dir() {
+            let crate_dir = entry.expect("bucket entry").path();
+            if crate_dir.file_name().and_then(|name| name.to_str()) == Some("vmux_dx") {
+                continue;
+            }
+            let src = crate_dir.join("src");
+            if !src.is_dir() {
+                continue;
+            }
+            let Ok(children) = fs::read_dir(&src) else {
+                continue;
+            };
+            for child in children.flatten() {
+                let path = child.path();
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if matches!(name, "host" | "driver" | "bin" | "tests") {
+                    continue;
+                }
                 sources.push(path);
             }
         }
@@ -191,6 +164,13 @@ impl Bundle {
     }
 
     fn copy_file(source: &Path, destination: &Path) {
+        if let (Ok(src_meta), Ok(dst_meta)) = (fs::metadata(source), fs::metadata(destination))
+            && src_meta.len() == dst_meta.len()
+            && let (Ok(src_time), Ok(dst_time)) = (src_meta.modified(), dst_meta.modified())
+            && dst_time >= src_time
+        {
+            return;
+        }
         fs::copy(source, destination).unwrap_or_else(|error| {
             panic!(
                 "cannot copy {} to {}: {error}",
