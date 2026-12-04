@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -51,7 +53,6 @@ impl Store {
 
     #[cfg(unix)]
     fn file_identity(path: &Path) -> Option<(u64, u64)> {
-        use std::os::unix::fs::MetadataExt;
         std::fs::metadata(path)
             .ok()
             .map(|metadata| (metadata.dev(), metadata.ino()))
