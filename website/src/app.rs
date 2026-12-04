@@ -217,7 +217,7 @@ fn DocsLayout() -> Element {
                             }
                         }
                     }
-                    article { class: "mx-auto max-w-3xl",
+                    article { class: "mx-auto max-w-3xl pb-24 sm:pb-32",
                         Outlet::<Route> {}
                     }
                 }
@@ -264,7 +264,7 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
 }
 
 #[component]
-fn Toc(content: String, active_heading: Signal<String>) -> Element {
+fn Toc(content: String, mut active_heading: Signal<String>) -> Element {
     let headings = markdown::headings(&content);
     if headings.is_empty() {
         return rsx! {};
@@ -283,6 +283,11 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
                     text: heading.text.clone(),
                     level: heading.level,
                     active: heading.id == effective,
+                    on_select: move |target: String| {
+                        active_heading.set(target.clone());
+                        #[cfg(target_arch = "wasm32")]
+                        spy::pin_heading(&target);
+                    },
                 }
             }
         }
@@ -290,7 +295,13 @@ fn Toc(content: String, active_heading: Signal<String>) -> Element {
 }
 
 #[component]
-fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
+fn TocItem(
+    id: String,
+    text: String,
+    level: u8,
+    active: bool,
+    on_select: EventHandler<String>,
+) -> Element {
     let indent = if level >= 3 { "pl-6" } else { "pl-3" };
     let color = if active {
         "-ml-px border-l-2 border-link font-medium text-link"
@@ -299,17 +310,50 @@ fn TocItem(id: String, text: String, level: u8, active: bool) -> Element {
     };
     let class =
         format!("block py-1 text-xs no-underline transition-all duration-150 {indent} {color}");
+    let target_id = id.clone();
     rsx! {
-        a { class: "{class}", href: "#{id}", "{text}" }
+        a {
+            class: "{class}",
+            href: "#{id}",
+            onclick: move |_| on_select.call(target_id.clone()),
+            "{text}"
+        }
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod spy {
+    use std::cell::Cell;
+
     use dioxus::prelude::*;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::JsValue;
     use wasm_bindgen::prelude::Closure;
+
+    thread_local! {
+        static PIN_GENERATION: Cell<u64> = const { Cell::new(0) };
+        static PINNED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn pin_heading(id: &str) {
+        let generation = PIN_GENERATION.with(|slot| {
+            let next = slot.get().wrapping_add(1);
+            slot.set(next);
+            next
+        });
+        PINNED.with(|pinned| pinned.set(true));
+        if let Some(window) = web_sys::window()
+            && let Ok(history) = window.history()
+        {
+            let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("#{id}")));
+        }
+        crate::hooks::schedule_after_ms(750, move || {
+            let current = PIN_GENERATION.with(Cell::get);
+            if current == generation {
+                PINNED.with(|pinned| pinned.set(false));
+            }
+        });
+    }
 
     pub fn setup(mut active: Signal<String>) {
         super::scroll_doc_position();
@@ -324,6 +368,9 @@ mod spy {
         };
         let scope = main.clone();
         let mut update = move || {
+            if PINNED.with(Cell::get) {
+                return;
+            }
             let Ok(list) = scope.query_selector_all("h2[id], h3[id]") else {
                 return;
             };
@@ -339,12 +386,10 @@ mod spy {
                     current = element.id();
                 }
             }
-            let at_bottom = f64::from(scope.scroll_top()) + f64::from(scope.client_height())
-                >= f64::from(scope.scroll_height()) - 8.0;
-            if at_bottom
+            if current.is_empty()
                 && list.length() > 0
                 && let Some(element) = list
-                    .item(list.length() - 1)
+                    .item(0)
                     .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
             {
                 current = element.id();

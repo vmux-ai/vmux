@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::hooks::use_scroll_parallax;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
 
@@ -12,9 +13,6 @@ struct Pillar {
     label: &'static str,
     title: &'static str,
     body: &'static str,
-    spotlight: &'static str,
-    cta_label: &'static str,
-    cta_slug: &'static str,
     steps: [(&'static str, &'static str); 3],
     links: &'static [(&'static str, &'static str)],
 }
@@ -25,21 +23,18 @@ const PILLARS: &[Pillar] = &[
         label: "Browser",
         title: "A real Chromium browser built for side-by-side work",
         body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
-        spotlight: "Shared live Chromium pages stay visible beside your Session so both you and the agent read the exact same source.",
-        cta_label: "Explore Browser docs",
-        cta_slug: "browser",
         steps: [
             (
                 "Open live sites",
-                "Browse, split panes, and keep per-pane history",
+                "Browse, split panes, and keep independent per-pane history.",
             ),
             (
                 "Share page context",
-                "Agents inspect the active Chromium view directly",
+                "Agents inspect the exact Chromium view you are looking at.",
             ),
             (
                 "Keep what matters",
-                "Save sources to Bookmarks and summaries to Knowledge",
+                "Save sources to Bookmarks and reusable summaries to Knowledge.",
             ),
         ],
         links: &[
@@ -54,21 +49,18 @@ const PILLARS: &[Pillar] = &[
         label: "Agent",
         title: "Bring any ACP agent without lock-in",
         body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
-        spotlight: "Every tool call flows through explicit approvals, and every edit, command, or lookup renders live in your workspace.",
-        cta_label: "Explore Agents docs",
-        cta_slug: "agents",
         steps: [
             (
                 "Prompt any ACP agent",
-                "Pick the right assistant per Session or Project",
+                "Pick the right assistant per Session or Project with zero vendor lock-in.",
             ),
             (
                 "Approve tool calls",
-                "Review sensitive capabilities before execution",
+                "Review sensitive actions explicitly before they run.",
             ),
             (
                 "Steer live results",
-                "Follow edits, diffs, and pages in neighboring panes",
+                "Follow edits, diffs, and browser pages side by side in real time.",
             ),
         ],
         links: &[
@@ -82,21 +74,18 @@ const PILLARS: &[Pillar] = &[
         label: "Harness",
         title: "The execution layer—IDE, terminal, Git, and VMs",
         body: "Everything humans and agents need to turn context into finished work: native code editor, Git diffs, local terminals, Docker Linux VMs, and encrypted iPhone access.",
-        spotlight: "Go from browser reproduction to edited code, verified tests, isolated containers, and remote iPhone handoff in one runtime.",
-        cta_label: "Explore Code & Git docs",
-        cta_slug: "code-and-git",
         steps: [
             (
                 "Edit & review Git",
-                "Native Code editor paired with branch diffs and PRs",
+                "Native Code editor paired with branch diffs, commits, and PRs.",
             ),
             (
                 "Run Terminal & VM",
-                "Local shells plus built-in Apple Silicon Docker VM",
+                "Local shells plus a built-in Apple Silicon Docker Linux VM.",
             ),
             (
                 "Continue remotely",
-                "Encrypted QUIC iPhone companion for live Sessions",
+                "Encrypted QUIC iPhone companion to follow and steer live Sessions.",
             ),
         ],
         links: &[
@@ -110,6 +99,8 @@ const PILLARS: &[Pillar] = &[
 
 #[component]
 pub fn Landing() -> Element {
+    use_scroll_parallax();
+
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
@@ -130,9 +121,11 @@ fn Hero() -> Element {
         section { class: "relative overflow-hidden border-b border-border",
             div {
                 aria_hidden: "true",
-                class: "ambient-glow animate-glow-pulse pointer-events-none absolute inset-x-0 top-0 mx-auto h-[28rem] max-w-[52rem] -translate-y-1/4",
+                "data-parallax": "0.14",
+                class: "parallax-layer pointer-events-none absolute inset-x-0 top-0 mx-auto h-[28rem] max-w-[52rem] -translate-y-1/4",
+                div { class: "ambient-glow animate-glow-pulse h-full w-full" }
             }
-            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-16 pt-12 sm:pb-24 sm:pt-20",
+            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-20 pt-12 sm:pb-28 sm:pt-20",
                 p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
                     span { class: "h-1.5 w-1.5 rounded-full bg-link" }
                     "Browser + Agent + Harness · Open Source · Rust · macOS 13+"
@@ -162,27 +155,33 @@ fn Hero() -> Element {
 #[component]
 fn DemoFrame() -> Element {
     rsx! {
-        figure { id: "demo", class: "animate-fade-up stagger-4 mt-12 scroll-mt-24",
-            div { class: "action-spring overflow-hidden rounded-xl border border-border-strong/80 bg-surface/85 shadow-[0_20px_60px_rgba(0,0,0,0.45)] hover:border-border-strong hover:shadow-[0_24px_72px_rgba(0,0,0,0.6)]",
-                div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
-                    div { class: "flex items-center gap-2",
-                        span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                        span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                        span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                        span { class: "ml-1", "vmux · browser + agent + harness" }
+        figure {
+            id: "demo",
+            class: "animate-fade-up stagger-4 mt-12 scroll-mt-24",
+            div {
+                "data-parallax": "-0.04",
+                class: "parallax-layer",
+                div { class: "action-spring overflow-hidden rounded-xl border border-border-strong/80 bg-surface/85 shadow-[0_20px_60px_rgba(0,0,0,0.45)] hover:border-border-strong hover:shadow-[0_24px_72px_rgba(0,0,0,0.6)]",
+                    div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
+                        div { class: "flex items-center gap-2",
+                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
+                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
+                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
+                            span { class: "ml-1", "vmux · browser + agent + harness" }
+                        }
+                        span { class: "hidden sm:inline", "chromium · acp · editor · terminal" }
                     }
-                    span { class: "hidden sm:inline", "chromium · acp · editor · terminal" }
-                }
-                video {
-                    class: "block h-auto w-full bg-black",
-                    src: "/vmux-demo.mp4",
-                    poster: "/vmux-demo.jpg",
-                    controls: true,
-                    muted: true,
-                    r#loop: true,
-                    playsinline: true,
-                    preload: "metadata",
-                    aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
+                    video {
+                        class: "block h-auto w-full bg-black",
+                        src: "/vmux-demo.mp4",
+                        poster: "/vmux-demo.jpg",
+                        controls: true,
+                        muted: true,
+                        r#loop: true,
+                        playsinline: true,
+                        preload: "metadata",
+                        aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
+                    }
                 }
             }
             figcaption { class: "mt-3 text-xs text-text-faint",
@@ -194,64 +193,31 @@ fn DemoFrame() -> Element {
 
 #[component]
 fn Capabilities() -> Element {
-    let mut selected = use_signal(|| 0usize);
-    let current = selected().min(PILLARS.len() - 1);
-    let active_pillar = &PILLARS[current];
-
     rsx! {
-        section { class: "border-b border-border",
-            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-20",
-                div { class: "flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between",
-                    div {
-                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                            "Three layers in one workspace"
-                        }
-                        h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                            "Inspect how Browser, Agent, and Harness connect"
-                        }
+        section { class: "relative overflow-hidden border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 py-20 sm:py-28",
+                div {
+                    "data-reveal": "true",
+                    class: "scroll-reveal max-w-2xl",
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                        "Three layers in one workspace"
                     }
-                    div {
-                        role: "tablist",
-                        aria_label: "Vmux workspace pillars",
-                        class: "inline-flex w-fit items-center gap-1 rounded-full border border-border bg-surface/80 p-1 backdrop-blur-sm",
-                        for (idx, pillar) in PILLARS.iter().enumerate() {
-                            button {
-                                r#type: "button",
-                                role: "tab",
-                                aria_selected: "{current == idx}",
-                                class: if current == idx {
-                                    "action-spring rounded-full bg-white/[0.12] px-3.5 py-1.5 font-mono text-xs font-medium text-text shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] active:scale-[0.97]"
-                                } else {
-                                    "action-spring rounded-full px-3.5 py-1.5 font-mono text-xs text-text-muted hover:bg-white/[0.05] hover:text-text active:scale-[0.97]"
-                                },
-                                onclick: move |_| selected.set(idx),
-                                "{pillar.index} {pillar.label}"
-                            }
-                        }
+                    h2 { class: "mt-3 text-3xl font-semibold tracking-[-0.02em] text-text sm:text-4xl",
+                        "Browser, Agent, and Harness—working together."
                     }
                 }
-                PillarSpotlight {
-                    key: "{current}",
-                    index: active_pillar.index.to_string(),
-                    label: active_pillar.label.to_string(),
-                    spotlight: active_pillar.spotlight.to_string(),
-                    cta_label: active_pillar.cta_label.to_string(),
-                    cta_slug: active_pillar.cta_slug.to_string(),
-                    steps: active_pillar
-                        .steps
-                        .iter()
-                        .map(|(head, detail)| (head.to_string(), detail.to_string()))
-                        .collect(),
-                }
-                div { class: "mt-6 grid gap-4 md:grid-cols-3",
-                    for (idx, pillar) in PILLARS.iter().enumerate() {
-                        CapabilityColumn {
+                div { class: "mt-16 divide-y divide-border/80 sm:mt-20",
+                    for pillar in PILLARS {
+                        PillarBand {
                             index: pillar.index.to_string(),
                             label: pillar.label.to_string(),
                             title: pillar.title.to_string(),
                             body: pillar.body.to_string(),
-                            active: current == idx,
-                            on_select: move |_| selected.set(idx),
+                            steps: pillar
+                                .steps
+                                .iter()
+                                .map(|(head, detail)| (head.to_string(), detail.to_string()))
+                                .collect(),
                             links: pillar
                                 .links
                                 .iter()
@@ -266,85 +232,56 @@ fn Capabilities() -> Element {
 }
 
 #[component]
-fn PillarSpotlight(
-    index: String,
-    label: String,
-    spotlight: String,
-    cta_label: String,
-    cta_slug: String,
-    steps: Vec<(String, String)>,
-) -> Element {
-    rsx! {
-        div { class: "animate-panel-reveal glass-card mt-8 rounded-2xl border border-border-strong/70 p-5 sm:p-6",
-            div { class: "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between",
-                div { class: "flex items-center gap-3",
-                    span { class: "rounded-full border border-link/40 bg-link/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-link",
-                        "{index} / {label}"
-                    }
-                    p { class: "text-sm text-text-muted", "{spotlight}" }
-                }
-                Link {
-                    class: "action-spring group inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                    to: Route::DocPage { slug: cta_slug },
-                    "{cta_label}"
-                    span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
-                }
-            }
-            div { class: "mt-5 grid gap-3 sm:grid-cols-3",
-                for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
-                    div { class: "relative rounded-xl border border-border bg-bg/70 px-4 py-3.5",
-                        div { class: "flex items-center justify-between font-mono text-[11px] text-text-faint",
-                            span { "0{step_idx + 1}" }
-                            if step_idx < 2 {
-                                span { class: "hidden text-link/80 sm:inline", "→" }
-                            }
-                        }
-                        p { class: "mt-1.5 text-sm font-medium text-text", "{head}" }
-                        p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{detail}" }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn CapabilityColumn(
+fn PillarBand(
     index: String,
     label: String,
     title: String,
     body: String,
-    active: bool,
-    on_select: EventHandler<()>,
+    steps: Vec<(String, String)>,
     links: Vec<(String, String)>,
 ) -> Element {
-    let card_class = if active {
-        "action-spring group flex cursor-pointer flex-col justify-between rounded-2xl border border-link/45 bg-surface/90 p-6 shadow-[0_0_0_1px_rgba(96,165,250,0.2),0_16px_40px_rgba(0,0,0,0.4)] sm:p-7"
-    } else {
-        "action-spring group flex cursor-pointer flex-col justify-between rounded-2xl border border-border bg-surface/40 p-6 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface/75 active:translate-y-0 active:scale-[0.99] sm:p-7"
-    };
-
     rsx! {
         article {
-            class: "{card_class}",
-            onclick: move |_| on_select.call(()),
+            "data-reveal": "true",
+            class: "scroll-reveal grid gap-10 py-14 first:pt-0 last:pb-0 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-16 sm:py-20",
             div {
-                div { class: "flex items-center justify-between",
-                    p { class: if active { "font-mono text-[11px] uppercase tracking-[0.14em] text-link" } else { "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint transition-colors group-hover:text-text-muted" },
-                        "{index} / {label}"
-                    }
-                    span { class: if active { "h-2 w-2 rounded-full bg-link" } else { "h-2 w-2 rounded-full bg-border-strong transition-colors group-hover:bg-text-muted" } }
+                "data-parallax": "-0.03",
+                class: "parallax-layer",
+                div { class: "inline-flex items-center gap-2.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                    "{index} / {label}"
                 }
-                h3 { class: "mt-3 text-lg font-semibold tracking-tight text-text", "{title}" }
-                p { class: "mt-2.5 text-sm leading-relaxed text-text-muted", "{body}" }
+                h3 { class: "mt-4 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                    "{title}"
+                }
+                p { class: "mt-4 text-base leading-relaxed text-text-muted",
+                    "{body}"
+                }
+                div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+                    for (text, slug) in links {
+                        Link {
+                            class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                            to: Route::DocPage { slug },
+                            "{text}"
+                            span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                        }
+                    }
+                }
             }
-            div { class: "mt-6 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
-                for (text, slug) in links {
-                    Link {
-                        class: "group/link inline-flex items-center gap-1 text-link no-underline transition-colors duration-150 hover:text-link-hover hover:underline",
-                        to: Route::DocPage { slug },
-                        "{text}"
-                        span { class: "inline-block text-[10px] opacity-70 transition-transform duration-150 group-hover/link:translate-x-0.5", "→" }
+            div {
+                "data-parallax": "0.06",
+                class: "parallax-layer",
+                ol { class: "glass-card relative m-0 list-none space-y-6 rounded-2xl border border-border-strong/75 p-6 sm:p-8",
+                    for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
+                        li { class: "group flex items-start gap-4",
+                            span { class: "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-link/35 bg-link/10 font-mono text-xs font-semibold text-link transition-colors duration-200 group-hover:border-link/70 group-hover:bg-link/20",
+                                "0{step_idx + 1}"
+                            }
+                            div {
+                                p { class: "text-base font-medium text-text", "{head}" }
+                                p { class: "mt-1 text-sm leading-relaxed text-text-muted", "{detail}" }
+                            }
+                        }
                     }
                 }
             }
@@ -356,13 +293,15 @@ fn CapabilityColumn(
 fn Workflows() -> Element {
     rsx! {
         section { class: "border-b border-border",
-            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-20",
+            div {
+                "data-reveal": "true",
+                class: "scroll-reveal mx-auto max-w-6xl px-6 py-16 sm:py-24",
                 div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
                     div {
                         p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
                             "Guides in docs"
                         }
-                        h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text",
+                        h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
                             "From personal tasks to shipping code"
                         }
                     }
@@ -424,8 +363,12 @@ fn FrameworkSection() -> Element {
 
     rsx! {
         section {
-            div { class: "mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-20",
+            div {
+                "data-reveal": "true",
+                class: "scroll-reveal mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-24",
                 div {
+                    "data-parallax": "-0.025",
+                    class: "parallax-layer",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
                         "Vmux Framework · MIT / Apache-2.0"
                     }
@@ -449,7 +392,9 @@ fn FrameworkSection() -> Element {
                         }
                     }
                 }
-                div { class: "action-spring overflow-hidden rounded-xl border border-border bg-code-bg hover:border-border-strong hover:shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
+                div {
+                    "data-parallax": "0.05",
+                    class: "parallax-layer action-spring overflow-hidden rounded-xl border border-border bg-code-bg hover:border-border-strong hover:shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
                     div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
                         div { class: "flex items-center gap-3",
                             span { "terminal" }

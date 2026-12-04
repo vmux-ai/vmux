@@ -43,6 +43,13 @@ pub fn schedule_after_ms(ms: i32, callback: impl FnOnce() + 'static) {
     }
 }
 
+pub fn use_scroll_parallax() {
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::attach_scroll_parallax();
+    });
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use dioxus::prelude::spawn;
@@ -116,6 +123,100 @@ mod wasm {
         let closure = Closure::once_into_js(callback);
         let _ = window
             .set_timeout_with_callback_and_timeout_and_arguments_0(closure.unchecked_ref(), ms);
+    }
+
+    pub fn attach_scroll_parallax() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        thread_local! {
+            static ATTACHED: Cell<bool> = const { Cell::new(false) };
+        }
+
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+
+        let update = Rc::new(move || {
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let Some(document) = window.document() else {
+                return;
+            };
+            let viewport_height = window
+                .inner_height()
+                .ok()
+                .and_then(|value| value.as_f64())
+                .unwrap_or(900.0);
+            let viewport_center = viewport_height * 0.5;
+
+            if let Ok(nodes) = document.query_selector_all("[data-parallax]") {
+                for index in 0..nodes.length() {
+                    let Some(element) = nodes
+                        .item(index)
+                        .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+                    else {
+                        continue;
+                    };
+                    let speed = element
+                        .get_attribute("data-parallax")
+                        .and_then(|raw| raw.parse::<f64>().ok())
+                        .unwrap_or(0.0);
+                    let rect = element.get_bounding_client_rect();
+                    let center = rect.top() + rect.height() * 0.5;
+                    let delta = ((center - viewport_center) * speed).clamp(-44.0, 44.0);
+                    let _ = element.set_attribute("style", &format!("--parallax-y:{delta:.1}px"));
+                }
+            }
+
+            if let Ok(nodes) = document.query_selector_all("[data-reveal]") {
+                let threshold = viewport_height * 0.92;
+                for index in 0..nodes.length() {
+                    let Some(element) = nodes
+                        .item(index)
+                        .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+                    else {
+                        continue;
+                    };
+                    let rect = element.get_bounding_client_rect();
+                    if rect.top() <= threshold {
+                        let _ = element.set_attribute("data-visible", "true");
+                    }
+                }
+            }
+        });
+
+        update();
+
+        if ATTACHED.with(Cell::get) {
+            return;
+        }
+        ATTACHED.with(|attached| attached.set(true));
+
+        let scheduled = Rc::new(Cell::new(false));
+        let trigger = {
+            let scheduled = scheduled.clone();
+            let update = update.clone();
+            let window = window.clone();
+            Closure::<dyn FnMut()>::new(move || {
+                if scheduled.get() {
+                    return;
+                }
+                scheduled.set(true);
+                let scheduled_inner = scheduled.clone();
+                let update_inner = update.clone();
+                let frame = Closure::once_into_js(move || {
+                    scheduled_inner.set(false);
+                    update_inner();
+                });
+                let _ = window.request_animation_frame(frame.unchecked_ref());
+            })
+        };
+
+        let _ = window.add_event_listener_with_callback("scroll", trigger.as_ref().unchecked_ref());
+        let _ = window.add_event_listener_with_callback("resize", trigger.as_ref().unchecked_ref());
+        trigger.forget();
     }
 
     async fn trigger_download() -> Result<(), String> {
