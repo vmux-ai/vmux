@@ -114,6 +114,31 @@ struct BridgeSession {
     cancelled: Arc<AtomicBool>,
 }
 
+impl BridgeSession {
+    fn queue_message(&self, message: BridgeServerMessage) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&message)
+            .map_err(|e| e.to_string())?
+            .len();
+        if bytes > BRIDGE_MAX_FRAME_SIZE {
+            return Err("extension bridge outbound frame exceeds size limit".into());
+        }
+        self.queued_bytes
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
+                q.checked_add(bytes)
+                    .filter(|&t| t <= ExtensionBridgeServer::MAX_OUTBOUND_BYTES)
+            })
+            .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
+        if let Err(error) = self
+            .outbound_tx
+            .try_send(QueuedServerMessage { message, bytes })
+        {
+            self.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            return Err(error.to_string());
+        }
+        self.poller.notify().map_err(|error| error.to_string())
+    }
+}
+
 struct QueuedServerMessage {
     message: BridgeServerMessage,
     bytes: usize,
@@ -344,7 +369,7 @@ impl ExtensionBridgeServer {
         let sender = sessions
             .get(extension_id)
             .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
-        ExtensionBridgeServer::queue_session_message(sender, message)
+        sender.queue_message(message)
     }
 
     pub fn send_to_session(
@@ -361,7 +386,7 @@ impl ExtensionBridgeServer {
             .get(extension_id)
             .filter(|session| session.session_id == session_id)
             .ok_or_else(|| format!("extension {extension_id} session is no longer active"))?;
-        ExtensionBridgeServer::queue_session_message(session, message)
+        session.queue_message(message)
     }
 
     pub fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
@@ -370,33 +395,6 @@ impl ExtensionBridgeServer {
             .unwrap_or_else(|error| error.into_inner())
             .get(extension_id)
             .is_some_and(|session| session.session_id == session_id)
-    }
-
-    fn queue_session_message(
-        session: &BridgeSession,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let bytes = serde_json::to_vec(&message)
-            .map_err(|e| e.to_string())?
-            .len();
-        if bytes > BRIDGE_MAX_FRAME_SIZE {
-            return Err("extension bridge outbound frame exceeds size limit".into());
-        }
-        session
-            .queued_bytes
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
-                q.checked_add(bytes)
-                    .filter(|&t| t <= Self::MAX_OUTBOUND_BYTES)
-            })
-            .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
-        if let Err(error) = session
-            .outbound_tx
-            .try_send(QueuedServerMessage { message, bytes })
-        {
-            session.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
-            return Err(error.to_string());
-        }
-        session.poller.notify().map_err(|error| error.to_string())
     }
 
     fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<CounterGuard> {
