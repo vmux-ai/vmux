@@ -38,6 +38,7 @@ pub mod git;
 pub mod history;
 pub mod icon;
 pub mod input;
+pub mod inspect;
 pub mod json;
 pub mod json_schema;
 mod json_schema_type;

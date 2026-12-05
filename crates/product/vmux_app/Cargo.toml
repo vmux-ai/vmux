@@ -60,6 +60,8 @@ desktop = [
     "git",
     "gallery",
     "history",
+    "inspect",
+    "inspector",
     "knowledge",
     "layout",
     "menu-native",
@@ -158,6 +160,9 @@ history = ["history-core", "runtime", "vmux_history/host"]
 simulator = ["layout-runtime", "dep:vmux_simulator"]
 gallery-core = ["ecs", "dep:vmux_gallery"]
 gallery = ["gallery-core", "layout-runtime", "vmux_gallery/host"]
+inspect = ["ecs", "dep:vmux_inspect"]
+inspector-core = ["ecs", "inspect", "dep:vmux_inspector"]
+inspector = ["inspector-core", "layout-runtime", "jobs", "tool", "vmux_inspector/host"]
 shortcut = ["runtime", "dep:vmux_shortcut"]
 team-core = ["ecs", "dep:vmux_team"]
 team = ["team-core", "runtime", "profile-account", "vmux_team/host"]
@@ -192,6 +197,8 @@ vmux_gallery = { version = "=0.0.35", path = "../../feature/vmux_gallery", defau
 vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", optional = true }
 vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input", optional = true }
+vmux_inspect = { version = "=0.0.35", path = "../../sdk/vmux_inspect", optional = true }
+vmux_inspector = { version = "=0.0.35", path = "../../feature/vmux_inspector", default-features = false, optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_knowledge = { version = "=0.0.35", path = "../../feature/vmux_knowledge", default-features = false, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", optional = true }

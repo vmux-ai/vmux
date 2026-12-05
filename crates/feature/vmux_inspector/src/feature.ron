@@ -1,0 +1,92 @@
+(
+    pages: [(
+        url: "vmux://debug/",
+        owns_subtree: true,
+        title: "Debug",
+        title_message_id: "inspector-title",
+        keywords: ["debug", "ecs", "inspector", "plugins", "world", "snapshots", "viewer"],
+        icon: "Activity",
+        command_bar: true,
+        permissions: [
+            "PageAddressPublish",
+            "PageAddressRequest",
+            "PageAddressUiState",
+            "PageReady",
+            "ThemeUiState",
+            "InspectorUiState",
+            "InspectorSelectViewRequest",
+            "InspectorSelectSectionRequest",
+            "InspectorFilterRequest",
+            "InspectorSelectPluginRequest",
+            "InspectorSelectEntityRequest",
+            "InspectorSelectResourceRequest",
+            "InspectorRefreshRequest",
+            "InspectorSnapshotCaptureRequest",
+            "InspectorSnapshotDeleteRequest",
+            "InspectorSnapshotPinRequest",
+            "InspectorSnapshotDiffRequest",
+            "InspectorOpenSourceRequest",
+            "InspectorAgentActionRequest",
+        ],
+    )],
+    tools: [
+        (
+            name: "inspect_runtimes",
+            description: "List connected Vmux ECS runtimes and their read-only inspection metadata.",
+            input_schema: (type: Object),
+        ),
+        (
+            name: "inspect_graph",
+            description: "Return the runtime composition profile and plugin dependency graph.",
+            input_schema: (type: Object),
+        ),
+        (
+            name: "inspect_world",
+            description: "Query a paginated, redacted summary of ECS entities, resources, schedules, and observers.",
+            input_schema: (
+                type: Object,
+                properties: {
+                    "search": (type: String),
+                    "component": (type: String),
+                    "plugin": (type: String),
+                    "offset": (type: Integer),
+                    "limit": (type: Integer),
+                },
+            ),
+        ),
+        (
+            name: "inspect_entity",
+            description: "Inspect a single ECS entity by its entity bits or inspect a resource by name, with mandatory secret redaction.",
+            input_schema: (
+                type: Object,
+                properties: {
+                    "entity": (type: Integer),
+                    "resource": (type: String),
+                },
+            ),
+        ),
+        (
+            name: "inspect_snapshot",
+            description: "Capture or list bounded, redacted ECS world snapshots.",
+            input_schema: (
+                type: Object,
+                properties: {
+                    "capture": (type: Boolean),
+                    "label": (type: String),
+                },
+            ),
+        ),
+        (
+            name: "inspect_diff",
+            description: "Compute a redacted structural diff between two captured ECS snapshots or between a snapshot and the live world.",
+            input_schema: (
+                type: Object,
+                required: ["before"],
+                properties: {
+                    "before": (type: String),
+                    "after": (type: String),
+                },
+            ),
+        ),
+    ],
+)
