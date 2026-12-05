@@ -26,8 +26,8 @@ const PILLARS: &[Pillar] = &[
         label: "Browser",
         title: "A real Chromium browser built for side-by-side work",
         body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
-        screenshot: "/screenshots/browser-shared.png",
-        screenshot_alt: "Live Chromium browser beside Workspace Notes in Vmux Desktop",
+        screenshot: "/screenshots/usecase-flight.png",
+        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
         steps: [
             (
                 "Open live sites",
@@ -54,8 +54,8 @@ const PILLARS: &[Pillar] = &[
         label: "Agent",
         title: "Bring any ACP agent without lock-in",
         body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
-        screenshot: "/screenshots/agents-approval.png",
-        screenshot_alt: "ACP agent Sessions beside Workspace Notes in Vmux Desktop",
+        screenshot: "/screenshots/usecase-cooking.png",
+        screenshot_alt: "Live recipe reference beside a 25-minute dinner plan and step order in Vmux Desktop",
         steps: [
             (
                 "Prompt any ACP agent",
@@ -81,8 +81,8 @@ const PILLARS: &[Pillar] = &[
         label: "Harness",
         title: "Tools built around your work—starting with code",
         body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
-        screenshot: "/screenshots/layout-panes.png",
-        screenshot_alt: "Vmux Desktop showing live Browser, Code Editor, and Terminal panes together",
+        screenshot: "/screenshots/usecase-make-a-pr.png",
+        screenshot_alt: "Vmux Desktop showing live web preview, Rust Code Editor, and Terminal running cargo test",
         steps: [
             (
                 "Programming first",
@@ -515,19 +515,19 @@ fn FrameworkSection() -> Element {
                     "data-parallax": "-0.025",
                     class: "parallax-layer",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                        "Vmux Framework · Rust made easy · MIT / Apache-2.0"
+                        "For Developers (DX) · Native IDE + Cross-Platform Rust Framework"
                     }
                     h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                        "Build standalone Rust apps on the same core"
+                        "Built for coders today—expanding to every creator next"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "Rust made easy—composition, convention, and typed macros for desktop, mobile, web, TUI, and servers. MIT / Apache-2.0."
+                        "Full IDE support with LSP, Git diffs, local terminals, Docker VMs, and MIT / Apache-2.0 Rust SDK crates—with dedicated workspaces for video creators, photographers, and office teams up next."
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
                             class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
-                            to: Route::FrameworkPage {},
-                            "Explore framework"
+                            to: Route::DxPage {},
+                            "Explore DX & Framework"
                         }
                         Link {
                             class: "action-spring group inline-flex items-center gap-1.5 px-2 py-2 text-link no-underline hover:text-link-hover active:scale-[0.98]",
