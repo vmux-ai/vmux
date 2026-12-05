@@ -1,0 +1,437 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use vmux_ecs::cli::CliInvocation;
+
+use crate::Result;
+use crate::driver::native::Native;
+use crate::environment::Environment;
+use crate::project_config::DxProjectConfig;
+use crate::project_kind::{ProjectKind, ProjectManifest};
+use crate::repository::Checkout;
+use crate::tailwind::{TailwindConfig, TailwindPlan};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServePlatform {
+    Desktop,
+    Web,
+    Tui,
+    Mobile,
+    Service,
+}
+
+impl ServePlatform {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "desktop" => Ok(Self::Desktop),
+            "web" => Ok(Self::Web),
+            "tui" => Ok(Self::Tui),
+            "mobile" => Ok(Self::Mobile),
+            "service" => Ok(Self::Service),
+            other => Err(format!(
+                "Unknown serve platform '{other}'; expected one of: desktop, web, tui, mobile, service"
+            )
+            .into()),
+        }
+    }
+
+    fn feature_candidates(self) -> &'static [&'static str] {
+        match self {
+            Self::Desktop => &["desktop", "window"],
+            Self::Web => &["web"],
+            Self::Tui => &["tui"],
+            Self::Mobile => &["mobile"],
+            Self::Service => &["service", "service-daemon"],
+        }
+    }
+
+    fn tailwind_scope(self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop",
+            Self::Web => "web",
+            Self::Mobile => "ios",
+            Self::Tui | Self::Service => "service",
+        }
+    }
+}
+
+struct WorkspaceServeArgs<'a>(&'a DxProjectConfig);
+
+impl WorkspaceServeArgs<'_> {
+    fn build(
+        &self,
+        platform: ServePlatform,
+        release: bool,
+        forward: &[OsString],
+    ) -> Result<Vec<OsString>> {
+        let mut args = vec![OsString::from("run")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        match platform {
+            ServePlatform::Desktop => self.push_desktop(&mut args, release)?,
+            ServePlatform::Web => self.push_web(&mut args)?,
+            ServePlatform::Tui => {
+                HeadlessServeArgs(self.0).push_tui(&mut args, forward)?;
+                return Ok(args);
+            }
+            ServePlatform::Mobile => {
+                let mobile = self
+                    .0
+                    .targets
+                    .mobile
+                    .as_ref()
+                    .ok_or("Missing [targets.mobile] in vmux.toml")?;
+                args.extend(["-p".into(), OsString::from(&mobile.package)]);
+            }
+            ServePlatform::Service => HeadlessServeArgs(self.0).push_service(&mut args)?,
+        }
+        if !forward.is_empty() {
+            args.push(OsString::from("--"));
+            args.extend(forward.iter().cloned());
+        }
+        Ok(args)
+    }
+
+    fn push_desktop(&self, args: &mut Vec<OsString>, release: bool) -> Result<()> {
+        let desktop = self
+            .0
+            .targets
+            .desktop
+            .as_ref()
+            .ok_or("Missing [targets.desktop] in vmux.toml")?;
+        args.extend(["-p".into(), OsString::from(&desktop.package)]);
+        if desktop.no_default_features_in_dev && !release {
+            args.push("--no-default-features".into());
+        }
+        if let Some(features) = &desktop.dev_features
+            && !features.is_empty()
+        {
+            args.extend(["--features".into(), OsString::from(features)]);
+        }
+        Ok(())
+    }
+
+    fn push_web(&self, args: &mut Vec<OsString>) -> Result<()> {
+        let web = self
+            .0
+            .targets
+            .web
+            .as_ref()
+            .ok_or("Missing [targets.web] in vmux.toml")?;
+        let pkg = web
+            .serve_package
+            .as_deref()
+            .or(web.package.as_deref())
+            .ok_or("Missing web serve package in vmux.toml")?;
+        args.extend(["-p".into(), OsString::from(pkg)]);
+        if let Some(example) = &web.serve_example {
+            args.extend(["--example".into(), OsString::from(example)]);
+        }
+        if !web.serve_features.is_empty() {
+            args.extend([
+                "--features".into(),
+                OsString::from(web.serve_features.join(",")),
+            ]);
+        }
+        Ok(())
+    }
+}
+
+struct HeadlessServeArgs<'a>(&'a DxProjectConfig);
+
+impl HeadlessServeArgs<'_> {
+    fn push_tui(&self, args: &mut Vec<OsString>, forward: &[OsString]) -> Result<()> {
+        let tui = self
+            .0
+            .targets
+            .tui
+            .as_ref()
+            .ok_or("Missing [targets.tui] in vmux.toml")?;
+        if let Some(pkg) = &tui.package {
+            args.extend(["-p".into(), OsString::from(pkg)]);
+        }
+        if let Some(bin) = &tui.bin {
+            args.extend(["--bin".into(), OsString::from(bin)]);
+        }
+        if !tui.args.is_empty() || !forward.is_empty() {
+            args.push("--".into());
+            args.extend(tui.args.iter().map(OsString::from));
+            args.extend(forward.iter().cloned());
+        }
+        Ok(())
+    }
+
+    fn push_service(&self, args: &mut Vec<OsString>) -> Result<()> {
+        let svc = self
+            .0
+            .targets
+            .service
+            .as_ref()
+            .ok_or("Missing [targets.service] in vmux.toml")?;
+        if let Some(pkg) = &svc.package {
+            args.extend(["-p".into(), OsString::from(pkg)]);
+        }
+        if let Some(bin) = &svc.bin {
+            args.extend(["--bin".into(), OsString::from(bin)]);
+        }
+        if !svc.features.is_empty() {
+            args.extend(["--features".into(), OsString::from(svc.features.join(","))]);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServePlan {
+    pub project: ProjectKind,
+    pub platform: ServePlatform,
+    pub release: bool,
+    pub work_dir: PathBuf,
+    pub tailwind: Option<TailwindPlan>,
+    pub cargo_args: Vec<OsString>,
+}
+
+impl ServePlan {
+    pub fn resolve(
+        dir: &Path,
+        platform: Option<ServePlatform>,
+        release: bool,
+        forward: &[OsString],
+    ) -> Result<Self> {
+        let project = ProjectManifest::detect(dir)?;
+        let work_dir = project.root().to_path_buf();
+        let (platform, tailwind, cargo_args) = match &project {
+            ProjectKind::VmuxMonorepo { root } => {
+                let config = DxProjectConfig::load(root)?;
+                let platform = platform.unwrap_or(ServePlatform::Desktop);
+                let tailwind =
+                    TailwindPlan::detect_workspace(root, platform.tailwind_scope(), release)
+                        .into_iter()
+                        .next();
+                let args = WorkspaceServeArgs(&config).build(platform, release, forward)?;
+                (platform, tailwind, args)
+            }
+            ProjectKind::ExternalVmuxApp {
+                root, bin, has_ui, ..
+            } => {
+                let platform = platform.unwrap_or(if *has_ui {
+                    ServePlatform::Desktop
+                } else {
+                    ServePlatform::Service
+                });
+                let tailwind = TailwindConfig::detect(root, release);
+                let declared = project.declared_features();
+                let feature = platform
+                    .feature_candidates()
+                    .iter()
+                    .copied()
+                    .find(|candidate| declared.iter().any(|item| item == candidate));
+                let args = Self::external_cargo_args(bin.as_deref(), feature, release, forward);
+                (platform, tailwind, args)
+            }
+        };
+        Ok(Self {
+            project,
+            platform,
+            release,
+            work_dir,
+            tailwind,
+            cargo_args,
+        })
+    }
+
+    pub fn is_monorepo_website_serve(invocation: &CliInvocation, root: &Path) -> bool {
+        invocation.is("dx.serve")
+            && invocation.value("platform").is_none()
+            && !invocation.flag("release")
+            && invocation
+                .arguments
+                .get("forward")
+                .is_none_or(Vec::is_empty)
+            && DxProjectConfig::load(root).is_ok_and(|config| {
+                config
+                    .targets
+                    .web
+                    .as_ref()
+                    .is_some_and(|web| web.default_serve_website)
+            })
+    }
+
+    pub fn tailwind_watch_args(&self) -> Option<Vec<OsString>> {
+        let tailwind = self.tailwind.as_ref()?;
+        let mut args = tailwind.args();
+        args.push(OsString::from("--watch"));
+        Some(args)
+    }
+
+    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
+        let mut native = Native::new(checkout, environment);
+        native.serve(self)
+    }
+
+    fn external_cargo_args(
+        bin: Option<&str>,
+        feature: Option<&str>,
+        release: bool,
+        forward: &[OsString],
+    ) -> Vec<OsString> {
+        let mut args = vec![OsString::from("run")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        if let Some(bin) = bin {
+            args.push(OsString::from("--bin"));
+            args.push(OsString::from(bin));
+        }
+        if let Some(feature) = feature {
+            args.push(OsString::from("--features"));
+            args.push(OsString::from(feature));
+        }
+        if !forward.is_empty() {
+            args.push(OsString::from("--"));
+            args.extend(forward.iter().cloned());
+        }
+        args
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolves_external_app_with_tailwind_watch_features_and_forwarded_args() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+desktop = []
+web = []
+
+[dependencies]
+vmux_sdk = { version = "0.0.35", features = ["window"] }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("assets/tailwind.css"),
+            "@import \"tailwindcss\";\n",
+        )
+        .unwrap();
+
+        let plan = ServePlan::resolve(
+            &root,
+            Some(ServePlatform::Web),
+            true,
+            &[OsString::from("--port"), OsString::from("8080")],
+        )
+        .unwrap();
+        assert_eq!(plan.platform, ServePlatform::Web);
+        assert!(plan.release);
+        assert_eq!(
+            plan.cargo_args,
+            vec![
+                OsString::from("run"),
+                "--release".into(),
+                "--features".into(),
+                "web".into(),
+                "--".into(),
+                "--port".into(),
+                "8080".into(),
+            ]
+        );
+        assert_eq!(
+            plan.tailwind_watch_args().unwrap(),
+            vec![
+                OsString::from("-i"),
+                "assets/tailwind.css".into(),
+                "-o".into(),
+                "assets/tailwind.out.css".into(),
+                "--minify".into(),
+                "--watch".into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn resolves_workspace_platforms_and_auto_detects_desktop_tailwind() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        fs::create_dir_all(root.join("crates/sdk/demo_ui/assets")).unwrap();
+        fs::write(
+            root.join("vmux.toml"),
+            r#"
+[project]
+name = "demo_ws"
+kind = "workspace"
+
+[targets.desktop]
+package = "demo_desktop"
+dev_features = "dev,full"
+no_default_features_in_dev = true
+
+[targets.service]
+package = "demo_app"
+bin = "demo_service"
+features = ["service-daemon"]
+
+[[assets.tailwind]]
+platform = "desktop"
+dir = "crates/sdk/demo_ui"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("crates/sdk/demo_ui/assets/index.css"),
+            "@import \"tailwindcss\";\n",
+        )
+        .unwrap();
+
+        let desktop = ServePlan::resolve(&root, Some(ServePlatform::Desktop), false, &[]).unwrap();
+        assert_eq!(desktop.platform, ServePlatform::Desktop);
+        assert!(desktop.tailwind.is_some());
+        assert_eq!(
+            desktop.cargo_args,
+            vec![
+                OsString::from("run"),
+                "-p".into(),
+                "demo_desktop".into(),
+                "--no-default-features".into(),
+                "--features".into(),
+                "dev,full".into(),
+            ]
+        );
+
+        let service = ServePlan::resolve(&root, Some(ServePlatform::Service), true, &[]).unwrap();
+        assert!(service.tailwind.is_none());
+        assert!(service.cargo_args.contains(&OsString::from("--release")));
+        assert!(service.cargo_args.contains(&OsString::from("demo_service")));
+    }
+
+    #[test]
+    fn omits_undeclared_features_for_minimal_external_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("simple");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"simple\"\nversion = \"0.1.0\"\n\n[dependencies]\nvmux_sdk = \"0.0.35\"\n",
+        )
+        .unwrap();
+
+        let plan = ServePlan::resolve(&root, None, false, &[]).unwrap();
+        assert_eq!(plan.platform, ServePlatform::Service);
+        assert_eq!(plan.cargo_args, vec![OsString::from("run")]);
+        assert!(plan.tailwind.is_none());
+    }
+}

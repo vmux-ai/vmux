@@ -44,7 +44,7 @@ serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["cli"], optional = true }
-vmux_dx = { version = "=0.0.35", path = "../../feature/vmux_dx", optional = true }
+vmux_dx = { version = "=0.0.35", path = "../../sdk/vmux_dx", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli"] }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_mcp = { version = "=0.0.35", path = "../../product/vmux_mcp", optional = true }

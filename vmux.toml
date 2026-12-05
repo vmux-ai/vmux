@@ -1,0 +1,655 @@
+[project]
+name = "vmux"
+kind = "workspace"
+display_name = "Vmux"
+namespace = "ai.vmux"
+repository = "vmux-ai/vmux"
+
+[targets.desktop]
+package = "vmux_desktop"
+bin = "vmux_desktop"
+manifest_path = "crates/app/vmux_desktop/Cargo.toml"
+bundle_mode = "macos-app"
+dev_features = "dev,full"
+release_feature = "package"
+no_default_features_in_dev = true
+macos_headerpad = true
+
+[[targets.desktop.helpers]]
+package = "vmux_cli"
+bin = "vmux"
+release_args = ["build", "-p", "vmux_cli", "--no-default-features", "--features", "runtime", "--release"]
+bundle_id_key = "VMUX_HOST_CLI_ID"
+
+[[targets.desktop.helpers]]
+package = "vmux_vm"
+bin = "vmux_vm"
+entitlements = "crates/product/vmux_vm/hypervisor.entitlements"
+bundle_id_suffix = "vm"
+
+[targets.desktop.service_daemon]
+package = "vmux_app"
+bin = "vmux_service"
+features = "service-daemon"
+
+[targets.mobile]
+package = "vmux_mobile"
+bin = "vmux_mobile"
+bundle_name = "VmuxMobile.app"
+dir = "crates/app/vmux_mobile"
+
+[targets.web]
+package = "vmux_website"
+dir = "website"
+serve_package = "vmux_examples"
+serve_example = "web"
+serve_features = ["web"]
+default_serve_website = true
+
+[targets.tui]
+package = "vmux_cli"
+args = ["tui"]
+
+[targets.service]
+package = "vmux_app"
+bin = "vmux_service"
+features = ["service-daemon"]
+
+[targets.cli]
+package = "vmux_cli"
+bin = "vmux"
+manifest_path = "crates/app/vmux_cli/Cargo.toml"
+standalone_features = "dx"
+bootstrap_features = "dx,ci-syntax"
+
+[packaging]
+info_plist = "packaging/macos/Info.plist"
+crash_reporter_cfg = "packaging/macos/crash_reporter.cfg"
+app_icon_name = "Vmux.icns"
+tray_icon_name = "tray.png"
+web_bundle_dir = "crates/sdk/vmux_ui/dist"
+web_bundle_required = ["assets/index.css", "assets/theme.css", "assets/favicons/tools.svg"]
+update_manifest = "website/public/updates.json"
+homebrew_cask = "Casks/vmux.rb"
+
+[packaging.cef]
+manifest_path = "cef/manifest.toml"
+helper_package = "bevy_cef_debug_render_process"
+helper_bin = "bevy_cef_debug_render_process"
+helper_dev_features = "debug"
+helper_release_profile = "cef-helper"
+bundle_tool = "bevy_cef_bundle_app"
+bundle_tool_env = "BEVY_CEF_BUNDLE_APP_BIN"
+bundle_tool_version_key = "BEVY_CEF_BUNDLE_APP_VERSION"
+fingerprint_patches = [
+    "bevy_cef_core-0.5.2",
+    "bevy_cef_debug_render_process-0.5.2",
+    "bevy_window-0.20.1",
+]
+required_helpers = [
+    "Contents/Frameworks/vmux_desktop Helper.app/Contents/MacOS/vmux_desktop Helper",
+    "Contents/Frameworks/vmux_desktop Helper (Renderer).app/Contents/MacOS/vmux_desktop Helper (Renderer)",
+]
+forbidden_entries = [
+    "Contents/MacOS/vmux_service",
+    "Contents/Frameworks/Vmux Helper.app",
+]
+
+[[assets.tailwind]]
+platform = "desktop"
+dir = "."
+
+[[assets.tailwind]]
+platform = "desktop"
+dir = "crates/sdk/vmux_ui"
+
+[[assets.tailwind]]
+platform = "ios"
+dir = "."
+
+[[assets.tailwind]]
+platform = "ios"
+dir = "crates/app/vmux_mobile"
+
+[[assets.tailwind]]
+platform = "android"
+dir = "."
+
+[[assets.tailwind]]
+platform = "android"
+dir = "crates/app/vmux_mobile"
+
+[[assets.tailwind]]
+platform = "web"
+dir = "website"
+
+[[assets.tailwind]]
+platform = "web"
+dir = "."
+
+[[assets.tailwind]]
+platform = "example"
+dir = "examples"
+
+[lint]
+dylint_path = "crates/sdk/vmux_dx/lints"
+test_exclude = ["vmux_cef_core"]
+
+[workspace]
+dx_package = "vmux_dx"
+dx_dir = "crates/sdk/vmux_dx"
+cli_package = "vmux_cli"
+cli_dir = "crates/app/vmux_cli"
+client_markers = ["crates/app/vmux_desktop/Cargo.toml", "crates/app/vmux_cli/Cargo.toml"]
+bootstrap_crates = [
+    "crates/sdk/vmux_dx",
+    "crates/app/vmux_cli",
+    "crates/sdk/vmux_feature",
+    "crates/sdk/vmux_ecs",
+    "crates/sdk/vmux_api",
+    "crates/sdk/vmux_channel",
+    "crates/sdk/vmux_job",
+    "crates/sdk/vmux_store",
+    "crates/sdk/vmux_watch",
+    "crates/sdk/vmux_task",
+    "crates/sdk/vmux_time",
+    "crates/sdk/vmux_macro",
+    "crates/sdk/vmux_tui_dom",
+]
+
+[conformance]
+desktop_bin = "vmux_desktop"
+build_packages = ["vmux_extension", "vmux_desktop", "vmux_app"]
+build_features = "vmux_desktop/conformance,vmux_extension/conformance,vmux_app/service-daemon"
+harness_package = "vmux_extension"
+harness_features = "conformance"
+harness_bin = "vmux-extension-conformance"
+
+[ci]
+desktop_package = "vmux_desktop"
+headless_package = "vmux_app"
+render_free_package = "vmux_session"
+records_package = "vmux_ecs"
+native_package = "vmux_native"
+framework_dirs = [
+    "crates/sdk/vmux_api",
+    "crates/product/vmux_app",
+    "crates/sdk/vmux_ecs",
+    "crates/sdk/vmux_flex",
+    "crates/sdk/vmux_lsp",
+    "crates/sdk/vmux_macro",
+    "crates/sdk/vmux_profile",
+    "crates/sdk/vmux_feature",
+    "crates/sdk/vmux_project",
+    "crates/feature/vmux_extension",
+    "crates/feature/vmux_layout",
+]
+sdk_core_packages = ["vmux_ecs", "vmux_project", "vmux_extension", "vmux_flex", "vmux_layout"]
+
+[ci.consumer_graphs.core]
+required = ["vmux_app", "vmux_ecs", "vmux_project", "vmux_extension", "vmux_flex", "vmux_layout", "vmux_lsp"]
+forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_profile", "vmux_editor", "vmux_ui", "vmux_pane", "wry"]
+
+[ci.consumer_graphs.host]
+required = ["vmux_app", "vmux_profile"]
+forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_ecs", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_service", "vmux_browser", "wry"]
+
+[ci.consumer_graphs.pure]
+required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_artifact"]
+forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_acp"]
+
+[[publish.crates]]
+name = "vmux_cef_core"
+dir = "patches/bevy_cef_core-0.5.2"
+tier = "sdk"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_macro"
+dir = "crates/sdk/vmux_macro"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_time"
+dir = "crates/sdk/vmux_time"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_task"
+dir = "crates/sdk/vmux_task"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_flex"
+dir = "crates/sdk/vmux_flex"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_clipboard"
+dir = "crates/sdk/vmux_clipboard"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_path"
+dir = "crates/sdk/vmux_path"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_markdown"
+dir = "crates/sdk/vmux_markdown"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_syntax"
+dir = "crates/sdk/vmux_syntax"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_spawn"
+dir = "crates/sdk/vmux_spawn"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_api"
+dir = "crates/sdk/vmux_api"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_channel"
+dir = "crates/sdk/vmux_channel"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_menu"
+dir = "crates/sdk/vmux_menu"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_tray"
+dir = "crates/sdk/vmux_tray"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_store"
+dir = "crates/sdk/vmux_store"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_watch"
+dir = "crates/sdk/vmux_watch"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_profile"
+dir = "crates/sdk/vmux_profile"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_vm"
+dir = "crates/product/vmux_vm"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_cef"
+dir = "patches/bevy_cef-0.5.2"
+tier = "sdk"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_transport"
+dir = "crates/sdk/vmux_transport"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_ecs"
+dir = "crates/sdk/vmux_ecs"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_nav"
+dir = "crates/sdk/vmux_nav"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_job"
+dir = "crates/sdk/vmux_job"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_artifact"
+dir = "crates/sdk/vmux_artifact"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_runner"
+dir = "crates/sdk/vmux_runner"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_http"
+dir = "crates/sdk/vmux_http"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_quic"
+dir = "crates/sdk/vmux_quic"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_lsp"
+dir = "crates/sdk/vmux_lsp"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_test"
+dir = "crates/sdk/vmux_test"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_ui"
+dir = "crates/sdk/vmux_ui"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_update"
+dir = "crates/sdk/vmux_update"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_page"
+dir = "crates/sdk/vmux_page"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_window"
+dir = "crates/sdk/vmux_window"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_capture"
+dir = "crates/sdk/vmux_capture"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_qr"
+dir = "crates/sdk/vmux_qr"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_process"
+dir = "crates/product/vmux_process"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_feature"
+dir = "crates/sdk/vmux_feature"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_inspect"
+dir = "crates/sdk/vmux_inspect"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_project"
+dir = "crates/sdk/vmux_project"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_account"
+dir = "crates/feature/vmux_account"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_container"
+dir = "crates/feature/vmux_container"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_tui_dom"
+dir = "crates/sdk/vmux_tui_dom"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_dx"
+dir = "crates/sdk/vmux_dx"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_git"
+dir = "crates/sdk/vmux_git"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_sdk"
+dir = "crates/sdk/vmux_sdk"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_history"
+dir = "crates/feature/vmux_history"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_service"
+dir = "crates/feature/vmux_service"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_tool"
+dir = "crates/feature/vmux_tool"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_command"
+dir = "crates/feature/vmux_command"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_mcp"
+dir = "crates/product/vmux_mcp"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_input"
+dir = "crates/feature/vmux_input"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_session"
+dir = "crates/feature/vmux_session"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_layout"
+dir = "crates/feature/vmux_layout"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_gallery"
+dir = "crates/feature/vmux_gallery"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_inspector"
+dir = "crates/feature/vmux_inspector"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_knowledge"
+dir = "crates/feature/vmux_knowledge"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_setting"
+dir = "crates/feature/vmux_setting"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_simulator"
+dir = "crates/feature/vmux_simulator"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_vault"
+dir = "crates/feature/vmux_vault"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_workflow"
+dir = "crates/feature/vmux_workflow"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_shortcut"
+dir = "crates/feature/vmux_shortcut"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_space"
+dir = "crates/feature/vmux_space"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_bookmark"
+dir = "crates/feature/vmux_bookmark"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_editor"
+dir = "crates/feature/vmux_editor"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_start"
+dir = "crates/feature/vmux_start"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_team"
+dir = "crates/feature/vmux_team"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_remote"
+dir = "crates/feature/vmux_remote"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_terminal"
+dir = "crates/feature/vmux_terminal"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_acp"
+dir = "crates/feature/vmux_acp"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_browser"
+dir = "crates/product/vmux_browser"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_extension"
+dir = "crates/feature/vmux_extension"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_app"
+dir = "crates/product/vmux_app"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_tui_core"
+dir = "crates/product/vmux_tui"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_desktop"
+dir = "crates/app/vmux_desktop"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_mobile"
+dir = "crates/app/vmux_mobile"
+tier = "product"
+in_sdk_closure = false
+
+[[publish.crates]]
+name = "vmux_cli"
+dir = "crates/app/vmux_cli"
+tier = "product"
+in_sdk_closure = false

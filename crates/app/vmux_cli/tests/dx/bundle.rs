@@ -373,7 +373,7 @@ fn no_build_fails_fast_with_resolved_branch_and_profile_or_launches_existing_art
 
     let worktree = fixture.directory.path().join("alias-dir");
     for args in [
-        vec!["add", "Cargo.toml", "packaging", "crates"],
+        vec!["add", "Cargo.toml", "vmux.toml", "packaging", "crates"],
         vec![
             "-c",
             "user.name=Fixture",

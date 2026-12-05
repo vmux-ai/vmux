@@ -185,6 +185,7 @@ impl Fixture {
         for name in [
             "Cargo.toml",
             "Cargo.lock",
+            "vmux.toml",
             "tool-versions.env",
             "cef/manifest.toml",
             "crates/app/vmux_desktop/Cargo.toml",
@@ -387,7 +388,7 @@ done
 
     fn bootstrap(&self) {
         for (group, name) in [
-            ("feature", "vmux_dx"),
+            ("sdk", "vmux_dx"),
             ("app", "vmux_cli"),
             ("sdk", "vmux_feature"),
             ("sdk", "vmux_ecs"),
@@ -399,6 +400,7 @@ done
             ("sdk", "vmux_task"),
             ("sdk", "vmux_time"),
             ("sdk", "vmux_macro"),
+            ("sdk", "vmux_tui_dom"),
         ] {
             let path = self.root.join("crates").join(group).join(name);
             std::fs::create_dir_all(path.join("src")).unwrap();

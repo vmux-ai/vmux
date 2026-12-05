@@ -8,7 +8,7 @@ on:
       - "docs/**"
       - "scripts/install.sh"
       - "rust-toolchain.toml"
-      - "crates/feature/vmux_dx/**"
+      - "crates/sdk/vmux_dx/**"
       - "crates/app/vmux_cli/**"
       - "tool-versions.env"
       - ".github/actions/setup-rust/action.yml"

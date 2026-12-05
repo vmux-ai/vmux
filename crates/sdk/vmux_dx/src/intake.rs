@@ -1,0 +1,514 @@
+use crate::Accepted;
+use crate::Admission;
+use crate::Admitting;
+use crate::Attempt;
+use crate::Completion;
+use crate::ExecuteStep;
+use crate::Incoming;
+use crate::Result;
+use crate::Running;
+use crate::Settings;
+use crate::Stage;
+use crate::Started;
+use crate::Step;
+use crate::Validated;
+use crate::environment::Environment;
+use crate::policy;
+use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
+use crate::repository::Checkout;
+use crate::scaffold::ScaffoldPlan;
+use crate::serve::ServePlan;
+use crate::signals;
+use crate::storage::Storage;
+use crate::storage_runtime;
+use crate::tooling;
+use crate::workspace;
+use bevy_app::App;
+use bevy_app::Update;
+use bevy_ecs::prelude::*;
+use vmux_ecs::CreatedAt;
+use vmux_ecs::Cwd;
+use vmux_ecs::Operation;
+use vmux_ecs::OperationState;
+use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::CliResult;
+
+pub(crate) struct IntakePlugin;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PrepareSet {
+    Tools,
+    Onboard,
+    Configure,
+}
+
+impl bevy_app::Plugin for IntakePlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            Update,
+            (
+                PrepareSet::Tools,
+                PrepareSet::Onboard,
+                PrepareSet::Configure,
+            )
+                .chain()
+                .in_set(ExecuteStep::Prepare),
+        )
+        .add_systems(
+            Update,
+            (normalize, initialize).chain().in_set(Stage::Initialize),
+        )
+        .add_systems(
+            Update,
+            (
+                admit,
+                (resolve, load_settings, configure_target, ensure_tooling).chain(),
+            )
+                .chain()
+                .in_set(PrepareSet::Tools),
+        )
+        .add_systems(
+            Update,
+            (configure_settings, accept)
+                .chain()
+                .in_set(PrepareSet::Configure),
+        );
+    }
+}
+
+fn normalize(mut requests: Query<&mut CliInvocation, Without<CliResult>>) {
+    for mut invocation in &mut requests {
+        if invocation.is("dx.desktop") {
+            invocation.command = "dx.run".into();
+        }
+    }
+}
+
+fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut commands: Commands) {
+    if signals.is_some() {
+        return;
+    }
+    for (entity, invocation, dispatch, _) in &requests {
+        if invocation.is("dx.help")
+            || invocation.is("dx.update")
+            || invocation.is("dx.new")
+            || !invocation.command.starts_with("dx.") && dispatch.is_none()
+        {
+            continue;
+        }
+        match signals::Signals::install() {
+            Ok(scope) => {
+                commands.insert_resource(scope);
+                return;
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+            }
+        }
+    }
+}
+
+type Admissions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static ChildOf>,
+        &'static Cwd,
+        Option<&'static Attempt>,
+        Option<&'static Started>,
+    ),
+    With<Admission>,
+>;
+
+fn admit(
+    mut completions: MessageReader<Completion>,
+    steps: Admissions,
+    pending: Query<(), With<Admitting>>,
+    states: Query<&OperationState>,
+    mut commands: Commands,
+) {
+    for completion in completions.read() {
+        let Ok((parent, path, attempt, started)) = steps.get(completion.entity) else {
+            continue;
+        };
+        if !pending.contains(completion.context) {
+            continue;
+        };
+        let valid = parent.is_some_and(|parent| parent.parent() == completion.context)
+            && attempt.is_some_and(|attempt| attempt.0 == completion.attempt)
+            && started.is_some_and(|started| {
+                started.context == completion.context && started.attempt == completion.attempt
+            });
+        if !valid {
+            commands.entity(completion.context).insert(CliResult(Err(
+                "Development admission ownership changed".into(),
+            )));
+        } else if states
+            .get(completion.context)
+            .is_ok_and(|state| *state == OperationState::Canceled)
+        {
+            let code = (128 + signals::Signals::pending().unwrap_or(15)) as u8;
+            commands
+                .entity(completion.context)
+                .insert(CliResult(Ok(code)));
+        } else {
+            match &completion.result {
+                Ok(_) => {
+                    commands
+                        .entity(completion.context)
+                        .insert(Validated(path.0.clone()));
+                }
+                Err(error) => {
+                    commands
+                        .entity(completion.context)
+                        .insert(CliResult(Err(error.to_string())));
+                }
+            }
+        }
+        commands.entity(completion.context).remove::<Admitting>();
+        commands.entity(completion.entity).despawn();
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct Preparing;
+
+#[derive(Component)]
+struct SettingsLoaded;
+
+#[derive(Component)]
+struct TargetConfigured;
+
+#[derive(Component)]
+pub(crate) struct ToolsPrepared;
+
+#[derive(Component)]
+struct SettingsConfigured;
+
+type Preparations<'w, 's, F> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CliInvocation,
+        Option<&'static workspace::Dispatch>,
+        &'static mut Checkout,
+        &'static mut Settings,
+    ),
+    (With<Preparing>, Without<CliResult>, F),
+>;
+
+fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut commands: Commands) {
+    for (entity, invocation, dispatch, resolved_context) in &requests {
+        if invocation.command.starts_with("dx.ci.")
+            || invocation.command.starts_with("dx.workflow.")
+        {
+            continue;
+        }
+        if invocation.is("dx.update") || invocation.is("dx.tui") {
+            continue;
+        }
+        let provider = dispatch.and_then(|dispatch| providers.get(dispatch.provider).ok());
+        if !invocation.command.starts_with("dx.") && provider.is_none() {
+            continue;
+        }
+        if invocation.is("dx.help") {
+            println!(
+                "Vmux development commands: tui, setup, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+            );
+            commands.entity(entity).insert(CliResult::default());
+            continue;
+        }
+        if invocation.is("dx.new") {
+            let result = match ScaffoldPlan::execute_invocation(invocation) {
+                Ok(()) => CliResult::default(),
+                Err(error) => CliResult(Err(error.to_string())),
+            };
+            commands.entity(entity).insert(result);
+            continue;
+        }
+        let resolved: Result<Checkout> = match provider {
+            Some(provider) => {
+                let target = provider
+                    .root
+                    .join(".vmux/providers")
+                    .join(&provider.package);
+                let mut path = provider.root.clone();
+                let mut refused = false;
+                for component in target.strip_prefix(&provider.root).unwrap().components() {
+                    path.push(component);
+                    if std::fs::symlink_metadata(&path)
+                        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+                    {
+                        refused = true;
+                        break;
+                    }
+                }
+                if refused {
+                    Err("Workspace provider cache cannot use symlinks".into())
+                } else {
+                    match std::fs::create_dir_all(target.parent().unwrap()) {
+                        Ok(()) => Ok(Checkout {
+                            root: provider.root.clone(),
+                            target,
+                            build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
+                        }),
+                        Err(error) => Err(error.into()),
+                    }
+                }
+            }
+            None => match resolved_context {
+                Some(checkout) => Ok(checkout.clone()),
+                None => continue,
+            },
+        };
+        let checkout = match resolved {
+            Ok(checkout) => checkout,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+                continue;
+            }
+        };
+        commands
+            .entity(entity)
+            .insert((Preparing, checkout, Settings(Environment::current())));
+    }
+}
+
+fn load_settings(
+    mut requests: Preparations<Without<SettingsLoaded>>,
+    configured: Option<Res<DxConfiguredProject>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
+        let environment = &mut settings.0;
+        if dispatch.is_none()
+            && let Err(error) = environment.load(&checkout.root)
+        {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err(error.to_string())));
+            continue;
+        }
+        let config = if dispatch.is_some() {
+            Ok(DxProjectConfig::load(&checkout.root).unwrap_or_default())
+        } else if ProjectConfigLoader::has_manifest(&checkout.root) {
+            DxProjectConfig::load(&checkout.root)
+        } else if let Some(configured) = configured.as_deref() {
+            Ok(configured.0.clone())
+        } else {
+            DxProjectConfig::load(&checkout.root)
+        };
+        let config = match config {
+            Ok(config) => config,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+                continue;
+            }
+        };
+        if (invocation.is("dx.build") || invocation.is("dx.run"))
+            && config.uses_macos_app_bundle()
+            && let Err(error) = environment.product(&checkout.root)
+        {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err(error.to_string())));
+            continue;
+        }
+        commands.entity(entity).insert((config, SettingsLoaded));
+    }
+}
+
+fn configure_target(
+    mut requests: Preparations<(With<SettingsLoaded>, Without<TargetConfigured>)>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, dispatch, mut checkout, mut settings) in &mut requests {
+        let environment = &mut settings.0;
+        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+        let platform = if website_serve {
+            Some("web")
+        } else {
+            invocation.value("platform")
+        };
+        if invocation.is("dx.internal") && invocation.value("task") == Some("cli-release") {
+            environment.remove("CARGO_BUILD_TARGET");
+            environment.set(
+                "CARGO_TARGET_DIR",
+                checkout
+                    .tools_root(environment)
+                    .join(".vmux/standalone")
+                    .as_os_str(),
+            );
+        }
+        if (website_serve
+            || (platform == Some("web")
+                && !invocation.is("dx.serve")
+                && !invocation.is("dx.bundle")))
+            && !environment.present("CARGO_TARGET_DIR")
+        {
+            environment.set(
+                "CARGO_TARGET_DIR",
+                checkout.root.join("website/target").as_os_str(),
+            );
+        }
+        if dispatch.is_none()
+            && let Err(error) = checkout.configure(
+                environment.get("CARGO_TARGET_DIR"),
+                environment.get("CARGO_BUILD_TARGET"),
+            )
+        {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err(error.to_string())));
+            continue;
+        }
+        commands.entity(entity).insert(TargetConfigured);
+    }
+}
+
+fn ensure_tooling(
+    mut requests: Preparations<(
+        With<TargetConfigured>,
+        Without<ToolsPrepared>,
+        Without<tooling::Waiting>,
+    )>,
+    prepared: Query<(), With<tooling::Checked>>,
+    mut commands: Commands,
+) {
+    for (entity, _, dispatch, checkout, mut settings) in &mut requests {
+        if dispatch.is_none() && !prepared.contains(entity) {
+            commands.trigger(tooling::Requested {
+                entity,
+                checkout: checkout.clone(),
+                environment: settings.0.clone(),
+            });
+            continue;
+        }
+        if dispatch.is_none() {
+            settings
+                .0
+                .set("CARGO_TARGET_DIR", checkout.target.as_os_str());
+        }
+        commands.entity(entity).insert(ToolsPrepared);
+    }
+}
+
+fn configure_settings(
+    mut requests: Preparations<(With<ToolsPrepared>, Without<SettingsConfigured>)>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, _, checkout, mut settings) in &mut requests {
+        let environment = &mut settings.0;
+        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+        let profile = if website_serve {
+            Some("dev")
+        } else if invocation.is("dx.serve") {
+            Some(if invocation.flag("release") {
+                "release"
+            } else {
+                "dev"
+            })
+        } else if invocation.is("dx.bundle") {
+            Some(if invocation.flag("debug") {
+                "dev"
+            } else {
+                "release"
+            })
+        } else {
+            invocation.value("profile")
+        };
+        let platform = if website_serve {
+            Some("web")
+        } else {
+            invocation.value("platform")
+        };
+        if let Some(profile) = profile {
+            environment.set("VMUX_BUILD_PROFILE", profile);
+        } else if !environment.present("VMUX_BUILD_PROFILE") {
+            environment.set("VMUX_BUILD_PROFILE", "dev");
+        }
+        if let Some(platform) = platform {
+            environment.set("VMUX_DX_PLATFORM", platform);
+        }
+        if let Some(features) = invocation.value_os("features") {
+            environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
+        }
+        if let Some(profile) = invocation.value_os("user-profile") {
+            environment.set("VMUX_PROFILE", profile);
+        } else if !environment.present("VMUX_PROFILE") {
+            environment.set("VMUX_PROFILE", "personal");
+        }
+        commands.entity(entity).insert(SettingsConfigured);
+    }
+}
+
+fn accept(
+    mut requests: Preparations<(
+        With<SettingsConfigured>,
+        Without<Accepted>,
+        Without<Admitting>,
+    )>,
+    validated: Query<&Validated>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, _, checkout, settings) in &mut requests {
+        let environment = settings.0.clone();
+        let storage = match policy::Policy::configured(&environment) {
+            Ok(policy) => Storage::new(policy),
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+                continue;
+            }
+        };
+        if !validated
+            .get(entity)
+            .is_ok_and(|validated| validated.0 == checkout.target)
+        {
+            commands.entity(entity).insert((
+                Admitting,
+                Operation::bundle(&invocation.command).unwrap().running(),
+                checkout.clone(),
+                storage,
+                Settings(environment),
+            ));
+            commands.spawn((
+                Step,
+                Admission,
+                Started {
+                    context: entity,
+                    attempt: 1,
+                },
+                ChildOf(entity),
+                Attempt(1),
+                Running,
+                OperationState::Running,
+                storage_runtime::Request::new(storage_runtime::RequestKind::Validate),
+                storage_runtime::Captured {
+                    root: entity,
+                    attempt: 1,
+                },
+                storage_runtime::Loan(None),
+            ));
+            continue;
+        }
+        commands.entity(entity).insert((
+            Accepted,
+            Operation::bundle(&invocation.command).unwrap().running(),
+            Name::new(invocation.command.clone()),
+            CreatedAt::now(),
+            Cwd(checkout.root.clone()),
+            checkout.clone(),
+            storage,
+            Settings(environment),
+        ));
+    }
+}

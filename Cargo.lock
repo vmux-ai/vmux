@@ -11017,7 +11017,7 @@ dependencies = [
  "vmux_job",
  "vmux_path",
  "vmux_spawn",
- "vmux_tui_core",
+ "vmux_tui_dom",
  "yaml-rust2",
 ]
 
@@ -12314,6 +12314,7 @@ dependencies = [
  "libc",
  "rkyv",
  "serde",
+ "serde_json",
  "tracing",
  "unicode-segmentation",
  "unicode-width",

@@ -56,7 +56,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: .vmux/cargo
-        key: dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'crates/app/vmux_cli/**', 'crates/feature/vmux_dx/**', '!crates/feature/vmux_dx/lints/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'crates/sdk/vmux_watch/**', 'crates/sdk/vmux_macro/**') }}
+        key: dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'crates/app/vmux_cli/**', 'crates/sdk/vmux_dx/**', '!crates/sdk/vmux_dx/lints/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'crates/sdk/vmux_watch/**', 'crates/sdk/vmux_macro/**') }}
         restore-keys: |
           dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-
 
@@ -65,7 +65,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: .vmux/cargo
-        key: dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'crates/app/vmux_cli/**', 'crates/feature/vmux_dx/**', '!crates/feature/vmux_dx/lints/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'crates/sdk/vmux_watch/**', 'crates/sdk/vmux_macro/**') }}
+        key: dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'crates/app/vmux_cli/**', 'crates/sdk/vmux_dx/**', '!crates/sdk/vmux_dx/lints/**', 'crates/sdk/vmux_feature/**', 'crates/sdk/vmux_ecs/**', 'crates/sdk/vmux_api/**', 'crates/sdk/vmux_channel/**', 'crates/sdk/vmux_job/**', 'crates/sdk/vmux_store/**', 'crates/sdk/vmux_task/**', 'crates/sdk/vmux_time/**', 'crates/sdk/vmux_watch/**', 'crates/sdk/vmux_macro/**') }}
         restore-keys: |
           dx-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.channel }}-compile${{ env.VMUX_CI_FAST_RUST }}-
 

@@ -150,7 +150,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(CliRuntimePlugin);
             app.world_mut().spawn(FeatureManifest::parse(include_str!(
-                "../../../feature/vmux_dx/src/feature.ron"
+                "../../../sdk/vmux_dx/src/feature.ron"
             )));
             let entity = app
                 .world_mut()

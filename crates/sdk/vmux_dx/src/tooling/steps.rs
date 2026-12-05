@@ -1,0 +1,368 @@
+use std::ffi::{OsStr, OsString};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{JobWake, Operation, OperationState};
+
+use super::{
+    AdvanceRequests, AdvanceResults, Compiling, Complete, DecideStep, Failed, Guard, Io, Owner,
+    Phase, Scope,
+};
+use crate::driver::storage::{Capture, Inspect};
+use crate::driver::tooling::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
+use crate::execution::Failure;
+
+pub(super) struct StepsPlugin;
+
+impl bevy_app::Plugin for StepsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                observe_input,
+                observe_compiler,
+                prepare_input,
+                check,
+                compile,
+                handoff,
+            )
+                .chain()
+                .in_set(DecideStep::Advance),
+        );
+    }
+}
+
+fn observe_input(
+    mut requests: AdvanceRequests,
+    scope: Scope,
+    results: AdvanceResults,
+    mut commands: Commands,
+) {
+    for (entity, _checkout, settings, _arguments, mut phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        let mut _settled = false;
+        for (receipt, owner, metadata, fingerprint, done, _lock, _output) in &results {
+            if owner.0 != entity {
+                continue;
+            }
+            match *phase {
+                Phase::Manifest => {
+                    if metadata.is_some_and(|value| {
+                        value.0.as_ref().is_some_and(|metadata| metadata.is_file())
+                    }) {
+                        *phase = Phase::Source;
+                    } else {
+                        commands.entity(entity).insert(Complete);
+                        _settled = true;
+                    }
+                }
+                Phase::Source => {
+                    let Some(fingerprint) = fingerprint else {
+                        continue;
+                    };
+                    if fingerprint.0 == env!("VMUX_DX_SOURCE_KEY") {
+                        commands.entity(entity).insert(Complete);
+                        _settled = true;
+                    } else if settings.0.present("VMUX_DX_HANDOFF") {
+                        commands.entity(entity).insert(Failed(Failure::message("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
+                        _settled = true;
+                    } else {
+                        *phase = Phase::Cache;
+                    }
+                }
+                Phase::Cache => {
+                    let Some(metadata) = metadata else {
+                        continue;
+                    };
+                    if metadata
+                        .0
+                        .as_ref()
+                        .is_some_and(|metadata| metadata.is_symlink())
+                    {
+                        commands.entity(entity).insert(Failed(Failure::message(
+                            "Development tool cache must not be a symlink",
+                        )));
+                        _settled = true;
+                    } else {
+                        *phase = Phase::Create;
+                    }
+                }
+                Phase::Create if done.is_some() => *phase = Phase::Guard,
+                _ => continue,
+            }
+
+            commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn observe_compiler(
+    mut requests: AdvanceRequests,
+    scope: Scope,
+    results: AdvanceResults,
+    mut commands: Commands,
+) {
+    for (entity, _checkout, _settings, _arguments, mut phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        let mut _settled = false;
+        for (receipt, owner, metadata, _fingerprint, _done, lock, output) in &results {
+            if owner.0 != entity {
+                continue;
+            }
+            match *phase {
+                Phase::Acquire => {
+                    let Some(lock) = lock else {
+                        continue;
+                    };
+                    commands.entity(entity).insert(lock.clone());
+                    *phase = Phase::Recheck;
+                }
+                Phase::Compile => {
+                    let Some(output) = output else {
+                        continue;
+                    };
+                    if output.0.status.success() {
+                        *phase = Phase::Binary;
+                    } else {
+                        let mut error = Failure::status(output.0.status);
+                        if !output.0.stderr.is_empty() {
+                            error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+                        }
+                        commands.entity(entity).insert(Failed(error));
+                        _settled = true;
+                    }
+                }
+                Phase::Binary => {
+                    if metadata.is_some_and(|value| {
+                        value.0.as_ref().is_some_and(|metadata| metadata.is_file())
+                    }) {
+                        *phase = Phase::Release;
+                    } else {
+                        commands.entity(entity).insert(Failed(Failure::message(
+                            "Development CLI build produced no executable",
+                        )));
+                        _settled = true;
+                    }
+                }
+                _ => continue,
+            }
+
+            commands.entity(receipt).despawn();
+        }
+    }
+}
+
+fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
+    for (entity, checkout, _settings, _arguments, phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        match *phase {
+            Phase::Source => {
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    SourceKey(checkout.root.clone()),
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            Phase::Cache => {
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    Inspect(checkout.target.parent().unwrap().to_path_buf()),
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            Phase::Create => {
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    CreateDirectory(checkout.target.parent().unwrap().to_path_buf()),
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            Phase::Acquire => {
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    Acquire {
+                        root: checkout.root.clone(),
+                        target: checkout.target.clone(),
+                    },
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            _ => continue,
+        }
+    }
+}
+
+fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut commands: Commands) {
+    for (entity, _checkout, _settings, _arguments, phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        match *phase {
+            Phase::Guard | Phase::Recheck => {
+                let loan = scope.loans.get(entity).ok().map(|lock| lock.0.clone());
+                commands.spawn((
+                    Guard,
+                    Owner(entity),
+                    ChildOf(entity),
+                    crate::Attempt(1),
+                    crate::Running,
+                    crate::Started {
+                        context: entity,
+                        attempt: 1,
+                    },
+                    OperationState::Running,
+                    crate::storage_runtime::Request::new(
+                        crate::storage_runtime::RequestKind::Guard,
+                    ),
+                    crate::storage_runtime::Captured {
+                        root: entity,
+                        attempt: 1,
+                    },
+                    crate::storage_runtime::Loan(loan),
+                ));
+                wake.0.wake_by_ref();
+            }
+            _ => continue,
+        }
+    }
+}
+
+fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
+    for (entity, checkout, settings, _arguments, phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        match *phase {
+            Phase::Compile => {
+                let mut environment = settings.0.clone();
+                for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
+                    environment.remove(key);
+                }
+                let program = environment
+                    .get("CARGO_BIN")
+                    .unwrap_or(OsStr::new("cargo"))
+                    .to_owned();
+                let config = crate::project_config::DxProjectConfig::load(&checkout.root)
+                    .unwrap_or_default();
+                let cli_package = config
+                    .workspace
+                    .cli_package
+                    .as_deref()
+                    .or_else(|| config.targets.cli.as_ref().map(|cli| cli.package.as_str()))
+                    .unwrap_or("cli");
+                let bootstrap_features = config
+                    .targets
+                    .cli
+                    .as_ref()
+                    .and_then(|cli| cli.bootstrap_features.as_deref())
+                    .unwrap_or("dx");
+                let mut argv: Vec<OsString> = vec![
+                    "build".into(),
+                    "--locked".into(),
+                    "-p".into(),
+                    cli_package.into(),
+                    "--no-default-features".into(),
+                    "--features".into(),
+                    bootstrap_features.into(),
+                    "--target-dir".into(),
+                    checkout.target.clone().into_os_string(),
+                ];
+                let _ = &mut argv;
+                commands
+                    .entity(entity)
+                    .insert(Compiling(std::time::Instant::now()));
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    Capture {
+                        environment,
+                        directory: checkout.root.clone(),
+                        program,
+                        arguments: argv,
+                    },
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            Phase::Binary => {
+                commands.entity(entity).remove::<Compiling>();
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    Inspect(checkout.target.join("debug/vmux")),
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            _ => continue,
+        }
+    }
+}
+
+fn handoff(
+    mut requests: AdvanceRequests,
+    scope: Scope,
+    headers: Query<(), With<crate::tui::HeaderShown>>,
+    wake: Res<JobWake>,
+    mut commands: Commands,
+) {
+    for (entity, checkout, _settings, arguments, mut phase) in &mut requests {
+        if scope.pending.iter().any(|owner| owner.0 == entity)
+            || scope.guards.iter().any(|owner| owner.0 == entity)
+        {
+            continue;
+        }
+        match *phase {
+            Phase::Release => {
+                if scope
+                    .flights
+                    .iter()
+                    .any(|(owner, flight)| owner.0 == entity && flight.pending())
+                {
+                    continue;
+                }
+                commands.entity(entity).remove::<Lock>();
+                *phase = Phase::Handoff;
+                wake.0.wake_by_ref();
+            }
+            Phase::Handoff => {
+                commands.spawn((
+                    Io,
+                    Owner(entity),
+                    Handoff {
+                        binary: checkout.target.join("debug/vmux"),
+                        arguments: arguments.0.clone(),
+                        header_shown: !headers.is_empty(),
+                    },
+                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    ChildOf(entity),
+                ));
+            }
+            _ => continue,
+        }
+    }
+}

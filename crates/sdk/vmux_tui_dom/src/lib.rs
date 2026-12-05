@@ -1,39 +1,68 @@
+#[cfg(feature = "dom")]
 pub use driver::dom::{TuiDom, TuiEffect, TuiPageComponent, TuiPageHost};
+#[cfg(feature = "dom")]
 pub use driver::terminal::{InputParser, TerminalDriver, TerminalError, TerminalOptions};
+#[cfg(feature = "dom")]
 pub use elements::{NodeKind, NodeSpec, ScrollWheelEvent, TextChangeEvent};
+#[cfg(feature = "dom")]
 pub use encoder::encode_frame_diff;
+#[cfg(feature = "dom")]
 pub use grid::{Cell, CellGrid, CellRect, HitRegion, TuiHitMap, grapheme_cells, measure_text};
+#[cfg(feature = "dom")]
 pub use input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
     TuiTerminalInput,
 };
+#[cfg(feature = "dom")]
 pub use plugin::TuiPlugin;
+#[cfg(feature = "dom")]
 pub use render::{TuiNode, TuiRenderPlugin, TuiRenderSet};
+#[cfg(feature = "dom")]
 pub use runner::TuiRunner;
+#[cfg(feature = "dom")]
 pub use style::{
     BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
     TuiStyle,
 };
+#[cfg(feature = "dom")]
 pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
+#[cfg(feature = "dom")]
 pub use terminal_plugin::{
     TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession, TuiTerminalPlugin,
     TuiViewport,
 };
+#[cfg(feature = "theme")]
+pub use theme::{BarPosition, Palette, Rgb, Theme, ThemePreset, ThemeStore};
 
+#[cfg(feature = "dom")]
 pub mod components;
 pub mod driver;
+#[cfg(feature = "dom")]
 pub mod elements;
+#[cfg(feature = "dom")]
 pub mod encoder;
+#[cfg(feature = "dom")]
 pub mod grid;
+#[cfg(feature = "dom")]
 pub mod input;
+#[cfg(feature = "dom")]
 pub mod parser;
+#[cfg(feature = "dom")]
 pub mod plugin;
+#[cfg(feature = "dom")]
 pub mod render;
+#[cfg(feature = "dom")]
 pub mod runner;
+#[cfg(feature = "dom")]
 pub mod style;
+#[cfg(feature = "dom")]
 pub mod surface;
+#[cfg(feature = "dom")]
 pub mod terminal_plugin;
+#[cfg(feature = "theme")]
+pub mod theme;
 
+#[cfg(feature = "dom")]
 pub mod prelude {
     pub use crate::components::{
         Badge, KeyHint, MatrixRain, Modal, Popover, Rule, ScrollView, Text, TextInput, View,
