@@ -3,8 +3,9 @@ use std::sync::Arc;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
+use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
 use vmux_ecs::service::{Executor, Register, Remote};
 use vmux_ecs::{Revision, TokioTask};
 use vmux_feature::flag::Decision;
@@ -19,10 +20,17 @@ pub(crate) struct RemotePlugin;
 
 impl Plugin for RemotePlugin {
     fn build(&self, app: &mut App) {
+        SessionPublisher::add_channels(app);
         app.add_plugins((
             super::authorization::RemoteAuthorizationPlugin,
             super::client_operation::ClientOperationPlugin,
         ))
+        .configure_sets(
+            PreUpdate,
+            ChannelDrain::of::<SessionStarted>().before(ChannelDrain::of::<SessionEnded>()),
+        )
+        .add_observer(connect)
+        .add_observer(disconnect)
         .add_systems(
             Update,
             (
@@ -30,8 +38,6 @@ impl Plugin for RemotePlugin {
                 ApplyDeferred,
                 read,
                 refresh,
-                connect,
-                disconnect,
                 retire,
                 dial,
                 dispatch,
@@ -52,12 +58,6 @@ struct RemoteHandler(Arc<dyn RemoteDriver>);
 
 #[derive(Component, Clone)]
 struct RemoteSessionPublisher(SessionPublisher);
-
-#[derive(Component)]
-struct SessionStartedInbox(mpsc::UnboundedReceiver<SessionStarted>);
-
-#[derive(Component)]
-struct SessionEndedInbox(mpsc::UnboundedReceiver<SessionEnded>);
 
 #[derive(Component)]
 struct Dialer;
@@ -166,7 +166,7 @@ fn start(mut servers: StartingRemotes, mut commands: Commands) {
         let requested = RemoteExposure::current();
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
-        let (sessions, started, ended) = SessionPublisher::channel();
+        let (sessions, session_channels) = SessionPublisher::channel();
         let epoch = uuid::Uuid::new_v4();
         let (observation, _) = watch::channel(RemoteObservation {
             epoch,
@@ -185,8 +185,7 @@ fn start(mut servers: StartingRemotes, mut commands: Commands) {
             RemoteHandler(remote),
             RemoteLiveness(liveness),
             RemoteSessionPublisher(sessions),
-            SessionStartedInbox(started),
-            SessionEndedInbox(ended),
+            session_channels,
             exposure,
             Requested(requested.0),
             ObservationSource(observation),
@@ -327,41 +326,41 @@ fn dispatch(
 }
 
 fn connect(
-    mut servers: Query<(Entity, &mut SessionStartedInbox)>,
+    mut received: On<ChannelReceived<SessionStarted>>,
     sessions: Query<(&SessionId, &ChildOf), With<RemoteSession>>,
     mut commands: Commands,
 ) {
-    for (server, mut inbox) in &mut servers {
-        while let Ok(started) = inbox.0.try_recv() {
-            if sessions
-                .iter()
-                .any(|(id, owner)| id.0 == started.id && owner.parent() == server)
-            {
-                continue;
-            }
-            commands.spawn((
-                Name::new(started.device.as_str().to_string()),
-                RemoteSession,
-                ChildOf(server),
-                SessionId(started.id),
-            ));
-        }
+    let server = received.entity;
+    let Some(started) = received.take() else {
+        return;
+    };
+    if sessions
+        .iter()
+        .any(|(id, owner)| id.0 == started.id && owner.parent() == server)
+    {
+        return;
     }
+    commands.spawn((
+        Name::new(started.device.as_str().to_string()),
+        RemoteSession,
+        ChildOf(server),
+        SessionId(started.id),
+    ));
 }
 
 fn disconnect(
-    mut servers: Query<(Entity, &mut SessionEndedInbox)>,
+    mut received: On<ChannelReceived<SessionEnded>>,
     sessions: Query<(Entity, &SessionId, &ChildOf, &Name), With<RemoteSession>>,
     mut commands: Commands,
 ) {
-    for (server, mut inbox) in &mut servers {
-        while let Ok(ended) = inbox.0.try_recv() {
-            for (entity, id, owner, device) in &sessions {
-                if id.0 == ended.id && owner.parent() == server {
-                    tracing::info!(device = %device.as_str(), "remote quic: session ended");
-                    commands.entity(entity).despawn();
-                }
-            }
+    let server = received.entity;
+    let Some(ended) = received.take() else {
+        return;
+    };
+    for (entity, id, owner, device) in &sessions {
+        if id.0 == ended.id && owner.parent() == server {
+            tracing::info!(device = %device.as_str(), "remote quic: session ended");
+            commands.entity(entity).despawn();
         }
     }
 }
@@ -412,6 +411,7 @@ mod tests {
         Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
     };
     use std::time::{Duration, Instant};
+    use tokio::sync::mpsc;
     use vmux_api::protocol::{ClientMessage, ServiceMessage};
     use vmux_transport::service::ServiceConnection;
     use vmux_transport::service_peer::CodeRequirement;

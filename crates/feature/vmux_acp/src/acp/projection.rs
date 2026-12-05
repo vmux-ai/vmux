@@ -5,11 +5,11 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AgentAttachment, FileTouchKind};
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;
-use vmux_ecs::channel::AsyncChannelPlugin;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use self::file_touch::{AcpFileTouch, FileTouchTracker};
 use super::{AcpProjectionEvent, AcpSessionConfigs};
+use crate::driver::acp::AcpProjectionSenders;
 
 mod blocks;
 mod config;
@@ -24,10 +24,8 @@ pub(super) struct AcpProjectionPlugin;
 
 impl Plugin for AcpProjectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            AsyncChannelPlugin::<AcpProjectionEvent>::default(),
-            observers::ObserverPlugin,
-        ));
+        AcpProjectionSenders::add_channels(app);
+        app.add_plugins(observers::ObserverPlugin);
     }
 }
 

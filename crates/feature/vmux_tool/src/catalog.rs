@@ -50,6 +50,7 @@ pub(crate) struct Received {
 pub(crate) struct Item;
 
 #[derive(Component)]
+#[vmux_api::string_id]
 pub struct Id(pub String);
 
 #[derive(Component)]

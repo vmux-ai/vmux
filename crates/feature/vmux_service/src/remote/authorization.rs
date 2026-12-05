@@ -12,21 +12,19 @@ pub use crate::driver::authorization::{
     AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore,
 };
 use crate::driver::authorization::{
-    AuthenticateDevice, AuthorizationFile, AuthorizationInbox, PairDevice, ResetAuthorization,
-    RevalidateAuthorization, RevokeAuthorization, StoredAuthorizations, StoredDevice, Token,
-    TokenHash,
+    AuthenticateDevice, AuthorizationFile, PairDevice, ResetAuthorization, RevalidateAuthorization,
+    RevokeAuthorization, StoredAuthorizations, StoredDevice, Token, TokenHash,
 };
 
 pub struct RemoteAuthorizationPlugin;
 
 impl Plugin for RemoteAuthorizationPlugin {
     fn build(&self, app: &mut App) {
+        RemoteAuthorizations::add_channels(app);
         app.add_plugins(GenerationPlugin::<AuthorizationAuthority>::default())
             .add_systems(
                 Update,
                 (
-                    receive_requests,
-                    ApplyDeferred,
                     sync_authority,
                     ApplyDeferred,
                     process_authentications,
@@ -253,24 +251,6 @@ impl AuthorizedDevices<'_, '_> {
         authority.initialized = false;
         generation.advance();
         Ok(())
-    }
-}
-
-fn receive_requests(mut inbox: Single<&mut AuthorizationInbox>, mut commands: Commands) {
-    while let Ok(request) = inbox.0.authenticate_device.try_recv() {
-        commands.spawn(request);
-    }
-    while let Ok(request) = inbox.0.pair_device.try_recv() {
-        commands.spawn(request);
-    }
-    while let Ok(request) = inbox.0.revalidate.try_recv() {
-        commands.spawn(request);
-    }
-    while let Ok(request) = inbox.0.revoke.try_recv() {
-        commands.spawn(request);
-    }
-    while let Ok(request) = inbox.0.reset.try_recv() {
-        commands.spawn(request);
     }
 }
 
