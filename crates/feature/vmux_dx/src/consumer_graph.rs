@@ -60,7 +60,6 @@ impl<'a> Graph<'a> {
                 "bevy_cef_core",
                 "vmux_cef",
                 "vmux_cef_core",
-                "vmux_cef_bridge",
                 "vmux_app",
                 "vmux_browser",
                 "vmux_layout",
