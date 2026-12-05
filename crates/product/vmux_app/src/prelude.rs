@@ -98,8 +98,11 @@ pub use vmux_store::{
 pub use vmux_terminal::TerminalPlugin;
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+#[cfg(all(feature = "window-native", not(target_os = "ios")))]
+pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,
-    OpenWindowRequest, WindowHostConfig, WindowHostPlugin,
+    OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowHostConfig,
+    WindowHostPlugin,
 };

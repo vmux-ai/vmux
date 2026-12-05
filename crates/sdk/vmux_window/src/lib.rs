@@ -20,6 +20,9 @@ pub use display::DisplayRelocationPlugin;
 pub use driver::relaunch;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
+#[cfg(all(feature = "winit", not(target_os = "ios")))]
+pub use wake::ReactiveWakePlugin;
+pub use wake::ReactiveWakePolicy;
 
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
@@ -39,6 +42,7 @@ mod driver;
 pub mod notify;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
+mod wake;
 
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub mod macos_glass {
@@ -195,7 +199,9 @@ impl Plugin for WindowHostPlugin {
         }
         #[cfg(all(feature = "native", not(target_os = "ios")))]
         if !self.config.headless {
-            app.insert_resource(bevy_winit::WinitSettings::desktop_app());
+            if !app.is_plugin_added::<ReactiveWakePlugin>() {
+                app.add_plugins(ReactiveWakePlugin);
+            }
             if !app.is_plugin_added::<bevy_input::InputPlugin>() {
                 app.add_plugins(bevy_input::InputPlugin);
             }
@@ -215,10 +221,11 @@ impl Plugin for WindowHostPlugin {
             .add_message::<OpenWindowRequest>()
             .add_message::<CloseWindowRequest>()
             .add_message::<HideAllWindowsRequest>()
+            .add_message::<ShowAllWindowsRequest>()
             .add_systems(Startup, attach_startup_page)
             .add_systems(
                 Update,
-                (open, close, ApplyDeferred, check_exit, hide_all).chain(),
+                (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
             );
         #[cfg(feature = "menu")]
         if !app.is_plugin_added::<vmux_menu::MenuPlugin>() {
@@ -267,6 +274,9 @@ pub struct CloseWindowRequest(pub Entity);
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HideAllWindowsRequest;
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct ShowAllWindowsRequest;
 
 fn attach_startup_page(
     config: Res<WindowHostConfig>,
@@ -364,11 +374,20 @@ fn check_exit(
 }
 
 fn hide_all(mut requests: MessageReader<HideAllWindowsRequest>, mut windows: Query<&mut Window>) {
-    if requests.read().next().is_none() {
+    if requests.read().count() == 0 {
         return;
     }
     for mut window in &mut windows {
         window.visible = false;
+    }
+}
+
+fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Query<&mut Window>) {
+    if requests.read().count() == 0 {
+        return;
+    }
+    for mut window in &mut windows {
+        window.visible = true;
     }
 }
 
@@ -465,6 +484,11 @@ mod tests {
         app.update();
         let world = app.world_mut();
         assert!(world.query::<&Window>().iter(world).all(|w| !w.visible));
+
+        app.world_mut().write_message(ShowAllWindowsRequest);
+        app.update();
+        let world = app.world_mut();
+        assert!(world.query::<&Window>().iter(world).all(|w| w.visible));
 
         let primary = world
             .query_filtered::<Entity, With<PrimaryWindow>>()
@@ -572,14 +596,21 @@ mod tests {
     #[cfg(all(feature = "native", not(target_os = "ios")))]
     #[test]
     fn window_host_never_uses_continuous_update_mode() {
-        let settings = bevy_winit::WinitSettings::desktop_app();
-        assert!(!matches!(
-            settings.focused_mode,
-            bevy_winit::UpdateMode::Continuous
-        ));
-        assert!(!matches!(
-            settings.unfocused_mode,
-            bevy_winit::UpdateMode::Continuous
-        ));
+        let policy = ReactiveWakePolicy::default();
+        for settings in [
+            policy.foreground_settings(false, false),
+            policy.foreground_settings(true, false),
+            policy.foreground_settings(false, true),
+            policy.hidden_settings(),
+        ] {
+            assert!(matches!(
+                settings.focused_mode,
+                bevy_winit::UpdateMode::Reactive { .. }
+            ));
+            assert!(matches!(
+                settings.unfocused_mode,
+                bevy_winit::UpdateMode::Reactive { .. }
+            ));
+        }
     }
 }

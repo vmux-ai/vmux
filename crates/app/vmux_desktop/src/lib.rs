@@ -11,9 +11,9 @@ pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
 pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
-pub use runtime::{HideAllWindowsRequest, RuntimePlugin, WakePolicy};
 #[cfg(feature = "tray")]
-pub use runtime::{QuitRequest, ShowAllWindowsRequest};
+pub use runtime::QuitRequest;
+pub use runtime::{HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy};
 pub use window::WindowPlugin;
 
 #[cfg(test)]

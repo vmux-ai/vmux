@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::window::{Monitor, Window};
-use bevy::winit::{EventLoopProxyWrapper, UpdateMode, WinitSettings, WinitUserEvent};
+use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
 use bevy_cef_core::prelude::{
     Browsers, MessageLoopWakePolicy, windowless_frame_interval_from_refresh_millihertz,
 };
@@ -11,11 +11,13 @@ use vmux_api::protocol::ProcessId;
 use vmux_ecs::{OperationBundle, OperationState};
 #[cfg(feature = "tray")]
 use vmux_terminal::{PtyExited, Terminal};
+use vmux_window::ReactiveWakePolicy;
 #[cfg(feature = "tray")]
 use vmux_window::dialog::{
     DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin,
     NativeDialogSet,
 };
+pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
 
 pub struct RuntimePlugin;
 
@@ -27,14 +29,14 @@ impl Plugin for RuntimePlugin {
         app.add_plugins(vmux_window::ShutdownSignalPlugin)
             .init_resource::<WakePolicy>()
             .add_message::<HideAllWindowsRequest>()
+            .add_message::<ShowAllWindowsRequest>()
             .add_message::<vmux_input::HideWindowsShortcut>()
             .add_systems(Update, hide_all_windows)
+            .add_systems(Update, show_all_windows.after(hide_all_windows))
             .add_systems(Update, keep_awake_while_revealing);
         #[cfg(feature = "tray")]
         app.add_plugins(NativeDialogPlugin)
-            .add_message::<ShowAllWindowsRequest>()
             .add_message::<QuitRequest>()
-            .add_systems(Update, show_all_windows.after(hide_all_windows))
             .add_systems(Update, request_quit.after(show_all_windows))
             .add_systems(Update, start_quit_confirmation.after(request_quit))
             .add_systems(
@@ -45,16 +47,9 @@ impl Plugin for RuntimePlugin {
             )
             .add_systems(Update, sync_winit_power_mode.after(request_quit));
         #[cfg(not(feature = "tray"))]
-        app.add_systems(Update, sync_winit_power_mode.after(hide_all_windows));
+        app.add_systems(Update, sync_winit_power_mode.after(show_all_windows));
     }
 }
-
-#[derive(Message, Debug, Clone, Copy)]
-pub struct HideAllWindowsRequest;
-
-#[cfg(feature = "tray")]
-#[derive(Message, Debug, Clone, Copy)]
-pub struct ShowAllWindowsRequest;
 
 #[cfg(feature = "tray")]
 #[derive(Message, Debug, Clone, Copy)]
@@ -91,9 +86,7 @@ fn start_quit_confirmation(
 
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct WakePolicy {
-    focused_frame_interval: Duration,
-    unfocused_frame_interval: Duration,
-    hidden_frame_interval: Duration,
+    reactive: ReactiveWakePolicy,
     background_cef_wake_interval: Duration,
     min_foreground_cef_wake_interval: Duration,
 }
@@ -106,9 +99,7 @@ impl Default for WakePolicy {
 
 impl WakePolicy {
     const DEFAULT: Self = Self {
-        focused_frame_interval: Duration::from_secs(1),
-        unfocused_frame_interval: Duration::from_secs(1),
-        hidden_frame_interval: Duration::from_secs(60),
+        reactive: ReactiveWakePolicy::DEFAULT,
         background_cef_wake_interval: Duration::from_secs(1),
         min_foreground_cef_wake_interval: Self::MIN_FOREGROUND_CEF_WAKE_INTERVAL,
     };
@@ -127,32 +118,12 @@ impl WakePolicy {
         live_resize: bool,
         pointer_inside_windowed_page: bool,
     ) -> WinitSettings {
-        let focused_mode = if live_resize {
-            UpdateMode::Reactive {
-                wait: Duration::from_millis(16),
-                react_to_device_events: false,
-                react_to_user_events: true,
-                react_to_window_events: false,
-            }
-        } else {
-            UpdateMode::Reactive {
-                wait: self.focused_frame_interval,
-                react_to_device_events: false,
-                react_to_user_events: true,
-                react_to_window_events: !pointer_inside_windowed_page,
-            }
-        };
-        WinitSettings {
-            focused_mode,
-            unfocused_mode: UpdateMode::reactive_low_power(self.unfocused_frame_interval),
-        }
+        self.reactive
+            .foreground_settings(live_resize, pointer_inside_windowed_page)
     }
 
     fn hidden(&self) -> WinitSettings {
-        WinitSettings {
-            focused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
-            unfocused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
-        }
+        self.reactive.hidden_settings()
     }
 
     fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
@@ -250,7 +221,6 @@ fn hide_all_windows(
     }
 }
 
-#[cfg(feature = "tray")]
 fn show_all_windows(
     mut requests: MessageReader<ShowAllWindowsRequest>,
     mut windows: Query<&mut Window>,
@@ -311,6 +281,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     use bevy::ecs::schedule::{NodeId, Schedules};
+    use bevy::winit::UpdateMode;
     use std::path::Path;
 
     #[cfg(feature = "tray")]

@@ -11,16 +11,17 @@ keywords = ["bevy", "winit", "window", "gui", "desktop"]
 categories = ["gui", "os"]
 [features]
 default = []
-native = ["dep:bevy_input", "dep:bevy_winit", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
+winit = ["dep:bevy_winit"]
+native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
 dialog = ["dep:rfd"]
-shutdown-signal = ["dep:tokio", "dep:bevy_winit"]
+shutdown-signal = ["dep:tokio", "winit"]
 macos-glass = [
-    "dep:bevy_winit",
+    "winit",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",

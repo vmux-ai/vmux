@@ -7,7 +7,7 @@ For most external applications, depend on the [`vmux_sdk`](https://crates.io/cra
 
 ## Cargo features
 
-Optional features: `diagnostics`, `dialog`, `macos-glass`, `menu`, `menu-native`, `native`, `notify`, `relaunch`, `shutdown-signal`.
+Optional features: `diagnostics`, `dialog`, `macos-glass`, `menu`, `menu-native`, `native`, `notify`, `relaunch`, `shutdown-signal`, `winit`.
 
 ## Documentation
 
