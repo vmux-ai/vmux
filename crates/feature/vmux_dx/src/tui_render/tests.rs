@@ -272,19 +272,32 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
 }
 
 #[test]
-fn inline_live_box_renders_compact_status_recent_steps_and_logs() {
+fn inline_live_box_renders_progress_bar_all_steps_and_logs() {
     let mode = TerminalMode {
         interactive: true,
         color: false,
         width: 84,
         theme: ThemePreset::TokyoNight,
     };
-    let done = vec![
+    let steps = vec![
         (
             "Check build storage".to_string(),
-            Duration::from_millis(200),
+            progress::LiveStepState::Done,
+            Some(Duration::from_millis(200)),
+            None,
         ),
-        ("Prepare CEF helper".to_string(), Duration::from_millis(100)),
+        (
+            "Build desktop app".to_string(),
+            progress::LiveStepState::Running,
+            Some(Duration::from_secs(12)),
+            Some("Compiling vmux_desktop (42 built)".to_string()),
+        ),
+        (
+            "Sign desktop app".to_string(),
+            progress::LiveStepState::Pending,
+            None,
+            None,
+        ),
     ];
     let logs = vec![
         "Compiled vmux_ecs".to_string(),
@@ -298,23 +311,24 @@ fn inline_live_box_renders_compact_status_recent_steps_and_logs() {
         Some("local"),
         Some(231 * GIB),
         Duration::from_secs(14),
-        5,
-        9,
+        1,
+        3,
         42,
-        "Build desktop app",
-        Duration::from_secs(12),
-        Some("Compiling vmux_desktop (42 built)"),
-        &done,
+        None,
+        &steps,
         &logs,
     );
     let lines: Vec<&str> = rendered.lines().collect();
     assert!(lines.first().unwrap().starts_with('╭'));
     assert!(lines.last().unwrap().starts_with('╰'));
-    assert!(lines.len() <= 8);
-    assert!(rendered.contains("vmux build · vmx-363 · local"));
-    assert!(rendered.contains('■'));
-    assert!(rendered.contains('▫'));
-    assert!(rendered.contains("42 crates"));
+    assert!(rendered.contains("vmux build"));
+    assert!(rendered.contains("Branch:"));
+    assert!(rendered.contains("vmx-363"));
+    assert!(rendered.contains('█'));
+    assert!(rendered.contains('░'));
+    assert!(rendered.contains("33% 1/3"));
     assert!(rendered.contains("Check build storage"));
+    assert!(rendered.contains("Build desktop app"));
+    assert!(rendered.contains("Sign desktop app"));
     assert!(rendered.contains("Compiled vmux_desktop"));
 }

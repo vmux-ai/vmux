@@ -4,14 +4,14 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::OperationState;
+use vmux_ecs::{OperationState, Order};
 use vmux_job::JobWake;
 
 use crate::driver::debug::{AcquireTarget, AcquiredLock};
 use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
 use crate::driver::tui::LiveProgress;
 use crate::tui_render::TerminalMode;
-use crate::tui_render::progress::render_live_box;
+use crate::tui_render::progress::{LiveStepRow, LiveStepState, render_live_box};
 use crate::{Artifact, Completed, Running, Step};
 
 use super::{
@@ -158,20 +158,12 @@ fn track_locks(
         hud.active_lock = Some((entity, target, started));
         return;
     }
-    if let Some((prev_entity, target, started)) = hud.active_lock.take()
+    if let Some((prev_entity, target, _started)) = hud.active_lock.take()
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
     {
         let compact = TerminalMode::compact_path(&target, 32);
         LiveProgress::push_recent_log(&format!("Lock acquired ({compact})"));
-        for (_, mut session) in &mut sessions {
-            if session.recent_done.len() >= 4 {
-                session.recent_done.remove(0);
-            }
-            session
-                .recent_done
-                .push(("Target lock".to_string(), started.elapsed()));
-        }
     }
 }
 
@@ -279,6 +271,7 @@ fn track_steps(
             }
             commands.entity(entity).insert(StepTiming {
                 started,
+                finished: None,
                 announced: true,
                 reported_done: false,
             });
@@ -291,6 +284,7 @@ fn track_steps(
         {
             timing.reported_done = true;
             let elapsed = timing.started.elapsed();
+            timing.finished = Some(elapsed);
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
@@ -300,13 +294,6 @@ fn track_steps(
             if *state == OperationState::Failed {
                 let line = mode.step_fail_line(name.as_str(), elapsed);
                 hud.writer.write_block(&line);
-            } else {
-                if session.recent_done.len() >= 4 {
-                    session.recent_done.remove(0);
-                }
-                session
-                    .recent_done
-                    .push((name.as_str().to_string(), elapsed));
             }
         }
     }
@@ -319,11 +306,28 @@ type ActiveSteps<'w, 's> = Query<
     (With<Step>, With<Running>, Without<PassthroughStep>),
 >;
 
+type AllSteps<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Name,
+        &'static ChildOf,
+        Option<&'static Order>,
+        Has<Running>,
+        Has<Completed>,
+        &'static OperationState,
+        Option<&'static StepTiming>,
+    ),
+    With<Step>,
+>;
+
+#[allow(clippy::too_many_arguments)]
 fn animate(
-    steps: ActiveSteps,
+    active_steps: ActiveSteps,
+    all_steps: AllSteps,
     counter: StepCounter,
     pending_locks: Query<(), With<LockWaitTiming>>,
-    sessions: Query<&HudSession>,
+    sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
     wake: Res<JobWake>,
@@ -335,79 +339,85 @@ fn animate(
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
-    let (step_name, step_elapsed, done, total, detail, session_opt) =
-        if let Some((compact, elapsed)) = hud
-            .active_lock
-            .as_ref()
-            .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()))
-        {
-            hud.writer.start_ticker(wake.0.clone());
-            let detail = LiveProgress::lock_holder().unwrap_or(compact);
-            (
-                "Waiting for target lock".to_string(),
-                elapsed,
-                0,
-                0,
-                Some(detail),
-                sessions.iter().next(),
-            )
-        } else if let Some((_, started)) = hud.bootstrap_compile {
-            hud.writer.start_ticker(wake.0.clone());
-            (
-                "Updating development CLI".to_string(),
-                started.elapsed(),
-                0,
-                0,
+    let (root_opt, active_banner) = if let Some((compact, elapsed)) = hud
+        .active_lock
+        .as_ref()
+        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()))
+    {
+        hud.writer.start_ticker(wake.0.clone());
+        let detail = LiveProgress::lock_holder().unwrap_or(compact);
+        (
+            sessions.iter().next().map(|(e, _)| e),
+            Some(("Waiting for target lock", Some(detail), elapsed)),
+        )
+    } else if let Some((_, started)) = hud.bootstrap_compile {
+        hud.writer.start_ticker(wake.0.clone());
+        (
+            sessions.iter().next().map(|(e, _)| e),
+            Some((
+                "Updating development CLI",
                 LiveProgress::current(),
-                sessions.iter().next(),
-            )
-        } else {
-            let Some((_, name, parent, timing)) = steps.iter().next() else {
-                if pending_locks.is_empty() {
-                    hud.writer.stop_ticker();
-                }
-                hud.writer.clear_transient();
-                return;
-            };
-            let Ok(session) = sessions.get(parent.parent()) else {
-                return;
-            };
-            if session.silent {
-                return;
+                started.elapsed(),
+            )),
+        )
+    } else {
+        let Some((_, _, parent, _)) = active_steps.iter().next() else {
+            if pending_locks.is_empty() {
+                hud.writer.stop_ticker();
             }
-            let (done, total) = counter.counts(parent.parent());
-            let detail = LiveProgress::current().or_else(|| session.last_step_detail.clone());
-            (
-                name.as_str().to_string(),
-                timing.started.elapsed(),
-                done,
-                total,
-                detail,
-                Some(session),
-            )
+            hud.writer.clear_transient();
+            return;
         };
-    let command = session_opt.map_or("build", |s| s.command.as_str());
-    let branch = session_opt.and_then(|s| s.branch.as_deref());
-    let profile = session_opt.and_then(|s| s.profile.as_deref());
-    let free = session_opt.and_then(|s| s.free_bytes);
-    let session_elapsed = session_opt.map_or(step_elapsed, |s| s.started.elapsed());
-    let recent_done = session_opt.map_or(&[][..], |s| s.recent_done.as_slice());
+        (Some(parent.parent()), None)
+    };
+    let session = root_opt.and_then(|root| sessions.get(root).ok().map(|(_, s)| s));
+    if session.is_some_and(|s| s.silent) {
+        return;
+    }
+    let (done, total) = root_opt.map_or((0, 0), |root| counter.counts(root));
+    let live_detail = LiveProgress::current();
+    let mut step_rows: Vec<(u32, LiveStepRow)> = Vec::new();
+    if let Some(root) = root_opt {
+        for (name, parent, order, running, completed, state, timing) in &all_steps {
+            if parent.parent() != root {
+                continue;
+            }
+            let st = if *state == OperationState::Failed {
+                LiveStepState::Failed
+            } else if completed {
+                LiveStepState::Done
+            } else if running {
+                LiveStepState::Running
+            } else {
+                LiveStepState::Pending
+            };
+            let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
+            let detail = if running { live_detail.clone() } else { None };
+            step_rows.push((
+                order.map(|o| o.0).unwrap_or(u32::MAX),
+                (name.as_str().to_string(), st, dur, detail),
+            ));
+        }
+        step_rows.sort_by_key(|row| row.0);
+    }
+    let steps_vec: Vec<LiveStepRow> = step_rows.into_iter().map(|(_, row)| row).collect();
+    let banner_ref = active_banner
+        .as_ref()
+        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
     let logs = LiveProgress::recent_logs();
     let block = render_live_box(
         *mode,
         hud.frame,
-        command,
-        branch,
-        profile,
-        free,
-        session_elapsed,
+        session.map_or("build", |s| s.command.as_str()),
+        session.and_then(|s| s.branch.as_deref()),
+        session.and_then(|s| s.profile.as_deref()),
+        session.and_then(|s| s.free_bytes),
+        session.map_or(Duration::ZERO, |s| s.started.elapsed()),
         done,
         total,
         LiveProgress::compiled_count(),
-        &step_name,
-        step_elapsed,
-        detail.as_deref(),
-        recent_done,
+        banner_ref,
+        &steps_vec,
         &logs,
     );
     hud.writer.draw_transient(&block);
