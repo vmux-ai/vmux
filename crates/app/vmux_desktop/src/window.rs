@@ -31,6 +31,10 @@ pub(crate) fn primary_plugin() -> BevyWindowPlugin {
 }
 
 pub(crate) fn config(secondary: bool) -> Window {
+    #[cfg(target_os = "macos")]
+    let focused = !crate::driver::macos_window::BackgroundWindow::enabled();
+    #[cfg(not(target_os = "macos"))]
+    let focused = true;
     Window {
         title: env!("VMUX_BUILD_TITLE").to_string(),
         transparent: true,
@@ -44,6 +48,7 @@ pub(crate) fn config(secondary: bool) -> Window {
         fullsize_content_view: true,
         resizable: true,
         ime_enabled: true,
+        focused,
         visible: !cfg!(all(target_os = "macos", feature = "native-glass")),
         position: if secondary {
             WindowPosition::Automatic

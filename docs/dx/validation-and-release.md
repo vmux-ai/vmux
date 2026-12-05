@@ -84,16 +84,18 @@ Open the URL shown in Terminal, then visit `/docs`. This starts the website deve
 
 ## Capture studio screenshots
 
-On macOS, capture a clean website or documentation screenshot of a running Vmux window over a studio backdrop without stealing focus, flashing the Dock, or capturing the cursor or overlapping windows:
+On macOS, capture real website and documentation screenshots of a running Vmux window over the current macOS desktop wallpaper (preserving native window vibrancy/glass) without stealing focus, flashing the Dock, or capturing the cursor or overlapping windows:
 
 ```sh
 vmux dx screenshot --list-presets
+vmux dx screenshot --all
 vmux dx screenshot --preset hero
-vmux dx screenshot --preset hero-light --padding 96
-vmux dx screenshot --out website/public/custom.png --theme dark --wallpaper path/to/backdrop.png
+vmux dx screenshot --preset browser-shared
+vmux dx screenshot --page "vmux://projects/,vmux://terminal/" --out website/public/screenshots/custom.png
+vmux dx screenshot --preset hero --wallpaper path/to/wallpaper.heic --padding 96
 ```
 
-Requires macOS Screen Recording permission for the calling terminal.
+By default, `--wallpaper os` reads the active macOS desktop wallpaper behind the Vmux window at the exact window size (`--padding 0`; pass `--padding 72` for a framed margin, or `--wallpaper gradient` / a custom image path). Presets and their page layouts are defined declaratively in `website/screenshots.ron` (override with `--presets <PATH>`), keeping product routes out of `vmux_dx`. `--all` and `--preset <NAME>` temporarily stage each layout via `vmux mcp`, capture it non-intrusively, and restore your original layout automatically (pass `--no-stage` to capture the current window as-is, or `--out <PATH>` for standalone captures without a catalog). `--pid <PID>` selects the target window for capture only; layout staging uses `vmux mcp` in the caller's `VMUX_DATA_DIR` and `VMUX_PROFILE` environment, which must match the target instance. Launch an isolated test instance with `VMUX_TEST=1 VMUX_BACKGROUND=1 VMUX_DATA_DIR=/tmp/...` to avoid keychain prompts, Dock flashing, focus stealing, and mouse interference. Requires an unlocked macOS display and Screen Recording permission for the calling terminal.
 
 ## Give a distributed build its own name
 

@@ -53,6 +53,12 @@ impl Plugin for WindowLayoutPlugin {
             .register_type::<Option<Vec2>>()
             .add_systems(
                 Startup,
+                (focused, ApplyDeferred)
+                    .chain()
+                    .in_set(LayoutStartupSet::Window),
+            )
+            .add_systems(
+                Startup,
                 request_default.in_set(LayoutStartupSet::DefaultTab),
             )
             .add_systems(

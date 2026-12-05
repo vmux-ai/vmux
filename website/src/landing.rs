@@ -14,8 +14,6 @@ struct Pillar {
     label: &'static str,
     title: &'static str,
     body: &'static str,
-    illustration: &'static str,
-    illustration_alt: &'static str,
     steps: [(&'static str, &'static str); 3],
     links: &'static [(&'static str, &'static str)],
 }
@@ -26,8 +24,6 @@ const PILLARS: &[Pillar] = &[
         label: "Browser",
         title: "A real Chromium browser built for side-by-side work",
         body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
-        illustration: "/illustrations/browser-shared.svg",
-        illustration_alt: "Shared live Chromium browser alongside an agent session",
         steps: [
             (
                 "Open live sites",
@@ -54,8 +50,6 @@ const PILLARS: &[Pillar] = &[
         label: "Agent",
         title: "Bring any ACP agent without lock-in",
         body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
-        illustration: "/illustrations/agents-approval.svg",
-        illustration_alt: "ACP agent session with explicit tool approval beside live workspace panes",
         steps: [
             (
                 "Prompt any ACP agent",
@@ -81,8 +75,6 @@ const PILLARS: &[Pillar] = &[
         label: "Harness",
         title: "Tools built around your work—starting with code",
         body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
-        illustration: "/illustrations/workspace-overview.svg",
-        illustration_alt: "Vmux workspace combining Browser, Agent, and expandable Harness panes",
         steps: [
             (
                 "Programming first",
@@ -257,8 +249,6 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     label: pillar.label.to_string(),
                                     title: pillar.title.to_string(),
                                     body: pillar.body.to_string(),
-                                    illustration: pillar.illustration.to_string(),
-                                    illustration_alt: pillar.illustration_alt.to_string(),
                                     steps: pillar
                                         .steps
                                         .iter()
@@ -282,8 +272,6 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                 key: "{current}",
                                 index: active_pillar.index.to_string(),
                                 label: active_pillar.label.to_string(),
-                                illustration: active_pillar.illustration.to_string(),
-                                illustration_alt: active_pillar.illustration_alt.to_string(),
                                 steps: active_pillar
                                     .steps
                                     .iter()
@@ -306,8 +294,6 @@ fn StoryChapter(
     label: String,
     title: String,
     body: String,
-    illustration: String,
-    illustration_alt: String,
     steps: Vec<(String, String)>,
     links: Vec<(String, String)>,
     on_focus: EventHandler<()>,
@@ -349,8 +335,6 @@ fn StoryChapter(
                 StickyVisualStage {
                     index,
                     label,
-                    illustration,
-                    illustration_alt,
                     steps,
                 }
             }
@@ -359,34 +343,22 @@ fn StoryChapter(
 }
 
 #[component]
-fn StickyVisualStage(
-    index: String,
-    label: String,
-    illustration: String,
-    illustration_alt: String,
-    steps: Vec<(String, String)>,
-) -> Element {
+fn StickyVisualStage(index: String, label: String, steps: Vec<(String, String)>) -> Element {
     rsx! {
         div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
             div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
                 span { class: "text-text", "{index} — {label}" }
                 span { "live workspace" }
             }
-            img {
-                src: "{illustration}",
-                alt: "{illustration_alt}",
-                loading: "lazy",
-                class: "block h-auto w-full border-b border-border bg-bg",
-            }
             ol { class: "m-0 list-none divide-y divide-border px-5",
                 for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
-                    li { class: "flex items-baseline gap-4 py-3.5",
+                    li { class: "flex items-baseline gap-4 py-4",
                         span { class: "shrink-0 font-mono text-xs text-text-faint",
                             "0{step_idx + 1}"
                         }
                         div {
                             p { class: "text-sm font-medium text-text", "{head}" }
-                            p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
+                            p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{detail}" }
                         }
                     }
                 }

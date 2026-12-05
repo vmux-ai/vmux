@@ -36,6 +36,10 @@ fn show(
         return;
     }
     let (owner, boot, pages) = *boot;
+    if crate::driver::macos_window::BackgroundWindow::enabled() {
+        commands.entity(owner).insert(Closed);
+        return;
+    }
     let Some(panel) = NativeSplashPanel::show(vmux_profile::Product::name(), &boot.display(pages))
     else {
         return;

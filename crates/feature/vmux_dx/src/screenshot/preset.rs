@@ -1,0 +1,320 @@
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::Result;
+use crate::driver::screenshot::PresetCatalogIo;
+
+pub const DEFAULT_PADDING: u32 = 0;
+pub const MAX_PADDING: u32 = 400;
+pub const DEFAULT_SETTLE_MS: u64 = 300;
+pub const DEFAULT_STAGED_SETTLE_MS: u64 = 1_200;
+pub const MAX_SETTLE_MS: u64 = 10_000;
+pub const DEFAULT_APP: &str = "Vmux";
+pub const DEFAULT_PRESETS_PATH: &str = "website/screenshots.ron";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum BackdropTheme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl BackdropTheme {
+    pub fn parse(value: &str) -> Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "dark" => Ok(Self::Dark),
+            "light" => Ok(Self::Light),
+            other => Err(format!("Unsupported theme '{other}'; expected dark or light").into()),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+}
+
+impl fmt::Display for BackdropTheme {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackdropKind {
+    Os,
+    Gradient,
+    Custom,
+}
+
+impl BackdropKind {
+    pub fn parse(raw: Option<&str>) -> Result<(Self, Option<PathBuf>)> {
+        let Some(value) = raw else {
+            return Ok((Self::Os, None));
+        };
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err("Wallpaper value must not be empty".into());
+        }
+        match trimmed.to_ascii_lowercase().as_str() {
+            "os" => Ok((Self::Os, None)),
+            "gradient" => Ok((Self::Gradient, None)),
+            _ => Ok((Self::Custom, Some(PathBuf::from(trimmed)))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Os => "os",
+            Self::Gradient => "gradient",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+impl fmt::Display for BackdropKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum StageArrangement {
+    #[default]
+    Row,
+    PrimaryWithColumn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StagePage {
+    pub url: String,
+    #[serde(default = "StagePage::default_kind")]
+    pub kind: String,
+}
+
+impl StagePage {
+    pub fn browser(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            kind: Self::default_kind(),
+        }
+    }
+
+    pub fn parse_spec(raw: &str) -> Result<Self> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("Page entry must not be empty".into());
+        }
+        if let Some((kind, url)) = trimmed.split_once('=')
+            && !kind.is_empty()
+            && kind
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '_')
+            && !url.trim().is_empty()
+        {
+            return Ok(Self {
+                url: url.trim().to_owned(),
+                kind: kind.to_ascii_lowercase(),
+            });
+        }
+        Ok(Self::browser(trimmed))
+    }
+
+    fn default_kind() -> String {
+        "browser".to_owned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ScreenshotPreset {
+    pub name: String,
+    pub output: PathBuf,
+    #[serde(default)]
+    pub theme: BackdropTheme,
+    #[serde(default)]
+    pub pages: Vec<StagePage>,
+    #[serde(default)]
+    pub batch: bool,
+    #[serde(default)]
+    pub layout: StageArrangement,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ScreenshotCatalog {
+    pub presets: Vec<ScreenshotPreset>,
+}
+
+impl ScreenshotCatalog {
+    pub fn load(path: &Path) -> Result<Self> {
+        let content = PresetCatalogIo::read(path)?;
+        Self::parse(&content)
+    }
+
+    pub fn parse(source: &str) -> Result<Self> {
+        let catalog: Self = ron::from_str(source)
+            .map_err(|error| format!("Invalid screenshot preset catalog: {error}"))?;
+        if catalog.presets.is_empty() {
+            return Err("Screenshot preset catalog contains no presets".into());
+        }
+        Ok(catalog)
+    }
+
+    pub fn find(&self, name: &str) -> Result<&ScreenshotPreset> {
+        let needle = name.trim().to_ascii_lowercase();
+        self.presets
+            .iter()
+            .find(|preset| preset.name.to_ascii_lowercase() == needle)
+            .ok_or_else(|| {
+                format!("Unknown screenshot preset '{name}'; run --list-presets to see valid names")
+                    .into()
+            })
+    }
+
+    pub fn first(&self) -> Result<&ScreenshotPreset> {
+        self.presets
+            .first()
+            .ok_or_else(|| "Screenshot preset catalog contains no presets".into())
+    }
+
+    pub fn batch_presets(&self) -> Vec<&ScreenshotPreset> {
+        self.presets.iter().filter(|preset| preset.batch).collect()
+    }
+
+    pub fn format_catalog(&self) -> String {
+        let mut output = String::new();
+        for preset in &self.presets {
+            let pages_desc = if preset.pages.is_empty() {
+                "current-window".to_owned()
+            } else {
+                preset
+                    .pages
+                    .iter()
+                    .map(|page| page.url.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            output.push_str(&format!(
+                "{:<20} {:<52} backdrop=os theme={} pages=[{}]\n",
+                preset.name,
+                preset.output.display(),
+                preset.theme,
+                pages_desc
+            ));
+        }
+        output
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+}
+
+impl ImageFormat {
+    pub fn from_path(path: &Path) -> Result<Self> {
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| value.to_ascii_lowercase());
+        match extension.as_deref() {
+            Some("png") => Ok(Self::Png),
+            Some("jpg" | "jpeg") => Ok(Self::Jpeg),
+            Some(other) => Err(format!(
+                "Unsupported screenshot extension '.{other}'; use .png, .jpg, or .jpeg"
+            )
+            .into()),
+            None => Err("Screenshot output path must end in .png, .jpg, or .jpeg".into()),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureFrame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl CaptureFrame {
+    pub fn frame_window(window: Self, display: Self, padding: u32) -> Result<Self> {
+        if window.width == 0 || window.height == 0 {
+            return Err("Target window has zero area".into());
+        }
+        if display.width == 0 || display.height == 0 {
+            return Err("Display has zero area".into());
+        }
+        let pad = i64::from(padding.min(MAX_PADDING));
+        let win_left = i64::from(window.x);
+        let win_top = i64::from(window.y);
+        let win_right = win_left + i64::from(window.width);
+        let win_bottom = win_top + i64::from(window.height);
+        let disp_left = i64::from(display.x);
+        let disp_top = i64::from(display.y);
+        let disp_right = disp_left + i64::from(display.width);
+        let disp_bottom = disp_top + i64::from(display.height);
+        let left = (win_left - pad).max(disp_left).min(disp_right);
+        let top = (win_top - pad).max(disp_top).min(disp_bottom);
+        let right = (win_right + pad).min(disp_right).max(left);
+        let bottom = (win_bottom + pad).min(disp_bottom).max(top);
+        let width = u32::try_from(right - left).unwrap_or(0);
+        let height = u32::try_from(bottom - top).unwrap_or(0);
+        if width == 0 || height == 0 {
+            return Err("Target window lies outside the selected display".into());
+        }
+        Ok(Self {
+            x: i32::try_from(left).unwrap_or(display.x),
+            y: i32::try_from(top).unwrap_or(display.y),
+            width,
+            height,
+        })
+    }
+
+    pub fn parse_line(line: &str) -> Result<Self> {
+        let mut parts = line.split_whitespace();
+        if parts.next() != Some("FRAME") {
+            return Err(format!("Unexpected capture metadata: {line}").into());
+        }
+        let x: i32 = parts
+            .next()
+            .ok_or("Missing capture frame x")?
+            .parse()
+            .map_err(|_| "Invalid capture frame x")?;
+        let y: i32 = parts
+            .next()
+            .ok_or("Missing capture frame y")?
+            .parse()
+            .map_err(|_| "Invalid capture frame y")?;
+        let width: u32 = parts
+            .next()
+            .ok_or("Missing capture frame width")?
+            .parse()
+            .map_err(|_| "Invalid capture frame width")?;
+        let height: u32 = parts
+            .next()
+            .ok_or("Missing capture frame height")?
+            .parse()
+            .map_err(|_| "Invalid capture frame height")?;
+        if width == 0 || height == 0 {
+            return Err("Captured screenshot frame has zero area".into());
+        }
+        Ok(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+}

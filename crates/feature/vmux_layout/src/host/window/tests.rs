@@ -849,3 +849,62 @@ fn window_geometry_round_trips_position_size_fullscreen() {
         }
     );
 }
+
+#[test]
+fn cold_start_seeds_default_tab_for_window_parented_space() {
+    let _home = HomeEnvGuard::use_temp_home("cold-start-window-parented-space");
+    let startup_dir = tempfile::tempdir().unwrap();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, WindowLayoutPlugin))
+        .add_message::<crate::LauncherDismissRequest>()
+        .add_message::<PageOpenRequest>()
+        .add_message::<crate::stack::CloseStackRequest>()
+        .insert_resource(test_settings(0.0))
+        .configure_sets(
+            Startup,
+            (
+                LayoutStartupSet::Window,
+                LayoutStartupSet::Store,
+                LayoutStartupSet::DefaultTab,
+                LayoutStartupSet::Post,
+            )
+                .chain(),
+        )
+        .add_systems(
+            Startup,
+            (
+                move |mains: Query<Entity, With<Main>>, mut commands: Commands| {
+                    let main = mains.single().expect("primary window main");
+                    commands.spawn((
+                        crate::space::Space::bundle(),
+                        Active,
+                        crate::space::EffectiveStartupDir(Some(startup_dir.path().to_path_buf())),
+                        EffectiveStartupUrl("vmux://start/".to_string()),
+                        ChildOf(main),
+                    ));
+                },
+                ApplyDeferred,
+            )
+                .chain()
+                .after(LayoutStartupSet::Window)
+                .before(LayoutStartupSet::DefaultTab),
+        );
+
+    let window = app
+        .world_mut()
+        .spawn((
+            Window {
+                visible: false,
+                focused: false,
+                ..default()
+            },
+            PrimaryWindow,
+        ))
+        .id();
+
+    app.update();
+
+    assert!(app.world().entity(window).contains::<Active>());
+    let mut tabs = app.world_mut().query_filtered::<Entity, With<Tab>>();
+    assert_eq!(tabs.iter(app.world()).count(), 1);
+}

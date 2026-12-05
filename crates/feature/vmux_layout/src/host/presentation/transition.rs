@@ -185,7 +185,7 @@ pub struct Retiring;
 pub(super) struct Retired;
 
 #[derive(Component)]
-pub(super) struct TransitionRollback;
+pub(crate) struct TransitionRollback;
 
 #[derive(SystemParam)]
 pub struct Projection<'w, 's> {
