@@ -12,7 +12,8 @@ categories = ["gui", "development-tools"]
 [features]
 default = ["full"]
 conformance = ["bevy_cef/debug", "vmux_app/conformance"]
-dev = ["bevy_cef/debug", "bevy/dynamic_linking"]
+dev = ["bevy_cef/debug"]
+dynamic-linking = ["bevy/dynamic_linking"]
 full = [
     "bevy_cef_core/native-video-overlay",
     "native-glass",
