@@ -1,0 +1,116 @@
+(
+    presets: [
+        (
+            name: "hero",
+            output: "website/public/vmux-demo.jpg",
+            theme: Dark,
+            pages: [],
+            batch: false,
+            layout: Row,
+        ),
+        (
+            name: "hero-png",
+            output: "website/public/vmux-demo.png",
+            theme: Dark,
+            pages: [],
+            batch: false,
+            layout: Row,
+        ),
+        (
+            name: "hero-light",
+            output: "website/public/vmux-demo-light.png",
+            theme: Light,
+            pages: [],
+            batch: false,
+            layout: Row,
+        ),
+        (
+            name: "workspace-overview",
+            output: "website/public/screenshots/workspace-overview.png",
+            theme: Dark,
+            pages: [
+                (url: "https://vmux.ai/"),
+                (url: "vmux://sessions/"),
+                (url: "vmux://knowledge/"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "browser-shared",
+            output: "website/public/screenshots/browser-shared.png",
+            theme: Dark,
+            pages: [
+                (url: "https://vmux.ai/"),
+                (url: "vmux://sessions/"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "agents-approval",
+            output: "website/public/screenshots/agents-approval.png",
+            theme: Dark,
+            pages: [
+                (url: "vmux://sessions/"),
+                (url: "vmux://projects/"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "code-and-git",
+            output: "website/public/screenshots/code-and-git.png",
+            theme: Dark,
+            pages: [
+                (url: "vmux://projects/"),
+                (url: "vmux://terminal/", kind: "terminal"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "containers-vm",
+            output: "website/public/screenshots/containers-vm.png",
+            theme: Dark,
+            pages: [
+                (url: "vmux://vm/docker/containers"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "layout-panes",
+            output: "website/public/screenshots/layout-panes.png",
+            theme: Dark,
+            pages: [
+                (url: "https://vmux.ai/"),
+                (url: "vmux://projects/"),
+                (url: "vmux://terminal/", kind: "terminal"),
+            ],
+            batch: true,
+            layout: PrimaryWithColumn,
+        ),
+        (
+            name: "projects-sessions",
+            output: "website/public/screenshots/projects-sessions.png",
+            theme: Dark,
+            pages: [
+                (url: "vmux://projects/"),
+                (url: "vmux://sessions/"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+        (
+            name: "remote-iphone",
+            output: "website/public/screenshots/remote-iphone.png",
+            theme: Dark,
+            pages: [
+                (url: "vmux://settings/"),
+            ],
+            batch: true,
+            layout: Row,
+        ),
+    ],
+)

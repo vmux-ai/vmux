@@ -2,8 +2,6 @@
 
 A Project keeps related work together. A Session is an agent conversation about a task. A Space is the workspace of pages you have on screen.
 
-![Two Vmux Projects organizing separate Sessions and workspace tools](/illustrations/projects-sessions.svg)
-
 ## Give a goal a home
 
 For a Lisbon trip, keep flight and hotel Sessions in one Project. For a software fix, keep the implementation and review Sessions together. The project-management tools help select the Project and its working folder.

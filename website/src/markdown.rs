@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn mounted_markdown_preserves_anchors_structure_links_and_escaped_code() {
-        let content = "## **Nested** `heading`\n\n[Guide](dx/getting-started.md) and [Outside](https://example.com)\n\n![Overview](/illustrations/workspace-overview.svg)\n\n- One\n- *Two*\n\n1. Ordered\n2. Next\n\n| Name | Value |\n| --- | --- |\n| Row | **Cell** |\n\n```unknown\n<tag>\n```\n".to_string();
+        let content = "## **Nested** `heading`\n\n[Guide](dx/getting-started.md) and [Outside](https://example.com)\n\n![Overview](/vmux-demo.jpg)\n\n- One\n- *Two*\n\n1. Ordered\n2. Next\n\n| Name | Value |\n| --- | --- |\n| Row | **Cell** |\n\n```unknown\n<tag>\n```\n".to_string();
         let sections = headings(&content);
         assert_eq!(sections[0].id, "nested-heading");
         assert_eq!(sections[0].text, "Nested heading");
@@ -405,7 +405,7 @@ mod tests {
             "<strong",
             "<code",
             "<figure",
-            "src=\"/illustrations/workspace-overview.svg\"",
+            "src=\"/vmux-demo.jpg\"",
             "alt=\"Overview\"",
             "<figcaption",
             "<ul",

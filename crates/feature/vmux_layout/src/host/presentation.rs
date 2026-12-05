@@ -11,7 +11,7 @@ use crate::tab::Tab;
 
 use commit::CommitPlugin;
 use motion::MotionPlugin;
-use transition::TransitionRollback;
+pub(crate) use transition::TransitionRollback;
 
 pub use commit::{
     NativePresentationSet, NativeSelectionCommitted, NativeSurfaceReused, PresentationFlushSet,

@@ -10,8 +10,6 @@ Save pages you want to revisit as bookmarks. Use folders for a trip, purchase, o
 
 ## Research with an agent
 
-![Chromium browser pane sharing live page context with an Agent Session](/illustrations/browser-shared.svg)
-
 Open the relevant site and describe the task in a Session. Browser tools let a connected agent open sites, read what is on the page, and scroll while you follow its work.
 
 Ask for sources and open the important offers or instructions yourself. For a flight or purchase, check the current seller page and final details before completing checkout. For a recipe, keep the source and your chosen steps visible together.

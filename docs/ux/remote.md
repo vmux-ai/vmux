@@ -2,8 +2,6 @@
 
 Use the iPhone companion to return to supported workspace pages and ongoing Sessions on your Mac.
 
-![macOS Vmux Desktop paired over an encrypted link with the iPhone companion](/illustrations/remote-iphone.svg)
-
 ## Connect your phone
 
 Enable Remote on the Mac and follow the pairing flow with the phone. Keep the Mac available while you want to reach its work.

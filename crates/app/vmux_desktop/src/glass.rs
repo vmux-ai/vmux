@@ -104,7 +104,8 @@ fn reveal_window(
     mut windows: Query<(&mut Window, &mut WindowGlassState)>,
     status: Single<&crate::boot_status::SplashStatus>,
 ) {
-    if !status.reveal_ready {
+    let background = crate::driver::macos_window::BackgroundWindow::enabled();
+    if !background && !status.reveal_ready {
         return;
     }
     for (mut window, mut state) in &mut windows {
