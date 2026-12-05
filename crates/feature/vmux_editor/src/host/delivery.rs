@@ -68,20 +68,15 @@ impl Clipboard<'_, '_> {
         if !self.documents.contains(entity) {
             return None;
         }
-        let handle = self.handle.as_mut()?.0.as_mut()?;
-        handle.get_text().ok()
+        self.handle.as_mut()?.read()
     }
 
     pub(super) fn write(&mut self, entity: Entity, text: String) -> bool {
         if !self.documents.contains(entity) {
             return false;
         }
-        let Some(handle) = self.handle.as_mut() else {
-            return false;
-        };
-        let Some(clipboard) = handle.0.as_mut() else {
-            return false;
-        };
-        clipboard.set_text(text).is_ok()
+        self.handle
+            .as_mut()
+            .is_some_and(|handle| handle.write(text))
     }
 }

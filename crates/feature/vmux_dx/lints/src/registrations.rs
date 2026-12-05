@@ -619,7 +619,41 @@ fn driver_io_isolates_direct_io_from_components_and_domain_modules() {
                 "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/ @ 15:1-15:19",
             ][..],
         ),
+        (
+            "driver_socket_io",
+            include_str!("../ui/driver_socket_io.rs"),
+            &[
+                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:44",
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 18:5-18:38",
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 22:5-22:39",
+            ][..],
+        ),
     ] {
         fixture.check_driver_io(name, source, expected);
+    }
+}
+
+#[test]
+fn retired_dedicated_io_crates_enforce_driver_io_isolation() {
+    for package in [
+        "vmux_path",
+        "vmux_profile",
+        "vmux_vm",
+        "vmux_transport",
+        "vmux_process",
+        "vmux_spawn",
+    ] {
+        let fixture = Fixture::new();
+        let manifest = fixture.directory.path().join("Cargo.toml");
+        let content = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, content.replace("vmux_lints", package)).unwrap();
+        fixture.check_driver_io(
+            "driver_isolation",
+            include_str!("../ui/driver_isolation.rs"),
+            &[
+                "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 20:5-20:50",
+            ],
+        );
     }
 }

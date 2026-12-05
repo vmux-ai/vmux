@@ -7,6 +7,18 @@ use vmux_api::protocol::{
 };
 use vmux_transport::service::ServiceConnection;
 
+pub struct CliRuntime;
+
+impl CliRuntime {
+    pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build CLI Tokio runtime")
+            .block_on(future)
+    }
+}
+
 pub(crate) struct CliOutcome {
     pub(crate) text: String,
     pub(crate) image: Option<AgentImage>,

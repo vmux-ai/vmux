@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 
+pub(in crate::host) use crate::driver::clipboard::ClipboardHandle;
+
 use super::{document, effects, input, projection};
 
 pub(in crate::host) struct EditExecutionPlugin;
@@ -9,13 +11,5 @@ impl Plugin for EditExecutionPlugin {
         app.add_plugins((document::DocumentPlugin, input::InputPlugin))
             .init_non_send::<ClipboardHandle>()
             .add_plugins((projection::ProjectionPlugin, effects::EffectsPlugin));
-    }
-}
-
-pub(in crate::host) struct ClipboardHandle(pub(in crate::host) Option<arboard::Clipboard>);
-
-impl Default for ClipboardHandle {
-    fn default() -> Self {
-        Self(arboard::Clipboard::new().ok())
     }
 }

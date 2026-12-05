@@ -127,12 +127,7 @@ impl ProjectsDirectory {
     }
 
     pub fn ensure_at(path: PathBuf) -> Result<Self, String> {
-        std::fs::create_dir_all(&path)
-            .map_err(|error| format!("failed to create projects directory: {error}"))?;
-        let path = path
-            .canonicalize()
-            .map_err(|error| format!("failed to resolve projects directory: {error}"))?;
-        Ok(Self(path))
+        crate::driver::fs::ProfileFsDriver::ensure_projects_dir(path).map(Self)
     }
 
     pub fn contains(&self, path: &Path) -> bool {
@@ -292,39 +287,7 @@ impl ProfilePaths {
         if self.test || self.build == "release" {
             return Ok(());
         }
-        if let Ok(metadata) = destination.symlink_metadata() {
-            if metadata.file_type().is_symlink() && !destination.exists() {
-                std::fs::remove_file(&destination)?;
-            } else {
-                return Ok(());
-            }
-        }
-        let Some(parent) = destination.parent() else {
-            return Ok(());
-        };
-        if !parent.exists() {
-            return Ok(());
-        }
-        let mut source = None;
-        let mut newest = std::time::SystemTime::UNIX_EPOCH;
-        for entry in std::fs::read_dir(parent)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir()
-                || !entry.file_name().to_string_lossy().starts_with("local-")
-            {
-                continue;
-            }
-            let modified = entry.metadata()?.modified()?;
-            if source.is_none() || modified > newest {
-                newest = modified;
-                source = Some(entry.path());
-            }
-        }
-        if let Some(source) = source {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(source.file_name().unwrap(), destination)?;
-        }
-        Ok(())
+        crate::driver::fs::ProfileFsDriver::prepare_browser_profile(&destination)
     }
 
     fn validate_browser_directory(&self, directory: &Path) -> std::io::Result<()> {
@@ -350,7 +313,7 @@ impl ProfilePaths {
 
     pub fn store(&self) -> PathBuf {
         let directory = self.shared_data();
-        let _ = std::fs::create_dir_all(&directory);
+        crate::driver::fs::ProfileFsDriver::ensure_dir_all(&directory);
         directory
     }
 

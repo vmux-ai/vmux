@@ -105,9 +105,13 @@ impl Endpoint {
         }
         digest.finalize().into()
     }
+}
 
+struct NativeHttpClient;
+
+impl NativeHttpClient {
     fn request(
-        &self,
+        endpoint: &Endpoint,
         method: reqwest::Method,
         path: &str,
         body: Option<Vec<u8>>,
@@ -119,11 +123,11 @@ impl Endpoint {
             .timeout(Duration::from_secs(8))
             .build()
             .map_err(|error| error.to_string())?;
-        let url = self.url.join(path).map_err(|error| error.to_string())?;
+        let url = endpoint.url.join(path).map_err(|error| error.to_string())?;
         let mut request = client.request(method, url);
-        if let Some(credential) = &self.captured {
+        if let Some(credential) = &endpoint.captured {
             request = request.bearer_auth(credential.as_str());
-        } else if let Some(credential) = &self.credential {
+        } else if let Some(credential) = &endpoint.credential {
             request = request.bearer_auth(credential);
         }
         if let Some(body) = body {
@@ -172,7 +176,7 @@ impl Job for Inspect {
             "/v1/flags/snapshot?environment={}",
             self.endpoint.environment
         );
-        let bytes = self.endpoint.request(reqwest::Method::GET, &path, None)?;
+        let bytes = NativeHttpClient::request(&self.endpoint, reqwest::Method::GET, &path, None)?;
         crate::snapshot::Document::decode(&bytes)
     }
 }
@@ -190,7 +194,8 @@ impl Job for Load {
     }
 
     fn run(self) -> Self::Output {
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             reqwest::Method::GET,
             &self.endpoint.path("/v1/flags/administration", ""),
             None,
@@ -238,7 +243,8 @@ impl Job for Save {
             "/v1/flags/draft",
             &format!("/drafts/{}", self.request.draft_id),
         );
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             if self.endpoint.schema == 1 {
                 reqwest::Method::POST
             } else {
@@ -270,7 +276,8 @@ impl Job for Review {
             request.operation_id.clear();
         }
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             reqwest::Method::POST,
             &self.endpoint.path("/v1/flags/review", "/review"),
             Some(body),
@@ -294,7 +301,8 @@ impl Job for Publish {
 
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             reqwest::Method::POST,
             &self.endpoint.path("/v1/flags/publish", "/publish"),
             Some(body),
@@ -326,7 +334,8 @@ impl Job for Discard {
             &format!("/drafts/{}", request.draft_id),
         );
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             if self.endpoint.schema == 1 {
                 reqwest::Method::POST
             } else {
@@ -356,7 +365,7 @@ impl Job for Audit {
         if let Some(before) = self.request.before {
             path.push_str(&format!("&before={before}"));
         }
-        let bytes = self.endpoint.request(reqwest::Method::GET, &path, None)?;
+        let bytes = NativeHttpClient::request(&self.endpoint, reqwest::Method::GET, &path, None)?;
         administration::AuditPage::decode(&bytes, &self.endpoint.environment, &self.request)
     }
 }
@@ -374,7 +383,8 @@ impl Job for Rollback {
     }
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = self.endpoint.request(
+        let bytes = NativeHttpClient::request(
+            &self.endpoint,
             reqwest::Method::POST,
             &self.endpoint.path("/v1/flags/rollback", "/rollback"),
             Some(body),

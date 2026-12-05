@@ -2,7 +2,6 @@ use std::future::Future;
 use std::pin::Pin;
 
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::{Mutex, broadcast, mpsc};
 use vmux_api::protocol::{
     ClientMessage, ServiceMessage, SharedEvent, SharedMessage, SharedResponse,
@@ -11,6 +10,7 @@ use vmux_api::session::ClientOpId;
 use vmux_profile::ServicePaths;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::driver::service_socket::ServiceSocketDriver;
 use crate::framing::LengthPrefixed;
 use crate::service_peer::LocalPeer;
 
@@ -103,7 +103,7 @@ impl ServiceConnection {
         requirement: &crate::service_peer::CodeRequirement,
         uid: u32,
     ) -> std::io::Result<Self> {
-        let stream = UnixStream::connect(path).await?;
+        let stream = ServiceSocketDriver::connect(path).await?;
         let peer = LocalPeer::inspect(&stream, Some(requirement))?;
         if peer.uid() != uid || !peer.verified_code() {
             return Err(std::io::Error::new(
@@ -111,7 +111,7 @@ impl ServiceConnection {
                 "local service signing identity does not match",
             ));
         }
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = ServiceSocketDriver::into_split(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),
@@ -128,9 +128,9 @@ impl ServiceConnection {
             Some(name) => ServicePaths::for_profile(vmux_profile::Profile::named(name)),
             None => ServicePaths::current(),
         };
-        let stream = UnixStream::connect(paths.socket()).await?;
+        let stream = ServiceSocketDriver::connect(&paths.socket()).await?;
         let peer = LocalPeer::inspect(&stream, None)?;
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = ServiceSocketDriver::into_split(stream);
         Ok(Self {
             peer,
             reader: Mutex::new(BufReader::new(reader)),

@@ -8,7 +8,7 @@ use vmux_transport::service::ServiceCodec;
 pub struct RuntimeHandoff;
 
 impl RuntimeHandoff {
-    pub(super) fn shutdown_runtime(
+    pub(crate) fn shutdown_runtime(
         socket: &Path,
         lock: &Path,
         timeout: Duration,
@@ -119,7 +119,10 @@ impl RuntimeHandoff {
                 "Vmux service handoff timed out",
             ));
         }
-        stream.set_write_timeout(Some(remaining.min(Duration::from_secs(1))))?;
+        crate::driver::service::ServiceFsIo::set_write_timeout(
+            &stream,
+            Some(remaining.min(Duration::from_secs(1))),
+        )?;
         if let Err(error) =
             ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
         {
@@ -133,7 +136,7 @@ impl RuntimeHandoff {
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
-            stream.set_read_timeout(Some(remaining))?;
+            crate::driver::service::ServiceFsIo::set_read_timeout(&stream, Some(remaining))?;
             let _ = ServiceCodec::read_service_blocking(&mut std::io::BufReader::new(&mut stream));
         }
         Ok(())

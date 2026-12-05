@@ -1,5 +1,7 @@
 pub use command::CliRuntimePlugin;
 #[cfg(feature = "runtime")]
+pub use driver::CliRuntime;
+#[cfg(feature = "runtime")]
 pub use plugin::CliPlugin;
 
 #[cfg(feature = "runtime")]

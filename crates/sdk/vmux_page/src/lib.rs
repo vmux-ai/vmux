@@ -19,7 +19,7 @@ pub use webview::{
     SiblingOrder, Wake, WebView,
 };
 
-#[cfg(native_host)]
+#[cfg(native_webview)]
 mod driver;
 mod event_request;
 mod history_swipe;

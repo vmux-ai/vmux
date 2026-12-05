@@ -5,8 +5,8 @@ use std::process::{Command, Stdio};
 
 use crate::Settings;
 use crate::driver::client::Preparation;
-use crate::http::UnixHttp;
-use crate::root::Root;
+use crate::driver::http::UnixHttp;
+use crate::driver::root::Root;
 
 pub(crate) struct Ssh;
 

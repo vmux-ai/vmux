@@ -442,8 +442,14 @@ impl StatusInfo {
             let stream = crate::driver::service::ServiceFsIo::connect_unix(
                 &ServicePaths::current().socket(),
             )?;
-            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-            stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+            crate::driver::service::ServiceFsIo::set_read_timeout(
+                &stream,
+                Some(Duration::from_secs(2)),
+            )?;
+            crate::driver::service::ServiceFsIo::set_write_timeout(
+                &stream,
+                Some(Duration::from_secs(2)),
+            )?;
             let mut stream = stream;
             ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Status)?;
             let mut reader = std::io::BufReader::new(&mut stream);

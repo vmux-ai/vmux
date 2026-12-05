@@ -79,6 +79,31 @@ impl ServiceFsIo {
     }
 
     #[cfg(unix)]
+    pub(crate) fn set_read_timeout(
+        stream: &UnixStream,
+        timeout: Option<std::time::Duration>,
+    ) -> std::io::Result<()> {
+        stream.set_read_timeout(timeout)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn set_write_timeout(
+        stream: &UnixStream,
+        timeout: Option<std::time::Duration>,
+    ) -> std::io::Result<()> {
+        stream.set_write_timeout(timeout)
+    }
+
+    pub(crate) fn single_worker_runtime() -> Option<std::sync::Arc<tokio::runtime::Runtime>> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .ok()
+            .map(std::sync::Arc::new)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn spawn_detached(binary: &Path) -> std::io::Result<Child> {
         let log_dir = ServicePaths::log_dir();
         let _ = std::fs::create_dir_all(&log_dir);

@@ -35,11 +35,12 @@ fn main() -> AppExit {
 }
 
 #[cfg(feature = "runtime")]
-#[tokio::main]
-async fn run() -> AppExit {
-    let mut app = App::new();
-    app.add_plugins(vmux_cli::CliPlugin);
-    app.run()
+fn run() -> AppExit {
+    vmux_cli::CliRuntime::block_on(async {
+        let mut app = App::new();
+        app.add_plugins(vmux_cli::CliPlugin);
+        app.run()
+    })
 }
 
 #[cfg(not(feature = "runtime"))]
