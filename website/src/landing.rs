@@ -450,7 +450,7 @@ fn FrameworkSection() -> Element {
                         "Build standalone Rust apps on the same core"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and HTTP/QUIC server applications on the MIT / Apache-2.0 SDK crates without shipping Chromium."
+                        "Rust made easy—composition, convention, and typed macros for desktop, mobile, web, TUI, and servers. MIT / Apache-2.0."
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {

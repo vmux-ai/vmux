@@ -41,10 +41,8 @@ fn Hero() -> Element {
                     "Cross-platform application framework."
                 }
                 p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    span { class: "font-medium text-text", "Rust made easy" }
-                    "—through ECS composition, clear conventions, and typed macros. Build desktop, mobile, web, TUI, and server applications with Bevy ECS, Dioxus, native WebViews ("
-                    code { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-sm text-text", "wry" }
-                    "), Tailwind CSS, declarative menus, persistence, and wake-driven async runners."
+                    span { class: "font-medium text-text", "Rust made easy." }
+                    " Composition, convention, and typed macros for desktop, mobile, web, TUI, and servers."
                 }
                 div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
