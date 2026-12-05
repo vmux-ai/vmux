@@ -245,7 +245,7 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
                             for i in idxs {
                                 Link {
                                     class: "action-spring group flex items-center gap-2.5 rounded-r-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
-                                    active_class: "!border-text bg-white/[0.06] font-medium text-text",
+                                    active_class: "!border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] font-medium text-text",
                                     to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
                                     icons::DocIcon { slug: docs::DOCS[i].slug.to_string() }
                                     span { class: "truncate", "{docs::DOCS[i].title}" }
@@ -306,7 +306,7 @@ fn TocItem(
 ) -> Element {
     let indent = if level >= 3 { "pl-6" } else { "pl-3" };
     let color = if active {
-        "-ml-px border-l-2 border-text font-medium text-text"
+        "-ml-px border-l-2 border-primary font-medium text-primary"
     } else {
         "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };

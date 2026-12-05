@@ -8,8 +8,8 @@
   --foreground: oklch(0.19 var(--surface-chroma) var(--surface-hue));
   --card: oklch(0.985 var(--surface-chroma) var(--surface-hue));
   --popover: oklch(1 var(--surface-chroma) var(--surface-hue));
-  --primary: oklch(0.24 var(--surface-chroma) var(--surface-hue));
-  --primary-foreground: oklch(0.985 0 0);
+  --primary: #6366f1;
+  --primary-foreground: #ffffff;
   --secondary: oklch(0.925 var(--surface-chroma) var(--surface-hue));
   --secondary-foreground: oklch(0.22 var(--surface-chroma) var(--surface-hue));
   --muted: oklch(0.925 var(--surface-chroma) var(--surface-hue));
@@ -80,8 +80,8 @@
   --foreground: oklch(0.94 var(--surface-chroma) var(--surface-hue));
   --card: oklch(0.235 var(--surface-chroma) var(--surface-hue));
   --popover: oklch(0.285 var(--surface-chroma) var(--surface-hue));
-  --primary: oklch(0.92 var(--surface-chroma) var(--surface-hue));
-  --primary-foreground: oklch(0.16 0 0);
+  --primary: #818cf8;
+  --primary-foreground: #ffffff;
   --secondary: oklch(0.27 var(--surface-chroma) var(--surface-hue));
   --secondary-foreground: oklch(0.94 var(--surface-chroma) var(--surface-hue));
   --muted: oklch(0.265 var(--surface-chroma) var(--surface-hue));
