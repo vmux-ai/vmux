@@ -4,6 +4,7 @@ use std::sync::Arc;
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{ClientConfig, Endpoint, ServerConfig, TransportConfig};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 
@@ -49,7 +50,7 @@ impl SelfSignedIdentity {
     }
 
     pub fn fingerprint_of_pem(certificate_pem: &str) -> Result<String, String> {
-        let certificate = rustls_pemfile::certs(&mut certificate_pem.as_bytes())
+        let certificate = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
             .next()
             .ok_or_else(|| "certificate file held no certificate".to_string())?
             .map_err(|error| format!("certificate parse failed: {error}"))?;
@@ -93,13 +94,17 @@ impl SelfSignedIdentity {
 
     fn server_config_offering(&self, alpn_protocols: Vec<Vec<u8>>) -> Result<ServerConfig, String> {
         let certificates: Vec<CertificateDer<'static>> =
-            rustls_pemfile::certs(&mut self.certificate_pem.as_bytes())
+            CertificateDer::pem_slice_iter(self.certificate_pem.as_bytes())
                 .collect::<Result<_, _>>()
                 .map_err(|error| format!("certificate parse failed: {error}"))?;
         let key: PrivateKeyDer<'static> =
-            rustls_pemfile::private_key(&mut self.private_key_pem.as_bytes())
-                .map_err(|error| format!("private key parse failed: {error}"))?
-                .ok_or_else(|| "private key file held no key".to_string())?;
+            match PrivateKeyDer::from_pem_slice(self.private_key_pem.as_bytes()) {
+                Ok(key) => key,
+                Err(PemError::NoItemsFound) => {
+                    return Err("private key file held no key".to_string());
+                }
+                Err(error) => return Err(format!("private key parse failed: {error}")),
+            };
 
         let mut crypto = rustls::ServerConfig::builder_with_provider(Trust::crypto_provider())
             .with_protocol_versions(&[&rustls::version::TLS13])

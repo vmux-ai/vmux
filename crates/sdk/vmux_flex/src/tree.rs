@@ -37,11 +37,11 @@ impl LayoutContext {
             },
             align_items: match node.align_items {
                 AlignItems::Default => None,
-                AlignItems::Stretch => Some(taffy::AlignItems::Stretch),
+                AlignItems::Stretch => Some(taffy::AlignItems::STRETCH),
             },
             justify_content: match node.justify_content {
                 JustifyContent::Default => None,
-                JustifyContent::Stretch => Some(taffy::JustifyContent::Stretch),
+                JustifyContent::Stretch => Some(taffy::JustifyContent::STRETCH),
             },
             inset: taffy::Rect {
                 left: self.length_percentage_auto(node.left),
@@ -63,8 +63,8 @@ impl LayoutContext {
                 height: self.dimension(node.height),
             },
             min_size: taffy::Size {
-                width: self.dimension(node.min_width),
-                height: self.dimension(node.min_height),
+                width: self.length_percentage_auto(node.min_width),
+                height: self.length_percentage_auto(node.min_height),
             },
             gap: taffy::Size {
                 width: self.length_percentage(node.column_gap),
@@ -125,6 +125,27 @@ pub struct FlexTree {
 impl Default for TaffyCell {
     fn default() -> Self {
         Self(TaffyTree::new())
+    }
+}
+
+impl TaffyCell {
+    fn create_viewport(&mut self, child: taffy::NodeId) -> Option<taffy::NodeId> {
+        let style = taffy::Style {
+            display: taffy::Display::Grid,
+            size: taffy::Size {
+                width: style_helpers::percent(1.0_f32),
+                height: style_helpers::percent(1.0_f32),
+            },
+            align_items: Some(taffy::AlignItems::START),
+            justify_items: Some(taffy::AlignItems::START),
+            ..Default::default()
+        };
+        let viewport = self.0.new_leaf(style).ok()?;
+        if self.0.add_child(viewport, child).is_err() {
+            let _ = self.0.remove(viewport);
+            return None;
+        }
+        Some(viewport)
     }
 }
 
@@ -197,23 +218,9 @@ impl FlexTree {
         let viewport = match node.viewport {
             Some(viewport) => viewport,
             None => {
-                let style = taffy::Style {
-                    display: taffy::Display::Grid,
-                    size: taffy::Size {
-                        width: style_helpers::percent(1.0_f32),
-                        height: style_helpers::percent(1.0_f32),
-                    },
-                    align_items: Some(taffy::AlignItems::Start),
-                    justify_items: Some(taffy::AlignItems::Start),
-                    ..Default::default()
-                };
-                let Ok(viewport) = self.taffy.0.new_leaf(style) else {
+                let Some(viewport) = self.taffy.create_viewport(node.id) else {
                     return;
                 };
-                if self.taffy.0.add_child(viewport, node.id).is_err() {
-                    let _ = self.taffy.0.remove(viewport);
-                    return;
-                }
                 self.entities.entry(entity).and_modify(|slot| {
                     slot.viewport = Some(viewport);
                 });

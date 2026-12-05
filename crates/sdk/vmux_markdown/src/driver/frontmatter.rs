@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use pulldown_cmark::{Event, MetadataBlockKind, Parser, Tag};
-use yaml_rust::parser::{Event as YamlEvent, MarkedEventReceiver, Parser as YamlParser};
-use yaml_rust::scanner::{Marker, TScalarStyle};
+use yaml_rust2::parser::{Event as YamlEvent, MarkedEventReceiver, Parser as YamlParser};
+use yaml_rust2::scanner::{Marker, TScalarStyle};
 
 use crate::MarkdownParser;
 
@@ -111,7 +111,7 @@ impl YamlCollector {
 impl MarkedEventReceiver for YamlCollector {
     fn on_event(&mut self, event: YamlEvent, marker: Marker) {
         match event {
-            YamlEvent::MappingStart(_) => {
+            YamlEvent::MappingStart(_, _) => {
                 if self.depth == 0 {
                     self.in_root_map = true;
                 } else if self.depth == 1
@@ -136,7 +136,7 @@ impl MarkedEventReceiver for YamlCollector {
                     self.finish_current();
                 }
             }
-            YamlEvent::SequenceStart(_) => {
+            YamlEvent::SequenceStart(_, _) => {
                 if self.depth == 1
                     && self.in_root_map
                     && let Some((key, key_line)) = self.pending_key.take()

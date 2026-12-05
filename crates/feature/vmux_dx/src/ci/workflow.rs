@@ -1,5 +1,5 @@
-use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, Scanner, TokenType};
+use yaml_rust2::parser::{Event, MarkedEventReceiver, Parser};
+use yaml_rust2::scanner::{Marker, Scanner, TokenType};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Node {
@@ -77,8 +77,8 @@ impl MarkedEventReceiver for Syntax {
         }
         match event {
             Event::DocumentStart => self.documents += 1,
-            Event::MappingStart(0) => self.stack.push(Node::Mapping(Vec::new())),
-            Event::SequenceStart(0) => self.stack.push(Node::Sequence(Vec::new())),
+            Event::MappingStart(0, None) => self.stack.push(Node::Mapping(Vec::new())),
+            Event::SequenceStart(0, None) => self.stack.push(Node::Sequence(Vec::new())),
             Event::MappingEnd | Event::SequenceEnd => match self.stack.pop() {
                 Some(node) => self.add(node),
                 None => self.error = Some("Unbalanced YAML collection".into()),
