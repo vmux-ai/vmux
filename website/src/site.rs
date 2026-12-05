@@ -33,7 +33,7 @@ pub fn BrandMark() -> Element {
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let use_cases_active = matches!(route, Route::UseCasesPage {});
-    let framework_active = matches!(route, Route::FrameworkPage {});
+    let dx_active = matches!(route, Route::DxPage {} | Route::FrameworkPage {});
     let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
     let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
@@ -52,9 +52,9 @@ pub fn SiteNav() -> Element {
                     }
                     div { class: "hidden items-center gap-1 sm:flex",
                         Link {
-                            class: if framework_active { active_pill } else { idle_pill },
-                            to: Route::FrameworkPage {},
-                            "Framework"
+                            class: if dx_active { active_pill } else { idle_pill },
+                            to: Route::DxPage {},
+                            "Developers"
                         }
                         Link {
                             class: if use_cases_active { active_pill } else { idle_pill },
@@ -77,9 +77,9 @@ pub fn SiteNav() -> Element {
                 }
                 div { class: "flex items-center gap-1.5 sm:gap-2",
                     Link {
-                        class: if framework_active { mobile_active } else { mobile_idle },
-                        to: Route::FrameworkPage {},
-                        "Framework"
+                        class: if dx_active { mobile_active } else { mobile_idle },
+                        to: Route::DxPage {},
+                        "DX"
                     }
                     Link {
                         class: if use_cases_active { mobile_active } else { mobile_idle },

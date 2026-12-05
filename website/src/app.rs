@@ -14,6 +14,7 @@ const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
 const SITE_URL: &str = "https://vmux.ai/";
 const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
+const DX_URL: &str = "https://vmux.ai/dx";
 const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
 const DOCS_URL: &str = "https://vmux.ai/docs";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
@@ -43,6 +44,8 @@ pub enum Route {
     HomeStatic {},
     #[route("/use-cases")]
     UseCasesPage {},
+    #[route("/dx")]
+    DxPage {},
     #[route("/framework")]
     FrameworkPage {},
     #[layout(DocsLayout)]
@@ -58,6 +61,7 @@ async fn static_routes() -> Result<Vec<String>, ServerFnError> {
         "/".to_string(),
         "/_home".to_string(),
         "/use-cases".to_string(),
+        "/dx".to_string(),
         "/framework".to_string(),
         "/docs".to_string(),
     ];
@@ -125,6 +129,19 @@ fn UseCasesPage() -> Element {
             url: USE_CASES_URL.to_string(),
         }
         use_cases::UseCases {}
+    }
+}
+
+#[component]
+fn DxPage() -> Element {
+    rsx! {
+        Metadata {
+            title: FRAMEWORK_TITLE.to_string(),
+            description: FRAMEWORK_DESCRIPTION.to_string(),
+            keywords: "vmux dx, IDE, coding, Rust GUI framework, Bevy ECS, Dioxus, Wry, cross-platform".to_string(),
+            url: DX_URL.to_string(),
+        }
+        framework::Framework {}
     }
 }
 

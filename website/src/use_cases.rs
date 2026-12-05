@@ -25,9 +25,9 @@ const USE_CASES: &[CaseItem] = &[
         title: "Fix a bug and open a PR",
         lead: "Keep the running app, source files, Git diff, and Terminal test output in one window from reproduction to merge.",
         prompt: "Fix the login button staying disabled after a valid email is entered. Reproduce the issue, make the change on a task branch, add a regression test, and run the project's checks. Show me the diff and the result before publishing it.",
-        screenshot: "/screenshots/layout-panes.png",
-        screenshot_alt: "Vmux Desktop showing live Browser preview beside Rust Code Editor and Terminal test output",
-        caption: "Live Chromium preview + Rust Code editor + Terminal running cargo test in one 14-inch workspace.",
+        screenshot: "/screenshots/usecase-make-a-pr.png",
+        screenshot_alt: "Vmux Desktop showing live web preview beside Rust Code Editor and Terminal running cargo test",
+        caption: "Live web preview + Rust Code editor + Terminal running git diff and cargo test in one 14-inch workspace.",
         steps: [
             (
                 "Reproduce live",
@@ -60,9 +60,9 @@ const USE_CASES: &[CaseItem] = &[
         title: "Compare and book a flight",
         lead: "Keep live airline pages, baggage rules, and final checkout prices open side by side before booking yourself.",
         prompt: "Find Paris–Lisbon flights for my weekend trip. Leave Friday after 18:00, return Sunday evening, and include one cabin bag. My budget is €300. Show three options with the full price and booking links.",
-        screenshot: "/screenshots/browser-shared.png",
-        screenshot_alt: "Live Chromium browser beside Workspace Notes in Vmux Desktop",
-        caption: "Shared live Chromium browser alongside Knowledge notes for trip constraints and confirmations.",
+        screenshot: "/screenshots/usecase-flight.png",
+        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
+        caption: "Live Lisbon travel map alongside a Knowledge flight shortlist comparing airlines, bags, and total prices.",
         steps: [
             (
                 "Share your constraints",
@@ -94,10 +94,10 @@ const USE_CASES: &[CaseItem] = &[
         category: "Research",
         title: "Compare options before buying",
         lead: "Track specs, independent reviews, and return policies across panes and distill a clean shortlist in Knowledge.",
-        prompt: "Compare cordless stick vacuums under €350 available in France with at least 45 minutes of runtime and washable filters. Open the top three product pages and summarize weight, warranty, and return policy.",
-        screenshot: "/screenshots/workspace-overview.png",
-        screenshot_alt: "Vmux workspace combining live browser, Workspace Notes, and side-by-side reference panes",
-        caption: "Live web pages alongside structured Knowledge notes to compare options without losing tabs.",
+        prompt: "Compare 14-inch laptops with at least 24 GB RAM, quiet thermals under Rust builds, and all-day battery. Open the product pages and summarize memory, battery, weight, return policy, and price.",
+        screenshot: "/screenshots/usecase-shopping.png",
+        screenshot_alt: "Live Apple MacBook Pro product page beside a 14-inch laptop comparison table in Vmux Desktop",
+        caption: "Live product specs alongside a structured Knowledge comparison table so you verify every detail before buying.",
         steps: [
             (
                 "Define must-haves",
@@ -130,9 +130,9 @@ const USE_CASES: &[CaseItem] = &[
         title: "Plan and cook dinner",
         lead: "Turn ingredients on hand into a clear recipe, a short missing-items list, and a repeatable note for next time.",
         prompt: "Find a vegetarian dinner for two using chickpeas, spinach, and rice, ready in about 25 minutes. Show a recipe source, what else I need, and a practical step order.",
-        screenshot: "/screenshots/agents-approval.png",
-        screenshot_alt: "Vmux Agent Sessions beside Workspace Notes for recipes and meal planning",
-        caption: "Keep the Session, recipe notes, and step order visible together while cooking.",
+        screenshot: "/screenshots/usecase-cooking.png",
+        screenshot_alt: "Live Chana masala recipe page beside a 25-minute Chickpea and Spinach Rice note in Vmux Desktop",
+        caption: "Keep the live recipe reference beside your adapted ingredients, missing items, and timed cooking steps.",
         steps: [
             (
                 "Start with what you have",
