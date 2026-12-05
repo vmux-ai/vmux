@@ -187,7 +187,6 @@ mod tests {
     use std::task::{Wake, Waker};
     use std::time::{Duration, Instant};
 
-    use bevy_ecs::schedule::ScheduleLabel;
     use vmux_api::{BinEvent, PageReady, UiState as _, UiStateFrame};
     use vmux_ecs::{PagePresented, UiEmitEvent, UiReceiveRaw, UiSurface};
 
@@ -243,24 +242,13 @@ mod tests {
 
         let wakes = Arc::new(AtomicUsize::new(0));
         let mut app = App::new();
-        app.add_plugins(GitHostPlugin)
+        app.add_plugins((GitHostPlugin, vmux_ecs::ScheduleExecutorPlugin::default()))
             .insert_resource(JobWake(Waker::from(Arc::new(CounterWake(Arc::clone(
                 &wakes,
             ))))))
             .insert_non_send(watch::GitWatch::test())
             .init_resource::<RecordedGitState>()
             .add_observer(record_emit);
-        for label in [
-            bevy_app::PreStartup.intern(),
-            bevy_app::Startup.intern(),
-            Update.intern(),
-            bevy_app::PostUpdate.intern(),
-            bevy_app::Last.intern(),
-        ] {
-            app.edit_schedule(label, |schedule| {
-                schedule.set_executor(bevy_ecs::schedule::SingleThreadedExecutor::new());
-            });
-        }
         app.finish();
         app.cleanup();
         app.update();

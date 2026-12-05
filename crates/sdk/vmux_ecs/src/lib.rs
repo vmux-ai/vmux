@@ -85,6 +85,7 @@ pub use profile_identity::{ProfileId, ProfileLabel};
 pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
 pub use resource_path::{ContentDigest, FilePath};
 pub use revision::{BaseRevision, Revision};
+pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
@@ -166,6 +167,7 @@ pub mod record;
 mod rename;
 mod resource_path;
 pub mod revision;
+mod schedule;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod search;
