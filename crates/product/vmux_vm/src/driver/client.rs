@@ -12,12 +12,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use super::http::UnixHttp;
 use super::image::GuestImage;
+use super::ssh::Ssh;
 use crate::Settings;
 use crate::engine::{Phase, State};
-use crate::http::UnixHttp;
 use crate::process::Executable;
-use crate::ssh::Ssh;
 
 pub struct EngineClient {
     settings: Settings,

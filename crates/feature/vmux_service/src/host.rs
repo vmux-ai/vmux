@@ -5,9 +5,9 @@ pub use crate::remote::authorization::{
 pub use crate::remote::pairing;
 pub use vmux_transport::DeviceId;
 
+pub use crate::driver::handoff::RuntimeHandoff;
 pub use cli::ServiceCliPlugin;
 pub use daemon::{DaemonBinary, DaemonIdentity};
-pub use handoff::RuntimeHandoff;
 pub use launch_agent::LaunchAgent;
 pub use vmux_profile::{RemotePaths, ServicePaths};
 
@@ -17,7 +17,6 @@ pub mod cli;
 mod client;
 mod control;
 pub mod control_delivery;
-mod handoff;
 mod launch_agent;
 #[cfg(target_os = "macos")]
 pub mod launchd;

@@ -17,6 +17,8 @@ pub use io::{IoTask, IoTaskList, IoTaskPlugin, IoTaskSet, TaskError, TaskWake};
 #[cfg(feature = "tokio")]
 pub use tokio_task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskOutcome};
 
+#[cfg(feature = "tokio")]
+mod driver;
 mod io;
 mod io_list;
 #[cfg(feature = "tokio")]

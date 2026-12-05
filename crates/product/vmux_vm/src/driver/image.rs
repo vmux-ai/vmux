@@ -9,7 +9,7 @@ use ring::digest::{Context, SHA256};
 
 use super::client::Preparation;
 use crate::Settings;
-use crate::root::Root;
+use crate::driver::root::Root;
 
 pub(crate) struct GuestImage;
 

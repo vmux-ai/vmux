@@ -161,9 +161,7 @@ impl Runtime {
 
 impl Launch {
     fn network(&self, settings: &Settings) -> io::Result<Process> {
-        let ssh_port = std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port();
+        let ssh_port = crate::driver::process::ProcessFsDriver::reserve_loopback_port()?;
         Process::supervised(
             Command::new(Executable::named(&self.0, settings, " - Network")?)
                 .arg("network")
@@ -176,7 +174,8 @@ impl Launch {
         let configuration = settings.directory.join("settings.json");
         let helper = Executable::named(&self.0, settings, " - Linux")?;
         #[cfg(target_os = "macos")]
-        let mut command = crate::sandbox::Sandbox::command(&helper, settings, &configuration)?;
+        let mut command =
+            crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
         #[cfg(not(target_os = "macos"))]
         let mut command = {
             let mut command = Command::new(helper);

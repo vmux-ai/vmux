@@ -90,12 +90,7 @@ impl ServiceHandle {
             return None;
         }
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .ok()?;
-        let runtime = Arc::new(runtime);
+        let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime()?;
 
         let connection = {
             let runtime = Arc::clone(&runtime);
@@ -220,7 +215,10 @@ impl ServiceHandle {
             tracing::warn!(pid, "service identity mismatch, replacing running daemon");
             let outcome = RunningDaemon::new(pid).replace(|| {
                 let mut stream = crate::driver::service::ServiceFsIo::connect_unix(&sock)?;
-                stream.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
+                crate::driver::service::ServiceFsIo::set_write_timeout(
+                    &stream,
+                    Some(std::time::Duration::from_millis(500)),
+                )?;
                 ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");

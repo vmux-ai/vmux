@@ -292,13 +292,24 @@ impl<'tcx> Ownership<'tcx> {
         }
     }
 
-    fn is_expanded_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
-        if matches!(krate, "tracing_appender" | "tracing_subscriber" | "notify") {
+    fn matches_expanded_io_path(krate: &str, pretty: &str) -> bool {
+        if matches!(
+            krate,
+            "tracing_appender" | "tracing_subscriber" | "notify" | "rfd" | "reqwest" | "arboard"
+        ) {
             return true;
         }
-        let pretty = cx.tcx.def_path_str(function);
         if krate == "rusqlite" {
             return pretty.contains("::Connection::open");
+        }
+        if krate == "tokio" {
+            return pretty.contains("::runtime::Builder::")
+                || pretty.contains("::runtime::Runtime::new");
+        }
+        if krate == "quinn" {
+            return pretty.contains("::Endpoint::new")
+                || pretty.contains("::Endpoint::client")
+                || pretty.contains("::Endpoint::server");
         }
         krate == "std"
             && ["::panic::set_hook", "::panic::take_hook"]
@@ -306,23 +317,32 @@ impl<'tcx> Ownership<'tcx> {
                 .any(|seg| pretty.contains(seg))
     }
 
-    fn is_free_fn_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
-        if Self::is_expanded_direct_io(cx, function, krate) {
-            return true;
-        }
+    fn matches_direct_socket_path(krate: &str, pretty: &str) -> bool {
         if !matches!(krate, "std" | "tokio") {
             return false;
         }
-        let pretty = cx.tcx.def_path_str(function);
         [
             "::net::TcpListener::",
             "::net::TcpStream::",
             "::net::UdpSocket::",
-            "::unix::net::UnixListener::",
-            "::unix::net::UnixStream::",
+            "::net::UnixListener::",
+            "::net::UnixStream::",
         ]
         .iter()
         .any(|seg| pretty.contains(seg))
+    }
+
+    fn is_expanded_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
+        let pretty = cx.tcx.def_path_str(function);
+        Self::matches_expanded_io_path(krate, &pretty)
+    }
+
+    fn is_free_fn_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
+        if Self::is_expanded_direct_io(cx, function, krate) {
+            return true;
+        }
+        let pretty = cx.tcx.def_path_str(function);
+        Self::matches_direct_socket_path(krate, &pretty)
     }
 
     fn is_direct_blocking_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
@@ -348,17 +368,10 @@ impl<'tcx> Ownership<'tcx> {
             return false;
         }
         let path = cx.tcx.def_path(function).to_string_no_crate_verbose();
-        [
-            "::fs::",
-            "::process::Command::",
-            "::net::TcpListener::",
-            "::net::TcpStream::",
-            "::net::UdpSocket::",
-            "::unix::net::UnixListener::",
-            "::unix::net::UnixStream::",
-        ]
-        .iter()
-        .any(|seg| path.contains(seg))
+        path.contains("::fs::")
+            || path.contains("::process::Command::")
+            || Self::matches_direct_socket_path(krate, &pretty)
+            || Self::matches_direct_socket_path(krate, &path)
     }
 
     fn is_external_io_call(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
@@ -742,10 +755,10 @@ impl<'tcx> Ownership<'tcx> {
                 "declaration has no unique resolved registered ECS owner",
             );
         }
-        self.report_direct_io(cx, &package);
+        self.report_direct_io(cx);
     }
 
-    fn report_direct_io(&mut self, cx: &LateContext<'tcx>, package: &str) {
+    fn report_direct_io(&mut self, cx: &LateContext<'tcx>) {
         let state_io_methods: Vec<(DefId, DefId)> = self.state_io_methods.iter().copied().collect();
         for (owner, method) in state_io_methods {
             if cx.tcx.def_span(method).from_expansion() || self.has_role(owner, "job") {
@@ -763,7 +776,7 @@ impl<'tcx> Ownership<'tcx> {
                     method,
                     "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
                 );
-            } else if !Self::is_dedicated_io_crate(package) && !Self::is_driver_file(cx, method) {
+            } else if !Self::is_driver_file(cx, method) {
                 self.report_driver_io(
                     cx,
                     method,
@@ -781,7 +794,7 @@ impl<'tcx> Ownership<'tcx> {
             {
                 continue;
             }
-            if !Self::is_dedicated_io_crate(package) && !Self::is_driver_file(cx, function) {
+            if !Self::is_driver_file(cx, function) {
                 self.report_driver_io(
                     cx,
                     function,
@@ -794,18 +807,6 @@ impl<'tcx> Ownership<'tcx> {
     fn is_exempt_package(package: &str) -> bool {
         !package.starts_with("vmux_")
             || matches!(package, "vmux_macro" | "vmux_cef" | "vmux_cef_core")
-    }
-
-    fn is_dedicated_io_crate(package: &str) -> bool {
-        matches!(
-            package,
-            "vmux_path"
-                | "vmux_profile"
-                | "vmux_vm"
-                | "vmux_transport"
-                | "vmux_process"
-                | "vmux_spawn"
-        )
     }
 
     fn is_driver_file(cx: &LateContext<'_>, def_id: DefId) -> bool {
@@ -1716,5 +1717,68 @@ impl<'tcx> ValueGraph<'tcx> {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Ownership;
+
+    #[test]
+    fn expanded_direct_io_covers_rfd_reqwest_arboard_tokio_runtime_and_quinn_endpoints() {
+        for (krate, path) in [
+            ("rfd", "rfd::AsyncFileDialog::new"),
+            ("reqwest", "reqwest::blocking::Client::builder"),
+            ("arboard", "arboard::Clipboard::new"),
+            ("notify", "notify::recommended_watcher"),
+            ("tracing_appender", "tracing_appender::rolling::daily"),
+            ("tracing_subscriber", "tracing_subscriber::fmt::init"),
+            ("rusqlite", "rusqlite::Connection::open"),
+            ("tokio", "tokio::runtime::Builder::new_multi_thread"),
+            ("tokio", "tokio::runtime::Runtime::new"),
+            ("quinn", "quinn::Endpoint::client"),
+            ("quinn", "quinn::Endpoint::server"),
+            ("quinn", "quinn::Endpoint::new_with_abstract_socket"),
+            ("std", "std::panic::set_hook"),
+            ("std", "std::panic::take_hook"),
+        ] {
+            assert!(
+                Ownership::matches_expanded_io_path(krate, path),
+                "expected expanded direct IO match for {krate} / {path}"
+            );
+        }
+        for (krate, path) in [
+            ("tokio", "tokio::runtime::Handle::current"),
+            ("quinn", "quinn::Connection::close"),
+            ("rusqlite", "rusqlite::Error::QueryReturnedNoRows"),
+            ("std", "std::panic::catch_unwind"),
+        ] {
+            assert!(
+                !Ownership::matches_expanded_io_path(krate, path),
+                "unexpected expanded direct IO match for {krate} / {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_socket_matcher_covers_std_and_tokio_inherent_sockets() {
+        for (krate, path) in [
+            ("std", "std::net::TcpListener::bind"),
+            ("std", "std::net::TcpStream::connect"),
+            ("std", "std::net::UdpSocket::bind"),
+            ("std", "std::os::unix::net::UnixListener::bind"),
+            ("std", "std::os::unix::net::UnixStream::connect"),
+            ("tokio", "tokio::net::TcpListener::bind"),
+            ("tokio", "tokio::net::UnixStream::connect"),
+        ] {
+            assert!(
+                Ownership::matches_direct_socket_path(krate, path),
+                "expected direct socket match for {krate} / {path}"
+            );
+        }
+        assert!(!Ownership::matches_direct_socket_path(
+            "std",
+            "std::net::SocketAddr::new"
+        ));
     }
 }

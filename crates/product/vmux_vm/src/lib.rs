@@ -13,18 +13,12 @@ mod control;
 mod docker;
 mod driver;
 mod engine;
-mod http;
 mod ports;
 mod process;
-mod root;
 mod settings;
-mod ssh;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native;
-
-#[cfg(target_os = "macos")]
-mod sandbox;
 
 pub struct NativeVm;
 

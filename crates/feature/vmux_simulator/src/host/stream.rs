@@ -1,7 +1,8 @@
 use super::device::{Axe, SimulatorDevice};
+use crate::driver::stream::StreamSocketDriver;
 use bevy::prelude::*;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,9 +37,7 @@ impl StreamServer {
                 "simulator pixel size is unavailable",
             )
         })?)?;
-        let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))?;
-        listener.set_nonblocking(true)?;
-        let port = listener.local_addr()?.port();
+        let (listener, port) = StreamSocketDriver::bind_loopback()?;
         let capability = uuid::Uuid::new_v4().simple().to_string();
         let shared = Self::shared_stream(&axe, &device, layout);
         let stream = shared.as_ref().map(|(stream, _)| stream.clone());
@@ -117,9 +116,9 @@ impl StreamServer {
         stop: Arc<AtomicBool>,
     ) {
         while !stop.load(Ordering::Acquire) {
-            let socket = match listener.accept() {
-                Ok((socket, _)) => socket,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            let socket = match StreamSocketDriver::accept(&listener) {
+                Ok(Some(socket)) => socket,
+                Ok(None) => {
                     std::thread::sleep(Duration::from_millis(25));
                     continue;
                 }
@@ -128,7 +127,7 @@ impl StreamServer {
                     return;
                 }
             };
-            if let Err(error) = socket.set_nonblocking(false) {
+            if let Err(error) = StreamSocketDriver::set_blocking(&socket) {
                 warn!("simulator stream socket could not become blocking: {error}");
                 continue;
             }
@@ -221,7 +220,7 @@ impl StreamServer {
     }
 
     fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
-        let _ = socket.set_nodelay(true);
+        StreamSocketDriver::set_nodelay(&socket);
         let Some((generation, frame)) = stream.frames.after(after) else {
             return;
         };
@@ -234,7 +233,7 @@ impl StreamServer {
     }
 
     fn read_request(socket: &mut TcpStream, capability: &str) -> io::Result<StreamRequest> {
-        socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+        StreamSocketDriver::set_read_timeout(socket, Some(Duration::from_secs(2)))?;
         let mut request = Vec::with_capacity(1024);
         let mut chunk = [0; 1024];
         while request.len() < 8192 {
@@ -250,7 +249,7 @@ impl StreamServer {
                 break;
             }
         }
-        socket.set_read_timeout(None)?;
+        StreamSocketDriver::set_read_timeout(socket, None)?;
         let Some(request) = StreamRequest::parse(&request, capability) else {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,

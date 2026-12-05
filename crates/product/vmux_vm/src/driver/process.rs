@@ -1,0 +1,55 @@
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use crate::Settings;
+
+pub(crate) struct ProcessFsDriver;
+
+impl ProcessFsDriver {
+    pub(crate) fn named_helper(
+        helper: &Path,
+        settings: &Settings,
+        role: &str,
+    ) -> io::Result<PathBuf> {
+        let directory = settings.directory.join("helpers");
+        std::fs::create_dir_all(&directory)?;
+        let name = settings
+            .directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Default");
+        let path = directory.join(format!("Vmux VM ({name}){role}"));
+        let source = std::fs::read(helper)?;
+        if std::fs::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+            && std::fs::read(&path).is_ok_and(|cached| cached == source)
+        {
+            return Ok(path);
+        }
+        let mode = std::fs::metadata(helper)?.permissions().mode();
+        vmux_path::AtomicFile::write_with_mode(&path, &source, mode)?;
+        Ok(path)
+    }
+
+    pub(crate) fn open_lease(directory: &Path, name: &str) -> io::Result<File> {
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(directory.join(name))?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
+
+    pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
+        Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port())
+    }
+}

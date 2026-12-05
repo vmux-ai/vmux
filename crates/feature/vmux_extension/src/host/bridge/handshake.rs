@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -8,6 +8,7 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::StatusCode;
 use tungstenite::{WebSocket, protocol::WebSocketConfig};
 
+use crate::driver::bridge::BridgeSocketDriver;
 use crate::protocol::{BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE};
 
 use super::{BridgeIdentity, ExtensionBridgeServer};
@@ -27,13 +28,13 @@ impl ExtensionBridgeServer {
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
         let completed = Arc::new(AtomicBool::new(false));
         let watchdog_completed = Arc::clone(&completed);
-        let watchdog_stream = stream.try_clone().map_err(|error| error.to_string())?;
+        let watchdog_stream = BridgeSocketDriver::try_clone(&stream)?;
         std::thread::Builder::new()
             .name("extension-bridge-handshake-timeout".into())
             .spawn(move || {
                 std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
                 if !watchdog_completed.load(Ordering::Acquire) {
-                    let _ = watchdog_stream.shutdown(Shutdown::Both);
+                    BridgeSocketDriver::shutdown(&watchdog_stream);
                 }
             })
             .map_err(|error| error.to_string())?;

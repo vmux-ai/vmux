@@ -1,2 +1,10 @@
 pub(crate) mod client;
+pub(crate) mod control;
+pub(crate) mod http;
 pub(crate) mod image;
+pub(crate) mod process;
+pub(crate) mod root;
+#[cfg(target_os = "macos")]
+pub(crate) mod sandbox;
+pub(crate) mod settings;
+pub(crate) mod ssh;

@@ -1,9 +1,7 @@
-use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
+use crate::driver::credentials::AccountCredentialsFsDriver;
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
 
 pub struct AccountCredentials {
@@ -27,35 +25,13 @@ impl AccountCredentials {
         let file = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
-        let parent = file.path().parent().ok_or("invalid credential path")?;
-        for directory in [self.context.directory(), parent] {
-            match directory.symlink_metadata() {
-                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
-                Ok(_) => return Err("credential directory must not be a symlink".into()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-        let held = match std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(file.path())
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
+        let Some(envelope) = AccountCredentialsFsDriver::read_existing_envelope(
+            self.context.directory(),
+            file.path(),
+        )?
+        else {
+            return Ok(None);
         };
-        let metadata = held.metadata().map_err(|error| error.to_string())?;
-        if !metadata.is_file() || metadata.len() > 4096 {
-            return Err("invalid encrypted account credential file".into());
-        }
-        let mut envelope = Vec::new();
-        held.take(4097)
-            .read_to_end(&mut envelope)
-            .map_err(|error| error.to_string())?;
-        if envelope.len() > 4096 {
-            return Err("invalid encrypted account credential file".into());
-        }
         let opened = SafeStorage::open_account_silent(&self.context, &self.scope, &envelope)
             .map_err(|error| error.to_string())?;
         let Some(bytes) = opened else {
@@ -81,43 +57,8 @@ impl AccountCredentials {
         let lock = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
-        let parent = lock.path().parent().ok_or("invalid credential path")?;
-        for path in [self.context.directory(), parent] {
-            if let Ok(metadata) = path.symlink_metadata()
-                && (!metadata.is_dir() || metadata.file_type().is_symlink())
-            {
-                return Err("credential directory must not be a symlink".into());
-            }
-        }
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| error.to_string())?;
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(lock.path())
-            .map_err(|error| error.to_string())?;
-        if !held
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .is_file()
-        {
-            return Err("invalid credential lock file".into());
-        }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            match held.try_lock() {
-                Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => return Err(error.to_string()),
-            }
-        }
+        let _held =
+            AccountCredentialsFsDriver::acquire_lock(self.context.directory(), lock.path())?;
         if let Ok(metadata) = file.path().symlink_metadata()
             && (!metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 4096)
         {

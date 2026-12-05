@@ -1,6 +1,5 @@
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -10,29 +9,13 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::Component;
 
 use crate::Settings;
+use crate::driver::process::ProcessFsDriver;
 
 pub struct Executable;
 
 impl Executable {
     pub(crate) fn named(helper: &Path, settings: &Settings, role: &str) -> io::Result<PathBuf> {
-        let directory = settings.directory.join("helpers");
-        std::fs::create_dir_all(&directory)?;
-        let name = settings
-            .directory
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("Default");
-        let path = directory.join(format!("Vmux VM ({name}){role}"));
-        let source = std::fs::read(helper)?;
-        if std::fs::symlink_metadata(&path)
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-            && std::fs::read(&path).is_ok_and(|cached| cached == source)
-        {
-            return Ok(path);
-        }
-        let mode = std::fs::metadata(helper)?.permissions().mode();
-        vmux_path::AtomicFile::write_with_mode(&path, &source, mode)?;
-        Ok(path)
+        ProcessFsDriver::named_helper(helper, settings, role)
     }
 
     pub fn find(name: &str) -> io::Result<PathBuf> {
@@ -111,31 +94,13 @@ impl Drop for Process {
 #[derive(Component)]
 pub(crate) struct Lease(File);
 
-struct LeaseIo;
-
-impl LeaseIo {
-    fn open(directory: &Path, name: &str) -> io::Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(directory.join(name))?;
-        match file.try_lock() {
-            Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
-    }
-}
-
 impl Lease {
     pub(crate) fn acquire(directory: &Path) -> io::Result<Self> {
         Self::named(directory, "engine.lock")
     }
 
     pub(crate) fn named(directory: &Path, name: &str) -> io::Result<Self> {
-        Ok(Self(LeaseIo::open(directory, name)?))
+        Ok(Self(ProcessFsDriver::open_lease(directory, name)?))
     }
 
     pub(crate) fn retired(directory: &Path) -> io::Result<()> {
@@ -235,13 +200,14 @@ impl Drop for Lease {
 
 impl Settings {
     pub(crate) fn clean_sockets(&self) -> io::Result<()> {
-        crate::settings::SettingsIo::clean_sockets(self)
+        crate::driver::settings::SettingsIo::clean_sockets(self)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixStream;
 
     #[test]

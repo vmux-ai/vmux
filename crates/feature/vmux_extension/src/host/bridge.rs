@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -8,6 +7,8 @@ use std::time::Duration;
 use bevy::prelude::Component;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use polling::{Event, Poller};
+
+use crate::driver::bridge::BridgeSocketDriver;
 
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::{
@@ -219,14 +220,7 @@ impl ExtensionBridgeServer {
             .into_iter()
             .map(|registration| (registration.extension_id, registration.authorization))
             .collect::<HashMap<_, _>>();
-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-        let endpoint = format!(
-            "ws://{}",
-            listener.local_addr().map_err(|error| error.to_string())?
-        );
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| error.to_string())?;
+        let (listener, endpoint) = BridgeSocketDriver::bind_loopback()?;
         let accept_poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
             accept_poller

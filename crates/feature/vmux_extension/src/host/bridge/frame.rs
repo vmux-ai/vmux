@@ -6,6 +6,7 @@ use std::time::Instant;
 use polling::{Event, Events, Poller};
 use tungstenite::{Message, WebSocket};
 
+use crate::driver::bridge::BridgeSocketDriver;
 use crate::protocol::{
     BRIDGE_CONTEXT_ID, BridgeClientMessage, BridgeServerMessage, ExtensionApiError,
     ExtensionContextKind,
@@ -20,10 +21,7 @@ impl ExtensionBridgeServer {
         session_id: u64,
         inbound_tx: &BridgeInboundQueue,
     ) -> Result<bool, String> {
-        socket
-            .get_ref()
-            .set_read_timeout(Some(Self::READ_DRAIN_TIMEOUT))
-            .map_err(|error| error.to_string())?;
+        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::READ_DRAIN_TIMEOUT))?;
         let result = loop {
             let result = match socket.read() {
                 Ok(Message::Text(text)) => match serde_json::from_str(&text) {
@@ -72,10 +70,7 @@ impl ExtensionBridgeServer {
                 break Err(error);
             }
         };
-        socket
-            .get_ref()
-            .set_read_timeout(Some(Self::IO_TIMEOUT))
-            .map_err(|error| error.to_string())?;
+        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::IO_TIMEOUT))?;
         result
     }
 }

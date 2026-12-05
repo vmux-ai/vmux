@@ -67,12 +67,12 @@ impl SelfSignedIdentity {
 
     pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        Endpoint::server(config, address).map_err(|error| format!("QUIC bind failed: {error}"))
+        crate::driver::quic_endpoint::QuicEndpointDriver::server(config, address)
     }
 
     pub fn listen_answering_probes(&self, address: SocketAddr) -> Result<Endpoint, String> {
         let config = self.server_config_offering(vec![ALPN.to_vec(), PROBE_ALPN.to_vec()])?;
-        Endpoint::server(config, address).map_err(|error| format!("QUIC bind failed: {error}"))
+        crate::driver::quic_endpoint::QuicEndpointDriver::server(config, address)
     }
 
     pub fn server_endpoint_on(
@@ -80,13 +80,11 @@ impl SelfSignedIdentity {
         socket: Arc<dyn quinn::AsyncUdpSocket>,
     ) -> Result<Endpoint, String> {
         let config = self.server_config()?;
-        Endpoint::new_with_abstract_socket(
-            quinn::EndpointConfig::default(),
+        crate::driver::quic_endpoint::QuicEndpointDriver::abstract_socket(
             Some(config),
             socket,
-            Arc::new(quinn::TokioRuntime),
+            "tunnel endpoint failed",
         )
-        .map_err(|error| format!("tunnel endpoint failed: {error}"))
     }
 
     pub fn server_config(&self) -> Result<ServerConfig, String> {
@@ -132,8 +130,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint =
-            Endpoint::client(local).map_err(|error| format!("QUIC client bind failed: {error}"))?;
+        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::client(local)?;
         let mut trust = self.clone();
         if matches!(self, Self::Relay)
             && remote.ip().is_loopback()
@@ -147,13 +144,11 @@ impl Trust {
     }
 
     pub fn endpoint_on(&self, socket: Arc<dyn quinn::AsyncUdpSocket>) -> Result<Endpoint, String> {
-        let mut endpoint = Endpoint::new_with_abstract_socket(
-            quinn::EndpointConfig::default(),
+        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::abstract_socket(
             None,
             socket,
-            Arc::new(quinn::TokioRuntime),
-        )
-        .map_err(|error| format!("QUIC tunnel endpoint failed: {error}"))?;
+            "QUIC tunnel endpoint failed",
+        )?;
         endpoint.set_default_client_config(self.client_config()?);
         Ok(endpoint)
     }
@@ -164,8 +159,7 @@ impl Trust {
         } else {
             (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint =
-            Endpoint::client(local).map_err(|error| format!("QUIC client bind failed: {error}"))?;
+        let mut endpoint = crate::driver::quic_endpoint::QuicEndpointDriver::client(local)?;
         endpoint.set_default_client_config(self.client_config_offering(PROBE_ALPN)?);
 
         let connection = endpoint

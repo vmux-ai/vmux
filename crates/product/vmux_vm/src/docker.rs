@@ -7,7 +7,7 @@ use bevy_ecs::prelude::Message;
 
 use serde::{Deserialize, Serialize};
 
-use crate::http::UnixHttp;
+use crate::driver::http::UnixHttp;
 
 #[derive(Clone)]
 pub struct Client(UnixHttp);

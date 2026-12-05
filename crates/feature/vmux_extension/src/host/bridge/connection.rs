@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use polling::{Event, Events, Poller};
 
+use crate::driver::bridge::BridgeSocketDriver;
 use crate::protocol::{BRIDGE_PROTOCOL_VERSION, BridgeServerMessage};
 
 use super::frame::ConnectionRoute;
@@ -34,15 +35,11 @@ impl ExtensionBridgeServer {
         session_id: u64,
     ) -> Result<(), String> {
         let authentication_deadline = Instant::now() + Self::AUTHENTICATION_TIMEOUT;
-        stream
-            .set_nonblocking(false)
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(Self::AUTHENTICATION_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_write_timeout(Some(Self::IO_TIMEOUT))
-            .map_err(|error| error.to_string())?;
+        BridgeSocketDriver::configure_blocking(
+            &stream,
+            Self::AUTHENTICATION_TIMEOUT,
+            Self::IO_TIMEOUT,
+        )?;
         let (mut socket, origin_extension_id) =
             Self::accept_websocket(stream, identities, authentication_deadline)?;
         let Some(extension_id) = Self::authenticate(
@@ -56,10 +53,7 @@ impl ExtensionBridgeServer {
             return Ok(());
         };
         drop(unauthenticated_permit);
-        socket
-            .get_ref()
-            .set_read_timeout(Some(Self::IO_TIMEOUT))
-            .map_err(|error| error.to_string())?;
+        BridgeSocketDriver::set_read_timeout(socket.get_ref(), Some(Self::IO_TIMEOUT))?;
         bevy::log::info!("extension bridge authenticated");
         let poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
@@ -141,7 +135,7 @@ impl BridgeAcceptLoop {
                 break;
             }
             loop {
-                match listener.accept() {
+                match BridgeSocketDriver::accept(&listener) {
                     Ok((stream, _)) => {
                         let Some(active_permit) = ExtensionBridgeServer::try_acquire(
                             &active_connections,

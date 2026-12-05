@@ -1,13 +1,13 @@
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
 
 use crate::Settings;
+use crate::driver::control::ControlSocketDriver;
 use crate::engine::{Engine, EngineSet, Failure, Phase};
 use crate::process::Lease;
 
@@ -24,17 +24,11 @@ struct Listener(UnixListener);
 
 impl Listener {
     fn bind(path: &Path) -> io::Result<Self> {
-        let listener = UnixListener::bind(path)?;
-        listener.set_nonblocking(true)?;
-        Ok(Self(listener))
+        ControlSocketDriver::bind(path).map(Self)
     }
 
     fn accept(&self) -> io::Result<Option<UnixStream>> {
-        match self.0.accept() {
-            Ok((stream, _)) => Ok(Some(stream)),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(error),
-        }
+        ControlSocketDriver::accept(&self.0)
     }
 }
 
@@ -42,20 +36,8 @@ impl Listener {
 struct Request(Task<io::Result<UnixStream>>);
 
 impl Request {
-    fn read(mut stream: UnixStream) -> io::Result<UnixStream> {
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let mut bytes = [0; 5];
-        stream.read_exact(&mut bytes)?;
-        if &bytes != b"STOP\n" {
-            let _ = stream.write_all(b"INVALID\n");
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid VM control request",
-            ));
-        }
-        Ok(stream)
+    fn read(stream: UnixStream) -> io::Result<UnixStream> {
+        ControlSocketDriver::read_stop_frame(stream)
     }
 }
 
@@ -63,16 +45,7 @@ pub(crate) struct GuestControl;
 
 impl GuestControl {
     pub(crate) fn stop(settings: &Settings) -> io::Result<()> {
-        let mut stream = UnixStream::connect(settings.guest_control())?;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        stream.write_all(b"STOP\n")?;
-        let mut reply = [0; 9];
-        stream.read_exact(&mut reply)?;
-        if &reply != b"STOPPING\n" {
-            return Err(io::Error::other("guest refused shutdown"));
-        }
-        Ok(())
+        ControlSocketDriver::send_stop(&settings.guest_control())
     }
 }
 
@@ -148,6 +121,7 @@ fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn a_fragmented_stop_frame_is_read_after_accepting_a_nonblocking_socket() {

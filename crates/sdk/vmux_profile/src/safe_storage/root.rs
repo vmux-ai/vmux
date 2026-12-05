@@ -166,7 +166,7 @@ impl<'a> SafeStorageState<'a> {
             self.context.directory().join("vault"),
             self.context.directory().join("account"),
         ] {
-            if std::fs::read_dir(directory).is_ok_and(|mut entries| entries.next().is_some()) {
+            if crate::driver::fs::ProfileFsDriver::directory_has_entries(&directory) {
                 return true;
             }
         }
