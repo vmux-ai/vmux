@@ -24,25 +24,16 @@ impl TerminalMode {
                 .lerp(p.accent, index, width.saturating_sub(1).max(1));
             if total == 0 {
                 let dist = index.abs_diff(pulse);
-                let glyph = if dist == 0 {
-                    theme.fg(rgb, "■")
-                } else if dist == 1 {
-                    theme.fg(rgb, "▪")
+                let glyph = if dist <= 1 {
+                    theme.fg(rgb, "█")
                 } else {
-                    theme.muted("▫")
+                    theme.muted("░")
                 };
                 bar.push_str(&glyph);
             } else if index < filled {
-                bar.push_str(&theme.fg(rgb, "■"));
-            } else if index == filled && completed < total {
-                let glyph = if frame.is_multiple_of(2) {
-                    "■"
-                } else {
-                    "▪"
-                };
-                bar.push_str(&theme.fg(rgb, glyph));
+                bar.push_str(&theme.fg(rgb, "█"));
             } else {
-                bar.push_str(&theme.muted("▫"));
+                bar.push_str(&theme.muted("░"));
             }
         }
         bar
