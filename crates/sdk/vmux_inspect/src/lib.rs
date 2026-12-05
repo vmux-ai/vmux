@@ -1,23 +1,39 @@
 use std::sync::Arc;
 
-use bevy_app::{App, Last, Plugin};
+use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_api::inspect::{ConnectionStatus, RuntimeKind, RuntimeTargetRow, SnapshotSummary};
+use vmux_api::inspect::{
+    ConnectionStatus, EntityDetail, PluginGraphSnapshot, ResourceDetail, RuntimeKind,
+    RuntimeTargetRow, SnapshotData, SnapshotSummary, WorldInspectQuery, WorldPage,
+};
 use vmux_ecs::CreatedAt;
 
+pub use detail::{
+    InspectEntityRequest, InspectEntityResponse, InspectResourceRequest, InspectResourceResponse,
+    short_type_name,
+};
+pub use graph::{
+    InspectGraphRequest, InspectGraphResponse, InspectRuntimesRequest, InspectRuntimesResponse,
+    source_for_crate, source_for_type_name,
+};
 pub use redaction::RedactionRegistry;
-pub use snapshot::SnapshotData;
-pub use world::WorldInspectQuery;
+pub use snapshot::{
+    InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
+    InspectSnapshotCaptured, InspectSnapshotDeleteRequest, InspectSnapshotDeleted,
+    InspectSnapshotPinRequest, InspectSnapshotPinned, InspectSnapshotsListRequest,
+    InspectSnapshotsListed, MAX_PINNED, MAX_SNAPSHOTS, MAX_TOTAL_BYTES,
+};
+pub use world::{InspectWorldRequest, InspectWorldResponse};
 
-pub mod detail;
+mod detail;
 pub mod diff;
-pub mod graph;
+mod graph;
 mod redaction;
 mod reflect;
-pub mod snapshot;
+mod snapshot;
 #[cfg(test)]
 mod tests;
-pub mod world;
+mod world;
 
 pub struct InspectProbePlugin;
 
@@ -26,7 +42,17 @@ impl Plugin for InspectProbePlugin {
         app.init_resource::<RedactionRegistry>()
             .init_resource::<PluginGraphCatalog>()
             .init_resource::<InspectWatchers>()
-            .configure_sets(Last, InspectProbeSet);
+            .configure_sets(Update, InspectProbeUpdateSet)
+            .configure_sets(
+                Last,
+                (InspectProbeSet::Collect, InspectProbeSet::Finish).chain(),
+            )
+            .add_plugins((
+                graph::GraphProbePlugin,
+                world::WorldProbePlugin,
+                detail::DetailProbePlugin,
+                snapshot::SnapshotProbePlugin,
+            ));
         if app
             .world_mut()
             .query::<&RuntimeIdentity>()
@@ -41,7 +67,13 @@ impl Plugin for InspectProbePlugin {
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct InspectProbeSet;
+pub struct InspectProbeUpdateSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InspectProbeSet {
+    Collect,
+    Finish,
+}
 
 #[derive(Resource, Default, Debug)]
 pub struct InspectWatchers {
@@ -66,8 +98,23 @@ impl InspectWatchers {
     }
 }
 
-pub fn has_active_watchers(watchers: Option<Res<InspectWatchers>>) -> bool {
-    watchers.is_some_and(|watchers| watchers.is_active())
+#[derive(Component, Clone, Debug, Default)]
+pub struct InspectSubscription {
+    pub query: WorldInspectQuery,
+    pub selected_entity: Option<u64>,
+    pub selected_resource: Option<String>,
+    pub dirty: bool,
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub struct InspectProjection {
+    pub runtimes: Vec<RuntimeTargetRow>,
+    pub graph: PluginGraphSnapshot,
+    pub world: WorldPage,
+    pub entity_detail: Option<EntityDetail>,
+    pub resource_detail: Option<ResourceDetail>,
+    pub snapshots: Vec<SnapshotSummary>,
+    pub revision: u64,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]

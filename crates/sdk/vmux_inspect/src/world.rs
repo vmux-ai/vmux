@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::component::StorageType;
 use bevy_ecs::observer::Observer;
 use bevy_ecs::prelude::*;
@@ -7,33 +8,90 @@ use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy_ecs::schedule::Schedules;
 use vmux_api::inspect::{
     ComponentCountRow, EntitySummaryRow, ObserverSummaryRow, ResourceSummaryRow,
-    ScheduleSummaryRow, WorldPage, WorldSummary,
+    ScheduleSummaryRow, WorldInspectQuery, WorldPage, WorldSummary,
 };
 
 use crate::detail::short_type_name;
 use crate::redaction::RedactionRegistry;
+use crate::{
+    InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription, InspectWatchers,
+};
 
-#[derive(Clone, Debug, Default)]
-pub struct WorldInspectQuery {
-    pub search: String,
-    pub component_filter: Option<String>,
-    pub plugin_owner: Option<String>,
-    pub offset: u32,
-    pub limit: u32,
-}
+pub(crate) struct WorldProbePlugin;
 
-impl WorldInspectQuery {
-    pub fn effective_limit(&self) -> usize {
-        let requested = if self.limit == 0 { 100 } else { self.limit };
-        requested.clamp(1, 250) as usize
+impl Plugin for WorldProbePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<InspectWorldRequest>()
+            .add_message::<InspectWorldResponse>()
+            .add_systems(Update, process_world.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, process_world.in_set(InspectProbeSet::Collect));
     }
 }
 
-pub fn read_page(
-    world: &World,
-    query: &WorldInspectQuery,
-    redaction: &RedactionRegistry,
-) -> WorldPage {
+#[derive(Message, Clone)]
+pub struct InspectWorldRequest {
+    pub correlation_id: u64,
+    pub query: WorldInspectQuery,
+}
+
+#[derive(Message, Clone)]
+pub struct InspectWorldResponse {
+    pub correlation_id: u64,
+    pub page: WorldPage,
+}
+
+fn process_world(world: &mut World) {
+    let reqs: Vec<InspectWorldRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
+        .drain()
+        .collect();
+    let active_watchers = world
+        .get_resource::<InspectWatchers>()
+        .is_some_and(InspectWatchers::is_active);
+    let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
+        let mut query = world.query::<(Entity, &InspectSubscription)>();
+        query
+            .iter(world)
+            .filter(|(_, sub)| sub.dirty)
+            .map(|(entity, sub)| (entity, sub.query.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    if reqs.is_empty() && dirty_subs.is_empty() {
+        return;
+    }
+
+    let redaction = world
+        .get_resource::<RedactionRegistry>()
+        .cloned()
+        .unwrap_or_default();
+
+    let mut work: Vec<(Option<u64>, Option<Entity>, WorldInspectQuery)> = Vec::new();
+    for req in reqs {
+        work.push((Some(req.correlation_id), None, req.query));
+    }
+    for (page, query) in dirty_subs {
+        work.push((None, Some(page), query));
+    }
+
+    for (corr, page_entity, query) in work {
+        let page = read_page(world, &query, &redaction);
+        if let Some(correlation_id) = corr {
+            world.write_message(InspectWorldResponse {
+                correlation_id,
+                page,
+            });
+        } else if let Some(entity) = page_entity
+            && let Some(mut proj) = world.get_mut::<InspectProjection>(entity)
+        {
+            proj.world = page;
+        }
+    }
+}
+
+fn read_page(world: &World, query: &WorldInspectQuery, redaction: &RedactionRegistry) -> WorldPage {
     let registry = world.get_resource::<AppTypeRegistry>().cloned();
     let search = query.search.trim().to_ascii_lowercase();
     let component_filter = query

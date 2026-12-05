@@ -1,8 +1,9 @@
-use vmux_api::inspect::{
-    ComponentDiffRow, EntityDiffRow, EntitySummaryRow, ResourceDiffRow, SnapshotDiff,
-};
+use std::collections::HashMap;
 
-use crate::snapshot::{SnapshotData, SnapshotEntityData};
+use vmux_api::inspect::{
+    ComponentDiffRow, EntityDiffRow, EntitySummaryRow, ResourceDiffRow, SnapshotData, SnapshotDiff,
+    SnapshotEntityEntry,
+};
 
 const MAX_DIFF_ROWS: usize = 200;
 
@@ -42,8 +43,19 @@ fn diff_entities(
     modified: &mut Vec<EntityDiffRow>,
     truncated: &mut bool,
 ) {
-    for (key, after_entity) in &after.entities {
-        if !before.entities.contains_key(key) {
+    let before_map: HashMap<&str, &SnapshotEntityEntry> = before
+        .entities
+        .iter()
+        .map(|entry| (entry.key.as_str(), entry))
+        .collect();
+    let after_map: HashMap<&str, &SnapshotEntityEntry> = after
+        .entities
+        .iter()
+        .map(|entry| (entry.key.as_str(), entry))
+        .collect();
+
+    for after_entity in &after.entities {
+        if !before_map.contains_key(after_entity.key.as_str()) {
             if added.len() < MAX_DIFF_ROWS {
                 added.push(after_entity.summary.clone());
             } else {
@@ -52,8 +64,8 @@ fn diff_entities(
         }
     }
 
-    for (key, before_entity) in &before.entities {
-        let Some(after_entity) = after.entities.get(key) else {
+    for before_entity in &before.entities {
+        let Some(after_entity) = after_map.get(before_entity.key.as_str()) else {
             if removed.len() < MAX_DIFF_ROWS {
                 removed.push(before_entity.summary.clone());
             } else {
@@ -65,7 +77,7 @@ fn diff_entities(
         if !components.is_empty() {
             if modified.len() < MAX_DIFF_ROWS {
                 modified.push(EntityDiffRow {
-                    key: key.clone(),
+                    key: before_entity.key.clone(),
                     entity: after_entity.entity,
                     name: after_entity.name.clone(),
                     components,
@@ -78,31 +90,42 @@ fn diff_entities(
 }
 
 fn diff_components(
-    before: &SnapshotEntityData,
-    after: &SnapshotEntityData,
+    before: &SnapshotEntityEntry,
+    after: &SnapshotEntityEntry,
 ) -> Vec<ComponentDiffRow> {
+    let before_map: HashMap<&str, &str> = before
+        .components
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
+        .collect();
+    let after_map: HashMap<&str, &str> = after
+        .components
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
+        .collect();
+
     let mut diffs = Vec::new();
-    for (name, before_val) in &before.components {
-        match after.components.get(name) {
-            Some(after_val) if after_val == before_val => {}
+    for entry in &before.components {
+        match after_map.get(entry.name.as_str()) {
+            Some(after_val) if *after_val == entry.value_json.as_str() => {}
             Some(after_val) => diffs.push(ComponentDiffRow {
-                name: name.clone(),
-                before_json: Some(before_val.clone()),
-                after_json: Some(after_val.clone()),
+                name: entry.name.clone(),
+                before_json: Some(entry.value_json.clone()),
+                after_json: Some((*after_val).to_string()),
             }),
             None => diffs.push(ComponentDiffRow {
-                name: name.clone(),
-                before_json: Some(before_val.clone()),
+                name: entry.name.clone(),
+                before_json: Some(entry.value_json.clone()),
                 after_json: None,
             }),
         }
     }
-    for (name, after_val) in &after.components {
-        if !before.components.contains_key(name) {
+    for entry in &after.components {
+        if !before_map.contains_key(entry.name.as_str()) {
             diffs.push(ComponentDiffRow {
-                name: name.clone(),
+                name: entry.name.clone(),
                 before_json: None,
-                after_json: Some(after_val.clone()),
+                after_json: Some(entry.value_json.clone()),
             });
         }
     }
@@ -115,16 +138,30 @@ fn diff_resources(
     modified: &mut Vec<ResourceDiffRow>,
     truncated: &mut bool,
 ) {
-    for (name, before_val) in &before.resources {
-        let change = match after.resources.get(name) {
-            Some(after_val) if after_val == before_val => None,
-            Some(after_val) => Some((Some(before_val.clone()), Some(after_val.clone()))),
-            None => Some((Some(before_val.clone()), None)),
+    let before_map: HashMap<&str, &str> = before
+        .resources
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
+        .collect();
+    let after_map: HashMap<&str, &str> = after
+        .resources
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
+        .collect();
+
+    for entry in &before.resources {
+        let change = match after_map.get(entry.name.as_str()) {
+            Some(after_val) if *after_val == entry.value_json.as_str() => None,
+            Some(after_val) => Some((
+                Some(entry.value_json.clone()),
+                Some((*after_val).to_string()),
+            )),
+            None => Some((Some(entry.value_json.clone()), None)),
         };
         if let Some((before_json, after_json)) = change {
             if modified.len() < MAX_DIFF_ROWS {
                 modified.push(ResourceDiffRow {
-                    name: name.clone(),
+                    name: entry.name.clone(),
                     before_json,
                     after_json,
                 });
@@ -133,13 +170,13 @@ fn diff_resources(
             }
         }
     }
-    for (name, after_val) in &after.resources {
-        if !before.resources.contains_key(name) {
+    for entry in &after.resources {
+        if !before_map.contains_key(entry.name.as_str()) {
             if modified.len() < MAX_DIFF_ROWS {
                 modified.push(ResourceDiffRow {
-                    name: name.clone(),
+                    name: entry.name.clone(),
                     before_json: None,
-                    after_json: Some(after_val.clone()),
+                    after_json: Some(entry.value_json.clone()),
                 });
             } else {
                 *truncated = true;

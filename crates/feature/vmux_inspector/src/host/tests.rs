@@ -31,6 +31,12 @@ fn build_inspector_app() -> App {
     ));
     app.finish();
     app.cleanup();
+    #[cfg(not(ui))]
+    app.world_mut().spawn(vmux_api::UiEventPermissions {
+        url: "vmux://debug/",
+        owns_subtree: true,
+        permissions: &["InspectorUiState"],
+    });
     app
 }
 

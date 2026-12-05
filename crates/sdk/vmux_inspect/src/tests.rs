@@ -1,13 +1,18 @@
-use bevy_app::{App, Update};
+use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
+use vmux_api::inspect::WorldInspectQuery;
 use vmux_ecs::Uuid;
 use vmux_feature::manifest::{CompositionPlugin, FeatureManifestSource, FeaturePlugin, Profile};
 
 use crate::{
-    DeclaredPlugin, InspectProbePlugin, InspectWatchers, PluginGraphCatalog, RedactionRegistry,
-    WorldInspectQuery, detail, diff, graph, has_active_watchers, snapshot, world,
+    DeclaredPlugin, InspectDiffPrepareRequest, InspectDiffPrepared, InspectEntityRequest,
+    InspectEntityResponse, InspectGraphRequest, InspectGraphResponse, InspectProbePlugin,
+    InspectProjection, InspectResourceRequest, InspectResourceResponse,
+    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
+    InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription, InspectWatchers,
+    InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, PluginGraphCatalog, diff,
 };
 
 #[derive(Component, Reflect)]
@@ -75,26 +80,32 @@ fn build_app() -> App {
 #[test]
 fn watchers_gate_stays_inactive_until_attached() {
     let mut app = build_app();
-    assert!(!app.world().resource::<InspectWatchers>().is_active());
+    let sub = app
+        .world_mut()
+        .spawn((
+            InspectSubscription {
+                dirty: true,
+                ..Default::default()
+            },
+            InspectProjection::default(),
+        ))
+        .id();
+
+    app.update();
+    assert_eq!(
+        app.world().get::<InspectProjection>(sub).unwrap().revision,
+        0
+    );
+
     app.world_mut().resource_mut::<InspectWatchers>().attach();
-    assert!(app.world().resource::<InspectWatchers>().is_active());
+    app.update();
+    assert_eq!(
+        app.world().get::<InspectProjection>(sub).unwrap().revision,
+        1
+    );
+
     app.world_mut().resource_mut::<InspectWatchers>().detach();
     assert!(!app.world().resource::<InspectWatchers>().is_active());
-
-    let mut run_count = 0u32;
-    #[derive(Resource, Default)]
-    struct Counter(u32);
-    app.init_resource::<Counter>();
-    app.add_systems(
-        Update,
-        (|mut counter: ResMut<Counter>| counter.0 += 1).run_if(has_active_watchers),
-    );
-    app.update();
-    run_count += app.world().resource::<Counter>().0;
-    assert_eq!(run_count, 0);
-    app.world_mut().resource_mut::<InspectWatchers>().attach();
-    app.update();
-    assert_eq!(app.world().resource::<Counter>().0, 1);
 }
 
 #[test]
@@ -116,8 +127,23 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
         ))
         .id();
 
-    let redaction = app.world().resource::<RedactionRegistry>().clone();
-    let entity_detail = detail::read_entity(app.world(), entity, &redaction).unwrap();
+    app.world_mut().write_message(InspectEntityRequest {
+        correlation_id: 1,
+        entity: entity.to_bits(),
+    });
+    app.world_mut().write_message(InspectResourceRequest {
+        correlation_id: 2,
+        name: "SampleSettings".to_string(),
+    });
+    app.update();
+
+    let entity_detail = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
 
     let note = entity_detail
         .components
@@ -148,7 +174,13 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
     assert!(!opaque.redacted);
     assert!(opaque.value_json.is_empty());
 
-    let resource = detail::read_resource(app.world(), "SampleSettings", &redaction).unwrap();
+    let resource = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectResourceResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
     assert!(resource.reflected);
     assert!(resource.redacted);
     assert!(resource.value_json.contains("\"dark\""));
@@ -172,7 +204,17 @@ fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
             source_line: 60,
         }]);
 
-    let graph_snapshot = graph::read(app.world());
+    app.world_mut()
+        .write_message(InspectGraphRequest { correlation_id: 7 });
+    app.update();
+
+    let graph_snapshot = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectGraphResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .graph;
     assert_eq!(graph_snapshot.profile.target, "desktop");
     assert_eq!(graph_snapshot.profile.permissions, vec!["inspect.read"]);
     assert!(
@@ -197,22 +239,39 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
         .world_mut()
         .spawn((Name::new("ChildTab"), ChildOf(parent)))
         .id();
-    let redaction = app.world().resource::<RedactionRegistry>().clone();
 
-    let page = world::read_page(
-        app.world(),
-        &WorldInspectQuery {
+    app.world_mut().write_message(InspectWorldRequest {
+        correlation_id: 10,
+        query: WorldInspectQuery {
             search: "Pane".to_string(),
             limit: 10,
             ..Default::default()
         },
-        &redaction,
-    );
+    });
+    app.world_mut().write_message(InspectEntityRequest {
+        correlation_id: 11,
+        entity: child.to_bits(),
+    });
+    app.update();
+
+    let page = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectWorldResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .page;
     assert_eq!(page.total_matching, 1);
     assert_eq!(page.entities[0].name, "ParentPane");
     assert_eq!(page.entities[0].child_count, 1);
 
-    let child_detail = detail::read_entity(app.world(), child, &redaction).unwrap();
+    let child_detail = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
     assert!(
         child_detail
             .relationships
@@ -237,15 +296,55 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
         ))
         .id();
 
-    let first = snapshot::capture_into_world(app.world_mut(), Some("before".into())).unwrap();
+    app.world_mut()
+        .write_message(InspectSnapshotCaptureRequest {
+            correlation_id: 1,
+            label: Some("before".into()),
+        });
+    app.update();
+    let first = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
 
     app.world_mut().get_mut::<PublicNote>(entity).unwrap().title = "after".to_string();
     app.world_mut()
         .spawn((Name::new("Added"), Uuid("added-2".to_string())));
-    let second = snapshot::capture_into_world(app.world_mut(), Some("after".into())).unwrap();
 
-    let before_data = snapshot::find_payload(app.world_mut(), &first.id).unwrap();
-    let after_data = snapshot::find_payload(app.world_mut(), &second.id).unwrap();
+    app.world_mut()
+        .write_message(InspectSnapshotCaptureRequest {
+            correlation_id: 2,
+            label: Some("after".into()),
+        });
+    app.update();
+    let second = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
+
+    app.world_mut().write_message(InspectDiffPrepareRequest {
+        correlation_id: 3,
+        before_id: first.id.clone(),
+        after_id: Some(second.id.clone()),
+        live: false,
+    });
+    app.update();
+    let (before_data, after_data) = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepared>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
     let result = diff::compute(&before_data, &after_data);
 
     assert_eq!(result.added_entities.len(), 1);
@@ -260,13 +359,38 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
             .contains("secret-a")
     );
 
-    assert!(snapshot::set_pinned(app.world_mut(), &first.id, true).unwrap());
-    assert!(snapshot::set_pinned(app.world_mut(), &second.id, true).unwrap());
+    app.world_mut().write_message(InspectSnapshotPinRequest {
+        correlation_id: 4,
+        id: first.id.clone(),
+        pinned: true,
+    });
+    app.world_mut().write_message(InspectSnapshotPinRequest {
+        correlation_id: 5,
+        id: second.id.clone(),
+        pinned: true,
+    });
+    app.update();
+
     for idx in 0..10 {
-        snapshot::capture_into_world(app.world_mut(), Some(format!("extra-{idx}"))).unwrap();
+        app.world_mut()
+            .write_message(InspectSnapshotCaptureRequest {
+                correlation_id: 100 + idx,
+                label: Some(format!("extra-{idx}")),
+            });
+        app.update();
     }
-    let retained = snapshot::list(app.world_mut());
-    assert_eq!(retained.len(), snapshot::MAX_SNAPSHOTS);
+    app.world_mut().write_message(InspectSnapshotsListRequest {
+        correlation_id: 999,
+    });
+    app.update();
+    let retained = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotsListed>>()
+        .drain()
+        .next()
+        .unwrap()
+        .snapshots;
+    assert_eq!(retained.len(), MAX_SNAPSHOTS);
     assert!(
         retained
             .iter()
