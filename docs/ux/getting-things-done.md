@@ -1,14 +1,8 @@
 # Start with Vmux
 
-Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a website, search, follow links, and use Back and Forward—then bring an ACP agent and the harness (notes, code editor, Git, terminal, and VMs) beside those pages whenever a task needs them.
+Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a website, search, follow links, and use Back and Forward—then bring an ACP agent and a harness built around your task (starting with programming tools like Code, Git, Terminal, and VMs, plus notes and bookmarks for travel, cooking, creative, and office work) beside those pages whenever you need them.
 
-```mermaid
-flowchart LR
-    browser["Browser (Live Chromium)"] --> workspace["One Vmux Workspace"]
-    agent["Agent (Any ACP Agent)"] --> workspace
-    harness["Harness (Editor, Terminal, Git, Notes, VM)"] --> workspace
-    workspace --> results["Visible Results Side by Side"]
-```
+![Vmux workspace combining Browser, Agent, and Harness side by side](/illustrations/workspace-overview.svg)
 
 ## Try a real task
 

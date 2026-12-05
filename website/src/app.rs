@@ -4,7 +4,7 @@ use dioxus_primitives::toast::ToastProvider;
 use crate::{docs, framework, icons, landing, markdown, site};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
-const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and the full execution harness—editor, terminal, Git, knowledge, and Linux VMs.";
+const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust application framework";
 const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, mobile, web, TUI, and server applications in Rust with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";

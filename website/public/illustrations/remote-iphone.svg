@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" width="920" height="520" role="img" aria-label="macOS Vmux Desktop paired over an encrypted link with the iPhone companion">
+  <defs>
+    <clipPath id="canvasClip">
+      <rect width="920" height="520" rx="18"/>
+    </clipPath>
+    <linearGradient id="wallpaperBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0d1a"/>
+      <stop offset="50%" stop-color="#151730"/>
+      <stop offset="100%" stop-color="#0e101c"/>
+    </linearGradient>
+    <radialGradient id="bokehLavender" cx="76%" cy="22%" r="54%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#60a5fa" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0b0d1a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bokehAmber" cx="20%" cy="82%" r="50%">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.20"/>
+      <stop offset="52%" stop-color="#f472b6" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#0e101c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.01"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="specularRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.05"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.05"/>
+    </linearGradient>
+    <filter id="winShadow" x="-12%" y="-10%" width="124%" height="126%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="16" result="blur"/>
+      <feOffset in="blur" dx="0" dy="14" result="offsetBlur"/>
+      <feFlood flood-color="#000000" flood-opacity="0.58" result="flood"/>
+      <feComposite in="flood" in2="offsetBlur" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#canvasClip)">
+    <rect width="920" height="520" fill="url(#wallpaperBase)"/>
+    <rect width="920" height="520" fill="url(#bokehLavender)"/>
+    <rect width="920" height="520" fill="url(#bokehAmber)"/>
+    <path d="M-30 390 C 200 280, 440 440, 710 290 C 820 230, 890 250, 960 215 L 960 540 L -30 540 Z" fill="#818cf8" fill-opacity="0.09"/>
+  </g>
+
+  <!-- Left: macOS Desktop Window -->
+  <g filter="url(#winShadow)">
+    <rect x="38" y="54" width="466" height="412" rx="16" fill="#0f1016" fill-opacity="0.84"/>
+    <rect x="38" y="54" width="466" height="412" rx="16" fill="url(#glassSheen)"/>
+    <rect x="38" y="54" width="466" height="412" rx="16" fill="none" stroke="#ffffff" stroke-opacity="0.14"/>
+  </g>
+  <line x1="58" y1="54.5" x2="484" y2="54.5" stroke="url(#specularRim)" stroke-width="1"/>
+
+  <circle cx="62" cy="76" r="5.5" fill="#ff5f57"/>
+  <circle cx="80" cy="76" r="5.5" fill="#febc2e"/>
+  <circle cx="98" cy="76" r="5.5" fill="#28c840"/>
+  <text x="122" y="80" fill="#e4e4e7" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.8" font-weight="500">Vmux Desktop · Mac</text>
+  <rect x="412" y="65" width="76" height="22" rx="11" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.38"/>
+  <text x="450" y="79.5" text-anchor="middle" fill="#6ee7b7" font-family="SF Mono, ui-monospace, monospace" font-size="10">● Live On</text>
+  <line x1="38" y1="98" x2="504" y2="98" stroke="#ffffff" stroke-opacity="0.08"/>
+
+  <!-- Desktop inner cards -->
+  <rect x="56" y="116" width="430" height="148" rx="12" fill="#151724" fill-opacity="0.90" stroke="#ffffff" stroke-opacity="0.10"/>
+  <text x="74" y="140" fill="#93c5fd" font-family="SF Mono, ui-monospace, monospace" font-size="10" font-weight="600">ACTIVE SESSION · HOST</text>
+  <text x="74" y="166" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="14" font-weight="600">Bug Fix Session · fix/auth</text>
+  <text x="74" y="188" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5">Patched token refresh and verified full test suite.</text>
+  <rect x="74" y="206" width="394" height="40" rx="8" fill="#0d0e15" stroke="#ffffff" stroke-opacity="0.08"/>
+  <text x="90" y="230" fill="#6ee7b7" font-family="SF Mono, ui-monospace, monospace" font-size="10.5">✓ 18 passed · 0 failed · Waiting for PR approval</text>
+
+  <rect x="56" y="278" width="430" height="112" rx="12" fill="#141520" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="74" y="302" fill="#8b8b96" font-family="SF Mono, ui-monospace, monospace" font-size="10" font-weight="600">LOCAL TERMINAL</text>
+  <text x="74" y="328" fill="#e4e4e7" font-family="SF Mono, ui-monospace, monospace" font-size="11">$ cargo test -p auth_flow</text>
+  <text x="74" y="350" fill="#a1a1aa" font-family="SF Mono, ui-monospace, monospace" font-size="10.5">test result: ok. 18 passed; 0 failed</text>
+  <text x="74" y="372" fill="#93c5fd" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5">Processes keep running locally on your Mac</text>
+
+  <rect x="56" y="406" width="430" height="42" rx="10" fill="#0c0e15" stroke="#ffffff" stroke-opacity="0.07"/>
+  <circle cx="74" cy="427" r="3.5" fill="#34d399"/>
+  <text x="86" y="431" fill="#d4d4d8" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11">Files, credentials &amp; permissions stay on your Mac</text>
+
+  <!-- Center: Encrypted QUIC Link Bridge -->
+  <line x1="504" y1="260" x2="646" y2="260" stroke="#60a5fa" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 5"/>
+  <circle cx="514" cy="260" r="4" fill="#60a5fa"/>
+  <circle cx="636" cy="260" r="4" fill="#34d399"/>
+
+  <rect x="515" y="226" width="120" height="68" rx="14" fill="#131726" fill-opacity="0.94" stroke="#60a5fa" stroke-opacity="0.48"/>
+  <text x="575" y="251" text-anchor="middle" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" font-weight="600">Encrypted</text>
+  <text x="575" y="268" text-anchor="middle" fill="#93c5fd" font-family="SF Mono, ui-monospace, monospace" font-size="10">QUIC Link</text>
+  <text x="575" y="284" text-anchor="middle" fill="#6ee7b7" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5">Zero-read relay</text>
+
+  <!-- Right: Sleek iPhone Companion Mockup -->
+  <g filter="url(#winShadow)">
+    <rect x="646" y="42" width="236" height="436" rx="36" fill="#0d0e15" fill-opacity="0.94"/>
+    <rect x="646" y="42" width="236" height="436" rx="36" fill="url(#glassSheen)"/>
+    <rect x="646" y="42" width="236" height="436" rx="36" fill="none" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.6"/>
+  </g>
+  <rect x="656" y="52" width="216" height="416" rx="28" fill="#12131c" stroke="#ffffff" stroke-opacity="0.08"/>
+
+  <!-- Dynamic Island -->
+  <rect x="726" y="62" width="76" height="18" rx="9" fill="#05060a"/>
+  <circle cx="786" cy="71" r="3" fill="#1e293b"/>
+
+  <!-- Phone Header -->
+  <text x="674" y="106" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="13.5" font-weight="600">Vmux Remote</text>
+  <circle cx="798" cy="102" r="3.5" fill="#34d399"/>
+  <text x="854" y="106" text-anchor="end" fill="#6ee7b7" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.2">Paired</text>
+  <line x1="668" y1="118" x2="860" y2="118" stroke="#ffffff" stroke-opacity="0.08"/>
+
+  <!-- Live Session Card inside Phone -->
+  <rect x="670" y="132" width="188" height="230" rx="14" fill="#191b28" stroke="#ffffff" stroke-opacity="0.10"/>
+  <rect x="684" y="146" width="82" height="18" rx="9" fill="#60a5fa" fill-opacity="0.18"/>
+  <text x="725" y="158.5" text-anchor="middle" fill="#93c5fd" font-family="SF Mono, ui-monospace, monospace" font-size="9">LIVE SESSION</text>
+
+  <text x="684" y="184" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="600">Bug Fix Session</text>
+  <text x="684" y="202" fill="#8b8b96" font-family="SF Mono, ui-monospace, monospace" font-size="9.5">MacBook Pro · fix/auth</text>
+
+  <rect x="684" y="216" width="160" height="72" rx="10" fill="#11131d" stroke="#ffffff" stroke-opacity="0.08"/>
+  <text x="695" y="236" fill="#e4e4e7" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.8">All 18 tests passed.</text>
+  <text x="695" y="254" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.8">Ready to open PR #419</text>
+  <text x="695" y="272" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.8">from your Mac?</text>
+
+  <rect x="684" y="302" width="160" height="32" rx="16" fill="#34d399"/>
+  <text x="764" y="322" text-anchor="middle" fill="#052e16" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5" font-weight="700">Approve &amp; Open PR</text>
+  <text x="764" y="352" text-anchor="middle" fill="#8b8b96" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5">Runs directly on host Mac</text>
+
+  <!-- Quick Reply Bar -->
+  <rect x="670" y="380" width="188" height="38" rx="19" fill="#0d0e15" stroke="#ffffff" stroke-opacity="0.12"/>
+  <text x="688" y="403" fill="#8b8b96" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11">Follow up...</text>
+  <circle cx="838" cy="399" r="12" fill="#60a5fa"/>
+  <text x="838" y="403.5" text-anchor="middle" fill="#0b0d1a" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="700">↑</text>
+
+  <!-- Home Indicator -->
+  <rect x="726" y="454" width="76" height="4.5" rx="2.25" fill="#ffffff" fill-opacity="0.34"/>
+</svg>
