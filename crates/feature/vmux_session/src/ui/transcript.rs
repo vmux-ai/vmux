@@ -7,9 +7,11 @@ use dioxus::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 use vmux_api::prompt_media::ChatAttachment;
 use vmux_ui::agent_accent::AgentAccent;
+use vmux_ui::components::kbd::Kbd;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 #[component]
 fn QueuedAttachments(attachments: Vec<ChatAttachment>) -> Element {
@@ -271,15 +273,7 @@ pub(super) fn QueuedPrompts(chat: Chat) -> Element {
                         onclick: move |_| {
                             let _ = send(&ChatCancelQueuedPrompt { id: queued_prompt.id });
                         },
-                        svg {
-                            class: "h-3.5 w-3.5",
-                            view_box: "0 0 24 24",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            path { d: "M6 6l12 12M18 6L6 18" }
-                        }
+                        LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
                     }
                 }
             }
@@ -305,20 +299,15 @@ pub(super) fn QueuedPrompts(chat: Chat) -> Element {
                         onclick: move |_| {
                             let _ = send(&ChatClearQueue);
                         },
-                        svg {
-                            class: "h-3.5 w-3.5",
-                            view_box: "0 0 24 24",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            path { d: "M6 6l12 12M18 6L6 18" }
-                        }
+                        LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
                     }
                 }
             }
             div { class: "flex items-center gap-2 pr-1 text-[10px] text-foreground/40",
-                kbd { class: "inline-flex h-5 items-center rounded border border-foreground/15 bg-foreground/[0.06] px-1.5 font-mono text-[10px] font-medium text-foreground/60 shadow-sm", "Esc" }
+                Kbd {
+                    label: "Esc".to_string(),
+                    class: "h-5 rounded border-foreground/15 font-medium text-foreground/60 shadow-sm".to_string(),
+                }
                 span { {translate("agent-send-all-now")} }
             }
         }

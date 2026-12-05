@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use provider_icon::ProviderIcon;
 use recovery_card::RecoveryCard;
 use vmux_ui::components::checkbox::Checkbox;
+use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::manager::{
     ManagerButton, ManagerButtonVariant, ManagerList, ManagerPage, ManagerSelect,
     ManagerSelectItem, ManagerSpinner,
@@ -18,6 +19,7 @@ use vmux_ui::components::manager::{
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 mod provider_icon;
 mod recovery_card;
@@ -131,10 +133,7 @@ fn VaultPanel(
         div { class: "relative overflow-hidden rounded-lg bg-foreground/[0.03] p-5",
             div { class: "relative flex items-start gap-4",
                 div { class: "grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary",
-                    svg { class: "h-5.5 w-5.5", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                        path { d: "M12 3 4.5 6v5.5c0 4.7 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.8 7.5-9.5V6Z" }
-                        path { d: "m9 12 2 2 4-4" }
-                    }
+                    LineIconView { icon: LineIcon::ShieldCheck, class: "h-5.5 w-5.5".to_string() }
                 }
                 div { class: "min-w-0 flex-1",
                     div { class: "text-base font-semibold tracking-tight text-foreground/95", {translate("vault-title")} }
@@ -217,21 +216,19 @@ fn VaultPanel(
                                     }
                                 }
                                 if provider.is_github() && !workflow.github_device_code.is_empty() {
-                                    button {
-                                        r#type: "button",
-                                        class: "group mt-4 rounded-lg bg-foreground/[0.06] px-4 py-2.5 text-foreground transition-colors hover:bg-foreground/[0.09]",
-                                        title: translate("common-copy"),
-                                        aria_label: translate("common-copy"),
-                                        onclick: move |_| {
-                                            let value = workflow.github_device_code.clone();
+                                    CopyButton {
+                                        text: workflow.github_device_code.clone(),
+                                        label: translate("common-copy"),
+                                        feedback_ms: 0,
+                                        stop_propagation: false,
+                                        class: "group mt-4 rounded-lg bg-foreground/[0.06] px-4 py-2.5 text-foreground transition-colors hover:bg-foreground/[0.09]".to_string(),
+                                        on_copied: move |_| {
                                             let mut copied = github_device_code_copied;
-                                            spawn(async move {
-                                                if vmux_ui::platform::Platform::copy(value).await {
-                                                    copied.set(true);
-                                                }
-                                            });
+                                            copied.set(true);
                                         },
-                                        code { class: "font-mono text-base font-semibold tracking-[0.2em]", {workflow.github_device_code.clone()} }
+                                        children: Some(rsx! {
+                                            code { class: "font-mono text-base font-semibold tracking-[0.2em]", {workflow.github_device_code.clone()} }
+                                        }),
                                     }
                                     div {
                                         class: if github_device_code_copied() {
@@ -260,9 +257,7 @@ fn VaultPanel(
                                 class: "pt-5 transition-[opacity,transform] duration-300 ease-out starting:translate-y-2 starting:scale-[0.985] starting:opacity-0",
                                 div { class: "flex items-center justify-center gap-2 text-xs text-success",
                                     span { class: "grid h-5 w-5 place-items-center rounded-full bg-success/15",
-                                        svg { class: "h-3 w-3", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.5", stroke_linecap: "round", stroke_linejoin: "round",
-                                            path { d: "m5 12 4 4L19 6" }
-                                        }
+                                        LineIconView { icon: LineIcon::Check, class: "h-3 w-3".to_string() }
                                     }
                                     if provider.is_github() {
                                         {translate_with(
@@ -402,10 +397,7 @@ fn VaultPanel(
                                                     onclick: move |_| {
                                                         let _ = send(&VaultWorkflowConnectRequest);
                                                     },
-                                                    svg { class: "h-4 w-4", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                                                        path { d: "M3 7h5l2 2h11v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }
-                                                        path { d: "M3 7V5a2 2 0 0 1 2-2h3l2 2h4" }
-                                                    }
+                                                    LineIconView { icon: LineIcon::Folder, class: "h-4 w-4".to_string() }
                                                     {translate("vault-choose-folder")}
                                                 }
                                             }

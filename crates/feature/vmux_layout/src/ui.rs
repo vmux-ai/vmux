@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 pub(crate) use error::ErrorPage;
 use vmux_command::CommandBarPanel;
 use vmux_ui::components::dropdown::Dropdown;
-use vmux_ui::hooks::{send, use_theme};
+use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
 
 use crate::event::{LayoutOverlayEvent, LayoutOverlayKind};
 
@@ -88,18 +88,20 @@ pub(super) fn LayoutDropdown(
     on_dismiss: EventHandler<()>,
     children: Element,
 ) -> Element {
-    let dismiss_revision =
-        LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision)();
-    let mut observed_dismiss_revision = use_signal(|| dismiss_revision);
-    use_effect(use_reactive!(|(dismiss_revision, open)| {
-        if dismiss_revision <= *observed_dismiss_revision.peek() {
-            return;
-        }
-        observed_dismiss_revision.set(dismiss_revision);
-        if open {
-            on_dismiss.call(());
-        }
-    }));
+    let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
+    let mut is_open = use_signal(|| open);
+    if *is_open.peek() != open {
+        is_open.set(open);
+    }
+    use_versioned_effect_from_current(
+        *dismiss_revision.peek(),
+        move || Some((dismiss_revision(), ())),
+        move |()| {
+            if *is_open.peek() {
+                on_dismiss.call(());
+            }
+        },
+    );
     let overlay_id = id.clone();
     use_effect(use_reactive!(|(overlay_id, open)| {
         let _ = send(&LayoutOverlayEvent {

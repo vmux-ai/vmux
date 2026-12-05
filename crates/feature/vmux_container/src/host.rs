@@ -63,11 +63,7 @@ impl Plugin for ContainerPlugin {
                 .chain(),
         );
         #[cfg(ui)]
-        app.add_plugins((
-            crate::ui::VmPage::plugin(),
-            crate::ui::DockerPage::plugin(),
-            crate::ui::ContainerPage::plugin(),
-        ));
+        app.add_plugins(crate::ui::VmPage::plugin());
         app.add_plugins((HostInputPlugin, HostCompletionPlugin, EngineLifecyclePlugin))
             .add_systems(Startup, spawn)
             .add_systems(Update, project.in_set(ContainerSet::Project));

@@ -7,11 +7,13 @@ pub use collection::{
     ManagerTone, ManagerView, ManagerViewToggle,
 };
 pub use search::{
-    ManagerAddButton, ManagerExpandableSearch, ManagerIconButton, ManagerSearch,
-    ManagerSearchAction, ManagerSearchRow,
+    ManagerAddButton, ManagerExpandableSearch, ManagerFilterSearch, ManagerIconButton,
+    ManagerSearch, ManagerSearchAction, ManagerSearchRow,
 };
 
+use crate::cn::cn;
 use crate::components::page::{PageHeader, PageShell, PageSidebarToggle, PageToolbarRow};
+use crate::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 
@@ -94,15 +96,12 @@ pub fn WorkspaceLayout(
                         {sidebar}
                     }
                     if resizable && sidebar_open() {
-                        div {
-                            class: "group absolute inset-y-0 right-0 z-30 flex w-1.5 cursor-col-resize items-center justify-center",
-                            onpointerdown: move |event: PointerEvent| {
-                                if event.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) { return; }
-                                event.prevent_default();
-                                resize_origin.set(Some((event.client_coordinates().x, sidebar_width())));
+                        ColumnResizeHandle {
+                            active: resizing(),
+                            on_start: move |x| {
+                                resize_origin.set(Some((x, sidebar_width())));
                                 resizing.set(true);
                             },
-                            span { class: "pointer-events-none h-9 w-1 rounded-full bg-foreground/20 opacity-0 transition-opacity group-hover:opacity-100" }
                         }
                     }
                 }
@@ -125,18 +124,22 @@ pub fn WorkspaceLayout(
                 }
                 {children}
             }
-            if resizing() {
-                div {
-                    class: "fixed inset-0 z-[900] cursor-col-resize select-none touch-none",
-                    onpointermove: move |event: PointerEvent| {
-                        let Some((start, width)) = resize_origin() else { return; };
-                        if !event.held_buttons().contains(dioxus::html::input_data::MouseButton::Primary) {
-                            resize_origin.set(None); resizing.set(false); return;
-                        }
-                        sidebar_width.set((f64::from(width) + event.client_coordinates().x - start).clamp(f64::from(vmux_api::editor::TreeWidth::MIN), f64::from(vmux_api::editor::TreeWidth::MAX)) as u32);
+            if let Some((origin_x, origin_width)) = resize_origin().filter(|_| resizing()) {
+                ResizeDragOverlay {
+                    origin_x,
+                    origin_width: f64::from(origin_width),
+                    min_width: f64::from(vmux_api::editor::TreeWidth::MIN),
+                    max_width: f64::from(vmux_api::editor::TreeWidth::MAX),
+                    on_resize: move |width| sidebar_width.set(width as u32),
+                    on_commit: move |width| {
+                        sidebar_width.set(width as u32);
+                        resize_origin.set(None);
+                        resizing.set(false);
                     },
-                    onpointerup: move |_| { resize_origin.set(None); resizing.set(false); },
-                    onpointercancel: move |_| { resize_origin.set(None); resizing.set(false); },
+                    on_cancel: move |_| {
+                        resize_origin.set(None);
+                        resizing.set(false);
+                    },
                 }
             }
         }
@@ -334,6 +337,66 @@ pub fn ManagerControls(children: Element, #[props(default)] class: String) -> El
     };
     rsx! {
         div { class: "{class}", {children} }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum ManagerDetailFieldLayout {
+    #[default]
+    Stacked,
+    Definition,
+    Inline,
+}
+
+#[component]
+pub fn ManagerDetailField(
+    label: String,
+    #[props(default)] layout: ManagerDetailFieldLayout,
+    #[props(default)] class: String,
+    #[props(default)] label_class: String,
+    #[props(default)] value_class: String,
+    children: Element,
+) -> Element {
+    match layout {
+        ManagerDetailFieldLayout::Definition => {
+            let dt_class = cn([
+                "mb-1.5 text-[10px] text-muted-foreground/60",
+                label_class.as_str(),
+            ]);
+            let dd_class = cn(["text-xs text-foreground/85", value_class.as_str()]);
+            rsx! {
+                div { class,
+                    dt { class: dt_class, "{label}" }
+                    dd { class: dd_class, {children} }
+                }
+            }
+        }
+        ManagerDetailFieldLayout::Inline => {
+            let row_class = cn([
+                "grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-3",
+                class.as_str(),
+            ]);
+            let dt_class = cn([
+                "text-[10px] font-medium text-muted-foreground/70",
+                label_class.as_str(),
+            ]);
+            rsx! {
+                div { class: row_class,
+                    span { class: dt_class, "{label}" }
+                    {children}
+                }
+            }
+        }
+        ManagerDetailFieldLayout::Stacked => {
+            let row_class = cn(["flex flex-col gap-2", class.as_str()]);
+            let dt_class = cn(["font-medium text-muted-foreground", label_class.as_str()]);
+            rsx! {
+                div { class: row_class,
+                    div { class: dt_class, "{label}" }
+                    {children}
+                }
+            }
+        }
     }
 }
 

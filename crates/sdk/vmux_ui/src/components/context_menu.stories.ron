@@ -3,7 +3,7 @@
     id: "context-menu",
     title: "ContextMenu",
     category: "gallery-category-feedback",
-    components: ["ContextMenu", "ContextMenuTrigger", "ContextMenuContent", "ContextMenuItem"],
+    components: ["ContextMenu", "ContextMenuTrigger", "ContextMenuContent", "ContextMenuItem", "FloatingContextMenu"],
     controls: ["disabled", "menu", "cursor", "checked"],
     defaults: (),
     presets: [

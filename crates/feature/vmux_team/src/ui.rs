@@ -310,9 +310,7 @@ fn ProfileSection(
                                 draft: String::new(),
                             });
                         },
-                        svg { class: "size-4", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8",
-                            path { d: "M12 5v14M5 12h14" }
-                        }
+                        LineIconView { icon: LineIcon::Plus, class: "size-4".to_string() }
                         {translate("team-new-profile")}
                     }
                 }

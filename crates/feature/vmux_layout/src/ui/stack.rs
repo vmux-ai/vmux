@@ -4,10 +4,9 @@ use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
 use vmux_ecs::PageMetadata;
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::context_menu::{ContextMenuItem, ContextMenuTrigger};
-use vmux_ui::components::icon::Icon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::icon::PageIconView;
+use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
 use super::bookmark::{
     BookmarkDragItem, BookmarkDragState, LayoutContextMenu, SideSheetContextMenuContent,
@@ -108,10 +107,7 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                                 stack_id,
                             });
                         },
-                        Icon { class: "h-3 w-3 pointer-events-none",
-                            path { d: "M18 6 6 18" }
-                            path { d: "m6 6 12 12" }
-                        }
+                        LineIconView { icon: LineIcon::X, class: "h-3 w-3 pointer-events-none".to_string() }
                     }
                 }
             }
@@ -177,10 +173,7 @@ pub(super) fn NewStackRow(pane_id: u64) -> Element {
         SheetNewButton {
             label: translate("layout-new-stack"),
             icon: rsx! {
-                Icon { class: "h-4 w-4 shrink-0",
-                    path { d: "M12 5v14" }
-                    path { d: "M5 12h14" }
-                }
+                LineIconView { icon: LineIcon::Plus, class: "h-4 w-4 shrink-0".to_string() }
             },
             onclick: move |_| {
                 let _ = send(&crate::event::SideSheetStackCreateRequest { pane_id });
@@ -206,10 +199,7 @@ pub(super) fn StackIcon(
     }
     if title == "New Stack" && url.is_empty() {
         return rsx! {
-            Icon { class: "h-4 w-4 shrink-0 text-muted-foreground",
-                path { d: "M5 12h14" }
-                path { d: "M12 5v14" }
-            }
+            LineIconView { icon: LineIcon::Plus, class: "h-4 w-4 shrink-0 text-muted-foreground".to_string() }
         };
     }
     rsx! {

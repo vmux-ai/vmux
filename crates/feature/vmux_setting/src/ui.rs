@@ -17,7 +17,7 @@ use vmux_ui::components::manager::{
     WorkspaceLayout,
 };
 use vmux_ui::components::page_address::PageBreadcrumbs;
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::hooks::{send, use_theme, use_ui_state, use_versioned_effect};
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
 
@@ -246,15 +246,18 @@ impl SettingsSectionNavigation {
                 navigation.navigation.receive(&fragment, fragment.clone());
             }
         });
-        let mut applied = use_signal(|| 0u64);
-        use_effect(move || {
-            let reveal = (navigation.navigation.reveal)();
-            if reveal.target.is_empty() || *applied.peek() == reveal.revision {
-                return;
-            }
-            applied.set(reveal.revision);
-            ScrollIntoView::section(SETTINGS_SCROLL_ID, &reveal.target, reveal.behavior);
-        });
+        use_versioned_effect(
+            move || {
+                let reveal = (navigation.navigation.reveal)();
+                if reveal.target.is_empty() {
+                    return None;
+                }
+                Some((reveal.revision, (reveal.target, reveal.behavior)))
+            },
+            move |(target, behavior)| {
+                ScrollIntoView::section(SETTINGS_SCROLL_ID, &target, behavior);
+            },
+        );
         use_effect(move || {
             section_ids.read();
             navigation.measure();

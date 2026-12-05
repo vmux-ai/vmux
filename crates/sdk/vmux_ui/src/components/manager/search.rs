@@ -1,9 +1,12 @@
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
-use crate::components::dropdown::Dropdown;
+use crate::components::dropdown::{Dropdown, DropdownPopup};
+use crate::components::filter::FilterTrigger;
 use crate::components::page::PageToolbarRow;
+use crate::components::popup::Dismissal;
 use crate::components::tooltip::Tooltip;
+use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::platform::Platform;
 
@@ -193,56 +196,7 @@ pub fn ManagerExpandableSearch(
 #[component]
 fn ManagerSearchDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
     use_future(move || {
-        let script = format!(
-            r#"
-const root = document.getElementById({root_id:?});
-if (!root) {{
-  dioxus.send(false);
-}} else {{
-  const entries = globalThis.__vmuxManagerSearchEntries ??= new Map();
-  entries.get(root.id)?.();
-  let active = true;
-  const cleanup = () => {{
-    if (!active) return;
-    active = false;
-    observer.disconnect();
-    document.removeEventListener('pointerdown', pointerdown, true);
-    document.removeEventListener('keydown', keydown, true);
-    window.removeEventListener('blur', dismiss, true);
-    if (entries.get(root.id) === cleanup) entries.delete(root.id);
-  }};
-  const dismiss = () => {{
-    if (!active) return;
-    cleanup();
-    dioxus.send(true);
-  }};
-  const pointerdown = event => {{
-    if (event.composedPath().includes(root)) return;
-    dismiss();
-  }};
-  const keydown = event => {{
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    dismiss();
-  }};
-  const observer = new MutationObserver(() => {{
-    if (root.isConnected && root.getAttribute('data-vmux-search-open') === 'true') return;
-    cleanup();
-  }});
-  entries.set(root.id, cleanup);
-  observer.observe(document, {{
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['data-vmux-search-open'],
-  }});
-  document.addEventListener('pointerdown', pointerdown, true);
-  document.addEventListener('keydown', keydown, true);
-  window.addEventListener('blur', dismiss, true);
-}}
-"#
-        );
+        let script = Dismissal::outside_script(&root_id, Some("data-vmux-search-open"));
         async move {
             let mut eval = document::eval(&script);
             if eval.recv::<bool>().await.is_ok_and(|dismiss| dismiss) {
@@ -251,6 +205,51 @@ if (!root) {{
         }
     });
     rsx! {}
+}
+
+#[component]
+pub fn ManagerFilterSearch(
+    value: String,
+    placeholder: String,
+    filter_open: bool,
+    #[props(default)] filter_label: String,
+    #[props(default = "w-72 p-0".to_string())] popup_class: String,
+    onsearch: EventHandler<String>,
+    #[props(default)] onkeydown: Option<EventHandler<KeyboardEvent>>,
+    on_filter_toggle: EventHandler<()>,
+    on_filter_dismiss: EventHandler<()>,
+    children: Element,
+) -> Element {
+    let filter_label = if filter_label.is_empty() {
+        translate("common-filter")
+    } else {
+        filter_label
+    };
+    rsx! {
+        Dropdown {
+            open: filter_open,
+            keyboard_navigation: true,
+            on_dismiss: move |_| on_filter_dismiss.call(()),
+            ManagerSearchRow {
+                ManagerSearch {
+                    value,
+                    placeholder,
+                    onsearch,
+                    onkeydown,
+                    suffix: rsx! {
+                        FilterTrigger {
+                            label: filter_label,
+                            active: filter_open,
+                            onclick: move |_| on_filter_toggle.call(()),
+                        }
+                    },
+                }
+            }
+            if filter_open {
+                DropdownPopup { class: popup_class, {children} }
+            }
+        }
+    }
 }
 
 #[component]

@@ -12,11 +12,6 @@ impl Platform {
         tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms))).await;
     }
 
-    pub async fn copy(text: String) -> bool {
-        vmux_clipboard::Clipboard::write(text);
-        true
-    }
-
     pub fn random_index(len: usize) -> usize {
         if len == 0 {
             return 0;

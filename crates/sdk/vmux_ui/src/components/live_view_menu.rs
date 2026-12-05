@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::cn::cn;
 use crate::components::prompt_box::{PromptMenuRow, PromptPopup, PromptPopupPlacement};
 use crate::i18n::translate;
+use crate::icon::{LineIcon, LineIconView};
 
 #[component]
 pub fn LiveViewMenu(
@@ -84,16 +85,7 @@ fn LiveViewOption(
             onclick: move |_| on_toggle.call(()),
             span { class: "min-w-0 flex-1 truncate", "{label}" }
             if active {
-                svg {
-                    class: "h-3.5 w-3.5 shrink-0 text-success",
-                    view_box: "0 0 24 24",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2.2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    path { d: "m5 12 4 4L19 6" }
-                }
+                LineIconView { icon: LineIcon::Check, class: "h-3.5 w-3.5 shrink-0 text-success".to_string() }
             }
         }
     }

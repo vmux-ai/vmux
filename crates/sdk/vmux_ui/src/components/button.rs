@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::components::icon::Icon;
+use crate::icon::{LineIcon, LineIconView};
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
@@ -100,7 +100,7 @@ pub fn Button(
 #[component]
 pub fn IconButton(
     label: String,
-    paths: Vec<String>,
+    icon: LineIcon,
     #[props(default = ButtonVariant::Ghost)] variant: ButtonVariant,
     #[props(extends=GlobalAttributes)]
     #[props(extends=button)]
@@ -118,11 +118,7 @@ pub fn IconButton(
             onmousedown,
             onmouseup,
             attributes,
-            Icon { class: "h-4 w-4",
-                for d in paths {
-                    path { key: "{d}", d: "{d}" }
-                }
-            }
+            LineIconView { icon, class: "h-4 w-4".to_string() }
         }
     }
 }

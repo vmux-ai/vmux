@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 
 use crate::cn::cn;
 use crate::components::dropdown::{DropdownOpenMode, DropdownToggleIndicator, DropdownTrigger};
-use crate::components::icon::Icon;
 use crate::components::tree_row::{SIDEBAR_CARD_CHEVRON_CLOSED, SIDEBAR_CARD_CHEVRON_OPEN};
+use crate::icon::{LineIcon, LineIconView};
 
 pub const SHEET_SECTION: &str = "mb-2 flex min-w-0 shrink-0 flex-col rounded-lg bg-card p-1 @max-[12rem]:rounded-md @max-[12rem]:p-0.5";
 
@@ -46,9 +46,9 @@ pub fn SheetHeaderChevron(
 ) -> Element {
     rsx! {
         SheetHeaderAction { label, active: !expanded, subtle, onclick,
-            Icon {
+            LineIconView {
+                icon: LineIcon::ChevronRight,
                 class: if expanded { SIDEBAR_CARD_CHEVRON_OPEN } else { SIDEBAR_CARD_CHEVRON_CLOSED },
-                path { d: "m9 18 6-6-6-6" }
             }
         }
     }
@@ -87,9 +87,9 @@ pub fn SheetToggleRow(
                 } else {
                     "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] text-foreground"
                 },
-                Icon {
+                LineIconView {
+                    icon: LineIcon::ChevronRight,
                     class: if expanded { SIDEBAR_CARD_CHEVRON_OPEN } else { SIDEBAR_CARD_CHEVRON_CLOSED },
-                    path { d: "m9 18 6-6-6-6" }
                 }
             }
         }

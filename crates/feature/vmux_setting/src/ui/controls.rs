@@ -201,8 +201,9 @@ pub(super) fn ChordEditor(path: String, text: String) -> Element {
 #[component]
 pub(super) fn Kbd(text: String) -> Element {
     rsx! {
-        span { class: "inline-flex items-center rounded-md bg-foreground/[0.055] px-2 py-1 font-mono text-[11px] text-foreground",
-            "{text}"
+        vmux_ui::components::kbd::Kbd {
+            label: text,
+            class: "border-0 bg-foreground/[0.055] px-2 py-1 text-[11px] font-normal".to_string(),
         }
     }
 }

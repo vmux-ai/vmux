@@ -2,9 +2,9 @@ use dioxus::prelude::Element;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ui::components::manager::{
-    ManagerButton, ManagerButtonVariant, ManagerDetails, ManagerEmpty, ManagerList, ManagerPage,
-    ManagerRow, ManagerSearch, ManagerSearchRow, ManagerSelect, ManagerSelectItem,
-    ManagerSidebarItem, ManagerSkeleton, WorkspaceLayout,
+    ManagerButton, ManagerButtonVariant, ManagerDetailField, ManagerDetails, ManagerEmpty,
+    ManagerList, ManagerPage, ManagerRow, ManagerSearch, ManagerSearchRow, ManagerSelect,
+    ManagerSelectItem, ManagerSidebarItem, ManagerSkeleton, WorkspaceLayout,
 };
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
@@ -297,7 +297,7 @@ fn InspectionFields(row: InspectionRow, environment: String, can_override: bool)
 
 #[component]
 fn FeatureField(label: String, children: Element) -> Element {
-    rsx! { div { class:"flex flex-col gap-2", div {class:"font-medium text-muted-foreground","{label}"} {children} } }
+    rsx! { ManagerDetailField { label, {children} } }
 }
 
 #[component]

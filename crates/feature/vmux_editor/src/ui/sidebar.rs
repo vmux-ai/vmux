@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 use vmux_ecs::event::{ExplorerPanelSetVisible, ExplorerPanelViewportWidth, ExplorerPanelWidth};
 use vmux_setting::{EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
 use vmux_ui::components::page::PageSidebarToggle;
+use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -43,27 +44,26 @@ impl ExplorerPane {
         }
     }
 
-    pub(super) fn resize_to(mut self, x: f64) {
-        if !(self.resizing)() {
-            return;
-        }
-        let width = (x as i32).max(0) as u32;
-        self.drag_width
-            .set(Some(width.clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH)));
+    fn set_drag_width(mut self, px: f64) {
+        self.drag_width.set(Some(
+            (px as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH),
+        ));
     }
 
     fn start_resize(mut self) {
         self.resizing.set(true);
     }
 
-    pub(super) fn finish_resize(mut self) {
-        if !(self.resizing)() {
-            return;
-        }
+    fn commit_resize(mut self, px: f64) {
+        let px = (px as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH);
         self.resizing.set(false);
-        let px = self.rendered_width();
         self.drag_width.set(None);
         let _ = send(&ExplorerPanelWidth { px });
+    }
+
+    fn cancel_resize(mut self) {
+        self.resizing.set(false);
+        self.drag_width.set(None);
     }
 }
 
@@ -119,13 +119,22 @@ pub(super) fn ExplorerSidebar(
                 div { class: "{panel_class}", style: "{panel_style}", ExplorerPanel { visible: pane.visible, caret_line, view } }
             }
             if open {
-                div {
-                    class: "group absolute inset-y-0 -right-1 z-[3] w-2 cursor-col-resize",
-                    onmousedown: move |e: Event<MouseData>| {
-                        e.prevent_default();
-                        pane.start_resize();
-                    },
-                    span { class: "pointer-events-none absolute left-1/2 top-1/2 h-9 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/20 opacity-0 transition-opacity group-hover:opacity-100" }
+                ColumnResizeHandle {
+                    active: (pane.resizing)(),
+                    class: "group absolute inset-y-0 -right-1 z-[3] flex w-2 cursor-col-resize items-center justify-center".to_string(),
+                    on_start: move |_| pane.start_resize(),
+                }
+            }
+            if (pane.resizing)() {
+                ResizeDragOverlay {
+                    origin_x: 0.0,
+                    origin_width: f64::from(panel_width),
+                    min_width: f64::from(EXPLORER_MIN_WIDTH),
+                    max_width: f64::from(EXPLORER_MAX_WIDTH),
+                    absolute_x: true,
+                    on_resize: move |width| pane.set_drag_width(width),
+                    on_commit: move |width| pane.commit_resize(width),
+                    on_cancel: move |_| pane.cancel_resize(),
                 }
             }
         }

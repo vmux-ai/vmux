@@ -4,6 +4,7 @@ use vmux_ecs::event::{
     FileDefinitionRequest, FilePanelPick, FileReferencesRequest, FileRenameDismissRequest,
     FileRenameDraftRequest, FileRenameRequest, FileRenameState, RefItem,
 };
+use vmux_ui::components::context_menu::FloatingContextMenu;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::ime::use_ime_guard;
@@ -132,17 +133,13 @@ pub(super) fn EditorContextMenu(
         return rsx! {};
     };
     rsx! {
-        div {
-            class: "fixed inset-0 z-40",
-            onmousedown: move |_| position.set(None),
-            oncontextmenu: move |event| {
-                event.prevent_default();
-                position.set(None);
-            },
-        }
-        div {
-            class: "fixed z-50 min-w-56 overflow-hidden rounded-lg bg-foreground/[0.06] py-1 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
-            style: "left:{x}px;top:{y}px;",
+        FloatingContextMenu {
+            open: true,
+            x,
+            y,
+            z_index: 40,
+            class: "min-w-56 overflow-hidden bg-foreground/[0.06] py-1 text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]".to_string(),
+            on_dismiss: move |_| position.set(None),
             for (index, row) in EditorMenu::offering(&offered()).rows().into_iter().enumerate() {
                 div {
                     key: "{index}",

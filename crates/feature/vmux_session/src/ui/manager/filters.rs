@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use vmux_ui::components::filter::{FilterMenu, FilterOption};
-use vmux_ui::components::manager::{ManagerSidebarItem, ManagerSidebarSection};
+use vmux_ui::components::manager::{
+    ManagerFilterSearch, ManagerSidebarItem, ManagerSidebarSection,
+};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::LineIcon;
@@ -17,47 +19,32 @@ pub(super) fn SessionSearch(
     presentation: Rc<ManagerPresentation>,
 ) -> Element {
     rsx! {
-        vmux_ui::components::dropdown::Dropdown {
-            open: presentation.filter_requested,
-            keyboard_navigation: true,
-            on_dismiss: move |_| controls.dismiss_filter(),
-            vmux_ui::components::manager::ManagerSearchRow {
-            vmux_ui::components::manager::ManagerSearch {
-                value: controls.query(),
-                placeholder: translate("sessions-search"),
-                onsearch: move |query| controls.set_query(query),
-                onkeydown: move |event: KeyboardEvent| {
-                    if event.key() == Key::Backspace && controls.query().is_empty() {
-                        controls.pop_filter();
-                    }
-                    if event.key() == Key::Escape {
-                        controls.set_query(String::new());
-                        controls.dismiss_filter();
-                    }
-                },
-                suffix: rsx! {
-                    vmux_ui::components::filter::FilterTrigger {
-                        label: translate("common-filter"),
-                        active: presentation.filter_requested,
-                        onclick: move |_| filter_picker.toggle(controls),
-                    }
-                },
-            }
-            }
-            if presentation.filter_requested {
-                vmux_ui::components::dropdown::DropdownPopup { class: "w-72 p-0",
-                    SessionFilterMenu {
-                        groups: presentation.category_groups.clone(),
-                        agents: presentation.agent_options.clone(),
-                        projects: presentation.project_options.clone(),
-                        needle: presentation.filter_needle.clone(),
-                        step: filter_picker.filter_step(),
-                        value: filter_picker.filter_value(),
-                        onstep: move |step| filter_picker.select_step(controls, step),
-                        onvalue: move |value| filter_picker.set_value(value),
-                        onselect: move |filter| filter_picker.apply(controls, filter),
-                    }
+        ManagerFilterSearch {
+            value: controls.query(),
+            placeholder: translate("sessions-search"),
+            filter_open: presentation.filter_requested,
+            onsearch: move |query| controls.set_query(query),
+            onkeydown: move |event: KeyboardEvent| {
+                if event.key() == Key::Backspace && controls.query().is_empty() {
+                    controls.pop_filter();
                 }
+                if event.key() == Key::Escape {
+                    controls.set_query(String::new());
+                    controls.dismiss_filter();
+                }
+            },
+            on_filter_toggle: move |_| filter_picker.toggle(controls),
+            on_filter_dismiss: move |_| controls.dismiss_filter(),
+            SessionFilterMenu {
+                groups: presentation.category_groups.clone(),
+                agents: presentation.agent_options.clone(),
+                projects: presentation.project_options.clone(),
+                needle: presentation.filter_needle.clone(),
+                step: filter_picker.filter_step(),
+                value: filter_picker.filter_value(),
+                onstep: move |step| filter_picker.select_step(controls, step),
+                onvalue: move |value| filter_picker.set_value(value),
+                onselect: move |filter| filter_picker.apply(controls, filter),
             }
         }
     }

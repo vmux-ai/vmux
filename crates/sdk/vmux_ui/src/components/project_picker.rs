@@ -57,6 +57,8 @@ pub fn ProjectSelectPopup(
     #[props(default)] class: String,
     #[props(default)] match_width: bool,
     #[props(default)] placement: DropdownPlacement,
+    #[props(default)] add_label: Option<String>,
+    #[props(default)] empty_label: Option<String>,
     on_pick: EventHandler<ProjectRow>,
     on_add: EventHandler<()>,
     #[props(default)] on_open_selected: Option<EventHandler<ProjectRow>>,
@@ -69,8 +71,14 @@ pub fn ProjectSelectPopup(
         .iter()
         .find(|project| project.path == selected_path)
         .cloned();
+    let add_label = add_label.unwrap_or_else(|| translate("common-add"));
     rsx! {
         DropdownPopup { match_width, placement, class: cn([class.as_str(), "p-1.5"]),
+            if !has_projects {
+                if let Some(empty) = empty_label {
+                    div { class: "px-2 py-2 text-ui text-muted-foreground", "{empty}" }
+                }
+            }
             for project in projects {
                 {
                     let selected = project.path == selected_path;
@@ -81,6 +89,7 @@ pub fn ProjectSelectPopup(
                             label: project.label.clone(),
                             secondary: project.display_path.clone(),
                             selected,
+                            disabled: project.missing,
                             title: "{project.display_path}",
                             onclick: move |_| on_pick.call(row.clone()),
                             leading: rsx! { IdentityOrb {
@@ -131,7 +140,7 @@ pub fn ProjectSelectPopup(
                 }
             }
             DropdownOption {
-                label: translate("common-add"),
+                label: add_label,
                 selected: false,
                 onclick: move |_| on_add.call(()),
                 leading: rsx! { LineIconView { icon: LineIcon::Plus, class: "size-4 shrink-0" } },
@@ -322,16 +331,7 @@ fn ProjectPickerRow(
                 span { class: "ml-auto shrink-0 font-mono text-[10px] text-muted-foreground", "{project.branch}" }
             }
             if project.is_active {
-                svg {
-                    class: "h-3.5 w-3.5 shrink-0 text-success",
-                    view_box: "0 0 24 24",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2.2",
-                    stroke_linecap: "round",
-                    stroke_linejoin: "round",
-                    path { d: "m5 12 4 4L19 6" }
-                }
+                LineIconView { icon: LineIcon::Check, class: "h-3.5 w-3.5 shrink-0 text-success".to_string() }
             }
         }
     }

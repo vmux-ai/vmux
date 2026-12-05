@@ -8,11 +8,10 @@ use vmux_ecs::event::space::{
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::context_menu::{ContextMenuContent, ContextMenuItem, ContextMenuTrigger};
 use vmux_ui::components::dropdown::DropdownPopup;
-use vmux_ui::components::icon::Icon;
 use vmux_ui::components::input::ActionInput;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderAction, SheetHeaderChevron};
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_versioned_effect_from_current};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -168,10 +167,7 @@ fn SideSheetSpaceRow(
                             open.set(false);
                             let _ = send(&SpaceOpenPageRequest { create: true });
                         },
-                        Icon { class: "size-3.5 shrink-0",
-                            path { d: "M12 5v14" }
-                            path { d: "M5 12h14" }
-                        }
+                        LineIconView { icon: LineIcon::Plus, class: "size-3.5 shrink-0".to_string() }
                         span { {translate("common-add")} }
                     }
                 }
@@ -210,8 +206,9 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
                 if deletable {
                     div { class: "pointer-events-auto relative size-6 shrink-0",
                         if space.is_active {
-                            Icon { class: "absolute inset-1 size-4 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0",
-                                path { d: "m5 12 4 4L19 6" }
+                            LineIconView {
+                                icon: LineIcon::Check,
+                                class: "absolute inset-1 size-4 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0".to_string(),
                             }
                         }
                         button {
@@ -227,9 +224,7 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
                         }
                     }
                 } else if space.is_active {
-                    Icon { class: "size-3.5 shrink-0",
-                        path { d: "m5 12 4 4L19 6" }
-                    }
+                    LineIconView { icon: LineIcon::Check, class: "size-3.5 shrink-0".to_string() }
                 }
             }
         }
@@ -242,20 +237,18 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
     let submission = SpaceRenameSubmission(form.clone());
     let enter = submission.clone();
     let blur = submission.clone();
-    let dismiss_revision =
-        LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision)();
-    let mut observed_dismiss_revision = use_signal(|| dismiss_revision);
-    use_effect(move || {
-        if dismiss_revision <= *observed_dismiss_revision.peek() {
-            return;
-        }
-        observed_dismiss_revision.set(dismiss_revision);
-        if !finished() {
-            finished.set(true);
-            BookmarkInput::set_active(false);
-            let _ = send(&SpaceFormCloseRequest);
-        }
-    });
+    let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
+    use_versioned_effect_from_current(
+        *dismiss_revision.peek(),
+        move || Some((dismiss_revision(), ())),
+        move |()| {
+            if !finished() {
+                finished.set(true);
+                BookmarkInput::set_active(false);
+                let _ = send(&SpaceFormCloseRequest);
+            }
+        },
+    );
     use_effect(move || {
         let _ = send(&LayoutOverlayEvent {
             id: "space-name-input".to_string(),

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::mcp::McpServersUiState;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
-use vmux_ui::hooks::{UiStateBinding, use_selector, use_theme};
+use vmux_ui::hooks::{UiStateBinding, use_selector, use_theme, use_versioned_effect};
 
 pub use menus::ChatMenu;
 pub use pickers::{
@@ -12,8 +12,7 @@ pub use pickers::{
 pub use transcript::{Transcript, use_transcript};
 
 use crate::event::{
-    ChatComposerEffect, ChatListKind, ChatListSelectionState, ChatSelectorState, LiveViewState,
-    SessionMcpScopeState,
+    ChatListKind, ChatListSelectionState, ChatSelectorState, LiveViewState, SessionMcpScopeState,
 };
 use crate::state::ChatUiState;
 
@@ -145,33 +144,24 @@ pub fn use_chat(session: String) -> Chat {
 
 impl Chat {
     fn listen(&self, root: Signal<ChatUiState>) {
-        let chat = *self;
-        use_effect(move || {
-            chat.apply_composer_effect(&root.read().composer_effect);
-        });
-        let chat = *self;
-        use_effect(move || {
-            let Some(effect) = root.read().prompt_focus else {
-                return;
-            };
-            if effect.revision <= *chat.composer.focus_revision.peek() {
-                return;
-            }
-            let mut focus_revision = chat.composer.focus_revision;
-            focus_revision.set(effect.revision);
-            PromptFocus::end(PROMPT_INPUT_ID);
-        });
-    }
-
-    fn apply_composer_effect(&self, effect: &ChatComposerEffect) {
-        if effect.revision <= *self.composer.effect_revision.peek() {
-            return;
-        }
-        let mut revision = self.composer.effect_revision;
-        revision.set(effect.revision);
-        if effect.focus {
-            PromptFocus::end(PROMPT_INPUT_ID);
-        }
+        use_versioned_effect(
+            move || {
+                let state = root.read();
+                Some((state.composer_effect.revision, state.composer_effect.focus))
+            },
+            move |focus| {
+                if focus {
+                    PromptFocus::end(PROMPT_INPUT_ID);
+                }
+            },
+        );
+        use_versioned_effect(
+            move || {
+                let effect = root.read().prompt_focus?;
+                Some((effect.revision, ()))
+            },
+            move |()| PromptFocus::end(PROMPT_INPUT_ID),
+        );
     }
 
     fn watch(&self) {

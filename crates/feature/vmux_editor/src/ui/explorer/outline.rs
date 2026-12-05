@@ -6,14 +6,14 @@ use vmux_ui::scroll::ScrollIntoView;
 
 use dioxus::prelude::*;
 use vmux_ecs::event::*;
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
+use vmux_ui::components::context_menu::FloatingContextMenu;
+use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
 use vmux_ui::components::tree_row::{
     FILE_TREE_LIST_GROUP, FILE_TREE_ROW_BASE, FILE_TREE_STICKY_SURFACE, TreeRowAccent,
 };
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::files::TreeIndentGuides;
 use super::rows::{StickySection, TreeFocus, TreeRows};
@@ -158,18 +158,13 @@ pub(super) fn ExplorerContextMenu(
     mut menu: Signal<Option<TreeMenu>>,
 ) -> Element {
     rsx! {
-        div {
-            class: "fixed inset-0 z-[998]",
-            onclick: move |_| menu.set(None),
-            oncontextmenu: move |e| {
-                e.prevent_default();
-                menu.set(None);
-            },
-        }
-        div {
-            class: "fixed z-[999] min-w-[180px] origin-top-left animate-[dx-fade-zoom-in_120ms_ease-out_forwards] rounded-lg bg-background p-1 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28),inset_0_0_0_1px_var(--border)]",
-            style: "left:clamp(8px, {current.x}px, 100dvw - 190px);top:clamp(8px, {current.y}px, 100dvh - 220px);",
-            onclick: move |e| e.stop_propagation(),
+        FloatingContextMenu {
+            open: true,
+            x: current.x,
+            y: current.y,
+            clamp_x: Some(190.0),
+            clamp_y: Some(220.0),
+            on_dismiss: move |_| menu.set(None),
             if current.is_dir {
                 button {
                     class: "flex w-full items-center rounded-md px-3 py-2 text-left transition-colors hover:bg-foreground/[0.08]",
@@ -249,69 +244,37 @@ pub(super) fn ExplorerContextMenu(
 
 #[component]
 pub(super) fn ExplorerPromptDialog(current: ExplorerPromptState) -> Element {
-    let ime = use_ime_guard();
-    rsx! {
-        DialogRoot {
-            open: true,
-            on_open_change: Callback::new(move |open: bool| {
-                if !open {
+    let title = translate(&current.title_message_id);
+    if current.destructive {
+        return rsx! {
+            ConfirmDialog {
+                open: true,
+                title,
+                description: translate_with("editor-delete-confirm", &[("name", TranslationValue::String(&current.name))]),
+                description_class: "text-xs leading-relaxed".to_string(),
+                on_confirm: move |_| {
+                    let _ = send(&ExplorerPromptSubmitRequest);
+                },
+                on_dismiss: move |_| {
                     let _ = send(&ExplorerPromptDismissRequest);
-                }
-            }),
-            attributes: vec![],
-            DialogContent { class: "max-w-[360px] p-4", attributes: vec![],
-                DialogTitle { attributes: vec![], "{translate(&current.title_message_id)}" }
-                if current.destructive {
-                    DialogDescription { class: "text-xs leading-relaxed", attributes: vec![],
-                        {translate_with("editor-delete-confirm", &[("name", TranslationValue::String(&current.name))])}
-                    }
-                } else {
-                    input {
-                        class: "w-full rounded-md border border-border bg-foreground/[0.04] px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary/50",
-                        autofocus: true,
-                        value: "{current.draft}",
-                        oninput: move |e| {
-                            let _ = send(&ExplorerPromptDraftRequest { draft: e.value() });
-                        },
-                        oncompositionstart: move |_| ime.start(),
-                        oncompositionend: move |_| ime.commit(),
-                        onkeydown: move |e: Event<KeyboardData>| {
-                            e.stop_propagation();
-                            if ime.swallows(&e) {
-                                return;
-                            }
-                            if e.key() == Key::Enter {
-                                e.prevent_default();
-                                let _ = send(&ExplorerPromptSubmitRequest);
-                            } else if e.key() == Key::Escape {
-                                let _ = send(&ExplorerPromptDismissRequest);
-                            }
-                        },
-                    }
-                }
-                div { class: "flex justify-end gap-2",
-                    Button {
-                        size: ButtonSize::Xs,
-                        variant: ButtonVariant::Ghost,
-                        onclick: move |_| {
-                            let _ = send(&ExplorerPromptDismissRequest);
-                        },
-                        {translate("common-cancel")}
-                    }
-                    Button {
-                        size: ButtonSize::Xs,
-                        variant: if current.destructive {
-                            ButtonVariant::Destructive
-                        } else {
-                            ButtonVariant::Primary
-                        },
-                        onclick: move |_| {
-                            let _ = send(&ExplorerPromptSubmitRequest);
-                        },
-                        {if current.destructive { translate("common-delete") } else { translate("common-save") }}
-                    }
-                }
+                },
             }
+        };
+    }
+    rsx! {
+        PromptDialog {
+            open: true,
+            title,
+            value: current.draft,
+            on_input: move |draft| {
+                let _ = send(&ExplorerPromptDraftRequest { draft });
+            },
+            on_submit: move |_| {
+                let _ = send(&ExplorerPromptSubmitRequest);
+            },
+            on_dismiss: move |_| {
+                let _ = send(&ExplorerPromptDismissRequest);
+            },
         }
     }
 }
@@ -344,30 +307,23 @@ pub(super) enum TitleGlyph {
 }
 
 impl TitleGlyph {
+    fn line_icon(self) -> Option<LineIcon> {
+        match self {
+            Self::NewFile => Some(LineIcon::FilePlus),
+            Self::NewFolder => Some(LineIcon::FolderPlus),
+            Self::Refresh => Some(LineIcon::RefreshCw),
+            Self::CollapseAll | Self::Clear => None,
+        }
+    }
+
     fn paths(self) -> &'static [&'static str] {
         match self {
-            Self::NewFile => &[
-                "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
-                "M14 2v4a2 2 0 0 0 2 2h4",
-                "M12 12v6",
-                "M9 15h6",
-            ],
-            Self::NewFolder => &[
-                "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
-                "M12 10v6",
-                "M9 13h6",
-            ],
-            Self::Refresh => &[
-                "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
-                "M21 3v5h-5",
-                "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
-                "M8 16H3v5",
-            ],
             Self::CollapseAll => &["m7 20 5-5 5 5", "m7 4 5 5 5-5"],
             Self::Clear => &[
                 "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
                 "m6.34 6.34 11.32 11.32",
             ],
+            Self::NewFile | Self::NewFolder | Self::Refresh => &[],
         }
     }
 }
@@ -389,6 +345,9 @@ pub(super) fn TitleButton(glyph: TitleGlyph, label: String, on_press: EventHandl
 
 #[component]
 pub(super) fn TitleButtonIcon(glyph: TitleGlyph) -> Element {
+    if let Some(icon) = glyph.line_icon() {
+        return rsx! { LineIconView { icon, class: "h-3.5 w-3.5".to_string() } };
+    }
     rsx! {
         svg {
             class: "h-3.5 w-3.5",

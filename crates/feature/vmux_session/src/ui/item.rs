@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 use vmux_api::chat::ChatItem;
 use vmux_api::prompt_media::ChatAttachment;
-use vmux_ui::clipboard::Clipboard;
 use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
+use vmux_ui::components::copy::CopyButton;
 use vmux_ui::file_icon::FilePath;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -122,17 +122,11 @@ fn message_timestamp(created_at_ms: u64) -> Option<String> {
 
 #[component]
 pub fn MessageCopyButton(text: String) -> Element {
-    let label = translate("agent-copy");
     rsx! {
-        button {
-            class: "pointer-events-none flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/60 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100",
-            title: "{label}",
-            aria_label: "{label}",
-            onclick: move |event| {
-                event.stop_propagation();
-                Clipboard::write(&text);
-            },
-            LineIconView { icon: LineIcon::Copy, class: "h-3.5 w-3.5" }
+        CopyButton {
+            text,
+            label: translate("agent-copy"),
+            class: "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100".to_string(),
         }
     }
 }
