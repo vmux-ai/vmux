@@ -87,7 +87,7 @@ vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
     "shortcut",
 ], optional = true }
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli", "host", "product"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, features = ["tui"], optional = true }
 vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input", optional = true }

@@ -23,7 +23,7 @@ pub use vmux_time as time;
 #[cfg(all(host, feature = "watch"))]
 pub use vmux_watch as watch;
 
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
@@ -41,7 +41,7 @@ pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
 };
-#[cfg(all(feature = "ui", feature = "headless-host"))]
+#[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
     AtGeneration, Generation, GenerationPlugin, GenerationSet, GlobalSequence, SequenceCounter,
@@ -51,7 +51,7 @@ pub use identity::{
     IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter, IdentityLookupError,
 };
 pub use job_wake::JobWake;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
     ContributedCommandChosen, HostsLauncher, InlineTransitionRequested, LauncherDismissRequest,
@@ -67,11 +67,11 @@ pub use operation::{
     OperationTargetRevision, OperationTimeout, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, feature = "host", feature = "product"))]
 pub use overlay::{Overlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
 pub use page_metadata::{PageIdentity, PageMetadata};
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use page_open::{
     CefPageAttachRequest, PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled,
     PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask, PageTransition,
@@ -79,7 +79,7 @@ pub use page_open::{
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
 pub use process_id::ProcessId;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
 pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
@@ -113,16 +113,16 @@ pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
 };
 pub use workspace::WorkspaceKind;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, feature = "host", feature = "product"))]
 pub mod address;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod agent;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 mod archive;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod browser;
 #[cfg(feature = "cli")]
 pub mod cli;
@@ -132,29 +132,29 @@ mod driver;
 #[cfg(feature = "product")]
 pub mod event;
 mod external_identity;
-#[cfg(all(feature = "ui", feature = "headless-host"))]
+#[cfg(all(feature = "ui", feature = "headless-host", feature = "product"))]
 mod file_ui_state;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;
 mod identity;
 mod job_wake;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod launcher;
 mod lease;
 #[cfg(feature = "contracts")]
 pub mod notify;
 mod operation;
 mod order;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, feature = "host", feature = "product"))]
 pub mod overlay;
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, feature = "host", feature = "product"))]
 pub mod page;
 #[cfg(feature = "ui")]
 pub mod page_location;
 #[cfg(feature = "contracts")]
 pub mod page_metadata;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod page_open;
 mod primitives;
 #[cfg(feature = "contracts")]
@@ -169,7 +169,7 @@ mod resource_path;
 pub mod revision;
 mod schedule;
 pub mod scroll;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod search;
 mod selection;
 #[cfg(all(host, feature = "headless-host"))]
@@ -194,7 +194,7 @@ pub mod store {
 }
 #[cfg(feature = "product")]
 pub mod team;
-#[cfg(all(host, feature = "headless-host"))]
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod terminal;
 mod timestamp;
 mod toggle;

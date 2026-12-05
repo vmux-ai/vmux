@@ -14,6 +14,7 @@ default = ["host", "desktop"]
 host = [
     "vmux_api/product",
     "vmux_ecs/headless-host",
+    "vmux_ecs/product",
     "vmux_ecs/ui",
     "dep:bevy_app",
     "dep:tracing",

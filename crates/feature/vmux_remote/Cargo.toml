@@ -21,6 +21,7 @@ host = [
     "dep:vmux_service",
     "dep:uuid",
     "vmux_ecs/host",
+    "vmux_ecs/product",
 ]
 client = [
     "dep:bevy_tasks",
@@ -42,6 +43,7 @@ client = [
     "dep:vmux_transport",
     "dep:vmux_ui",
     "vmux_ecs/host",
+    "vmux_ecs/product",
 ]
 
 [dependencies]
