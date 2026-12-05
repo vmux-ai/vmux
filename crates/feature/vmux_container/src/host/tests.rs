@@ -314,8 +314,7 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
         app.world().resource::<Delivery>().frames[2].control_error,
         "start refused"
     );
-    app.world_mut()
-        .trigger(vmux_ecs::UiPageReady { page: page });
+    app.world_mut().trigger(vmux_ecs::UiPageReady { page });
     app.world_mut().run_schedule(Update);
     app.world_mut().run_schedule(Last);
     assert_eq!(app.world().resource::<Delivery>().writes, 3);
