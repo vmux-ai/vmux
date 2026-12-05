@@ -20,8 +20,8 @@ impl Plugin for GraphProbePlugin {
             .add_message::<InspectRuntimesResponse>()
             .add_message::<InspectGraphRequest>()
             .add_message::<InspectGraphResponse>()
-            .add_systems(Update, process_graph.in_set(InspectProbeUpdateSet))
-            .add_systems(Last, process_graph.in_set(InspectProbeSet::Collect));
+            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
@@ -77,7 +77,7 @@ pub fn source_for_crate(crate_name: &str) -> Option<String> {
     Some(format!("{bucket}/{dir}/src/lib.rs"))
 }
 
-fn process_graph(world: &mut World) {
+fn collect(world: &mut World) {
     let runtime_reqs: Vec<InspectRuntimesRequest> = world
         .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
         .drain()

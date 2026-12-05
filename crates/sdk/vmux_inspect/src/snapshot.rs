@@ -39,8 +39,8 @@ impl Plugin for SnapshotProbePlugin {
             .add_message::<InspectSnapshotsListed>()
             .add_message::<InspectDiffPrepareRequest>()
             .add_message::<InspectDiffPrepared>()
-            .add_systems(Update, process_snapshots.in_set(InspectProbeUpdateSet))
-            .add_systems(Last, finish_subscriptions.in_set(InspectProbeSet::Finish));
+            .add_systems(Update, apply.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, finish.in_set(InspectProbeSet::Finish));
     }
 }
 
@@ -107,7 +107,7 @@ pub struct InspectDiffPrepared {
     pub result: Result<(Arc<SnapshotData>, Arc<SnapshotData>), String>,
 }
 
-fn process_snapshots(world: &mut World) {
+fn apply(world: &mut World) {
     let captures: Vec<InspectSnapshotCaptureRequest> = world
         .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptureRequest>>()
         .drain()
@@ -204,7 +204,7 @@ fn process_snapshots(world: &mut World) {
     }
 }
 
-fn finish_subscriptions(world: &mut World) {
+fn finish(world: &mut World) {
     if !world
         .get_resource::<InspectWatchers>()
         .is_some_and(InspectWatchers::is_active)

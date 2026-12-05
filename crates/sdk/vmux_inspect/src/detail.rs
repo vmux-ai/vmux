@@ -19,8 +19,8 @@ impl Plugin for DetailProbePlugin {
             .add_message::<InspectEntityResponse>()
             .add_message::<InspectResourceRequest>()
             .add_message::<InspectResourceResponse>()
-            .add_systems(Update, process_details.in_set(InspectProbeUpdateSet))
-            .add_systems(Last, process_details.in_set(InspectProbeSet::Collect));
+            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
@@ -48,7 +48,7 @@ pub struct InspectResourceResponse {
     pub detail: Option<ResourceDetail>,
 }
 
-fn process_details(world: &mut World) {
+fn collect(world: &mut World) {
     let entity_reqs: Vec<InspectEntityRequest> = world
         .resource_mut::<bevy_ecs::message::Messages<InspectEntityRequest>>()
         .drain()

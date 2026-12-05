@@ -23,8 +23,8 @@ impl Plugin for WorldProbePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<InspectWorldRequest>()
             .add_message::<InspectWorldResponse>()
-            .add_systems(Update, process_world.in_set(InspectProbeUpdateSet))
-            .add_systems(Last, process_world.in_set(InspectProbeSet::Collect));
+            .add_systems(Update, collect.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, collect.in_set(InspectProbeSet::Collect));
     }
 }
 
@@ -40,7 +40,7 @@ pub struct InspectWorldResponse {
     pub page: WorldPage,
 }
 
-fn process_world(world: &mut World) {
+fn collect(world: &mut World) {
     let reqs: Vec<InspectWorldRequest> = world
         .resource_mut::<bevy_ecs::message::Messages<InspectWorldRequest>>()
         .drain()
