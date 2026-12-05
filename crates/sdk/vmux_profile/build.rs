@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    emit_git_env();
-    emit_platform_cfg();
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.join("../../..");
+    let in_monorepo = root.join("packaging/macos/Vmux.icns").is_file();
+    emit_git_env(in_monorepo);
+    emit_platform_cfg();
     ProductMetadata::current(&root)
         .unwrap_or_else(|error| panic!("Invalid product host configuration: {error}"))
         .emit();
@@ -25,14 +26,16 @@ fn emit_platform_cfg() {
     }
 }
 
-fn emit_git_env() {
+fn emit_git_env(in_monorepo: bool) {
     println!("cargo::rerun-if-env-changed=VMUX_CI_VALIDATION");
     println!("cargo::rerun-if-env-changed=VMUX_TARGET_DESTINATION");
     println!("cargo::rerun-if-env-changed=VMUX_HOST_NAME");
-    let identity = BuildIdentity::read();
+    let identity = BuildIdentity::read(in_monorepo);
     println!("cargo::rustc-env=VMUX_GIT_HASH={}", identity.hash);
     println!("cargo::rustc-env=VMUX_GIT_BRANCH={}", identity.branch);
-    let worktree = if BuildIdentity::validation() {
+    let worktree = if !in_monorepo {
+        "external".to_string()
+    } else if BuildIdentity::validation() {
         "ci-validation".to_string()
     } else {
         git_stdout(&["rev-parse", "--show-toplevel"]).unwrap_or_else(|| "unknown".to_string())
@@ -53,7 +56,7 @@ fn emit_git_env() {
         identity.title(&profile)
     );
     println!("cargo::rerun-if-env-changed=VMUX_BUILD_PROFILE");
-    if BuildIdentity::validation() {
+    if !in_monorepo || BuildIdentity::validation() {
         return;
     }
     let mut refs = vec!["HEAD".to_string(), "logs/HEAD".to_string()];
@@ -76,7 +79,14 @@ struct BuildIdentity {
 }
 
 impl BuildIdentity {
-    fn read() -> Self {
+    fn read(in_monorepo: bool) -> Self {
+        if !in_monorepo {
+            return Self {
+                hash: env!("CARGO_PKG_VERSION").to_string(),
+                branch: String::new(),
+                name: std::env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string()),
+            };
+        }
         if Self::validation() {
             return Self {
                 hash: "ci-validation".to_string(),

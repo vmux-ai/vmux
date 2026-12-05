@@ -6,6 +6,7 @@ description = "Declarative Dioxus text-grid renderer and ECS terminal surface ho
 license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["tui", "terminal", "dioxus", "bevy", "vmux"]
 categories = ["command-line-interface", "gui"]
 

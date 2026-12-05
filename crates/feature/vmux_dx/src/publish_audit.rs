@@ -76,7 +76,7 @@ impl PublishAudit {
                     continue;
                 }
             };
-            PackageAudit(spec).verify(&manifest, &mut errors);
+            PackageAudit(spec, &self.root).verify(&manifest, &mut errors);
             deps_audit.verify(spec, index, &manifest, &mut errors);
         }
         if !errors.is_empty() {
@@ -90,7 +90,7 @@ impl PublishAudit {
     }
 }
 
-struct PackageAudit<'a>(&'a CrateSpec);
+struct PackageAudit<'a>(&'a CrateSpec, &'a Path);
 
 impl PackageAudit<'_> {
     fn verify(&self, manifest: &toml::Value, errors: &mut Vec<String>) {
@@ -135,6 +135,17 @@ impl PackageAudit<'_> {
                 .is_some_and(|items| !items.is_empty() && items.len() <= 5);
             if !valid {
                 errors.push(format!("{name}: {field} must contain 1..=5 entries"));
+            }
+        }
+        if self.0.in_sdk_closure {
+            match package.get("readme").and_then(toml::Value::as_str) {
+                Some(readme) if !readme.trim().is_empty() => {
+                    let readme_path = self.1.join(self.0.dir).join(readme);
+                    if !readme_path.is_file() {
+                        errors.push(format!("{name}: declared readme {readme:?} does not exist"));
+                    }
+                }
+                _ => errors.push(format!("{name}: publishable SDK crate must declare readme")),
             }
         }
         if package

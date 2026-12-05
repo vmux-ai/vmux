@@ -6,6 +6,7 @@ edition.workspace = true
 license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["markdown", "commonmark", "gfm", "parser"]
 categories = ["parsing", "text-processing"]
 [features]

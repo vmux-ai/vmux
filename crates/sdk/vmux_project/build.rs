@@ -1,8 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    emit_git_env();
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let in_monorepo = manifest
+        .join("../../..")
+        .join("packaging/macos/Vmux.icns")
+        .is_file();
+    emit_git_env(in_monorepo);
     emit_platform_cfg();
 }
 
@@ -19,17 +24,19 @@ fn emit_platform_cfg() {
     }
 }
 
-fn emit_git_env() {
+fn emit_git_env(in_monorepo: bool) {
     println!("cargo::rerun-if-env-changed=VMUX_CI_VALIDATION");
     println!("cargo::rerun-if-env-changed=VMUX_TARGET_DESTINATION");
     println!("cargo::rerun-if-env-changed=VMUX_HOST_NAME");
     let validation = is_validation();
-    let hash = if validation {
+    let hash = if !in_monorepo {
+        env!("CARGO_PKG_VERSION").to_string()
+    } else if validation {
         "ci-validation".to_string()
     } else {
         git_stdout(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_else(|| "unknown".to_string())
     };
-    let branch = if validation {
+    let branch = if !in_monorepo || validation {
         String::new()
     } else {
         git_stdout(&["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default()
@@ -38,7 +45,9 @@ fn emit_git_env() {
     println!("cargo::rustc-env=VMUX_GIT_HASH={hash}");
     println!("cargo::rustc-env=VMUX_GIT_BRANCH={branch}");
 
-    let worktree = if validation {
+    let worktree = if !in_monorepo {
+        "external".to_string()
+    } else if validation {
         "ci-validation".to_string()
     } else {
         git_stdout(&["rev-parse", "--show-toplevel"]).unwrap_or_else(|| "unknown".to_string())
@@ -64,7 +73,7 @@ fn emit_git_env() {
     println!("cargo::rustc-env=VMUX_BUILD_PROFILE={profile}");
     println!("cargo::rustc-env=VMUX_BUILD_TITLE={title}");
     println!("cargo::rerun-if-env-changed=VMUX_BUILD_PROFILE");
-    if validation {
+    if !in_monorepo || validation {
         return;
     }
     let mut refs = vec!["HEAD".to_string(), "logs/HEAD".to_string()];
