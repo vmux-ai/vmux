@@ -21,6 +21,8 @@ pub(crate) mod repository;
 #[cfg(feature = "development")]
 pub(crate) mod reset;
 #[cfg(feature = "development")]
+pub(crate) mod screenshot;
+#[cfg(feature = "development")]
 pub(crate) mod source;
 #[cfg(feature = "development")]
 pub(crate) mod storage;

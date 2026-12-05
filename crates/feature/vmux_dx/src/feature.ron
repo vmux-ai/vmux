@@ -154,6 +154,16 @@
                     (id: "publish", long: Some("publish"), flag: true),
                 ]),
             ]),
+            (id: "dx.checks.screenshot", name: "screenshot", about: Some("Capture a studio-quality screenshot of a running Vmux window over a clean backdrop"), arguments: [
+                (id: "out", long: Some("out"), value_name: Some("PATH"), help: Some("Output file path (.png, .jpg, or .jpeg)")),
+                (id: "preset", long: Some("preset"), value_name: Some("PRESET"), values: ["hero", "hero-png", "hero-light"], help: Some("Named studio screenshot preset")),
+                (id: "theme", long: Some("theme"), value_name: Some("THEME"), values: ["dark", "light"], help: Some("Studio backdrop gradient theme")),
+                (id: "wallpaper", long: Some("wallpaper"), value_name: Some("PATH"), help: Some("Optional custom wallpaper image path (aspect-fill)")),
+                (id: "padding", long: Some("padding"), value_name: Some("PX"), help: Some("Wallpaper margin around the Vmux window in logical points (0..=400, default 72)")),
+                (id: "app", long: Some("app"), value_name: Some("NAME"), help: Some("Target window owner or process substring (default matches Vmux)")),
+                (id: "settle-ms", long: Some("settle-ms"), value_name: Some("MS"), help: Some("Wait time in ms after placing the backdrop before capture (default 300)")),
+                (id: "list-presets", long: Some("list-presets"), flag: true, help: Some("List available presets and default output paths without capturing")),
+            ]),
         ])
     ])),
 )

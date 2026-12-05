@@ -30,7 +30,7 @@ impl bevy_app::Plugin for HostStepsPlugin {
     }
 }
 
-pub(super) type NativeReady<'w, 's, W> = Query<
+pub(crate) type NativeReady<'w, 's, W> = Query<
     'w,
     's,
     (
@@ -46,7 +46,7 @@ pub(super) type NativeReady<'w, 's, W> = Query<
 >;
 
 #[derive(SystemParam)]
-pub(super) struct NativeRunner<'w, 's> {
+pub(crate) struct NativeRunner<'w, 's> {
     operations: Inputs<'w, 's>,
     mailbox: Res<'w, Mailbox>,
     commands: Commands<'w, 's>,
@@ -54,7 +54,7 @@ pub(super) struct NativeRunner<'w, 's> {
 
 impl NativeRunner<'_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn spawn<F>(
+    pub(crate) fn spawn<F>(
         &mut self,
         entity: Entity,
         parent: Option<&ChildOf>,
