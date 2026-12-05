@@ -76,10 +76,7 @@ fn resolve_source_path(file: &str) -> PathBuf {
         .and_then(|parent| parent.parent())
         .and_then(|parent| parent.parent())
     {
-        let candidate = workspace_root.join(&path);
-        if candidate.exists() {
-            return candidate;
-        }
+        return workspace_root.join(&path);
     }
     path
 }
