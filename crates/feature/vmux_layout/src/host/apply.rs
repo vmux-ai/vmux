@@ -180,6 +180,7 @@ fn commit(
             world.entity_mut(target).remove::<ChildOf>();
         }
         let mut active = None;
+        let all_tabs;
         {
             let (_, _, mut topology) = params.get_mut(world).unwrap();
             let window = topology.window(scope);
@@ -198,6 +199,7 @@ fn commit(
             if let Some(scope) = scope {
                 topology.children(scope, &tabs);
             }
+            all_tabs = tabs;
         }
         params.apply(world);
         world.flush();
@@ -206,8 +208,38 @@ fn commit(
                 world.despawn(target);
             }
         }
+        let now = vmux_history::LastActivatedAt::now();
         if let Some(active) = active {
+            for &tab in &all_tabs {
+                if tab != active
+                    && let Ok(mut entity_mut) = world.get_entity_mut(tab)
+                {
+                    entity_mut.remove::<(vmux_ecs::Active, crate::presentation::Transition)>();
+                }
+            }
+            if let Ok(mut entity_mut) = world.get_entity_mut(active) {
+                entity_mut.remove::<crate::presentation::Transition>();
+                entity_mut.insert((
+                    vmux_ecs::Active,
+                    now,
+                    crate::presentation::TransitionRollback,
+                ));
+            }
             world.trigger(vmux_ecs::ActivateRequest { entity: active });
+        }
+        for id in [
+            intent.snapshot.focused.tab.as_deref(),
+            intent.snapshot.focused.pane.as_deref(),
+            intent.snapshot.focused.stack.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Ok((_, target)) = Reconcile::parse(id)
+                && let Ok(mut entity_mut) = world.get_entity_mut(target)
+            {
+                entity_mut.insert(now);
+            }
         }
         {
             let (_, _, mut topology) = params.get_mut(world).unwrap();

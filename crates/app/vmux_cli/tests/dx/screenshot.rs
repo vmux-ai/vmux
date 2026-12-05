@@ -50,6 +50,7 @@ fn dx_screenshot_help_describes_studio_options() {
         "--wallpaper",
         "--padding",
         "--app",
+        "--pid",
         "--settle-ms",
         "--list-presets",
     ] {

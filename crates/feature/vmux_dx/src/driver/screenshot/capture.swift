@@ -5,6 +5,8 @@ import ScreenCaptureKit
 
 struct TargetWindow {
     let id: CGWindowID
+    let pid: pid_t
+    let level: Int
     let bounds: CGRect
 }
 
@@ -145,7 +147,7 @@ func resolveOsWallpaper(for screen: NSScreen) -> NSImage? {
     return nil
 }
 
-func findTargetWindow(query: String) -> TargetWindow? {
+func findTargetWindow(query: String, targetPid: pid_t?) -> TargetWindow? {
     let myPid = ProcessInfo.processInfo.processIdentifier
     let needle = query.lowercased()
     let lists: [CGWindowListOption] = [
@@ -157,34 +159,41 @@ func findTargetWindow(query: String) -> TargetWindow? {
             continue
         }
         var best: TargetWindow?
-        var bestArea: CGFloat = 0
+        var bestScore: Double = -1
         for entry in infoList {
             let pid = (entry[kCGWindowOwnerPID as String] as? Int32) ?? 0
             if pid == myPid { continue }
-            let layer = (entry[kCGWindowLayer as String] as? Int) ?? -1
-            if layer != 0 { continue }
+            if let wanted = targetPid, pid != wanted { continue }
+            let layer = (entry[kCGWindowLayer as String] as? Int) ?? -999
+            if layer > 0 || layer < -5 { continue }
             let alpha = (entry[kCGWindowAlpha as String] as? Double) ?? 1.0
             if alpha <= 0.0 { continue }
-            let owner = (entry[kCGWindowOwnerName as String] as? String) ?? ""
-            let ownerLower = owner.lowercased()
-            let matched: Bool
-            if needle == "vmux" {
-                matched = ownerLower == "vmux" || ownerLower == "vmux_desktop" || ownerLower.contains("vmux")
-            } else {
-                matched = ownerLower.contains(needle)
+            if targetPid == nil {
+                let owner = (entry[kCGWindowOwnerName as String] as? String) ?? ""
+                let ownerLower = owner.lowercased()
+                let matched: Bool
+                if needle == "vmux" {
+                    matched = ownerLower == "vmux" || ownerLower == "vmux_desktop" || ownerLower.contains("vmux")
+                } else {
+                    matched = ownerLower.contains(needle)
+                }
+                if !matched { continue }
             }
-            if !matched { continue }
             guard let id = entry[kCGWindowNumber as String] as? CGWindowID,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict),
-                  bounds.width >= 200,
-                  bounds.height >= 200 else {
+                  bounds.width >= 300,
+                  bounds.height >= 300 else {
                 continue
             }
-            let area = bounds.width * bounds.height
-            if area > bestArea {
-                bestArea = area
-                best = TargetWindow(id: id, bounds: bounds)
+            let title = (entry[kCGWindowName as String] as? String) ?? ""
+            let isOnscreen = ((entry[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue) ?? false
+            let score = Double(bounds.width * bounds.height)
+                + (isOnscreen ? 1_000_000_000.0 : 0.0)
+                + (!title.isEmpty ? 100_000_000.0 : 0.0)
+            if score > bestScore {
+                bestScore = score
+                best = TargetWindow(id: id, pid: pid, level: layer, bounds: bounds)
             }
         }
         if let found = best {
@@ -234,20 +243,28 @@ func clampFrame(_ window: CGRect, to display: CGRect, padding: CGFloat) -> CGRec
 @available(macOS 14.0, *)
 func captureWithScreenCaptureKit(
     displayID: CGDirectDisplayID,
-    targetWindowID: CGWindowID,
+    target: TargetWindow,
     backdropWindowID: CGWindowID,
     captureRectCG: CGRect,
     scale: CGFloat
 ) async throws -> CGImage {
     var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-    var vmuxWindow = content.windows.first(where: { $0.windowID == targetWindowID })
+    var vmuxWindows = content.windows.filter {
+        $0.owningApplication?.processID == target.pid
+            && $0.frame.width >= 200
+            && $0.frame.height >= 200
+    }
     var backdropWindow = content.windows.first(where: { $0.windowID == backdropWindowID })
-    if vmuxWindow == nil || backdropWindow == nil {
+    if vmuxWindows.isEmpty || backdropWindow == nil {
         content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        vmuxWindow = content.windows.first(where: { $0.windowID == targetWindowID })
+        vmuxWindows = content.windows.filter {
+            $0.owningApplication?.processID == target.pid
+                && $0.frame.width >= 200
+                && $0.frame.height >= 200
+        }
         backdropWindow = content.windows.first(where: { $0.windowID == backdropWindowID })
     }
-    guard let vmux = vmuxWindow, let backdrop = backdropWindow else {
+    guard !vmuxWindows.isEmpty, let backdrop = backdropWindow else {
         throw NSError(domain: "VmuxScreenshot", code: 2, userInfo: [
             NSLocalizedDescriptionKey: "ScreenCaptureKit could not locate both Vmux and backdrop windows. Verify Screen Recording permission in System Settings > Privacy & Security > Screen & System Audio Recording."
         ])
@@ -257,7 +274,9 @@ func captureWithScreenCaptureKit(
             NSLocalizedDescriptionKey: "ScreenCaptureKit could not resolve the target display."
         ])
     }
-    let filter = SCContentFilter(display: display, including: [backdrop, vmux])
+    var included: [SCWindow] = [backdrop]
+    included.append(contentsOf: vmuxWindows)
+    let filter = SCContentFilter(display: display, including: included)
     let config = SCStreamConfiguration()
     config.sourceRect = CGRect(
         x: captureRectCG.origin.x - display.frame.origin.x,
@@ -307,28 +326,35 @@ func captureWithScreencaptureTool(rect: CGRect, format: String, outPath: String)
 }
 
 let args = CommandLine.arguments
-guard args.count >= 9 else {
-    fail("Internal screenshot helper requires 8 arguments")
+guard args.count >= 10 else {
+    fail("Internal screenshot helper requires 9 arguments")
 }
 
 let outPath = args[1]
 let format = args[2]
 let backdropKind = args[3]
 let theme = args[4]
-let padding = CGFloat(Double(args[5]) ?? 72.0)
+let padding = CGFloat(Double(args[5]) ?? 0.0)
 let appQuery = args[6]
 let settleMs = Double(args[7]) ?? 300.0
 let wallpaperPath = args[8]
+let targetPid: pid_t? = Int32(args[9])
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+
+if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+   let locked = session["CGSSessionScreenIsLocked"] as? Bool,
+   locked {
+    fail("macOS screen is locked; unlock the display before capturing screenshots.")
+}
 
 guard let primaryScreen = NSScreen.screens.first else {
     fail("No displays available for screenshot capture")
 }
 let primaryHeight = primaryScreen.frame.height
 
-guard let target = findTargetWindow(query: appQuery) else {
+guard let target = findTargetWindow(query: appQuery, targetPid: targetPid) else {
     if appQuery.lowercased() == "vmux" {
         fail("No visible Vmux window found. Launch Vmux first (e.g. vmux run main) and retry.")
     } else {
@@ -371,11 +397,12 @@ panel.hasShadow = false
 panel.ignoresMouseEvents = true
 panel.hidesOnDeactivate = false
 panel.isReleasedWhenClosed = false
-panel.level = .normal
+let normalLevel = Int(CGWindowLevelForKey(.normalWindow))
+panel.level = NSWindow.Level(rawValue: min(target.level, normalLevel) - 1)
 panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
 panel.backgroundColor = .clear
 panel.contentView = BackdropView(frame: NSRect(origin: .zero, size: nsRect.size), theme: theme, wallpaper: wallpaperImage)
-panel.order(.below, relativeTo: Int(target.id))
+panel.orderBack(nil)
 panel.contentView?.displayIfNeeded()
 
 RunLoop.current.run(until: Date().addingTimeInterval(max(0.05, settleMs / 1000.0)))
@@ -388,12 +415,12 @@ if #available(macOS 14.0, *) {
     let box = AsyncBox<CGImage>()
     let backdropID = CGWindowID(panel.windowNumber)
     let scale = targetScreen.backingScaleFactor
-    let targetID = target.id
+    let capturedTarget = target
     Task.detached(priority: .userInitiated) {
         do {
             let image = try await captureWithScreenCaptureKit(
                 displayID: displayID,
-                targetWindowID: targetID,
+                target: capturedTarget,
                 backdropWindowID: backdropID,
                 captureRectCG: captureRectCG,
                 scale: scale

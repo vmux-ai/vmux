@@ -36,6 +36,7 @@ impl MacosCapture {
         } else {
             DEFAULT_SETTLE_MS
         };
+        let pid_arg = request.pid.map(|pid| pid.to_string()).unwrap_or_default();
         let mut command = Command::new("/usr/bin/swift");
         command
             .arg(&script_path)
@@ -46,7 +47,8 @@ impl MacosCapture {
             .arg(request.padding.to_string())
             .arg(&request.app)
             .arg(backdrop_settle_ms.to_string())
-            .arg(wallpaper_arg);
+            .arg(wallpaper_arg)
+            .arg(pid_arg);
         let output = Execution::new(command).output_any(None)?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();

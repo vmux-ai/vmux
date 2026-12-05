@@ -100,6 +100,7 @@ impl Plugin for SpacePlugin {
             (ensure_bootstrap, ApplyDeferred, update_effective_startup)
                 .chain()
                 .after(SettingsLoadSet)
+                .after(LayoutStartupSet::Window)
                 .after(LayoutStartupSet::Store)
                 .before(LayoutStartupSet::DefaultTab),
         )
@@ -133,6 +134,7 @@ impl Plugin for SpacePlugin {
 
 fn ensure_bootstrap(
     spaces: Query<(), With<Space>>,
+    mains: Query<Entity, With<Main>>,
     restore: Query<&WorkspaceRestore>,
     profile: CurrentProfile,
     identity: SpaceIdentity,
@@ -141,14 +143,19 @@ fn ensure_bootstrap(
     if !spaces.is_empty() || restore.single().is_ok_and(|restore| restore.store_present) {
         return;
     }
-    commands.spawn((
-        Space,
+    let mut space = commands.spawn((
+        Space::bundle(),
         SpaceIdentity::bootstrap_id(),
         Name::new(identity.suggested(&[])),
+        Order(0),
+        Active,
         Profile {
             name: profile.label().unwrap_or("Personal").to_string(),
         },
     ));
+    if let Ok(main) = mains.single() {
+        space.insert(ChildOf(main));
+    }
 }
 
 #[vmux_command::command(message)]

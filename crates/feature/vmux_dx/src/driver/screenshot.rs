@@ -31,9 +31,11 @@ impl StudioScreenshotDriver {
             if let Some(mcp) = session.as_mut()
                 && !request.stage_urls.is_empty()
             {
-                let original = mcp.saved_layout().ok_or("Missing saved layout snapshot")?;
-                let staged = request.staged_layout().build(original)?;
-                mcp.apply(&staged)?;
+                let current = mcp.read_current()?;
+                let staged = request.staged_layout().build(&current)?;
+                let updated = mcp.apply(&staged)?;
+                mcp.focus_last_tab(&updated)?;
+                mcp.wait_until_loaded(6_000);
                 thread::sleep(Duration::from_millis(request.settle_ms));
             }
             frames.push(macos::MacosCapture::run(request)?);

@@ -42,6 +42,7 @@ impl Plugin for RuntimePlatformPlugin {
 }
 
 fn seed(_non_send: bevy::ecs::system::NonSendMarker, mut system: Single<&mut SystemAppearance>) {
+    crate::driver::macos_window::BackgroundWindow::configure_app();
     if system.0.is_some() {
         return;
     }
@@ -130,6 +131,9 @@ fn install_activation_monitor(
 fn activate_primary_window(
     primary_window: Query<(Entity, &Window), With<bevy::window::PrimaryWindow>>,
 ) {
+    if crate::driver::macos_window::BackgroundWindow::enabled() {
+        return;
+    }
     let Ok((window_entity, window)) = primary_window.single() else {
         return;
     };
@@ -159,7 +163,7 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if !MacWindow::app_is_frontmost() {
+    if crate::driver::macos_window::BackgroundWindow::enabled() || !MacWindow::app_is_frontmost() {
         return;
     }
     for event in events.read() {
@@ -231,6 +235,11 @@ impl MacWindow {
     }
 
     pub(crate) fn ensure_key(window_entity: Entity) -> bool {
+        if crate::driver::macos_window::BackgroundWindow::enabled() {
+            return crate::driver::macos_window::BackgroundWindow::order_behind_normal(
+                window_entity,
+            );
+        }
         let Some(mtm) = objc2::MainThreadMarker::new() else {
             return false;
         };
@@ -270,6 +279,12 @@ fn activate(
     mut activations: Query<&mut Activation, With<crate::boot_status::SplashStatus>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
+    if crate::driver::macos_window::BackgroundWindow::enabled() {
+        for mut activation in &mut activations {
+            activation.confirmed = true;
+        }
+        return;
+    }
     for mut activation in &mut activations {
         if activation.confirmed {
             continue;
@@ -323,6 +338,9 @@ fn install_input_wake_monitor(
     window_inputs: NonSend<WindowInputInbox>,
     mut handles: NonSendMut<NativeInputHandles>,
 ) {
+    if crate::driver::macos_window::BackgroundWindow::enabled() {
+        return;
+    }
     let Some(proxy) = proxy else {
         return;
     };

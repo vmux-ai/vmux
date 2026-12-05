@@ -54,6 +54,7 @@ pub struct ScreenshotRequest {
     pub wallpaper: Option<PathBuf>,
     pub padding: u32,
     pub app: String,
+    pub pid: Option<u32>,
     pub settle_ms: u64,
     pub explicit_settle_ms: bool,
     pub stage_urls: Vec<String>,
@@ -71,6 +72,7 @@ impl Default for ScreenshotRequest {
             wallpaper: None,
             padding: DEFAULT_PADDING,
             app: DEFAULT_APP.to_owned(),
+            pid: None,
             settle_ms: DEFAULT_SETTLE_MS,
             explicit_settle_ms: false,
             stage_urls: Vec::new(),
@@ -106,6 +108,7 @@ impl ScreenshotRequest {
             Some(_) => return Err("App filter must not be empty".into()),
             None => DEFAULT_APP.to_owned(),
         };
+        let pid = parse_pid(invocation.value("pid"))?;
         let stage_urls = StagedLayout::parse_urls(preset, invocation)?;
         let default_settle = if stage_urls.is_empty() {
             DEFAULT_SETTLE_MS
@@ -124,6 +127,7 @@ impl ScreenshotRequest {
             wallpaper,
             padding,
             app,
+            pid,
             settle_ms,
             explicit_settle_ms: raw_settle.is_some(),
             stage_urls,
@@ -179,6 +183,15 @@ impl ScreenshotRequest {
             preset: self.preset,
             urls: self.stage_urls.clone(),
         }
+    }
+}
+
+fn parse_pid(raw: Option<&str>) -> Result<Option<u32>> {
+    match raw {
+        Some(value) => Ok(Some(value.trim().parse::<u32>().map_err(|_| {
+            format!("Invalid --pid value '{value}'; expected positive PID")
+        })?)),
+        None => Ok(None),
     }
 }
 
@@ -486,13 +499,17 @@ mod tests {
             height: 600,
         };
         assert_eq!(
-            CaptureFrame::frame_window(centered, display, DEFAULT_PADDING).unwrap(),
+            CaptureFrame::frame_window(centered, display, 72).unwrap(),
             CaptureFrame {
                 x: 128,
                 y: 78,
                 width: 1144,
                 height: 744,
             }
+        );
+        assert_eq!(
+            CaptureFrame::frame_window(centered, display, DEFAULT_PADDING).unwrap(),
+            centered
         );
 
         let catalog = ScreenshotPreset::format_catalog();

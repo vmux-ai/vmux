@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 
-pub const DEFAULT_PADDING: u32 = 72;
+pub const DEFAULT_PADDING: u32 = 0;
 pub const MAX_PADDING: u32 = 400;
 pub const DEFAULT_SETTLE_MS: u64 = 300;
 pub const DEFAULT_STAGED_SETTLE_MS: u64 = 1_200;
