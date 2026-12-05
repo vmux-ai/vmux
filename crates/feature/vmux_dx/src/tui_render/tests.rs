@@ -396,7 +396,14 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     assert!(wide.contains("Sign desktop app"));
     assert!(wide.contains("FOLLOW"));
     assert!(wide.contains("Compiled vmux_desktop"));
-    assert!(wide.contains("Ctrl+O / Esc"));
+    assert!(wide.lines().last().unwrap().contains("^O/Esc collapse"));
+    assert!(
+        wide.lines()
+            .last()
+            .unwrap()
+            .contains("vmux://build/vmx-363")
+    );
+    assert_eq!(wide.lines().count(), 24);
 
     let narrow = live_expanded::render_expanded_box(
         mode,
