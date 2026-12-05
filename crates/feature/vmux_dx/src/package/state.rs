@@ -8,6 +8,7 @@ pub(super) enum Phase {
     #[default]
     Start,
     Cli,
+    Vm,
     Desktop,
     ServiceBuild,
     Helper,
@@ -63,6 +64,56 @@ pub(super) enum Phase {
     Assess,
     NotaryCleanup,
     Done,
+}
+
+impl Phase {
+    pub(super) fn advance_compile(self) -> Self {
+        match self {
+            Self::Cli => Self::Vm,
+            Self::Vm => Self::Desktop,
+            Self::Desktop => Self::ServiceBuild,
+            Self::ServiceBuild => Self::Helper,
+            Self::Helper => Self::Web,
+            value => value,
+        }
+    }
+
+    pub(super) fn compile_arguments(&mut self) -> Option<&'static [&'static str]> {
+        match *self {
+            Self::Start => {
+                *self = Self::Cli;
+                Some(&[
+                    "build",
+                    "-p",
+                    "vmux_cli",
+                    "--no-default-features",
+                    "--features",
+                    "runtime",
+                    "--release",
+                ])
+            }
+            Self::Vm => Some(&["build", "-p", "vmux_vm", "--release"]),
+            Self::Desktop => Some(&["build", "-p", "vmux_desktop", "--release"]),
+            Self::ServiceBuild => Some(&[
+                "build",
+                "-p",
+                "vmux_app",
+                "--bin",
+                "vmux_service",
+                "--release",
+                "--features",
+                "service-daemon",
+            ]),
+            Self::Helper => Some(&[
+                "build",
+                "-p",
+                "bevy_cef_debug_render_process",
+                "--profile",
+                "cef-helper",
+            ]),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Component)]

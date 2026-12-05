@@ -26,7 +26,6 @@ conformance = ["extension", "vmux_extension/conformance"]
 cli = [
     "ecs",
     "dep:vmux_container",
-    "acp",
     "bookmark",
     "browser",
     "capture",
@@ -35,6 +34,7 @@ cli = [
     "knowledge",
     "layout",
     "service",
+    "session",
     "simulator",
     "space",
     "team",
