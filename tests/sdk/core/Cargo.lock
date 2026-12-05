@@ -1058,6 +1058,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-foundation"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2931,6 +2941,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags 2.11.1",
+ "core-foundation",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3628,6 +3661,7 @@ dependencies = [
  "vmux_store",
  "vmux_task",
  "vmux_time",
+ "vmux_transport",
  "vmux_watch",
  "web-time",
 ]
@@ -3770,6 +3804,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_profile"
+version = "0.0.35"
+dependencies = [
+ "async-lock",
+ "chrono",
+ "libc",
+ "ring",
+ "security-framework",
+ "security-framework-sys",
+ "serde",
+ "serde_json",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "vmux_project"
 version = "0.0.35"
 dependencies = [
@@ -3858,6 +3908,7 @@ name = "vmux_transport"
 version = "0.0.35"
 dependencies = [
  "bytes",
+ "libc",
  "quinn",
  "rcgen",
  "ring",
@@ -3869,7 +3920,10 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "vmux_api",
+ "vmux_profile",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
