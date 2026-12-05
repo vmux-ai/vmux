@@ -135,7 +135,7 @@ impl ServiceProtocolDriver for AcpService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{App, MinimalPlugins};
+    use bevy_app::{App, TaskPoolPlugin};
     use vmux_api::protocol::ClientMessage;
 
     #[tokio::test]
@@ -144,7 +144,7 @@ mod tests {
         let (processes, _process_runtime) = ProcessRuntime::new(wake.clone());
         let (service, native) = AcpService::new(Handle::current(), wake, processes);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::service::AcpServicePlugin));
+        app.add_plugins((TaskPoolPlugin::default(), crate::service::AcpServicePlugin));
         app.world_mut().spawn((service.clone(), native));
         let (outbound, mut received) = mpsc::unbounded_channel();
         let mut connection = service.connection(outbound);

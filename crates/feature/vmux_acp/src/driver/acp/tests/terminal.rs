@@ -19,7 +19,7 @@ impl ProcessHarness {
         let thread = std::thread::spawn(move || {
             let mut wake_rx = wake_rx;
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ProcessPlugin));
+            app.add_plugins((TaskPoolPlugin::default(), ProcessPlugin));
             app.world_mut()
                 .spawn((Name::new("vmux acp process test runtime"), inboxes));
             loop {

@@ -1,6 +1,6 @@
 use super::projection::{AcpTranscripts, RecordUserMessage};
 use super::*;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use vmux_api::protocol::{
     AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, ClientMessage, SharedFailure,
@@ -50,7 +50,7 @@ impl RemoteFixture {
     async fn new(replies: &[bool], subscribe: bool) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            bevy::prelude::MinimalPlugins,
+            bevy_app::TaskPoolPlugin::default(),
             crate::service::AcpServicePlugin,
         ));
         let (wake, wake_rx) = mpsc::unbounded_channel();
