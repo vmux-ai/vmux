@@ -9,7 +9,7 @@ use bevy_cef::prelude::{
     BinIpcSurfaceGeneration, Browsers, UiEventPlugin, UiEventSystems, UiInput,
 };
 use bevy_cef_core::prelude::CefEmbeddedHost;
-use vmux_api::address::{PageAddressPublish, PageAddressRequest};
+use vmux_api::address::PageAddressRequest;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::page::{PageActivated, PageManifest};
@@ -38,16 +38,11 @@ impl Plugin for CefUiBridgePlugin {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
-        app.add_plugins(UiEventPlugin::<(
-            PageReady,
-            PageAddressRequest,
-            PageAddressPublish,
-        )>::default())
+        app.add_plugins(UiEventPlugin::<(PageReady, PageAddressRequest)>::default())
             .add_observer(mirror_blocked_added)
             .add_observer(mirror_blocked_removed)
             .add_observer(forward_page_ready)
             .add_observer(forward_page_activated)
-            .add_observer(forward_page_address_publish)
             .add_observer(forward_project_activate)
             .add_observer(forward_emit)
             .add_systems(
@@ -125,13 +120,6 @@ fn forward_page_ready(trigger: On<UiInput<PageReady>>, mut commands: Commands) {
 fn forward_page_activated(trigger: On<PageActivated>, mut commands: Commands) {
     commands.trigger(UiPageActivated {
         page: trigger.event().webview(),
-    });
-}
-
-fn forward_page_address_publish(trigger: On<UiInput<PageAddressPublish>>, mut commands: Commands) {
-    commands.trigger(UiEvent {
-        page: trigger.event().webview,
-        payload: trigger.event().payload.clone(),
     });
 }
 

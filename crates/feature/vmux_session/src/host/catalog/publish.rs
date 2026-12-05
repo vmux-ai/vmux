@@ -2,7 +2,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
@@ -221,8 +220,8 @@ fn detail(
     }
     for (target, page) in &targets {
         let state = SessionDetailUiState::project(page, &catalog, &repositories);
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload: vmux_api::address::PageAddressPublish {
                 address: state.address(page.url.clone()),
             },
