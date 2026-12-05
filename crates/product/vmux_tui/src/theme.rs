@@ -4,8 +4,8 @@ pub use crate::driver::theme_store::ThemeStore;
 pub use color::{Palette, Rgb};
 
 mod ansi;
-mod chrome;
 mod color;
+mod frame;
 mod measure;
 mod palettes;
 mod pane;
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_desktop_chrome_primitives_render_sidebar_status_bar_and_pane_box() {
+    fn shared_desktop_frame_primitives_render_sidebar_status_bar_and_pane_box() {
         let theme = Theme::new(ThemePreset::TokyoNight, false);
         assert_eq!(Theme::desktop_split_widths(70, true, 30, 24, 36), (0, 70));
         assert_eq!(Theme::desktop_split_widths(100, true, 30, 24, 36), (30, 69));
