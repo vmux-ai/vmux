@@ -232,20 +232,20 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
     rsx! {
         for (group, _) in docs::Doc::groups() {
             div { class: "mt-6 border-t border-border/80 pt-6 first:mt-0 first:border-t-0 first:pt-0",
-                div { class: "mb-3 flex items-center gap-2 px-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                div { class: "mb-3 flex items-center gap-2 px-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-text-muted",
+                    span { class: "h-1.5 w-1.5 rounded-full bg-[linear-gradient(135deg,var(--primary-action-start),var(--primary-action-middle),var(--primary-action-end))]" }
                     "{group}"
                 }
                 for (section, idxs) in docs::Doc::sections(group) {
                     div { class: "mt-4 first:mt-0",
-                        div { class: "mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-text/85",
+                        div { class: "mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-text-faint",
                             "{section}"
                         }
                         div { class: "space-y-0.5",
                             for i in idxs {
                                 Link {
-                                    class: "action-spring group flex items-center gap-2.5 rounded-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
-                                    active_class: "border-link bg-white/[0.06] font-medium text-text",
+                                    class: "action-spring group flex items-center gap-2.5 rounded-r-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    active_class: "!border-text bg-white/[0.06] font-medium text-text",
                                     to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
                                     icons::DocIcon { slug: docs::DOCS[i].slug.to_string() }
                                     span { class: "truncate", "{docs::DOCS[i].title}" }
@@ -306,7 +306,7 @@ fn TocItem(
 ) -> Element {
     let indent = if level >= 3 { "pl-6" } else { "pl-3" };
     let color = if active {
-        "-ml-px border-l-2 border-link font-medium text-link"
+        "-ml-px border-l-2 border-text font-medium text-text"
     } else {
         "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };
