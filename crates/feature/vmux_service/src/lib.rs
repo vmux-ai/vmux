@@ -10,12 +10,8 @@ pub use host::{launchd, sm_app_service};
 pub use vmux_api::service as event;
 
 #[cfg(host)]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-#[cfg(host)]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 pub mod remote;
 

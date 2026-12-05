@@ -15,11 +15,8 @@ pub use host::{
 };
 pub use vmux_api::space as event;
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 pub mod model;
 #[cfg(ui)]

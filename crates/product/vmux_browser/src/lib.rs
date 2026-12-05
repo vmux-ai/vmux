@@ -32,11 +32,8 @@ use vmux_layout::event::{
 pub use vmux_layout::{Browser, Loading};
 pub use window_drag::{WindowDragRegion, WindowDragRegions};
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 mod appearance;
 mod command;

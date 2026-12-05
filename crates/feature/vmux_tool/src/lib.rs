@@ -58,11 +58,8 @@ extern crate self as vmux_tool;
 
 pub const EXTENSIONS_URL: &str = "vmux://tools/extensions";
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[cfg(host)]
 mod apply;

@@ -17,7 +17,7 @@ use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
 use vmux_ecs::cli::{CliInvocation, CliResult};
 #[cfg(feature = "development")]
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 
 #[cfg(feature = "development")]
 use driver::product;
@@ -239,12 +239,8 @@ impl DxPlugin {
 }
 
 #[cfg(feature = "development")]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-#[cfg(feature = "development")]
-impl FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[derive(Component)]
 #[require(Tail)]

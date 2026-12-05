@@ -73,6 +73,15 @@ impl Inventory {
         if !matches!(source.kind, Kind::Struct) || source.has_fields {
             return false;
         }
+        if matches!(adapter.kind, Kind::Struct)
+            && source.generic_parameters.is_empty()
+            && self
+                .vmux_macro_meta(source, "feature_manifest")
+                .iter()
+                .any(|meta| matches!(meta, syn::Meta::Path(_) | syn::Meta::List(_)))
+        {
+            return true;
+        }
         for implementation in self.implementations(source) {
             if implementation.production != source.production || !implementation.bodies.is_empty() {
                 continue;

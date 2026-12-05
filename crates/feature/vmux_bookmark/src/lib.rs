@@ -7,12 +7,8 @@ pub use vmux_api::bookmark::SmartBookmarkFolder;
 pub use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
 
 #[cfg(feature = "host")]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-#[cfg(feature = "host")]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 mod driver;
 #[cfg(feature = "host")]

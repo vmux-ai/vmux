@@ -10,6 +10,7 @@ mod channel;
 mod command;
 mod component;
 mod contract;
+mod feature_manifest;
 mod menu;
 mod page;
 mod phantom_default;
@@ -315,6 +316,15 @@ pub fn relation(args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match component::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match feature_manifest::Declaration::parse(args.into(), item, "::vmux_feature") {
         Ok(declaration) => declaration.expand().into(),
         Err(error) => error.to_compile_error().into(),
     }

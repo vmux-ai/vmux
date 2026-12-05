@@ -6,11 +6,8 @@ pub use host::GalleryPlugin;
 #[cfg(ui)]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 #[cfg(feature = "host")]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-#[cfg(feature = "host")]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 mod catalog;
 #[cfg(all(host, feature = "host"))]

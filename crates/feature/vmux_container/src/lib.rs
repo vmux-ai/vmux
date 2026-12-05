@@ -1,11 +1,8 @@
 #[cfg(host)]
 pub use cli::ContainerCliPlugin;
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[vmux_page::page(page = "vm")]
 pub struct ContainerPlugin;
