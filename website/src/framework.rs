@@ -35,15 +35,16 @@ fn Hero() -> Element {
             div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-14 pt-12 sm:pb-16 sm:pt-20",
                 p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
                     span { class: "h-1.5 w-1.5 rounded-full bg-link" }
-                    "Vmux Framework · Rust · Bevy ECS 0.20 · MIT / Apache-2.0"
+                    "Vmux Framework · Rust made easy · MIT / Apache-2.0"
                 }
                 h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
                     "Cross-platform application framework."
                 }
                 p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "Build desktop, mobile, web, TUI, and server applications in pure Rust. Compose typed Bevy ECS plugins with Dioxus, native WebViews ("
+                    span { class: "font-medium text-text", "Rust made easy" }
+                    "—through ECS composition, clear conventions, and typed macros. Build desktop, mobile, web, TUI, and server applications with Bevy ECS, Dioxus, native WebViews ("
                     code { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-sm text-text", "wry" }
-                    "), Tailwind CSS, declarative menus, persistence, and wake-driven async runners—with zero Chromium dependencies unless you opt in."
+                    "), Tailwind CSS, declarative menus, persistence, and wake-driven async runners."
                 }
                 div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {

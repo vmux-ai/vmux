@@ -1,6 +1,6 @@
 # Vmux Framework
 
-Build pure-Rust desktop, headless, CLI, daemon, and MCP applications from typed Bevy ECS feature plugins and Dioxus pages.
+**Rust made easy**—through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and server applications from typed Bevy ECS feature plugins and Dioxus pages.
 
 Start with the [Framework quickstart](framework/framework-quickstart.md) to run a CEF-free native desktop window app or a headless ECS example in minutes. To modify Vmux itself or build a personal fork, see [Make a change](feature-development.md) and [Keep your own version](customization.md).
 

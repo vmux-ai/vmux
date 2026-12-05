@@ -444,13 +444,13 @@ fn FrameworkSection() -> Element {
                     "data-parallax": "-0.025",
                     class: "parallax-layer",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                        "Vmux Framework · MIT / Apache-2.0"
+                        "Vmux Framework · Rust made easy · MIT / Apache-2.0"
                     }
                     h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
                         "Build standalone Rust apps on the same core"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "The reusable SDK crates behind Vmux are dual-licensed under MIT and Apache-2.0. Build cross-platform desktop, mobile, web, TUI, and HTTP/QUIC server applications with Bevy ECS and Dioxus without shipping Chromium."
+                        "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and HTTP/QUIC server applications on the MIT / Apache-2.0 SDK crates without shipping Chromium."
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {

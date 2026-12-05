@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <style>
+    .bg { fill: #09090b; stroke: #2e2e36; }
+    .fg { fill: #f4f4f5; }
+    @media (prefers-color-scheme: light) {
+      .bg { fill: #f4f4f5; stroke: #d4d4d8; }
+      .fg { fill: #09090b; }
+    }
+  </style>
+  <rect class="bg" x="2" y="2" width="96" height="96" rx="22" stroke-width="3"/>
+  <path class="fg" d="M84 21 C76 35 64 58 52 81 C49 85 44 84 44 79 C52 60 63 38 72 23 C75 19 81 18 84 21 Z" opacity="0.5"/>
+  <path class="fg" d="M16 25 C23 18 34 19 38 28 L54 74 C55 79 49 85 43 81 C35 65 26 42 20 30 C18 27 15 26 16 25 Z"/>
+</svg>
