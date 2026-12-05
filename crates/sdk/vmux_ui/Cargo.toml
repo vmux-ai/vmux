@@ -8,9 +8,9 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["dioxus", "ui", "components", "i18n", "theme"]
 categories = ["gui", "internationalization"]
-exclude = ["dist/"]
+exclude = ["dist/", "src/**/*.stories.ron", "assets/agent-logos/"]
 [features]
-default = ["product"]
+default = []
 product = []
 
 [dependencies]

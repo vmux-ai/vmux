@@ -15,6 +15,7 @@ type BundleCacheEntry = (u64, u64, FluentBundle<FluentResource>);
 pub(crate) struct LocaleCatalog;
 
 impl LocaleCatalog {
+    #[cfg(feature = "product")]
     pub(crate) const EMBEDDED_CATALOGS: &'static [(&'static str, &'static str)] = &[
         ("ar", include_str!("../locales/ar.ftl")),
         ("de", include_str!("../locales/de.ftl")),
@@ -32,6 +33,9 @@ impl LocaleCatalog {
         ("zh-Hans", include_str!("../locales/zh-Hans.ftl")),
         ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
     ];
+
+    #[cfg(not(feature = "product"))]
+    pub(crate) const EMBEDDED_CATALOGS: &'static [(&'static str, &'static str)] = &[];
 
     fn current_slot() -> &'static RwLock<Locale> {
         static CURRENT_LOCALE: OnceLock<RwLock<Locale>> = OnceLock::new();
@@ -69,13 +73,13 @@ impl LocaleCatalog {
     }
 
     fn format_embedded_default(id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+        let source = Self::embedded_source(DEFAULT_LOCALE)?;
         thread_local! {
             static EMBEDDED_DEFAULT: RefCell<Option<FluentBundle<FluentResource>>> =
                 const { RefCell::new(None) };
         }
         EMBEDDED_DEFAULT.with_borrow_mut(|slot| {
             let bundle = slot.get_or_insert_with(|| {
-                let source = Self::embedded_source(DEFAULT_LOCALE).unwrap();
                 Self::bundle_from_source(DEFAULT_LOCALE, source).unwrap_or_else(|error| {
                     panic!("invalid {DEFAULT_LOCALE} Fluent catalog: {error}")
                 })
@@ -326,7 +330,8 @@ impl LocaleCatalog {
             .then(|| Self::external_catalog_entry(tag).map(|(_, source)| source))
             .flatten()
             .or_else(|| Self::embedded_source(tag).map(str::to_string))
-            .unwrap_or_else(|| Self::embedded_source(DEFAULT_LOCALE).unwrap().to_string());
+            .or_else(|| Self::embedded_source(DEFAULT_LOCALE).map(str::to_string))
+            .unwrap_or_default();
         Self::bundle_from_source(tag, &source)
             .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}"))
     }
