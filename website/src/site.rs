@@ -88,16 +88,36 @@ pub fn SiteNav() -> Element {
 }
 
 #[component]
-pub fn CopyButton(text: String, toast_message: String) -> Element {
+pub fn CopyButton(
+    text: String,
+    toast_message: String,
+    #[props(default = false)] overlay: bool,
+) -> Element {
     let toast = use_toast();
     let copy = use_clipboard_copy();
     let mut copied = use_signal(|| false);
     let mut epoch = use_signal(|| 0u64);
     let is_copied = copied();
-    let class = if is_copied {
-        "action-spring animate-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full border border-link/60 bg-link/15 px-2.5 py-0.5 font-sans text-xs font-medium text-link active:scale-[0.95]"
+    let base = if is_copied {
+        "action-spring animate-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full border border-link/60 bg-bg/90 px-2.5 py-1 font-sans text-xs font-medium text-link shadow-md backdrop-blur-md active:scale-[0.95]"
+    } else if overlay {
+        "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-bg/85 px-2.5 py-1 font-sans text-xs font-medium text-text-muted shadow-md backdrop-blur-md hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
     } else {
         "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface-hover/50 px-2.5 py-0.5 font-sans text-xs font-medium text-text-muted hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
+    };
+    let visibility = if overlay {
+        if is_copied {
+            "absolute right-3 top-3 z-10 opacity-100 translate-y-0 pointer-events-auto"
+        } else {
+            "absolute right-3 top-3 z-10 opacity-0 translate-y-0.5 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto"
+        }
+    } else {
+        ""
+    };
+    let class = if visibility.is_empty() {
+        base.to_string()
+    } else {
+        format!("{visibility} {base}")
     };
 
     rsx! {
@@ -168,9 +188,9 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
     let is_mac = use_is_mac();
     let download = use_dmg_download();
     let class = if compact {
-        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-bg shadow-[0_1px_12px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_6px_20px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.96] sm:text-sm"
+        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-bg hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.96] sm:text-sm"
     } else {
-        "action-spring group inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-bg shadow-[0_2px_16px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_8px_28px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.97]"
+        "action-spring group inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-bg hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]"
     };
     let label = if compact {
         "Download"

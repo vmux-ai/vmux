@@ -8,15 +8,17 @@
     --color-border: #232329;
     --color-border-strong: #32323b;
     --color-text: #f4f4f5;
-    --color-text-muted: #a1a1aa;
-    --color-text-faint: #8b8b96;
+    --color-text-muted: #b4b4bc;
+    --color-text-faint: #8e8e98;
     --color-accent: #f4f4f5;
     --color-accent-hover: #ffffff;
-    --color-link: #60a5fa;
-    --color-link-hover: #93c5fd;
+    --color-link: #7dd3fc;
+    --color-link-hover: #bae6fd;
     --color-code-bg: #0f1014;
     --font-sans:
-        -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+    --font-display:
+        "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
     --font-mono:
         "SF Mono", ui-monospace, "Cascadia Code", "Fira Code", Menlo, monospace;
 }
@@ -36,17 +38,6 @@
 
     button {
         cursor: pointer;
-    }
-}
-
-@keyframes fade-up {
-    from {
-        opacity: 0;
-        transform: translateY(14px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
     }
 }
 
@@ -70,36 +61,10 @@
     }
 }
 
-@keyframes float-subtle {
-    0%,
-    100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-4px);
-    }
-}
-
-@keyframes glow-pulse {
-    0%,
-    100% {
-        opacity: 0.45;
-        transform: scale(1);
-    }
-    50% {
-        opacity: 0.72;
-        transform: scale(1.04);
-    }
-}
-
 @keyframes pill-pop {
     0% {
         opacity: 0.7;
-        transform: scale(0.94);
-    }
-    60% {
-        opacity: 1;
-        transform: scale(1.03);
+        transform: scale(0.95);
     }
     100% {
         opacity: 1;
@@ -108,80 +73,38 @@
 }
 
 @layer components {
-    .animate-fade-up {
-        animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
     .animate-fade-in {
-        animation: fade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation: fade-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .animate-panel-reveal {
-        animation: panel-reveal 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .animate-float-subtle {
-        animation: float-subtle 6s ease-in-out infinite;
-    }
-
-    .animate-glow-pulse {
-        animation: glow-pulse 7s ease-in-out infinite;
+        animation: panel-reveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .animate-pill-pop {
-        animation: pill-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .stagger-1 {
-        animation-delay: 70ms;
-    }
-
-    .stagger-2 {
-        animation-delay: 140ms;
-    }
-
-    .stagger-3 {
-        animation-delay: 210ms;
-    }
-
-    .stagger-4 {
-        animation-delay: 290ms;
+        animation: pill-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .glass-card {
-        background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+        background: color-mix(in srgb, var(--color-surface) 80%, transparent);
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
-        box-shadow:
-            0 8px 32px rgba(0, 0, 0, 0.35),
-            inset 0 1px 0 rgba(255, 255, 255, 0.05);
     }
 
     .action-spring {
         transition:
-            transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-            background-color 200ms ease,
-            border-color 200ms ease,
-            color 200ms ease,
-            box-shadow 220ms ease,
-            opacity 200ms ease;
+            transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+            background-color 180ms ease,
+            border-color 180ms ease,
+            color 180ms ease,
+            opacity 180ms ease;
     }
 
     .interactive-row {
         transition:
-            background-color 200ms ease,
-            border-color 200ms ease,
-            padding-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
-            transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .ambient-glow {
-        background: radial-gradient(
-            ellipse 65% 55% at 50% 25%,
-            rgba(96, 165, 250, 0.14) 0%,
-            rgba(147, 197, 253, 0.06) 42%,
-            rgba(9, 9, 11, 0) 75%
-        );
+            background-color 180ms ease,
+            border-color 180ms ease,
+            padding-left 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .parallax-layer {
@@ -189,17 +112,32 @@
         will-change: transform;
     }
 
-    .scroll-reveal {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-        transition:
-            opacity 650ms cubic-bezier(0.22, 1, 0.36, 1),
-            transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    .scroll-tilt-frame {
+        transform:
+            perspective(1200px)
+            rotateX(calc((1 - var(--stage-p, 1)) * 7deg))
+            translate3d(0, calc((1 - var(--stage-p, 1)) * 20px), 0)
+            scale(calc(0.96 + var(--stage-p, 1) * 0.04));
+        transform-origin: center top;
+        will-change: transform;
     }
 
-    [data-reveal-ready="true"] .scroll-reveal:not([data-visible="true"]) {
-        opacity: 0;
-        transform: translate3d(0, 24px, 0);
+    .scroll-scale-card {
+        transform:
+            translate3d(0, var(--parallax-y, 0px), 0)
+            scale(var(--card-scale, 1));
+        will-change: transform;
+    }
+
+    .story-rail-fill {
+        transform: scaleY(var(--story-progress, 0.33));
+        transform-origin: top center;
+        will-change: transform;
+    }
+
+    .story-stage-drift {
+        transform: translate3d(0, var(--stage-drift, 0px), 0);
+        will-change: transform;
     }
 
     .diagram-svg svg {
@@ -244,11 +182,8 @@
         scroll-behavior: auto;
     }
 
-    .animate-fade-up,
     .animate-fade-in,
     .animate-panel-reveal,
-    .animate-float-subtle,
-    .animate-glow-pulse,
     .animate-pill-pop,
     .toast {
         animation: none !important;
@@ -256,14 +191,12 @@
         transform: none !important;
     }
 
-    .parallax-layer {
+    .parallax-layer,
+    .scroll-tilt-frame,
+    .scroll-scale-card,
+    .story-stage-drift {
         transform: none !important;
         will-change: auto;
-    }
-
-    [data-reveal-ready="true"] .scroll-reveal:not([data-visible="true"]) {
-        opacity: 1 !important;
-        transform: none !important;
     }
 
     .action-spring,

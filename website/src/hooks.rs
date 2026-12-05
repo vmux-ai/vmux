@@ -43,25 +43,29 @@ pub fn schedule_after_ms(ms: i32, callback: impl FnOnce() + 'static) {
     }
 }
 
-pub fn use_scroll_parallax() {
+pub fn use_scroll_story(active_chapter: Signal<usize>) {
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
-        wasm::attach_scroll_parallax();
+        wasm::attach_scroll_story(active_chapter);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = active_chapter;
+        }
     });
 }
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::rc::Rc;
 
-    use dioxus::prelude::spawn;
+    use dioxus::prelude::{ReadableExt, Signal, WritableExt, spawn};
     use serde::Deserialize;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_futures::JsFuture;
-    use web_sys::HtmlAnchorElement;
+    use web_sys::{Document, Element, HtmlAnchorElement};
 
     #[derive(Deserialize)]
     struct Updates {
@@ -128,82 +132,25 @@ mod wasm {
             .set_timeout_with_callback_and_timeout_and_arguments_0(closure.unchecked_ref(), ms);
     }
 
-    pub fn attach_scroll_parallax() {
-        thread_local! {
-            static ATTACHED: Cell<bool> = const { Cell::new(false) };
-        }
+    thread_local! {
+        static SCROLL_ATTACHED: Cell<bool> = const { Cell::new(false) };
+        static ACTIVE_CHAPTER: RefCell<Option<Signal<usize>>> = const { RefCell::new(None) };
+    }
 
+    pub fn attach_scroll_story(active_chapter: Signal<usize>) {
+        ACTIVE_CHAPTER.with(|slot| *slot.borrow_mut() = Some(active_chapter));
         let Some(window) = web_sys::window() else {
             return;
         };
-
-        let update = Rc::new(move || {
-            let Some(window) = web_sys::window() else {
-                return;
-            };
-            let Some(document) = window.document() else {
-                return;
-            };
-            let viewport_height = window
-                .inner_height()
-                .ok()
-                .and_then(|value| value.as_f64())
-                .unwrap_or(900.0);
-            let viewport_center = viewport_height * 0.5;
-
-            if let Ok(nodes) = document.query_selector_all("[data-parallax]") {
-                for index in 0..nodes.length() {
-                    let Some(element) = nodes
-                        .item(index)
-                        .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
-                    else {
-                        continue;
-                    };
-                    let speed = element
-                        .get_attribute("data-parallax")
-                        .and_then(|raw| raw.parse::<f64>().ok())
-                        .unwrap_or(0.0);
-                    let rect = element.get_bounding_client_rect();
-                    let center = rect.top() + rect.height() * 0.5;
-                    let delta = ((center - viewport_center) * speed).clamp(-44.0, 44.0);
-                    let _ = element.set_attribute("style", &format!("--parallax-y:{delta:.1}px"));
-                }
-            }
-
-            if let Ok(nodes) = document.query_selector_all("[data-reveal]") {
-                let threshold = viewport_height * 0.92;
-                for index in 0..nodes.length() {
-                    let Some(element) = nodes
-                        .item(index)
-                        .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
-                    else {
-                        continue;
-                    };
-                    let rect = element.get_bounding_client_rect();
-                    if rect.top() <= threshold {
-                        let _ = element.set_attribute("data-visible", "true");
-                    }
-                }
-            }
-        });
-
-        update();
-
-        if let Some(document) = window.document()
-            && let Some(root) = document.document_element()
-        {
-            let _ = root.set_attribute("data-reveal-ready", "true");
-        }
-
-        if ATTACHED.with(Cell::get) {
+        apply_scroll_frame();
+        if SCROLL_ATTACHED.with(Cell::get) {
             return;
         }
-        ATTACHED.with(|attached| attached.set(true));
+        SCROLL_ATTACHED.with(|attached| attached.set(true));
 
         let scheduled = Rc::new(Cell::new(false));
         let trigger = {
             let scheduled = scheduled.clone();
-            let update = update.clone();
             let window = window.clone();
             Closure::<dyn FnMut()>::new(move || {
                 if scheduled.get() {
@@ -211,18 +158,138 @@ mod wasm {
                 }
                 scheduled.set(true);
                 let scheduled_inner = scheduled.clone();
-                let update_inner = update.clone();
                 let frame = Closure::once_into_js(move || {
                     scheduled_inner.set(false);
-                    update_inner();
+                    apply_scroll_frame();
                 });
                 let _ = window.request_animation_frame(frame.unchecked_ref());
             })
         };
-
         let _ = window.add_event_listener_with_callback("scroll", trigger.as_ref().unchecked_ref());
         let _ = window.add_event_listener_with_callback("resize", trigger.as_ref().unchecked_ref());
         trigger.forget();
+    }
+
+    fn apply_scroll_frame() {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let viewport_height = window
+            .inner_height()
+            .ok()
+            .and_then(|value| value.as_f64())
+            .unwrap_or(900.0);
+        update_parallax_layers(&document, viewport_height);
+        update_story_progress(&document, viewport_height);
+    }
+
+    fn update_parallax_layers(document: &Document, viewport_height: f64) {
+        let viewport_center = viewport_height * 0.5;
+        if let Ok(nodes) = document.query_selector_all("[data-parallax]") {
+            for index in 0..nodes.length() {
+                let Some(element) = nodes
+                    .item(index)
+                    .and_then(|node| node.dyn_into::<Element>().ok())
+                else {
+                    continue;
+                };
+                let speed = element
+                    .get_attribute("data-parallax")
+                    .and_then(|raw| raw.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let rect = element.get_bounding_client_rect();
+                let center = rect.top() + rect.height() * 0.5;
+                let delta = ((center - viewport_center) * speed).clamp(-48.0, 48.0);
+                let _ = element.set_attribute("style", &format!("--parallax-y:{delta:.1}px"));
+            }
+        }
+        if let Ok(nodes) = document.query_selector_all("[data-scroll-stage]") {
+            for index in 0..nodes.length() {
+                let Some(element) = nodes
+                    .item(index)
+                    .and_then(|node| node.dyn_into::<Element>().ok())
+                else {
+                    continue;
+                };
+                let rect = element.get_bounding_client_rect();
+                let progress =
+                    ((viewport_height - rect.top()) / (viewport_height * 0.65)).clamp(0.0, 1.0);
+                let _ = element.set_attribute("style", &format!("--stage-p:{progress:.3}"));
+            }
+        }
+        if let Ok(nodes) = document.query_selector_all("[data-scroll-scale]") {
+            for index in 0..nodes.length() {
+                let Some(element) = nodes
+                    .item(index)
+                    .and_then(|node| node.dyn_into::<Element>().ok())
+                else {
+                    continue;
+                };
+                let rect = element.get_bounding_client_rect();
+                let center = rect.top() + rect.height() * 0.5;
+                let dist =
+                    ((center - viewport_center).abs() / (viewport_height * 0.85)).clamp(0.0, 1.0);
+                let scale = 1.0 - dist * 0.045;
+                let shift = ((center - viewport_center) * 0.05).clamp(-26.0, 26.0);
+                let _ = element.set_attribute(
+                    "style",
+                    &format!("--card-scale:{scale:.4};--parallax-y:{shift:.1}px"),
+                );
+            }
+        }
+    }
+
+    fn update_story_progress(document: &Document, viewport_height: f64) {
+        let viewport_center = viewport_height * 0.5;
+        if let Some(root) = document.query_selector("[data-story-root]").ok().flatten() {
+            let rect = root.get_bounding_client_rect();
+            let travel = (rect.height() - viewport_height * 0.55).max(1.0);
+            let progress = ((viewport_height * 0.38 - rect.top()) / travel).clamp(0.0, 1.0);
+            if let Some(rail) = document.query_selector("[data-story-rail]").ok().flatten() {
+                let _ = rail.set_attribute("style", &format!("--story-progress:{progress:.3}"));
+            }
+            if let Some(stage) = document.query_selector("[data-story-stage]").ok().flatten() {
+                let drift = ((progress - 0.5) * -22.0).clamp(-16.0, 16.0);
+                let _ = stage.set_attribute(
+                    "style",
+                    &format!("--stage-drift:{drift:.1}px;--story-progress:{progress:.3}"),
+                );
+            }
+        }
+        if let Ok(steps) = document.query_selector_all("[data-story-step]")
+            && steps.length() > 0
+        {
+            let mut best_idx = 0usize;
+            let mut best_dist = f64::INFINITY;
+            for index in 0..steps.length() {
+                let Some(element) = steps
+                    .item(index)
+                    .and_then(|node| node.dyn_into::<Element>().ok())
+                else {
+                    continue;
+                };
+                let rect = element.get_bounding_client_rect();
+                let center = rect.top() + rect.height() * 0.5;
+                let dist = (center - viewport_center * 0.92).abs();
+                if dist < best_dist {
+                    best_dist = dist;
+                    best_idx = element
+                        .get_attribute("data-story-step")
+                        .and_then(|raw| raw.parse::<usize>().ok())
+                        .unwrap_or(index as usize);
+                }
+            }
+            ACTIVE_CHAPTER.with(|slot| {
+                if let Some(mut signal) = *slot.borrow()
+                    && *signal.peek() != best_idx
+                {
+                    signal.set(best_idx);
+                }
+            });
+        }
     }
 
     async fn trigger_download() -> Result<(), String> {

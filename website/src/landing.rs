@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
-use crate::hooks::use_scroll_parallax;
+use crate::hooks::use_scroll_story;
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
@@ -14,6 +14,8 @@ struct Pillar {
     label: &'static str,
     title: &'static str,
     body: &'static str,
+    illustration: &'static str,
+    illustration_alt: &'static str,
     steps: [(&'static str, &'static str); 3],
     links: &'static [(&'static str, &'static str)],
 }
@@ -24,6 +26,8 @@ const PILLARS: &[Pillar] = &[
         label: "Browser",
         title: "A real Chromium browser built for side-by-side work",
         body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
+        illustration: "/illustrations/browser-shared.svg",
+        illustration_alt: "Shared live Chromium browser alongside an agent session",
         steps: [
             (
                 "Open live sites",
@@ -50,6 +54,8 @@ const PILLARS: &[Pillar] = &[
         label: "Agent",
         title: "Bring any ACP agent without lock-in",
         body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
+        illustration: "/illustrations/agents-approval.svg",
+        illustration_alt: "ACP agent session with explicit tool approval beside live workspace panes",
         steps: [
             (
                 "Prompt any ACP agent",
@@ -75,6 +81,8 @@ const PILLARS: &[Pillar] = &[
         label: "Harness",
         title: "Tools built around your work—starting with code",
         body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
+        illustration: "/illustrations/workspace-overview.svg",
+        illustration_alt: "Vmux workspace combining Browser, Agent, and expandable Harness panes",
         steps: [
             (
                 "Programming first",
@@ -126,14 +134,15 @@ const ACP_AGENTS: &[(&str, &str)] = &[
 
 #[component]
 pub fn Landing() -> Element {
-    use_scroll_parallax();
+    let active_chapter = use_signal(|| 0usize);
+    use_scroll_story(active_chapter);
 
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
             main {
                 Hero {}
-                Capabilities {}
+                Capabilities { active_chapter }
                 UseCases {}
                 FrameworkSection {}
             }
@@ -145,25 +154,18 @@ pub fn Landing() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "relative overflow-hidden border-b border-border",
-            div {
-                aria_hidden: "true",
-                "data-parallax": "0.14",
-                class: "parallax-layer pointer-events-none absolute inset-x-0 top-0 mx-auto h-[28rem] max-w-[52rem] -translate-y-1/4",
-                div { class: "ambient-glow animate-glow-pulse h-full w-full" }
-            }
-            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-20 pt-12 sm:pb-28 sm:pt-20",
-                p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pb-28 sm:pt-20",
+                p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                     "Browser + Agent + Harness · Open Source · Rust · macOS 13+"
                 }
-                h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
                     "Browser + Agent + Harness."
                 }
-                p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
                     "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a harness built around your task—starting with programming today, and growing to video creators, photographers, office work, home cooking, travel & hotel planning, and whatever people need."
                 }
-                div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3",
+                div { class: "mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
                     InstallCommand {}
                     Link {
@@ -184,11 +186,11 @@ fn DemoFrame() -> Element {
     rsx! {
         figure {
             id: "demo",
-            class: "animate-fade-up stagger-4 mt-12 scroll-mt-24",
+            class: "mt-12 scroll-mt-24",
             div {
-                "data-parallax": "-0.04",
-                class: "parallax-layer",
-                div { class: "action-spring overflow-hidden rounded-xl border border-border-strong/80 bg-surface/85 shadow-[0_20px_60px_rgba(0,0,0,0.45)] hover:border-border-strong hover:shadow-[0_24px_72px_rgba(0,0,0,0.6)]",
+                "data-scroll-stage": "true",
+                class: "scroll-tilt-frame",
+                div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
                     div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
                         div { class: "flex items-center gap-2",
                             span { class: "h-2 w-2 rounded-full bg-border-strong" }
@@ -219,37 +221,75 @@ fn DemoFrame() -> Element {
 }
 
 #[component]
-fn Capabilities() -> Element {
+fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
+    let current = active_chapter().min(PILLARS.len() - 1);
+    let active_pillar = &PILLARS[current];
+
     rsx! {
-        section { class: "relative overflow-hidden border-b border-border",
+        section { class: "relative border-b border-border",
             div { class: "mx-auto max-w-6xl px-6 py-20 sm:py-28",
-                div {
-                    "data-reveal": "true",
-                    class: "scroll-reveal max-w-2xl",
-                    p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                div { class: "max-w-2xl",
+                    p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                         "Three layers in one workspace"
                     }
                     h2 { class: "mt-3 text-3xl font-semibold tracking-[-0.02em] text-text sm:text-4xl",
                         "Browser, Agent, and Harness—working together."
                     }
                 }
-                div { class: "mt-16 divide-y divide-border/80 sm:mt-20",
-                    for pillar in PILLARS {
-                        PillarBand {
-                            index: pillar.index.to_string(),
-                            label: pillar.label.to_string(),
-                            title: pillar.title.to_string(),
-                            body: pillar.body.to_string(),
-                            steps: pillar
-                                .steps
-                                .iter()
-                                .map(|(head, detail)| (head.to_string(), detail.to_string()))
-                                .collect(),
-                            links: pillar
-                                .links
-                                .iter()
-                                .map(|(text, slug)| (text.to_string(), slug.to_string()))
-                                .collect(),
+                div {
+                    "data-story-root": "true",
+                    class: "mt-14 grid gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-16 sm:mt-20",
+                    div { class: "relative lg:pl-7",
+                        div {
+                            aria_hidden: "true",
+                            class: "hidden lg:block absolute bottom-8 left-0 top-8 w-px bg-border",
+                            div {
+                                "data-story-rail": "true",
+                                class: "story-rail-fill h-full w-full bg-text",
+                            }
+                        }
+                        div { class: "space-y-16 lg:space-y-28",
+                            for (idx, pillar) in PILLARS.iter().enumerate() {
+                                StoryChapter {
+                                    idx,
+                                    active: current == idx,
+                                    index: pillar.index.to_string(),
+                                    label: pillar.label.to_string(),
+                                    title: pillar.title.to_string(),
+                                    body: pillar.body.to_string(),
+                                    illustration: pillar.illustration.to_string(),
+                                    illustration_alt: pillar.illustration_alt.to_string(),
+                                    steps: pillar
+                                        .steps
+                                        .iter()
+                                        .map(|(head, detail)| (head.to_string(), detail.to_string()))
+                                        .collect(),
+                                    links: pillar
+                                        .links
+                                        .iter()
+                                        .map(|(text, slug)| (text.to_string(), slug.to_string()))
+                                        .collect(),
+                                    on_focus: move |_| active_chapter.set(idx),
+                                }
+                            }
+                        }
+                    }
+                    div { class: "hidden lg:block lg:sticky lg:top-28",
+                        div {
+                            "data-story-stage": "true",
+                            class: "story-stage-drift",
+                            StickyVisualStage {
+                                key: "{current}",
+                                index: active_pillar.index.to_string(),
+                                label: active_pillar.label.to_string(),
+                                illustration: active_pillar.illustration.to_string(),
+                                illustration_alt: active_pillar.illustration_alt.to_string(),
+                                steps: active_pillar
+                                    .steps
+                                    .iter()
+                                    .map(|(head, detail)| (head.to_string(), detail.to_string()))
+                                    .collect(),
+                            }
                         }
                     }
                 }
@@ -259,58 +299,94 @@ fn Capabilities() -> Element {
 }
 
 #[component]
-fn PillarBand(
+fn StoryChapter(
+    idx: usize,
+    active: bool,
     index: String,
     label: String,
     title: String,
     body: String,
+    illustration: String,
+    illustration_alt: String,
     steps: Vec<(String, String)>,
     links: Vec<(String, String)>,
+    on_focus: EventHandler<()>,
 ) -> Element {
+    let chapter_tone = if active {
+        "opacity-100"
+    } else {
+        "lg:opacity-45 lg:hover:opacity-85"
+    };
+
     rsx! {
         article {
-            "data-reveal": "true",
-            class: "scroll-reveal grid gap-10 py-14 first:pt-0 last:pb-0 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:gap-16 sm:py-20",
-            div {
-                "data-parallax": "-0.03",
-                class: "parallax-layer",
-                div { class: "inline-flex items-center gap-2.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
-                    "{index} / {label}"
-                }
-                h3 { class: "mt-4 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                    "{title}"
-                }
-                p { class: "mt-4 text-base leading-relaxed text-text-muted",
-                    "{body}"
-                }
-                if label == "Agent" {
-                    AcpAgentLogos {}
-                }
-                div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                    for (text, slug) in links {
-                        Link {
-                            class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                            to: Route::DocPage { slug },
-                            "{text}"
-                            span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
-                        }
+            "data-story-step": "{idx}",
+            class: "relative transition-opacity duration-300 {chapter_tone} lg:py-8",
+            onmouseenter: move |_| on_focus.call(()),
+            p { class: if active { "font-mono text-xs uppercase tracking-[0.14em] text-text" } else { "font-mono text-xs uppercase tracking-[0.14em] text-text-faint" },
+                "{index} — {label}"
+            }
+            h3 { class: "mt-4 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "{title}"
+            }
+            p { class: "mt-4 text-base leading-relaxed text-text-muted",
+                "{body}"
+            }
+            if label == "Agent" {
+                AcpAgentLogos {}
+            }
+            div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+                for (text, slug) in links {
+                    Link {
+                        class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                        to: Route::DocPage { slug },
+                        "{text}"
+                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
             }
-            div {
-                "data-parallax": "0.06",
-                class: "parallax-layer",
-                ol { class: "glass-card relative m-0 list-none space-y-6 rounded-2xl border border-border-strong/75 p-6 sm:p-8",
-                    for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
-                        li { class: "group flex items-start gap-4",
-                            span { class: "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-link/35 bg-link/10 font-mono text-xs font-semibold text-link transition-colors duration-200 group-hover:border-link/70 group-hover:bg-link/20",
-                                "0{step_idx + 1}"
-                            }
-                            div {
-                                p { class: "text-base font-medium text-text", "{head}" }
-                                p { class: "mt-1 text-sm leading-relaxed text-text-muted", "{detail}" }
-                            }
+            div { class: "mt-8 lg:hidden",
+                StickyVisualStage {
+                    index,
+                    label,
+                    illustration,
+                    illustration_alt,
+                    steps,
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn StickyVisualStage(
+    index: String,
+    label: String,
+    illustration: String,
+    illustration_alt: String,
+    steps: Vec<(String, String)>,
+) -> Element {
+    rsx! {
+        div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
+            div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
+                span { class: "text-text", "{index} — {label}" }
+                span { "live workspace" }
+            }
+            img {
+                src: "{illustration}",
+                alt: "{illustration_alt}",
+                loading: "lazy",
+                class: "block h-auto w-full border-b border-border bg-bg",
+            }
+            ol { class: "m-0 list-none divide-y divide-border px-5",
+                for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
+                    li { class: "flex items-baseline gap-4 py-3.5",
+                        span { class: "shrink-0 font-mono text-xs text-text-faint",
+                            "0{step_idx + 1}"
+                        }
+                        div {
+                            p { class: "text-sm font-medium text-text", "{head}" }
+                            p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
                         }
                     }
                 }
@@ -346,12 +422,10 @@ fn AcpAgentLogos() -> Element {
 fn UseCases() -> Element {
     rsx! {
         section { class: "border-b border-border",
-            div {
-                "data-reveal": "true",
-                class: "scroll-reveal mx-auto max-w-6xl px-6 py-16 sm:py-24",
+            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-24",
                 div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
                     div {
-                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                        p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                             "Use cases"
                         }
                         h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
@@ -366,18 +440,16 @@ fn UseCases() -> Element {
                     }
                 }
                 div { class: "mt-6 flex flex-wrap items-center gap-2",
-                    span { class: "mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                        span { class: "h-1.5 w-1.5 rounded-full bg-link" }
-                        "Available today"
+                    span { class: "mr-1 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
+                        "Today → Expanding"
                     }
                     for (domain, available) in HARNESS_DOMAINS {
                         if *available {
-                            span { class: "inline-flex items-center gap-1.5 rounded-full border border-border-strong/80 bg-surface/80 px-3 py-1 text-xs font-medium text-text",
-                                span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                            span { class: "inline-flex items-center rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-text",
                                 "{domain}"
                             }
                         } else {
-                            span { class: "inline-flex items-center rounded-full border border-border/80 bg-surface/35 px-3 py-1 text-xs text-text-muted",
+                            span { class: "inline-flex items-center rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-text-faint",
                                 "{domain}"
                             }
                         }
@@ -437,9 +509,7 @@ fn FrameworkSection() -> Element {
 
     rsx! {
         section {
-            div {
-                "data-reveal": "true",
-                class: "scroll-reveal mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-24",
+            div { class: "mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-24",
                 div {
                     "data-parallax": "-0.025",
                     class: "parallax-layer",
@@ -450,7 +520,7 @@ fn FrameworkSection() -> Element {
                         "Build standalone Rust apps on the same core"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and HTTP/QUIC server applications on the MIT / Apache-2.0 SDK crates without shipping Chromium."
+                        "Rust made easy—composition, convention, and typed macros for desktop, mobile, web, TUI, and servers. MIT / Apache-2.0."
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
@@ -467,23 +537,24 @@ fn FrameworkSection() -> Element {
                     }
                 }
                 div {
-                    "data-parallax": "0.05",
-                    class: "parallax-layer action-spring overflow-hidden rounded-xl border border-border bg-code-bg hover:border-border-strong hover:shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
-                    div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
-                        div { class: "flex items-center gap-3",
-                            span { "terminal" }
-                            span { class: "text-border-strong", "·" }
-                            span { "vmux_cli" }
-                        }
+                    "data-scroll-scale": "true",
+                    class: "scroll-scale-card group relative overflow-hidden rounded-xl border border-border bg-code-bg transition-colors duration-200 hover:border-border-strong hover:shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
+                    div { class: "flex items-center gap-3 border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
+                        span { "terminal" }
+                        span { class: "text-border-strong", "·" }
+                        span { "vmux_cli" }
+                    }
+                    div { class: "relative",
                         CopyButton {
                             text: CLI_SNIPPET.to_string(),
                             toast_message: "CLI commands copied".to_string(),
+                            overlay: true,
                         }
-                    }
-                    pre { class: "overflow-x-auto p-4",
-                        code {
-                            class: "font-mono text-xs leading-relaxed sm:text-sm",
-                            dangerous_inner_html: "{cli_html}",
+                        pre { class: "overflow-x-auto p-4",
+                            code {
+                                class: "font-mono text-xs leading-relaxed sm:text-sm",
+                                dangerous_inner_html: "{cli_html}",
+                            }
                         }
                     }
                 }
