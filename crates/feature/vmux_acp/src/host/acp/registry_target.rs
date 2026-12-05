@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use vmux_editor::lsp::package_path::Sha256Digest;
+use vmux_artifact::package_path::Sha256Digest;
 
 use super::registry::{BinaryTarget, Registry, RegistryAgent, Runtime};
 

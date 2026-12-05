@@ -82,11 +82,10 @@ impl ServerClient {
         wake: Option<std::task::Waker>,
     ) -> std::io::Result<Self> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
-        let store = crate::lsp::store::PackageStore::lsp();
         let mut child = Command::new(&spec.command)
             .args(&spec.args)
             .current_dir(root)
-            .env("PATH", store.server_path_env())
+            .env("PATH", crate::lsp::store::lsp_store().server_path_env())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

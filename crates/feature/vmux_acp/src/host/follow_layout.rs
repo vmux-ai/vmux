@@ -2,6 +2,7 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::event::FILE_PAGE_URL;
 use vmux_ecs::page::PagePlacementCatalog;
 use vmux_git::GitDiffSource;
 use vmux_layout::pane::Pane;
@@ -40,8 +41,7 @@ pub(super) struct FilePageTarget {
 
 impl AgentFileLayout<'_, '_> {
     fn is_file(&self, url: &str) -> bool {
-        self.placements
-            .same_group(url, vmux_editor::EditorPlugin::url())
+        self.placements.same_group(url, FILE_PAGE_URL)
     }
 
     pub(super) fn reuses(&self, request_url: &str, existing_url: &str) -> bool {

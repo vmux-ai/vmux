@@ -108,7 +108,7 @@ fn prepare(
                     package::Request {
                         agent: agent.clone(),
                         version: key.version.clone(),
-                        store: vmux_editor::lsp::store::PackageStore::at(request.agents.clone()),
+                        store: vmux_artifact::store::PackageStore::at(request.agents.clone()),
                     },
                 ))
                 .id();

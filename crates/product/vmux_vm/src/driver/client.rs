@@ -282,14 +282,8 @@ impl EngineClient {
 
     pub fn stop(&self) -> io::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(75);
-        match tempfile::NamedTempFile::new_in(&self.settings.directory) {
-            Ok(request) => {
-                request
-                    .persist(self.settings.directory.join("stop.request"))
-                    .map_err(io::Error::other)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+        if self.settings.directory.exists() {
+            vmux_path::AtomicFile::write(self.settings.directory.join("stop.request"), b"")?;
         }
         let status = self.status();
         if status.running

@@ -26,7 +26,7 @@ impl Signals {
 
     #[cfg(any(feature = "development", test))]
     pub fn alive(pid: u32) -> bool {
-        pid > 0 && pid <= i32::MAX as u32 && unsafe { kill(pid as i32, 0) } == 0
+        i32::try_from(pid).is_ok_and(vmux_spawn::ProcessGroup::alive)
     }
 
     pub fn install() -> Result<Self> {
@@ -67,11 +67,7 @@ impl Signals {
     }
 
     pub fn terminate_group(pid: u32) {
-        if pid > 0 && pid <= i32::MAX as u32 {
-            unsafe {
-                kill(-(pid as i32), 9);
-            }
-        }
+        vmux_spawn::ProcessGroup::kill_pid(pid);
     }
 
     pub fn pending() -> Option<i32> {

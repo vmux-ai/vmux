@@ -1,7 +1,6 @@
-use std::path::PathBuf;
-
 use bevy::prelude::*;
 use bevy_cef::prelude::UiEventPlugin;
+pub use vmux_ecs::event::GlobalSearchRequest;
 use vmux_ecs::event::{
     ExplorerGoto, ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
     ExplorerSearchFile, ExplorerSearchGroupToggle, ExplorerSearchOpen,
@@ -27,18 +26,6 @@ impl Plugin for SearchPlugin {
             input::InputPlugin,
         ));
     }
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct GlobalSearchRequest {
-    pub target_path: PathBuf,
-    pub root: String,
-    pub query: String,
-    pub regex: bool,
-    pub case_sensitive: bool,
-    pub whole_word: bool,
-    pub files: Vec<ExplorerSearchFile>,
-    pub capped: bool,
 }
 
 #[derive(EntityEvent)]
@@ -159,6 +146,8 @@ impl PendingGlobalSearch {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::contract::ContractPlugin;
     use crate::host::editor::FileView;

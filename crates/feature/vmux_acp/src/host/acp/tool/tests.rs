@@ -1,10 +1,10 @@
 use super::super::registry::{Distribution, PackageDist};
 use super::*;
 use bevy::prelude::{Add, App, Entity, Name, On, Plugin, ResMut, Resource};
+use vmux_artifact::package_path::PackageName;
+use vmux_artifact::store::PackageStore;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_editor::lsp::package_path::PackageName;
-use vmux_editor::lsp::store::PackageStore;
 use vmux_tool::state::ToolAdoptRequest;
 use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
 

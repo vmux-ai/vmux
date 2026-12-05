@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io;
 use std::path::PathBuf;
 
 use vmux_vm::{Container as DockerContainer, Settings};
@@ -40,14 +40,9 @@ impl Cache {
         if std::fs::read(&self.0).is_ok_and(|current| current == bytes) {
             return Ok(());
         }
-        let directory = self
-            .0
-            .parent()
-            .ok_or_else(|| io::Error::other("missing inventory cache directory"))?;
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        file.write_all(&bytes)?;
-        file.as_file().sync_data()?;
-        file.persist(&self.0).map_err(|error| error.error)?;
-        Ok(())
+        if self.0.parent().is_none() {
+            return Err(io::Error::other("missing inventory cache directory"));
+        }
+        vmux_path::AtomicFile::write(&self.0, &bytes)
     }
 }

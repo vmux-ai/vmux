@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_editor::lsp::store::Receipt;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 use vmux_session::provider::Read as CatalogRead;
 use vmux_tool::io::WriteFile;

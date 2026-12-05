@@ -1,5 +1,5 @@
 use super::{Creating, ExecutableFor, Files};
-use crate::driver::lsp_install::MakeExecutable;
+use crate::host::lsp::install_io::{Link, MakeExecutable, WriteReceipt};
 use vmux_ecs::{Operation, OperationTarget};
 use vmux_tool::io::TemporaryTransfer;
 
@@ -14,7 +14,6 @@ use super::{
     InstallStage, Lease, LinkFor, Linking, Outcome, Progress, Released, Request, Retry, Source,
     Writing,
 };
-use crate::driver::lsp_install::{Link, WriteReceipt};
 use crate::host::lsp::activation::{self, Request as Activation};
 use crate::host::lsp::store::Receipt;
 
@@ -93,8 +92,9 @@ fn receipt(
         commands.entity(entity).remove::<Files>().insert((
             Writing,
             JobRequest(WriteReceipt {
-                staging: staging.clone(),
+                directory: staging.path().join("package"),
                 receipt: receipt.clone(),
+                staging: Some(staging.clone()),
             }),
         ));
     }

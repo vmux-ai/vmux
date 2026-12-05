@@ -142,8 +142,8 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     }
     let canceled_before_timeout = task.is_finished();
     if !canceled_before_timeout {
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        if let Ok(pid) = u32::try_from(pid) {
+            vmux_spawn::ProcessGroup::kill_pid(pid);
         }
         let cleanup = std::time::Instant::now() + Duration::from_secs(3);
         while !task.is_finished() && std::time::Instant::now() < cleanup {
@@ -188,8 +188,8 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     }
     let canceled = task.is_finished();
     if !canceled {
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        if let Ok(pid) = u32::try_from(pid) {
+            vmux_spawn::ProcessGroup::kill_pid(pid);
         }
         let cleanup = std::time::Instant::now() + Duration::from_secs(3);
         while !task.is_finished() && std::time::Instant::now() < cleanup {

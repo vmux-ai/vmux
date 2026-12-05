@@ -1,6 +1,6 @@
 use super::{Activating, CleanupFailed, CleanupFor, Downloading, Released, RetriedCleanup};
-use crate::driver::lsp_install::Download;
 use crate::lsp::activation;
+use crate::lsp::install_io::{Download, Prepare};
 use bevy::prelude::*;
 use std::collections::HashSet;
 use vmux_ecs::event::InstallPhase;
@@ -13,7 +13,6 @@ use super::{
     Creating, InstallStage, Lease, Outcome, Preparing, ReleaseMetadata, Request, Resolving,
     SelectedAsset, Source, Toolchain,
 };
-use crate::driver::lsp_install::Prepare;
 use crate::host::lsp::catalog::Package;
 use crate::host::lsp::package_path::PackagePath;
 use crate::host::lsp::purl::Purl;
@@ -410,7 +409,7 @@ fn release(
             JobRequest(Download {
                 artifact,
                 staging: staging.clone(),
-                file: selected.asset.file.clone(),
+                relative: selected.asset.file.as_path().to_path_buf(),
                 progress,
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
             }),

@@ -1,11 +1,14 @@
-use super::package_path::PackageName;
-use super::store::PackageStore;
-use crate::driver::lsp_activation::{Activate, Backup, EnsurePackages, Restore};
-use bevy::prelude::*;
 use std::path::PathBuf;
+
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_job::{JobPlugin, JobRequest, JobResult};
-use vmux_tool::io::TemporaryDirectory as Staging;
+
+use crate::driver::activation::{Activate, Backup, EnsurePackages, Restore};
+use crate::driver::store::PackageStore;
+use crate::driver::temporary::TemporaryDirectory as Staging;
+use crate::package_path::PackageName;
 
 pub struct PackageActivationPlugin;
 
@@ -86,6 +89,7 @@ pub struct RestoreFailed;
 
 #[derive(Component)]
 pub struct Completed(pub Result<(), String>);
+
 fn cancel(
     activations: Query<(Entity, &Request), Without<ActivationCanceled>>,
     owners: Query<&OperationState>,
@@ -133,7 +137,7 @@ fn prepared(activations: PreparedActivationActivations<'_, '_>, mut commands: Co
             Ok(Ok(())) => {
                 commands
                     .entity(entity)
-                    .insert(Completed(Err("ACP activation canceled".into())));
+                    .insert(Completed(Err("package activation canceled".into())));
             }
             Ok(Err(error)) | Err(error) => {
                 commands
@@ -183,7 +187,7 @@ fn backed_up(activations: BackedUpActivations<'_, '_>, mut commands: Commands) {
             ));
         } else if moved {
             commands.entity(entity).insert((
-                ActivationError("ACP activation canceled".into()),
+                ActivationError("package activation canceled".into()),
                 RestoringActivation,
                 JobRequest(Restore {
                     source: activation.backup.clone(),
@@ -194,7 +198,7 @@ fn backed_up(activations: BackedUpActivations<'_, '_>, mut commands: Commands) {
         } else {
             commands
                 .entity(entity)
-                .insert(Completed(Err("ACP activation canceled".into())));
+                .insert(Completed(Err("package activation canceled".into())));
         }
     }
 }
@@ -255,15 +259,16 @@ fn restored(
                     .insert(Completed(Err(original.0.clone())));
             }
             Ok(Err(error)) | Err(error) => {
-                let failure = format!("{}; ACP backup restore failed: {error}", original.0);
+                let failure = format!("{}; package backup restore failed: {error}", original.0);
                 commands.entity(entity).insert((
                     RestoreFailed,
-                    vmux_ecs::OperationError::new(failure.clone()).unwrap(),
+                    vmux_ecs::OperationError::new(failure).unwrap(),
                 ));
             }
         }
     }
 }
+
 fn retry(
     mut requests: MessageReader<Retry>,
     activations: Query<(&Request, &Staging), With<RestoreFailed>>,

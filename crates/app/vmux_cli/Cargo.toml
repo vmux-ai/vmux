@@ -53,6 +53,7 @@ vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optio
 vmux_tui = { version = "=0.0.35", package = "vmux_tui_core", path = "../../product/vmux_tui", features = ["runtime"], optional = true }
 
 [dev-dependencies]
+vmux_spawn = { version = "=0.0.35", path = "../../sdk/vmux_spawn" }
 libc = "0.2"
 plist = "1"
 serde_json = { workspace = true }

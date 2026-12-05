@@ -1,13 +1,14 @@
 use std::ffi::OsString;
-use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-pub use executable::Executable;
+pub use driver::atomic::{AtomicFile, AtomicPublication};
+pub use driver::executable::Executable;
+pub use driver::git_worktree::GitCheckoutRoot;
 pub use file_url::FileUrl;
 pub use navigation::NavigationText;
 pub use url_presentation::UrlPresentation;
 
-mod executable;
+mod driver;
 mod file_url;
 mod navigation;
 mod url_presentation;
@@ -33,60 +34,6 @@ impl DisplayPath {
             return Path::new("~").join(relative).to_string_lossy().into_owned();
         }
         path.to_string_lossy().into_owned()
-    }
-}
-
-pub struct AtomicPublication {
-    pub published: bool,
-    pub result: io::Result<()>,
-}
-
-pub struct AtomicFile;
-
-impl AtomicFile {
-    pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
-        Self::write_observed(path, bytes).result
-    }
-
-    pub fn write_observed(path: impl AsRef<Path>, bytes: &[u8]) -> AtomicPublication {
-        let path = path.as_ref();
-        let mut publication = AtomicPublication {
-            published: false,
-            result: Ok(()),
-        };
-        publication.result = Self::publish(path, bytes, &mut publication.published);
-        publication
-    }
-
-    fn publish(path: &Path, bytes: &[u8], published: &mut bool) -> io::Result<()> {
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let permissions = std::fs::metadata(path)
-            .ok()
-            .map(|metadata| metadata.permissions());
-        std::fs::create_dir_all(parent)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary.write_all(bytes)?;
-        temporary.flush()?;
-        temporary.as_file().sync_all()?;
-        if let Some(permissions) = permissions {
-            temporary.as_file().set_permissions(permissions)?;
-        }
-        temporary.persist(path).map_err(|error| error.error)?;
-        *published = true;
-        Self::sync_parent(parent)
-    }
-
-    #[cfg(unix)]
-    fn sync_parent(parent: &Path) -> io::Result<()> {
-        std::fs::File::open(parent)?.sync_all()
-    }
-
-    #[cfg(not(unix))]
-    fn sync_parent(_parent: &Path) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -244,33 +191,6 @@ impl From<PathBuf> for PathIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn atomic_file_creates_parent_and_replaces_existing_contents() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("nested/state.ron");
-
-        AtomicFile::write(&path, b"first").unwrap();
-        AtomicFile::write(&path, b"second").unwrap();
-
-        assert_eq!(std::fs::read(path).unwrap(), b"second");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn atomic_file_preserves_existing_permissions() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("executable");
-        std::fs::write(&path, b"first").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-        AtomicFile::write(&path, b"second").unwrap();
-
-        let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o755);
-    }
 
     #[test]
     fn missing_leaf_uses_canonical_parent() {

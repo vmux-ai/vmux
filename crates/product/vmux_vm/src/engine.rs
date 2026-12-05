@@ -97,11 +97,7 @@ struct PublishedIo;
 impl PublishedIo {
     fn write(state: &State, settings: &Settings) -> io::Result<()> {
         let bytes = serde_json::to_vec(state).map_err(io::Error::other)?;
-        let file = tempfile::NamedTempFile::new_in(&settings.directory)?;
-        std::fs::write(file.path(), bytes)?;
-        file.persist(settings.directory.join("engine-state.json"))
-            .map_err(io::Error::other)?;
-        Ok(())
+        vmux_path::AtomicFile::write(settings.directory.join("engine-state.json"), &bytes)
     }
 }
 

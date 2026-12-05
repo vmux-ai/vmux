@@ -179,6 +179,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "security_framework",
         "ctrlc",
         "vmux_spawn",
+        "vmux_artifact",
         "vmux_process",
         "vmux_transport",
         "vmux_watch",

@@ -1,9 +1,11 @@
-use crate::host::lsp::package_path::PackageName;
-use crate::host::lsp::store::PackageStore;
-use bevy::prelude::Component;
 use std::path::PathBuf;
+
+use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
-use vmux_tool::io::TemporaryDirectory as Staging;
+
+use crate::driver::store::PackageStore;
+use crate::driver::temporary::TemporaryDirectory as Staging;
+use crate::package_path::PackageName;
 
 #[derive(Clone)]
 pub struct EnsurePackages {
@@ -33,7 +35,7 @@ impl Job for Backup {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("package package backup canceled".into());
+            return Err("package backup canceled".into());
         }
         let _staging = self.staging;
         match self.target.symlink_metadata() {
@@ -85,7 +87,7 @@ impl Job for Activate {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("package package activation canceled".into());
+            return Err("package activation canceled".into());
         }
         std::fs::rename(
             self.staging.path().join("package"),

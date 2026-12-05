@@ -5,8 +5,6 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 #[cfg(feature = "development")]
-use std::path::PathBuf;
-#[cfg(feature = "development")]
 use std::process::{Command, Stdio};
 
 #[cfg(feature = "development")]
@@ -79,16 +77,6 @@ impl DxFsIo {
             ));
         }
         Ok(fs::read_dir(path)?.next().is_none())
-    }
-
-    #[cfg(feature = "development")]
-    pub(crate) fn canonical_non_symlink_dir(path: &Path) -> Option<PathBuf> {
-        let metadata = fs::symlink_metadata(path).ok()?;
-        if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            path.canonicalize().ok()
-        } else {
-            None
-        }
     }
 
     #[cfg(feature = "development")]

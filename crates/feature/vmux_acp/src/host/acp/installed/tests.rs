@@ -7,7 +7,7 @@ use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;
-use vmux_editor::lsp::package_path::Sha256Digest;
+use vmux_artifact::package_path::Sha256Digest;
 
 struct WakeChannel(std::sync::mpsc::Sender<()>);
 

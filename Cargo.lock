@@ -10704,9 +10704,7 @@ dependencies = [
  "dioxus",
  "futures-lite",
  "image",
- "mockito",
  "moonshine-save",
- "reqwest",
  "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
@@ -10723,10 +10721,10 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_artifact",
  "vmux_cef",
  "vmux_command",
  "vmux_ecs",
- "vmux_editor",
  "vmux_feature",
  "vmux_flex",
  "vmux_git",
@@ -10823,6 +10821,27 @@ dependencies = [
  "vmux_ui",
  "vmux_vault",
  "vmux_window",
+]
+
+[[package]]
+name = "vmux_artifact"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "crossbeam-channel",
+ "flate2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "url",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
+ "zip",
 ]
 
 [[package]]
@@ -11002,6 +11021,7 @@ dependencies = [
  "vmux_feature",
  "vmux_mcp",
  "vmux_path",
+ "vmux_spawn",
  "vmux_tool",
  "vmux_transport",
  "vmux_tui_core",
@@ -11068,6 +11088,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
+ "vmux_path",
  "vmux_profile",
  "vmux_runner",
  "vmux_ui",
@@ -11149,6 +11170,8 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
+ "vmux_path",
+ "vmux_spawn",
  "vmux_tui_core",
  "yaml-rust",
 ]
@@ -11225,6 +11248,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_artifact",
  "vmux_cef",
  "vmux_command",
  "vmux_ecs",
@@ -11288,7 +11312,6 @@ dependencies = [
  "crossbeam-channel",
  "libc",
  "polling",
- "reqwest",
  "rkyv",
  "serde",
  "serde_json",
@@ -11298,6 +11321,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_artifact",
  "vmux_browser",
  "vmux_cef",
  "vmux_ecs",
@@ -11405,6 +11429,7 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
+ "vmux_spawn",
  "vmux_syntax",
  "vmux_tui_dom",
  "vmux_ui",
@@ -11556,6 +11581,7 @@ dependencies = [
  "vmux_path",
  "vmux_project",
  "vmux_session",
+ "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
 ]
@@ -11724,6 +11750,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_job",
  "vmux_profile",
+ "vmux_spawn",
  "vmux_transport",
  "vte",
 ]
@@ -12054,6 +12081,7 @@ dependencies = [
  "vmux_input",
  "vmux_layout",
  "vmux_page",
+ "vmux_path",
  "vmux_tool",
  "vmux_ui",
 ]
@@ -12279,6 +12307,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_api",
+ "vmux_artifact",
  "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
@@ -12288,6 +12317,7 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
+ "vmux_spawn",
  "vmux_ui",
  "zeroize",
 ]
@@ -12456,6 +12486,7 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_profile",
+ "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
  "zeroize",
@@ -12477,6 +12508,7 @@ dependencies = [
  "tar",
  "tempfile",
  "url",
+ "vmux_path",
  "vmux_spawn",
 ]
 

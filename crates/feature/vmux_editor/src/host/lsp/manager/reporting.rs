@@ -323,7 +323,7 @@ fn lint_on_open(
     registry: Single<&LspRegistry>,
     mut commands: Commands,
 ) {
-    let store = store::PackageStore::lsp();
+    let store = store::lsp_store();
     for (entity, fv, _edit) in &q {
         commands.entity(entity).insert(LintRan);
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
@@ -357,7 +357,7 @@ fn publish_status(
     mut commands: Commands,
 ) {
     let overrides = LspManager::server_overrides(&settings);
-    let store = store::PackageStore::lsp();
+    let store = store::lsp_store();
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;

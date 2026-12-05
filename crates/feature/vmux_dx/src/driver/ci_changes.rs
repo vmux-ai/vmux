@@ -68,21 +68,7 @@ impl GitChanges {
     fn git(&self, args: &[&str]) -> Result<Output> {
         let mut command = Command::new("git");
         command.args(args).current_dir(&self.root);
-        for name in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_PREFIX",
-            "GIT_CONFIG",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_CONFIG_COUNT",
-            "GIT_SHALLOW_FILE",
-        ] {
-            command.env_remove(name);
-        }
+        vmux_spawn::scrub_git_env(&mut command);
         Execution::new(command).output(None)
     }
 }

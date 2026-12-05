@@ -1,7 +1,7 @@
 use bevy::prelude::*;
+use vmux_artifact::package_path::{PackageName, Sha256Digest};
+use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_editor::lsp::package_path::{PackageName, Sha256Digest};
-use vmux_editor::lsp::store::Receipt;
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::{Get, ReadFile};
 

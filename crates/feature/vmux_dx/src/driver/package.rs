@@ -172,29 +172,11 @@ impl Job for Write {
         if BlockingCancellation::canceled() {
             return Err(Failure::message("Package write canceled"));
         }
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| Failure::message("Missing write parent"))?;
-        fs::create_dir_all(parent).map_err(|error| Failure::message(error.to_string()))?;
-        let temporary = Temporary::create(parent, ".vmux-write").map_err(Failure::from_error)?;
-        let staging = temporary.path().join("file");
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(self.mode)
-            .open(&staging)
-            .map_err(|error| Failure::message(error.to_string()))?;
-        file.set_permissions(fs::Permissions::from_mode(self.mode))
-            .map_err(|error| Failure::message(error.to_string()))?;
-        file.write_all(&self.bytes)
-            .map_err(|error| Failure::message(error.to_string()))?;
-        file.sync_all()
-            .map_err(|error| Failure::message(error.to_string()))?;
-        if BlockingCancellation::canceled() {
-            return Err(Failure::message("Package write canceled"));
+        if self.path.parent().is_none() {
+            return Err(Failure::message("Missing write parent"));
         }
-        fs::rename(staging, self.path).map_err(|error| Failure::message(error.to_string()))?;
+        vmux_path::AtomicFile::write_with_mode(&self.path, &self.bytes, self.mode)
+            .map_err(|error| Failure::message(error.to_string()))?;
         Ok(Done)
     }
 }

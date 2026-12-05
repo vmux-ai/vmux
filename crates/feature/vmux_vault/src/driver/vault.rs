@@ -127,9 +127,8 @@ impl GitProcessIo {
 
     fn run_in(directory: &Path, args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
-        command
-            .current_dir(directory)
-            .env("GIT_TERMINAL_PROMPT", "0");
+        command.current_dir(directory);
+        vmux_spawn::scrub_git_env(&mut command);
         if let Some((executable, config_dir)) = GitProcessTask::find_gh() {
             let quoted = format!("'{}'", executable.to_string_lossy().replace('\'', "'\\''"));
             let helper =
@@ -140,7 +139,6 @@ impl GitProcessIo {
             GitProcessTask::scrub_gh_tokens(&mut command);
         }
         command.args(args);
-        GitProcessTask::scrub_git_env(&mut command);
         let output = command
             .output()
             .map_err(|error| format!("failed to run git: {error}"))?;
@@ -149,8 +147,8 @@ impl GitProcessIo {
 
     fn run_global(args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
-        command.env("GIT_TERMINAL_PROMPT", "0").args(args);
-        GitProcessTask::scrub_git_env(&mut command);
+        vmux_spawn::scrub_git_env(&mut command);
+        command.args(args);
         let output = command
             .output()
             .map_err(|error| format!("failed to run git: {error}"))?;
@@ -176,18 +174,7 @@ impl GitProcessTask {
     }
 
     fn find_gh() -> Option<(PathBuf, PathBuf)> {
-        let executable = std::env::var_os("PATH")
-            .and_then(|path| {
-                std::env::split_paths(&path)
-                    .map(|directory| directory.join("gh"))
-                    .find(|candidate| candidate.is_file())
-            })
-            .or_else(|| {
-                ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .find(|candidate| candidate.is_file())
-            })?;
+        let executable = vmux_path::Executable::find("gh")?.into_path();
         let config_dir = vmux_profile::ProfilePaths::current()
             .application_data()
             .join("auth/github");
@@ -207,27 +194,6 @@ impl GitProcessTask {
             "GH_TOKEN",
             "GITHUB_ENTERPRISE_TOKEN",
             "GITHUB_TOKEN",
-        ] {
-            command.env_remove(variable);
-        }
-    }
-
-    fn scrub_git_env(command: &mut Command) {
-        for variable in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_COMMON_DIR",
-            "GIT_CONFIG",
-            "GIT_CONFIG_COUNT",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_GRAFT_FILE",
-            "GIT_NO_REPLACE_OBJECTS",
-            "GIT_PREFIX",
-            "GIT_REPLACE_REF_BASE",
-            "GIT_SHALLOW_FILE",
         ] {
             command.env_remove(variable);
         }

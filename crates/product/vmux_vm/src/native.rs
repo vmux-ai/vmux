@@ -1,5 +1,5 @@
 use std::ffi::CString;
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -230,10 +230,7 @@ impl Context {
             ));
         }
         let path = settings.directory.join("kernel.raw");
-        let mut temporary = tempfile::NamedTempFile::new_in(&settings.directory)?;
-        temporary.write_all(image)?;
-        temporary.as_file().sync_all()?;
-        temporary.persist(&path).map_err(io::Error::other)?;
+        vmux_path::AtomicFile::write(&path, image)?;
         Ok(path)
     }
 

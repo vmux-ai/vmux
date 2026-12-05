@@ -17,9 +17,9 @@ conformance = ["host"]
 filesystem = ["dep:vmux_job", "dep:vmux_path", "dep:sha2"]
 host = [
     "filesystem", "vmux_ecs/host", "dep:vmux_layout", "dep:bevy", "dep:bevy_cef",
-    "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:reqwest", "dep:rkyv",
+    "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
-    "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_tool", "dep:zip",
+    "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_tool", "dep:zip",
 ]
 
 [dependencies]
@@ -42,12 +42,12 @@ bevy_cef = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 polling = { workspace = true, optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
 rkyv = { workspace = true, optional = true }
 tempfile = { version = "3", optional = true }
 tungstenite = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
+vmux_artifact = { version = "=0.0.35", path = "../../sdk/vmux_artifact", optional = true }
 vmux_browser = { version = "=0.0.35", path = "../../product/vmux_browser", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }

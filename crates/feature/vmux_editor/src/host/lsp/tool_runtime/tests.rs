@@ -477,8 +477,8 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
 struct Invalidation(Entity);
 
 fn invalidate_after_backup(
-    trigger: On<Add<vmux_job::JobResult<crate::driver::lsp_activation::Backup>>>,
-    receipts: Query<&vmux_job::JobResult<crate::driver::lsp_activation::Backup>>,
+    trigger: On<Add<vmux_job::JobResult<vmux_artifact::activation_io::Backup>>>,
+    receipts: Query<&vmux_job::JobResult<vmux_artifact::activation_io::Backup>>,
     mut catalogs: Query<&mut Catalog>,
     invalidation: Option<Res<Invalidation>>,
 ) {

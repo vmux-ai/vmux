@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use vmux_editor::lsp::package_path::Sha256Digest;
+use vmux_artifact::package_path::Sha256Digest;
 
 pub(in crate::host) use super::registry_catalog::RegistryPlugin;
 pub(in crate::host::acp) use super::registry_catalog::Source as CatalogSource;

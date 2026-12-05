@@ -4,12 +4,13 @@ use vmux_ecs::agent::AgentRequestReady;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, ProcessId};
 use vmux_command::WriteCommandRequests;
-use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, FileViewMode};
+use vmux_ecs::event::{
+    ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
+};
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{
     EntityTarget, PageOpenRequest, PageOpenTarget, ProcessAnchor, ProcessPresentationRequest,
 };
-use vmux_editor::{FileViewModeRequest, GlobalSearchRequest};
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::active_pane::ActivatePane;
 use vmux_layout::worktree::{

@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use sha2::{Digest, Sha256};
+use vmux_artifact::archive::ArchiveKind;
+use vmux_artifact::package_path::{PackageName, PackagePath};
+use vmux_artifact::store::Receipt;
 use vmux_ecs::OperationState;
-use vmux_editor::lsp::archive::ArchiveKind;
-use vmux_editor::lsp::package_path::{PackageName, PackagePath};
-use vmux_editor::lsp::store::Receipt;
 
 use super::{
     AgentReceipt, Binary, CleanupFailure, Lease, Node, NpmConfig, Plan, PreparationPhase, Prepared,

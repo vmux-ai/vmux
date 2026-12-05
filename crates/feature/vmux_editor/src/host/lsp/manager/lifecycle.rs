@@ -287,7 +287,7 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        match store::PackageStore::lsp().resolve_command(&spec.command) {
+        match store::lsp_store().resolve_command(&spec.command) {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}
             store::Resolution::Missing => {
