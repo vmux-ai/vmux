@@ -52,7 +52,9 @@ fn start(trigger: On<StartContainers>, mut admission: Admission) {
                     .map(|()| Changed),
                 Err(error) => Err(error),
             };
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }
@@ -83,7 +85,9 @@ fn stop(trigger: On<StopContainers>, mut admission: Admission) {
                     errors.push(format!("{id}: {error}"));
                 }
             }
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             if errors.is_empty() {
                 Ok(Changed)
             } else {
@@ -118,7 +122,9 @@ fn restart(trigger: On<RestartContainers>, mut admission: Admission) {
                     errors.push(format!("{id}: {error}"));
                 }
             }
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             if errors.is_empty() {
                 Ok(Changed)
             } else {
@@ -153,7 +159,9 @@ fn remove(trigger: On<RemoveContainers>, mut admission: Admission) {
                     errors.push(format!("{id}: {error}"));
                 }
             }
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             if errors.is_empty() {
                 Ok(Changed)
             } else {

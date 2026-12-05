@@ -4,8 +4,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use crossbeam_channel::RecvTimeoutError;
+use vmux_ecs::JobWake;
 
 use crate::protocol::EventSubscribe;
 
@@ -31,15 +31,15 @@ impl Default for ConformanceWakeScheduler {
 }
 
 impl ConformanceWakeScheduler {
-    pub(super) fn schedule(&mut self, proxy: Option<&EventLoopProxyWrapper>) -> Option<Instant> {
+    pub(super) fn schedule(&mut self, wake: Option<&JobWake>) -> Option<Instant> {
         let deadline = Instant::now() + self.delay;
         if self.scheduler.is_none() {
-            let Some(proxy) = proxy else {
-                bevy::log::warn!("extension conformance wake has no event-loop proxy");
+            let Some(wake) = wake else {
+                bevy::log::warn!("extension conformance wake has no job wake");
                 return None;
             };
             let (sender, receiver) = crossbeam_channel::unbounded();
-            let proxy = (**proxy).clone();
+            let wake = wake.waker();
             match std::thread::Builder::new()
                 .name("extension-conformance-wake".into())
                 .spawn(move || {
@@ -60,7 +60,7 @@ impl ConformanceWakeScheduler {
                                 while deadlines.peek().is_some_and(|d| d.0 <= now) {
                                     deadlines.pop();
                                 }
-                                let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                                wake.wake_by_ref();
                             }
                             Err(RecvTimeoutError::Disconnected) => break,
                         }
@@ -108,7 +108,7 @@ impl BrokerRecords<'_, '_> {
         subscription: EventSubscribe,
         model: &ExtensionModel,
         wake_timer: Option<&mut ConformanceWakeScheduler>,
-        proxy: Option<&EventLoopProxyWrapper>,
+        wake: Option<&JobWake>,
     ) {
         let (extension_id, session_id) = session;
         let caller = match Self::validate_caller_context(
@@ -170,7 +170,7 @@ impl BrokerRecords<'_, '_> {
             return;
         }
         if let Some(timer) = wake_timer
-            && let Some(deadline) = timer.schedule(proxy)
+            && let Some(deadline) = timer.schedule(wake)
         {
             self.spawn_wake(extension_id, deadline);
         }

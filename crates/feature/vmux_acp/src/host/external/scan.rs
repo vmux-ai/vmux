@@ -2,8 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget};
+use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
 use vmux_job::BlockingRuntime;
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery, Entries as ProviderEntries,
@@ -86,7 +85,7 @@ fn scan(
     >,
     reads: Query<&ChildOf, With<ScanTask>>,
     workers: Res<BlockingRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let (runtime_entity, runtime, paths) = runtime.into_inner();
@@ -128,9 +127,8 @@ fn scan(
             }
         }
         let reader = paths.reader(kind, hints);
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
         let started_at = Instant::now();
-        let Some(task) = workers.spawn(vmux_runner::WinitWake::optional_waker(wake), move || {
+        let Some(task) = workers.spawn(JobWake::optional_waker(wake.as_deref()), move || {
             reader.read()
         }) else {
             continue;

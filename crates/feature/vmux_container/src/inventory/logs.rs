@@ -3,9 +3,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::EventLoopProxyWrapper;
 use bevy_cef::prelude::UiInput;
-use vmux_runner::WinitWake;
+use vmux_ecs::JobWake;
 use vmux_vm::{DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
@@ -71,7 +70,7 @@ type LogPages<'w, 's> =
 fn begin(
     pages: LogPages,
     engines: Query<(&Settings, &Observed), With<EngineView>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((settings, observed)) = engines.single() else {
@@ -91,12 +90,14 @@ fn begin(
         let socket = settings.socket();
         let id = selection.id.clone();
         let request_id = id.clone();
-        let wake = WinitWake::beside(proxy.as_deref());
+        let wake = JobWake::optional_waker(wake.as_deref());
         commands.entity(page).insert(LogTask {
             id,
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).logs(&request_id);
-                drop(wake);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
                 result
             }),
         });

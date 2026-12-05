@@ -1,7 +1,6 @@
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::{OperationCompleted, OperationState};
+use vmux_ecs::{JobWake, OperationCompleted, OperationState};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::{FolderPickResult, NativeDialogSet};
 
@@ -38,7 +37,7 @@ fn prepare(
     drafts: Query<(Entity, &SaveDraft)>,
     registrations: Registrations,
     mut feedback: Feedback,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, draft) in &drafts {
@@ -105,11 +104,11 @@ fn prepare(
         let root = draft.root.clone();
         let request = draft.request.clone();
         let chosen = draft.selected.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = SavePlan::prepare(root, request, chosen, current);
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });
@@ -170,7 +169,7 @@ fn finish_preparations(
     mut tasks: Query<(Entity, &mut PreparationTask)>,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
     mut feedback: Feedback,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
@@ -190,11 +189,11 @@ fn finish_preparations(
                         webview: task.webview,
                     });
                 } else {
-                    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                    let wake = JobWake::optional_waker(wake.as_deref());
                     let work = IoTaskPool::get().spawn(async move {
                         let result = plan.validate();
                         if let Some(wake) = wake {
-                            let _ = wake.send_event(WinitUserEvent::WakeUp);
+                            wake.wake();
                         }
                         result
                     });
@@ -220,7 +219,7 @@ fn finish_provisions(
     mut completed: MessageReader<RepositoryProvisionCompleted>,
     prepared: Query<&PreparedSave>,
     mut feedback: Feedback,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -241,11 +240,11 @@ fn finish_provisions(
             continue;
         }
         let plan = prepared.plan.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = plan.validate();
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });

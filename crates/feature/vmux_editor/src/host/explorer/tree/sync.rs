@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use vmux_ecs::JobWake;
 use vmux_ecs::event::*;
 
 use super::{ExplorerDirLoadRequest, ExplorerDirLoadTask, ExplorerTreeActions, TreeDirtyReady};
@@ -128,17 +128,17 @@ fn refresh_changed_dirs(
 
 fn start_dir_loads(
     requests: Query<(Entity, &ExplorerDirLoadRequest), Added<ExplorerDirLoadRequest>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     for (entity, request) in &requests {
         let path = request.path.clone();
         let wake = wake.clone();
         let task = IoTaskPool::get().spawn(async move {
             let entries = FileDir::read(&path);
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             entries
         });

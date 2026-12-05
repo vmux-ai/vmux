@@ -1,10 +1,10 @@
 use std::path::PathBuf;
+use std::task::Waker;
 use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::EntityTarget;
+use vmux_ecs::{EntityTarget, JobWake};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
 use vmux_session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
@@ -46,29 +46,22 @@ pub(super) struct WriteAttempt {
 pub(super) struct RetryWake(Task<()>);
 
 impl RetryWake {
-    fn spawn(
-        delay: std::time::Duration,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
-    ) -> Self {
+    fn spawn(delay: std::time::Duration, wake: Option<Waker>) -> Self {
         Self(IoTaskPool::get().spawn(async move {
             std::thread::sleep(delay);
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
         }))
     }
 }
 
 impl WriteTask {
-    fn spawn(
-        request: ProviderArchiveWriteRequest,
-        root: PathBuf,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
-    ) -> Self {
+    fn spawn(request: ProviderArchiveWriteRequest, root: PathBuf, wake: Option<Waker>) -> Self {
         Self(IoTaskPool::get().spawn(async move {
             let result = codex::Reader::at(&root).set_archive(&request.id.0, request.archived);
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         }))
@@ -92,13 +85,13 @@ fn write(
         ),
         (Without<WriteTask>, Without<Retired>, Without<RetryWake>),
     >,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
 ) {
     let paths = storage.paths();
     let mut source = storage.source(SourceKind::Codex);
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let mut running = !tasks.is_empty();
     if !running {
         let mut next = None;
@@ -310,7 +303,7 @@ fn finish(
         &WriteAttempt,
         Has<Retired>,
     )>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     current: ContextReads,
     mut observations: MessageWriter<ArchiveWritten>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
@@ -335,7 +328,7 @@ fn finish(
                         count: attempt.count,
                         retry_at: Some(Instant::now() + delay),
                     },
-                    RetryWake::spawn(delay, proxy.as_deref().map(|proxy| (**proxy).clone())),
+                    RetryWake::spawn(delay, JobWake::optional_waker(wake.as_deref())),
                 ))
                 .remove::<WriteTask>();
             continue;

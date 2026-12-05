@@ -3,7 +3,6 @@ use super::{
 };
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
@@ -13,6 +12,7 @@ use std::ffi::{CStr, CString};
 use std::io::Write;
 use std::process::Command;
 use std::sync::OnceLock;
+use vmux_ecs::JobWake;
 
 pub(super) struct CoreSimulatorPlugin;
 
@@ -247,7 +247,7 @@ fn update_hardware_keyboard(
     mut toggles: MessageReader<SimulatorSoftwareKeyboardRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
     mut devices: Query<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
 ) {
     for (_, _, mut state) in &mut devices {
         let completed = state
@@ -293,12 +293,12 @@ fn update_hardware_keyboard(
         let Some(enabled) = state.requested.pop_front() else {
             continue;
         };
-        let wake = wake.as_ref().map(|wrapper| (***wrapper).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let udid = device.udid.clone();
         let task = IoTaskPool::get().spawn(async move {
             let result = CoreSimulatorPlugin::request_hardware_keyboard(&udid, enabled);
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });

@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, JobWake, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
 };
 use zeroize::Zeroizing;
 
@@ -63,14 +63,14 @@ fn admit(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(
@@ -127,14 +127,14 @@ fn admit_recovery_unlock(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(

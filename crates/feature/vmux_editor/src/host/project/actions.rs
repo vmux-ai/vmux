@@ -5,10 +5,9 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiInput;
-use vmux_ecs::Operation;
 use vmux_ecs::page::PrewarmPage;
+use vmux_ecs::{JobWake, Operation};
 use vmux_git::RepositoryProvisionRequest;
 
 use super::{
@@ -145,7 +144,7 @@ fn import(
     trigger: On<UiInput<ProjectImportRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
@@ -159,12 +158,12 @@ fn import(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
         webview, &state,
     ));
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let root = root.to_path_buf();
     let task = IoTaskPool::get().spawn(async move {
         let result = ProjectImport::select(&root).await;
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         result
     });
@@ -259,7 +258,7 @@ fn delete(
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
     registrations: Registrations,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
@@ -308,11 +307,11 @@ fn delete(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
         webview, &state,
     ));
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result = deletion.remove();
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         result
     });

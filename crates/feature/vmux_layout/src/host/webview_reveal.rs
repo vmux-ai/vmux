@@ -1,7 +1,7 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::WebviewSource;
+use vmux_ecs::JobWake;
 use vmux_ecs::page::PageReady;
 
 use crate::cef::Browser;
@@ -47,7 +47,7 @@ fn webview_added(
 
 fn reveal_webviews(
     mut commands: Commands,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut query: Query<(
         Entity,
         &WebviewSource,
@@ -69,8 +69,8 @@ fn reveal_webviews(
             pending.0 = 0;
         }
     }
-    if progressed && let Some(proxy) = proxy {
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+    if progressed {
+        JobWake::wake_if(wake.as_deref());
     }
 }
 

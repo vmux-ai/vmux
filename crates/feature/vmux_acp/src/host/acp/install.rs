@@ -155,10 +155,10 @@ fn environment(
         Without<Retiring>,
     >,
     workers: Res<vmux_job::BlockingRuntime>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     for (entity, key, mut job, ready) in &mut jobs {
         if job.task.is_some() || job.outcome.is_some() {
             continue;
@@ -168,13 +168,10 @@ fn environment(
         };
         let agent = ready.0.clone();
         let shell = key.shell.clone();
-        match workers.spawn_process(
-            vmux_runner::WinitWake::optional_waker(wake.clone()),
-            move || AcpInstallResult {
-                agent,
-                login_env: vmux_process::LoginShellEnvironment::get(&shell).to_vec(),
-            },
-        ) {
+        match workers.spawn_process(wake.clone(), move || AcpInstallResult {
+            agent,
+            login_env: vmux_process::LoginShellEnvironment::get(&shell).to_vec(),
+        }) {
             Ok(task) => {
                 job.task = Some(task);
                 commands.entity(entity).remove::<AgentReady>();

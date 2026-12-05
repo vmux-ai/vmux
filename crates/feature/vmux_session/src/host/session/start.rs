@@ -312,7 +312,7 @@ struct PromptSubmission<'w, 's> {
     session_starts: MessageWriter<'w, StartRequest>,
     page_open_requests: MessageWriter<'w, PageOpenRequest>,
     inline_transition: MessageWriter<'w, InlineTransitionRequested>,
-    proxy: Option<Res<'w, bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
     commands: Commands<'w, 's>,
 }
 
@@ -367,9 +367,7 @@ impl PromptSubmission<'_, '_> {
             {
                 self.inline_transition
                     .write(InlineTransitionRequested { stack, webview });
-                if let Some(proxy) = self.proxy.as_deref() {
-                    let _ = (**proxy).send_event(bevy::winit::WinitUserEvent::WakeUp);
-                }
+                vmux_ecs::JobWake::wake_if(self.wake.as_deref());
             }
             if !created {
                 self.commands

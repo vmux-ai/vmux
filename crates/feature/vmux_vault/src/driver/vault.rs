@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::task::Waker;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
+use vmux_ecs::JobWake;
 
 use crate::host::VaultOperationOutput;
 
@@ -19,18 +21,16 @@ impl RepoClaim {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct VaultWake(
-    pub(crate) Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
-);
+pub(crate) struct VaultWake(pub(crate) Option<Waker>);
 
 impl VaultWake {
-    pub(crate) fn from_proxy(proxy: Option<&bevy::winit::EventLoopProxyWrapper>) -> Self {
-        Self(proxy.map(|wrapper| (**wrapper).clone()))
+    pub(crate) fn from_wake(wake: Option<&JobWake>) -> Self {
+        Self(JobWake::optional_waker(wake))
     }
 
     pub(crate) fn notify(&self) {
         if let Some(wake) = &self.0 {
-            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+            wake.wake_by_ref();
         }
     }
 
@@ -42,7 +42,7 @@ impl VaultWake {
         IoTaskPool::get().spawn(async move {
             let result = work();
             if let Some(wake) = wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         })

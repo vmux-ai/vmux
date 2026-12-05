@@ -8,13 +8,13 @@ use crate::url::SimulatorRoute;
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxy, WinitUserEvent};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Output;
+use std::task::Waker;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, Operation, OperationCompleted, OperationPlugin, OperationRetained,
@@ -233,12 +233,12 @@ struct NativeTask<T: Component>(Task<Result<T, String>>);
 impl<T: Component> NativeTask<T> {
     fn spawn(
         work: impl Future<Output = Result<T, String>> + Send + 'static,
-        wake: Option<EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
     ) -> Self {
         Self(IoTaskPool::get().spawn(async move {
             let output = work.await;
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             output
         }))

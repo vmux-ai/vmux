@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::winit::WinitUserEvent;
 use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, ProviderSessionKey};
 
 use super::{ConversationSource, SourceKind, codex};
@@ -116,7 +116,7 @@ impl ConversationStamp {
 }
 
 impl SourceWatchEvents {
-    pub(super) fn start(proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> Self {
+    pub(super) fn start(wake: Option<Waker>) -> Self {
         let (input_tx, input_rx) = mpsc::channel::<SourceChange>();
         let (output_tx, output_rx) = mpsc::channel::<SourceChanges>();
         let worker = std::thread::Builder::new()
@@ -142,8 +142,8 @@ impl SourceWatchEvents {
                     if output_tx.send(changes).is_err() {
                         break;
                     }
-                    if let Some(proxy) = proxy.as_ref() {
-                        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                    if let Some(wake) = wake.as_ref() {
+                        wake.wake_by_ref();
                     }
                     if disconnected {
                         break;

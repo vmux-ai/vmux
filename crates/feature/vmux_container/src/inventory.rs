@@ -5,10 +5,8 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::EventLoopProxyWrapper;
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::Revision;
-use vmux_runner::WinitWake;
+use vmux_ecs::{JobWake, Revision};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
 use crate::driver::inventory::Cache;
@@ -189,15 +187,11 @@ type InspectedEngines<'w, 's> = Query<
     With<EngineView>,
 >;
 
-fn begin(
-    mut engines: InspectedEngines,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn begin(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
-            let wake = WinitWake::beside(proxy.as_deref());
+            let wake = JobWake::optional_waker(wake.as_deref());
             commands.entity(entity).insert((
                 Inventory::default(),
                 NextPoll(Instant::now()),
@@ -206,7 +200,9 @@ fn begin(
                     origin: Origin::Cache,
                     task: IoTaskPool::get().spawn(async move {
                         let result = cache.load();
-                        drop(wake);
+                        if let Some(wake) = wake {
+                            wake.wake();
+                        }
                         result
                     }),
                 },
@@ -228,13 +224,15 @@ fn begin(
             continue;
         }
         let socket = settings.socket();
-        let wake = WinitWake::beside(proxy.as_deref());
+        let wake = JobWake::optional_waker(wake.as_deref());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
             origin: Origin::Daemon,
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).list();
-                drop(wake);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
                 result
             }),
         });
@@ -332,21 +330,19 @@ type PendingSaves<'w, 's> = Query<
     (With<EngineView>, Without<SaveTask>),
 >;
 
-fn begin_save(
-    engines: PendingSaves,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, settings, pending) in &engines {
         let cache = Cache::new(settings);
         let containers = pending.0.clone();
-        let wake = WinitWake::beside(proxy.as_deref());
+        let wake = JobWake::optional_waker(wake.as_deref());
         commands
             .entity(entity)
             .remove::<PendingSave>()
             .insert(SaveTask(IoTaskPool::get().spawn(async move {
                 let result = cache.save(containers);
-                drop(wake);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
                 result
             })));
     }

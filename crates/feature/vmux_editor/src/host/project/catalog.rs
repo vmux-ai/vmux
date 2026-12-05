@@ -2,8 +2,8 @@ use crate::project::{ProjectId, ProjectView};
 
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
-use bevy::winit::EventLoopProxyWrapper;
 use vmux_api::avatar::IdenticonSpec;
+use vmux_ecs::JobWake;
 use vmux_session::CatalogSnapshot;
 use vmux_session::host::ScopeProjectionRequest;
 
@@ -38,7 +38,7 @@ fn queue(
     settings: Res<vmux_setting::AppSettings>,
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut ready = Vec::new();
@@ -113,7 +113,7 @@ fn queue(
                 revision,
                 collection_view,
                 &registrations,
-                proxy.as_deref(),
+                wake.as_deref(),
                 &mut commands,
             );
         } else {
@@ -125,7 +125,7 @@ fn queue(
                 collection_view,
                 &settings,
                 &registrations,
-                proxy.as_deref(),
+                wake.as_deref(),
                 &mut commands,
             );
         }
@@ -340,7 +340,7 @@ fn refresh(
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
     pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(root) = projects.path() else {
@@ -367,7 +367,7 @@ fn refresh(
             ));
             continue;
         }
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision.value,

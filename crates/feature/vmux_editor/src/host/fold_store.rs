@@ -9,9 +9,8 @@ use crate::host::fold_preferences::{
 };
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::Revision;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
+use vmux_ecs::{JobWake, Revision};
 
 use super::editor::FileView;
 use super::file_lifecycle::EditorFileLoadedSet;
@@ -45,7 +44,7 @@ struct Binding {
 
 fn bind(
     profiles: Query<(Entity, &ProfileDirectories, Option<&Root>), With<ActiveProfile>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    job_wake: Option<Res<JobWake>>,
     wake: Option<Res<FileWake>>,
     mut commands: Commands,
 ) {
@@ -56,9 +55,9 @@ fn bind(
         }
     }
     if wake.is_none()
-        && let Some(proxy) = proxy
+        && let Some(job_wake) = job_wake
     {
-        commands.insert_resource(FileWake(vmux_runner::WinitWake::waker(Some(&proxy))));
+        commands.insert_resource(FileWake(job_wake.waker()));
     }
 }
 

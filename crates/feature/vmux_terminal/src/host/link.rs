@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use unicode_width::UnicodeWidthChar;
+use vmux_ecs::JobWake;
 use vmux_ecs::event::{LinkRange, TermLine};
 use vmux_layout::stack::OpenRequest;
 use vmux_path::NavigationText;
@@ -22,7 +22,7 @@ impl Plugin for LinkPlugin {
 fn term_open(
     trigger: On<UiInput<TermLinkOpenRequest>>,
     mut stack_requests: MessageWriter<OpenRequest>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
 ) {
     let url = trigger.payload.url.clone();
     if url.is_empty() {
@@ -32,9 +32,7 @@ fn term_open(
         url: Some(url),
         policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
     });
-    if let Some(proxy) = proxy.as_ref() {
-        let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
-    }
+    JobWake::wake_if(wake.as_deref());
 }
 
 pub(super) struct LinkDetector {

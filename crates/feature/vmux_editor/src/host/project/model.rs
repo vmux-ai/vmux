@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy::winit::WinitUserEvent;
 use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_git::RepositoryProvisionOperation;
 use vmux_git::worktree::RepoLabel;
@@ -23,7 +23,7 @@ impl ProjectCatalogTask {
     pub(super) fn spawn(
         _root: PathBuf,
         revision: u64,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
         registrations: Snapshot,
     ) -> Self {
         let mut directories = Vec::new();
@@ -39,7 +39,7 @@ impl ProjectCatalogTask {
                 branches.insert(directory, branch);
             }
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             branches
         });

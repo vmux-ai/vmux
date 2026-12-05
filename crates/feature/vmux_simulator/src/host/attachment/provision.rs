@@ -5,9 +5,8 @@ use super::{
 };
 use crate::url::IosVersion;
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
 use std::process::Command;
-use vmux_ecs::{OperationState, Order};
+use vmux_ecs::{JobWake, OperationState, Order};
 
 pub(super) struct AttachmentProvisionPlugin;
 
@@ -37,7 +36,7 @@ type LocateRequests<'w, 's> = Query<
 
 fn probe(
     mut requests: LocateRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     paths: Res<NativePaths>,
     mut commands: Commands,
 ) {
@@ -59,7 +58,7 @@ fn probe(
                 );
                 let mut command = Command::new(&paths.xcrun);
                 command.args(["simctl", "list", "devices", "booted", "-j"]);
-                let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+                let wake = JobWake::optional_waker(wake.as_deref());
                 let task = NativeTask::spawn(
                     async move { Ok(Booted(command.output().map_err(|error| error.to_string()))) },
                     wake,
@@ -82,7 +81,7 @@ fn probe(
         };
         let mut command = Command::new(&path);
         command.arg("--version");
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 Ok(Probe {
@@ -212,7 +211,7 @@ fn select(
     requests: SelectingRequests,
     candidates: Query<(Entity, &SimulatorDevice, &Reported, &Order, &ChildOf)>,
     paths: Res<NativePaths>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, phase, state, route) in &requests {
@@ -246,7 +245,7 @@ fn select(
             if *phase == Phase::Booted {
                 let mut command = Command::new(&paths.xcrun);
                 command.args(["simctl", "list", "devices", "available", "-j"]);
-                let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+                let wake = JobWake::optional_waker(wake.as_deref());
                 let task = NativeTask::spawn(
                     async move {
                         Ok(Available(
@@ -284,7 +283,7 @@ fn select(
         info!("booting {} ({})", device.name, device.udid);
         let mut command = Command::new(&paths.xcrun);
         command.args(["simctl", "boot", &device.udid]);
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move { Ok(Boot(command.output().map_err(|error| error.to_string()))) },
             wake,
@@ -298,7 +297,7 @@ fn select(
 fn boot(
     requests: Query<(Entity, &Phase, &OperationState, &SimulatorDevice, &Boot), Attaching>,
     paths: Res<NativePaths>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, phase, state, device, result) in &requests {
@@ -315,7 +314,7 @@ fn boot(
         }
         let mut command = Command::new(&paths.xcrun);
         command.args(["simctl", "bootstatus", &device.udid, "-b"]);
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 Ok(BootReady(

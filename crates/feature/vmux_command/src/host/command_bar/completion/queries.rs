@@ -1,12 +1,10 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future};
-use bevy::winit::EventLoopProxyWrapper;
 use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
 use std::path::Path;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest, PathCompleteResponse};
-use vmux_ecs::UiStateWrite;
-use vmux_runner::WinitWake;
+use vmux_ecs::{JobWake, UiStateWrite};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PathCompletionRequest,
@@ -62,7 +60,7 @@ fn request(
     sources: Sources,
     surface: CompletionSurface,
     state: RequestIndex,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let asking = trigger.event().webview;
@@ -105,7 +103,7 @@ fn request(
         } else {
             commands.spawn((
                 CompletionRoot(root.clone()),
-                RootWalkTask::spawn(root, proxy.as_deref()),
+                RootWalkTask::spawn(root, wake.as_deref()),
             ));
             if roots.contains(root) {
                 walking_any = true;
@@ -216,16 +214,19 @@ fn answer_index(
 
 fn start_paths(
     requests: Query<(Entity, &PathCompletionRequest), Changed<PathCompletionRequest>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (webview, request) in &requests {
         let query = request.query.clone();
         let request_id = request.request_id;
-        let wake = WinitWake::beside(proxy.as_deref());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let _wake = wake;
-            PathCompletionRequest::list_directory(&query, request_id)
+            let result = PathCompletionRequest::list_directory(&query, request_id);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
         });
         commands
             .entity(webview)

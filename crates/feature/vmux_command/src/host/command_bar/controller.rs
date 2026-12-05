@@ -289,16 +289,11 @@ impl CommandBarSurface<'_, '_> {
     }
 }
 
-fn wake(
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
-    pending: Query<&PendingCommandBarReveal>,
-) {
+fn wake(wake: Option<Res<vmux_ecs::JobWake>>, pending: Query<&PendingCommandBarReveal>) {
     if !pending.iter().any(PendingCommandBarReveal::is_active) {
         return;
     }
-    if let Some(proxy) = proxy {
-        let _ = (**proxy).send_event(bevy::winit::WinitUserEvent::WakeUp);
-    }
+    vmux_ecs::JobWake::wake_if(wake.as_deref());
 }
 
 fn prewarm(mut commands: Commands, mut modal_q: PrewarmBars) {

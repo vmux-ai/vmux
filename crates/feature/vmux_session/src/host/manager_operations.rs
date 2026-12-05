@@ -1,12 +1,12 @@
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_ecs::OperationRetained;
-use vmux_ecs::{OperationPlugin, OperationState, OperationTarget};
+use vmux_ecs::{JobWake, OperationPlugin, OperationState, OperationTarget};
 
 use dispatch::DispatchPlugin;
 use finish::FinishPlugin;
@@ -240,15 +240,12 @@ pub(super) struct PresentationExpired;
 struct DelayTask(Task<()>);
 
 impl DelayTask {
-    fn spawn(
-        duration: Duration,
-        proxy: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
-    ) -> Self {
+    fn spawn(duration: Duration, wake: Option<Waker>) -> Self {
         Self(
             IoTaskPool::get_or_init(bevy::tasks::TaskPool::new).spawn(async move {
                 std::thread::sleep(duration);
-                if let Some(proxy) = proxy {
-                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                if let Some(wake) = wake {
+                    wake.wake();
                 }
             }),
         )
@@ -287,7 +284,7 @@ fn expire_presentation(
 fn wake_presentation(
     operations: Query<&PresentationUntil, Without<PresentationExpired>>,
     timers: Query<(), With<DelayTask>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     if !timers.is_empty() {
@@ -305,6 +302,6 @@ fn wake_presentation(
     };
     commands.spawn(DelayTask::spawn(
         deadline.saturating_duration_since(now),
-        proxy.as_deref().map(|proxy| (**proxy).clone()),
+        JobWake::optional_waker(wake.as_deref()),
     ));
 }

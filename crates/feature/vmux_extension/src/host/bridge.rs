@@ -5,8 +5,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bevy::prelude::Component;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use polling::{Event, Poller};
+use vmux_ecs::JobWake;
 
 use crate::driver::bridge::BridgeSocketDriver;
 
@@ -48,10 +48,10 @@ pub struct BridgeRegistration {
 struct BridgeWake(Arc<dyn Fn() + Send + Sync>);
 
 impl BridgeWake {
-    fn event_loop(proxy: &EventLoopProxyWrapper) -> Self {
-        let proxy = (**proxy).clone();
+    fn job_wake(wake: &JobWake) -> Self {
+        let wake = wake.waker();
         Self(Arc::new(move || {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            wake.wake_by_ref();
         }))
     }
 
@@ -328,8 +328,8 @@ impl ExtensionBridgeServer {
         changed
     }
 
-    pub(crate) fn arm_wake(&self, proxy: &EventLoopProxyWrapper) {
-        self.inbound_queue.arm(BridgeWake::event_loop(proxy));
+    pub(crate) fn arm_wake(&self, wake: &JobWake) {
+        self.inbound_queue.arm(BridgeWake::job_wake(wake));
     }
 
     pub fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {

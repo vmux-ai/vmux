@@ -6,7 +6,8 @@ use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
 use parking_lot::Mutex;
 use vmux_ecs::{
-    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    OperationTargetRevision,
 };
 use vmux_window::dialog::FolderPickRequest;
 
@@ -59,7 +60,7 @@ fn connect_github(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
@@ -68,7 +69,7 @@ fn connect_github(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = access.port(
             namespace,
             generation.value(),
@@ -85,7 +86,7 @@ fn connect_github(
             if sender.send(authorization).is_ok()
                 && let Some(wake) = &wake
             {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake_by_ref();
             }
         };
         let cancellation = move || worker_canceled.load(Ordering::Acquire);
@@ -93,7 +94,7 @@ fn connect_github(
         let task = IoTaskPool::get().spawn(async move {
             let result = operation.await;
             if let Some(wake) = completion_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });
@@ -164,7 +165,7 @@ fn generate_recovery_key(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
@@ -173,7 +174,7 @@ fn generate_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = access.port(
             namespace,
             generation.value(),
@@ -188,7 +189,7 @@ fn generate_recovery_key(
         let task = IoTaskPool::get().spawn(async move {
             let result = operation.await;
             if let Some(wake) = completion_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });
@@ -248,7 +249,7 @@ fn create_recovery_key(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, mut recovery, captured)) =
@@ -258,7 +259,7 @@ fn create_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = access.port(
             namespace,
             generation.value(),
@@ -275,7 +276,7 @@ fn create_recovery_key(
         let task = IoTaskPool::get().spawn(async move {
             let result = operation.await;
             if let Some(wake) = completion_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });
@@ -337,7 +338,7 @@ fn connect_cloud(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
@@ -346,7 +347,7 @@ fn connect_cloud(
     };
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let (keys, ingress) = access.port(
             namespace,
             generation.value(),
@@ -361,7 +362,7 @@ fn connect_cloud(
         let task = IoTaskPool::get().spawn(async move {
             let result = operation.await;
             if let Some(wake) = completion_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });

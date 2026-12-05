@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::task::Waker;
 use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::EntityTarget;
+use vmux_ecs::{EntityTarget, JobWake};
 use vmux_session::ArchiveState;
 use vmux_session::provider::{ArchiveRead, ArchivesReceived, Generation, Source, Started};
 
@@ -31,11 +31,11 @@ pub(super) struct RefreshTask(
 );
 
 impl RefreshTask {
-    fn spawn(root: PathBuf, wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>) -> Self {
+    fn spawn(root: PathBuf, wake: Option<Waker>) -> Self {
         Self(IoTaskPool::get().spawn(async move {
             let result = codex::Reader::at(&root).archives();
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         }))
@@ -53,7 +53,7 @@ fn refresh(
         ),
         (With<Source>, With<RefreshRequested>),
     >,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Some((source, _, generation, target)) = sources
@@ -80,7 +80,7 @@ fn refresh(
                     .running(),
                 RefreshTask::spawn(
                     paths.codex.clone(),
-                    proxy.as_deref().map(|proxy| (**proxy).clone()),
+                    JobWake::optional_waker(wake.as_deref()),
                 ),
             ))
             .id();
