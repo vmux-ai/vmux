@@ -40,7 +40,12 @@ impl Plugin for DemoPlugin {
     }
 }
 
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|_| {}));
+}
+
 fn main() {
+    install_panic_hook();
     let mut app = App::new();
     app.add_plugins(DemoPlugin);
 }

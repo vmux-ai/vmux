@@ -127,7 +127,7 @@ impl HttpServer {
     }
 
     pub fn from_listener(listener: std::net::TcpListener) -> Self {
-        let addr = listener.local_addr().ok();
+        let addr = AcceptConfig::listener_local_addr(&listener);
         Self {
             addr,
             listener: Some(listener),
@@ -198,24 +198,7 @@ impl HttpServer {
     }
 
     fn take_listener(&mut self, handle: &Handle) -> Result<(TokioTcpListener, SocketAddr), String> {
-        let std_listener = if let Some(listener) = self.listener.take() {
-            listener
-        } else if let Some(addr) = self.addr {
-            std::net::TcpListener::bind(addr)
-                .map_err(|error| format!("failed to bind {addr}: {error}"))?
-        } else {
-            return Err("HTTP server listener already consumed".to_string());
-        };
-        std_listener
-            .set_nonblocking(true)
-            .map_err(|error| format!("failed to set nonblocking listener: {error}"))?;
-        let local_addr = std_listener
-            .local_addr()
-            .map_err(|error| format!("failed to read listener local address: {error}"))?;
-        let _guard = handle.enter();
-        let listener = TokioTcpListener::from_std(std_listener)
-            .map_err(|error| format!("failed to register tokio TCP listener: {error}"))?;
-        Ok((listener, local_addr))
+        AcceptConfig::bind_listener(self.listener.take(), self.addr, handle)
     }
 }
 

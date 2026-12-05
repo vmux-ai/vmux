@@ -10,9 +10,8 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use vmux_channel::ChannelWake;
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
-use vmux_transport::framing::LengthPrefixed;
 
-use crate::driver::ServerRuntime;
+use crate::driver::{PeerDriver, ServerRuntime};
 use crate::{HandshakeSet, QuicServerBound, QuicServerSet};
 
 pub(crate) struct PeerLifecyclePlugin;
@@ -71,17 +70,12 @@ impl QuicPeer {
         if sent {
             return true;
         }
-        let connection = self.connection.clone();
-        let max_frame_bytes = self.max_frame_bytes;
-        self.runtime.spawn(async move {
-            let Ok((mut send_stream, _recv_stream)) = connection.open_bi().await else {
-                return;
-            };
-            let codec = LengthPrefixed::new(max_frame_bytes);
-            if codec.write(&mut send_stream, &payload).await.is_ok() {
-                let _ = send_stream.finish();
-            }
-        });
+        PeerDriver::spawn_open_bi_frame(
+            &self.runtime,
+            self.connection.clone(),
+            self.max_frame_bytes,
+            payload,
+        );
         true
     }
 
@@ -106,11 +100,11 @@ impl QuicPeer {
         if let Ok(mut streams) = self.streams.lock() {
             streams.clear();
         }
-        self.connection.close(code.into(), reason);
+        PeerDriver::close_connection(&self.connection, code, reason);
     }
 
     pub fn is_closed(&self) -> bool {
-        self.connection.close_reason().is_some()
+        PeerDriver::is_connection_closed(&self.connection)
     }
 }
 
@@ -119,8 +113,8 @@ impl Drop for QuicPeer {
         if let Ok(mut streams) = self.streams.lock() {
             streams.clear();
         }
-        if self.connection.close_reason().is_none() {
-            self.connection.close(0u32.into(), b"peer removed");
+        if !PeerDriver::is_connection_closed(&self.connection) {
+            PeerDriver::close_connection(&self.connection, 0, b"peer removed");
         }
     }
 }

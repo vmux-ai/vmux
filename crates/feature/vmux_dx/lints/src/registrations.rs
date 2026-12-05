@@ -610,6 +610,15 @@ fn driver_io_isolates_direct_io_from_components_and_domain_modules() {
                 "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/ @ 10:5-10:50",
             ][..],
         ),
+        (
+            "driver_free_io",
+            include_str!("../ui/driver_free_io.rs"),
+            &[
+                "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/ @ 6:5-6:17",
+                "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/ @ 11:1-11:21",
+                "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/ @ 15:1-15:19",
+            ][..],
+        ),
     ] {
         fixture.check_driver_io(name, source, expected);
     }

@@ -4,12 +4,12 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use notify::RecursiveMode;
 #[cfg(test)]
-use runtime::WatchDriver;
+use driver::WatchDriver;
 use runtime::WatchRuntimePlugin;
 use vmux_path::PathIdentity;
 
+mod driver;
 mod runtime;
 
 pub struct FileWatchPlugin;
@@ -36,15 +36,6 @@ pub enum FileWatchSet {
 pub enum WatchMode {
     NonRecursive,
     Recursive,
-}
-
-impl WatchMode {
-    pub(crate) fn to_notify(self) -> RecursiveMode {
-        match self {
-            Self::NonRecursive => RecursiveMode::NonRecursive,
-            Self::Recursive => RecursiveMode::Recursive,
-        }
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
