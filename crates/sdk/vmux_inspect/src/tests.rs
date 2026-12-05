@@ -1,0 +1,404 @@
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
+use bevy_reflect::Reflect;
+use vmux_api::inspect::WorldInspectQuery;
+use vmux_ecs::Uuid;
+use vmux_feature::manifest::{CompositionPlugin, FeatureManifestSource, FeaturePlugin, Profile};
+
+use crate::{
+    DeclaredPlugin, InspectDiffPrepareRequest, InspectDiffPrepared, InspectEntityRequest,
+    InspectEntityResponse, InspectGraphRequest, InspectGraphResponse, InspectProbePlugin,
+    InspectProjection, InspectResourceRequest, InspectResourceResponse,
+    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
+    InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription, InspectWatchers,
+    InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, PluginGraphCatalog, diff,
+};
+
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+struct PublicNote {
+    title: String,
+    token_count: u32,
+    api_key: String,
+}
+
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+struct AccountCredential {
+    access_token: String,
+}
+
+#[derive(Component)]
+struct OpaqueMarker(#[allow(dead_code)] u64);
+
+#[derive(Resource, Reflect)]
+#[reflect(Resource)]
+struct SampleSettings {
+    theme: String,
+    session_key: String,
+}
+
+struct SampleFeature;
+
+impl FeatureManifestSource for SampleFeature {
+    const SOURCE: &'static str = r#"(
+        metadata: Some((
+            id: "example.sample",
+            version: "1.0.0",
+            provides: ["sample.service"],
+            targets: ["desktop"],
+        )),
+        pages: [(url: "vmux://sample/", title: "Sample")],
+    )"#;
+}
+
+fn build_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        InspectProbePlugin,
+        CompositionPlugin(Profile::new("desktop").permission("inspect.read")),
+        FeaturePlugin::<SampleFeature>::default(),
+    ));
+    app.init_resource::<AppTypeRegistry>();
+    {
+        let mut registry = app.world().resource::<AppTypeRegistry>().write();
+        registry.register::<PublicNote>();
+        registry.register::<AccountCredential>();
+        registry.register::<SampleSettings>();
+        registry.register::<Name>();
+    }
+    app.insert_resource(SampleSettings {
+        theme: "dark".to_string(),
+        session_key: "super-secret-session".to_string(),
+    });
+    app.finish();
+    app.cleanup();
+    app
+}
+
+#[test]
+fn watchers_gate_stays_inactive_until_attached() {
+    let mut app = build_app();
+    let sub = app
+        .world_mut()
+        .spawn((
+            InspectSubscription {
+                dirty: true,
+                ..Default::default()
+            },
+            InspectProjection::default(),
+        ))
+        .id();
+
+    app.update();
+    assert_eq!(
+        app.world().get::<InspectProjection>(sub).unwrap().revision,
+        0
+    );
+
+    app.world_mut().resource_mut::<InspectWatchers>().attach();
+    app.update();
+    assert_eq!(
+        app.world().get::<InspectProjection>(sub).unwrap().revision,
+        1
+    );
+
+    app.world_mut().resource_mut::<InspectWatchers>().detach();
+    assert!(!app.world().resource::<InspectWatchers>().is_active());
+}
+
+#[test]
+fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
+    let mut app = build_app();
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("SecretTest"),
+            PublicNote {
+                title: "visible".to_string(),
+                token_count: 42,
+                api_key: "sk-live-secret".to_string(),
+            },
+            AccountCredential {
+                access_token: "raw-bearer-value".to_string(),
+            },
+            OpaqueMarker(7),
+        ))
+        .id();
+
+    app.world_mut().write_message(InspectEntityRequest {
+        correlation_id: 1,
+        entity: entity.to_bits(),
+    });
+    app.world_mut().write_message(InspectResourceRequest {
+        correlation_id: 2,
+        name: "SampleSettings".to_string(),
+    });
+    app.update();
+
+    let entity_detail = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
+
+    let note = entity_detail
+        .components
+        .iter()
+        .find(|row| row.short_name == "PublicNote")
+        .unwrap();
+    assert!(note.reflected);
+    assert!(note.redacted);
+    assert!(note.value_json.contains("\"visible\""));
+    assert!(note.value_json.contains("42"));
+    assert!(!note.value_json.contains("sk-live-secret"));
+    assert!(note.value_json.contains("[REDACTED]"));
+
+    let cred = entity_detail
+        .components
+        .iter()
+        .find(|row| row.short_name == "AccountCredential")
+        .unwrap();
+    assert!(cred.redacted);
+    assert!(!cred.value_json.contains("raw-bearer-value"));
+
+    let opaque = entity_detail
+        .components
+        .iter()
+        .find(|row| row.short_name == "OpaqueMarker")
+        .unwrap();
+    assert!(!opaque.reflected);
+    assert!(!opaque.redacted);
+    assert!(opaque.value_json.is_empty());
+
+    let resource = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectResourceResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
+    assert!(resource.reflected);
+    assert!(resource.redacted);
+    assert!(resource.value_json.contains("\"dark\""));
+    assert!(!resource.value_json.contains("super-secret-session"));
+}
+
+#[test]
+fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
+    let mut app = build_app();
+    app.world_mut()
+        .resource_mut::<PluginGraphCatalog>()
+        .set(vec![DeclaredPlugin {
+            option: "layout",
+            feature: "layout",
+            compiled: true,
+            enabled: true,
+            plugins: &["vmux_layout::LayoutPlugin"],
+            presets: &["desktop"],
+            requires: &["ecs"],
+            source_file: "crates/product/vmux_app/src/plugin.rs",
+            source_line: 60,
+        }]);
+
+    app.world_mut()
+        .write_message(InspectGraphRequest { correlation_id: 7 });
+    app.update();
+
+    let graph_snapshot = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectGraphResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .graph;
+    assert_eq!(graph_snapshot.profile.target, "desktop");
+    assert_eq!(graph_snapshot.profile.permissions, vec!["inspect.read"]);
+    assert!(
+        graph_snapshot
+            .plugins
+            .iter()
+            .any(|row| row.id == "layout" && row.enabled)
+    );
+    assert!(
+        graph_snapshot
+            .plugins
+            .iter()
+            .any(|row| row.id == "example.sample" && row.pages == vec!["vmux://sample/"])
+    );
+}
+
+#[test]
+fn world_reader_paginates_entities_and_exposes_relationships() {
+    let mut app = build_app();
+    let parent = app.world_mut().spawn(Name::new("ParentPane")).id();
+    let child = app
+        .world_mut()
+        .spawn((Name::new("ChildTab"), ChildOf(parent)))
+        .id();
+
+    app.world_mut().write_message(InspectWorldRequest {
+        correlation_id: 10,
+        query: WorldInspectQuery {
+            search: "Pane".to_string(),
+            limit: 10,
+            ..Default::default()
+        },
+    });
+    app.world_mut().write_message(InspectEntityRequest {
+        correlation_id: 11,
+        entity: child.to_bits(),
+    });
+    app.update();
+
+    let page = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectWorldResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .page;
+    assert_eq!(page.total_matching, 1);
+    assert_eq!(page.entities[0].name, "ParentPane");
+    assert_eq!(page.entities[0].child_count, 1);
+
+    let child_detail = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectEntityResponse>>()
+        .drain()
+        .next()
+        .and_then(|resp| resp.detail)
+        .unwrap();
+    assert!(
+        child_detail
+            .relationships
+            .iter()
+            .any(|link| link.relation == "ChildOf" && link.target == parent.to_bits())
+    );
+}
+
+#[test]
+fn snapshot_store_enforces_limits_and_diff_detects_changes() {
+    let mut app = build_app();
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("Tracked"),
+            Uuid("tracked-1".to_string()),
+            PublicNote {
+                title: "before".to_string(),
+                token_count: 1,
+                api_key: "secret-a".to_string(),
+            },
+        ))
+        .id();
+
+    app.world_mut()
+        .write_message(InspectSnapshotCaptureRequest {
+            correlation_id: 1,
+            label: Some("before".into()),
+        });
+    app.update();
+    let first = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
+
+    app.world_mut().get_mut::<PublicNote>(entity).unwrap().title = "after".to_string();
+    app.world_mut()
+        .spawn((Name::new("Added"), Uuid("added-2".to_string())));
+
+    app.world_mut()
+        .write_message(InspectSnapshotCaptureRequest {
+            correlation_id: 2,
+            label: Some("after".into()),
+        });
+    app.update();
+    let second = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
+
+    app.world_mut().write_message(InspectDiffPrepareRequest {
+        correlation_id: 3,
+        before_id: first.id.clone(),
+        after_id: Some(second.id.clone()),
+        live: false,
+    });
+    app.update();
+    let (before_data, after_data) = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectDiffPrepared>>()
+        .drain()
+        .next()
+        .unwrap()
+        .result
+        .unwrap();
+    let result = diff::compute(&before_data, &after_data);
+
+    assert_eq!(result.added_entities.len(), 1);
+    assert_eq!(result.added_entities[0].name, "Added");
+    assert_eq!(result.modified_entities.len(), 1);
+    assert_eq!(result.modified_entities[0].name, "Tracked");
+    assert!(
+        !result.modified_entities[0].components[0]
+            .after_json
+            .as_deref()
+            .unwrap_or_default()
+            .contains("secret-a")
+    );
+
+    app.world_mut().write_message(InspectSnapshotPinRequest {
+        correlation_id: 4,
+        id: first.id.clone(),
+        pinned: true,
+    });
+    app.world_mut().write_message(InspectSnapshotPinRequest {
+        correlation_id: 5,
+        id: second.id.clone(),
+        pinned: true,
+    });
+    app.update();
+
+    for idx in 0..10 {
+        app.world_mut()
+            .write_message(InspectSnapshotCaptureRequest {
+                correlation_id: 100 + idx,
+                label: Some(format!("extra-{idx}")),
+            });
+        app.update();
+    }
+    app.world_mut().write_message(InspectSnapshotsListRequest {
+        correlation_id: 999,
+    });
+    app.update();
+    let retained = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectSnapshotsListed>>()
+        .drain()
+        .next()
+        .unwrap()
+        .snapshots;
+    assert_eq!(retained.len(), MAX_SNAPSHOTS);
+    assert!(
+        retained
+            .iter()
+            .any(|snap| snap.id == first.id && snap.pinned)
+    );
+    assert!(
+        retained
+            .iter()
+            .any(|snap| snap.id == second.id && snap.pinned)
+    );
+}

@@ -81,6 +81,14 @@ pub enum VmuxPlugin {
     Git(vmux_git::GitPlugin),
     #[plugin(feature = "gallery", desktop, requires(layout_runtime))]
     Gallery(vmux_gallery::GalleryPlugin),
+    #[plugin(feature = "inspect", desktop, requires(ecs))]
+    Inspect(crate::inspect_probe::VmuxInspectPlugin),
+    #[plugin(
+        feature = "inspector",
+        desktop,
+        requires(layout_runtime, jobs, tool, inspect)
+    )]
+    Inspector(vmux_inspector::InspectorPlugin),
     #[plugin(
         feature = "acp",
         desktop,

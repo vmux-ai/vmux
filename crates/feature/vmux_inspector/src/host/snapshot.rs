@@ -1,0 +1,327 @@
+use std::sync::Arc;
+
+use bevy::prelude::{
+    App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
+    MessageWriter, On, Plugin, Query, ResMut, Resource, Update,
+};
+use bevy_cef::prelude::UiInput;
+use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
+use vmux_ecs::{Operation, OperationTarget};
+use vmux_inspect::{
+    InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
+    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
+    InspectSnapshotDeleted, InspectSnapshotPinRequest, InspectSnapshotPinned, diff,
+};
+use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
+
+use super::InspectorSession;
+use crate::{
+    InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
+    InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
+    InspectorSnapshotDiffRequest as UiSnapshotDiffRequest,
+    InspectorSnapshotPinRequest as UiSnapshotPinRequest,
+};
+
+pub(super) struct SnapshotPlugin;
+
+impl Plugin for SnapshotPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<SnapshotCorrelationSeq>()
+            .add_plugins(JobPlugin::<SnapshotDiffJob>::default())
+            .add_observer(on_capture)
+            .add_observer(on_delete)
+            .add_observer(on_pin)
+            .add_observer(on_diff)
+            .add_systems(
+                Update,
+                (
+                    collect_captures,
+                    collect_deletes,
+                    collect_pins,
+                    collect_prepared_diffs,
+                )
+                    .after(InspectProbeUpdateSet),
+            )
+            .add_systems(Update, collect_diff_jobs.in_set(JobSet::Apply));
+    }
+}
+
+#[derive(Resource, Default)]
+struct SnapshotCorrelationSeq(u64);
+
+impl SnapshotCorrelationSeq {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(1);
+        self.0
+    }
+}
+
+#[derive(Component)]
+struct PendingPageSnapshot {
+    correlation_id: u64,
+    page: Entity,
+}
+
+#[derive(Component)]
+struct PendingPageDiff {
+    correlation_id: u64,
+    page: Entity,
+    before_id: String,
+    after_id: Option<String>,
+    live: bool,
+}
+
+#[derive(Clone)]
+struct SnapshotDiffJob {
+    before: Arc<SnapshotData>,
+    after: Arc<SnapshotData>,
+}
+
+impl Job for SnapshotDiffJob {
+    type Output = SnapshotDiff;
+
+    fn run(self) -> Self::Output {
+        diff::compute(&self.before, &self.after)
+    }
+}
+
+fn on_capture(
+    event: On<UiInput<UiSnapshotCaptureRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
+) {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
+        page: event.event_target(),
+    });
+    writer.write(InspectSnapshotCaptureRequest {
+        correlation_id,
+        label: Some(event.payload.label.clone()),
+    });
+}
+
+fn on_delete(
+    event: On<UiInput<UiSnapshotDeleteRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
+) {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
+        page: event.event_target(),
+    });
+    writer.write(InspectSnapshotDeleteRequest {
+        correlation_id,
+        id: event.payload.id.clone(),
+    });
+}
+
+fn on_pin(
+    event: On<UiInput<UiSnapshotPinRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotPinRequest>,
+) {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
+        page: event.event_target(),
+    });
+    writer.write(InspectSnapshotPinRequest {
+        correlation_id,
+        id: event.payload.id.clone(),
+        pinned: event.payload.pinned,
+    });
+}
+
+fn on_diff(
+    event: On<UiInput<UiSnapshotDiffRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectDiffPrepareRequest>,
+) {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageDiff {
+        correlation_id,
+        page: event.event_target(),
+        before_id: event.payload.before_id.clone(),
+        after_id: event.payload.after_id.clone(),
+        live: event.payload.live,
+    });
+    writer.write(InspectDiffPrepareRequest {
+        correlation_id,
+        before_id: event.payload.before_id.clone(),
+        after_id: event.payload.after_id.clone(),
+        live: event.payload.live,
+    });
+}
+
+fn collect_captures(
+    mut captured: MessageReader<InspectSnapshotCaptured>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in captured.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
+            continue;
+        };
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        match &event.result {
+            Ok(summary) => {
+                if session.compare_before.is_none() {
+                    session.compare_before = Some(summary.id.clone());
+                } else {
+                    session.compare_after = Some(summary.id.clone());
+                    session.compare_live = false;
+                }
+                session.status_error = None;
+                session.set_effect(InspectorEffectKind::CapturedSnapshot, summary.id.clone());
+            }
+            Err(error) => {
+                session.status_error = Some(error.clone());
+                session.set_effect(InspectorEffectKind::Error, error.clone());
+            }
+        }
+    }
+}
+
+fn collect_deletes(
+    mut deleted: MessageReader<InspectSnapshotDeleted>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in deleted.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
+            continue;
+        };
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        if session.compare_before.as_deref() == Some(event.id.as_str()) {
+            session.compare_before = None;
+        }
+        if session.compare_after.as_deref() == Some(event.id.as_str()) {
+            session.compare_after = None;
+        }
+        session.dirty = true;
+    }
+}
+
+fn collect_pins(
+    mut pinned: MessageReader<InspectSnapshotPinned>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in pinned.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
+            continue;
+        };
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        if let Err(error) = &event.result {
+            session.status_error = Some(error.clone());
+            session.set_effect(InspectorEffectKind::Error, error.clone());
+        } else {
+            session.status_error = None;
+            session.dirty = true;
+        }
+    }
+}
+
+fn collect_prepared_diffs(
+    mut prepared: MessageReader<InspectDiffPrepared>,
+    pending: Query<(Entity, &PendingPageDiff)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in prepared.read() {
+        let Some((pending_entity, item)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+        else {
+            continue;
+        };
+        let page = item.page;
+        let before_id = item.before_id.clone();
+        let after_id = item.after_id.clone();
+        let live = item.live;
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        match &event.result {
+            Ok((before, after)) => {
+                session.compare_before = Some(before_id);
+                session.compare_after = after_id;
+                session.compare_live = live;
+                session.diff_pending = true;
+                session.status_error = None;
+                session.dirty = true;
+                if let Ok(bundle) = Operation::bundle("inspector.diff") {
+                    commands.spawn((
+                        bundle,
+                        OperationTarget::new(page),
+                        JobRequest(SnapshotDiffJob {
+                            before: Arc::clone(before),
+                            after: Arc::clone(after),
+                        }),
+                    ));
+                }
+            }
+            Err(error) => {
+                session.status_error = Some(error.clone());
+                session.dirty = true;
+            }
+        }
+    }
+}
+
+fn collect_diff_jobs(
+    mut ready: MessageReader<JobReady<SnapshotDiffJob>>,
+    jobs: Query<(&OperationTarget, &JobResult<SnapshotDiffJob>)>,
+    mut sessions: Query<&mut InspectorSession>,
+) {
+    for event in ready.read() {
+        let Ok((target, result)) = jobs.get(event.entity) else {
+            continue;
+        };
+        let Ok(mut session) = sessions.get_mut(target.entity()) else {
+            continue;
+        };
+        session.diff_pending = false;
+        match &result.0 {
+            Ok(diff) => {
+                session.diff = Some(diff.clone());
+                session.status_error = None;
+            }
+            Err(error) => {
+                session.status_error = Some(error.clone());
+            }
+        }
+        session.dirty = true;
+    }
+}

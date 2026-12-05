@@ -1,0 +1,158 @@
+#[cfg(all(host, feature = "host"))]
+pub use host::InspectorPlugin;
+use vmux_api::inspect::{
+    AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, PluginGraphSnapshot,
+    ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary, WorldPage,
+};
+
+#[cfg(all(host, feature = "host"))]
+mod host;
+#[cfg(ui)]
+pub mod ui;
+
+pub(crate) struct Feature;
+
+impl vmux_feature::manifest::FeatureManifestSource for Feature {
+    const SOURCE: &'static str = include_str!("feature.ron");
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugRoute {
+    pub view: InspectorView,
+}
+
+impl DebugRoute {
+    pub fn from_url(url: &str) -> Self {
+        let Some(route) = vmux_api::VmuxRoute::parse(url) else {
+            return Self {
+                view: InspectorView::Plugins,
+            };
+        };
+        let view = match route.path_segments().next() {
+            Some("ecs" | "world") => InspectorView::Ecs,
+            Some("timeline") => InspectorView::Timeline,
+            Some("snapshots") => InspectorView::Snapshots,
+            _ => InspectorView::Plugins,
+        };
+        Self { view }
+    }
+
+    pub fn url(self) -> &'static str {
+        match self.view {
+            InspectorView::Plugins => "vmux://debug/plugins",
+            InspectorView::Ecs => "vmux://debug/ecs",
+            InspectorView::Timeline => "vmux://debug/timeline",
+            InspectorView::Snapshots => "vmux://debug/snapshots",
+        }
+    }
+
+    pub fn title_key(self) -> &'static str {
+        match self.view {
+            InspectorView::Plugins => "inspector-tab-plugins",
+            InspectorView::Ecs => "inspector-tab-ecs",
+            InspectorView::Timeline => "inspector-tab-timeline",
+            InspectorView::Snapshots => "inspector-tab-snapshots",
+        }
+    }
+}
+
+#[vmux_api::ui_state(Default)]
+pub struct InspectorUiState {
+    pub address: vmux_api::address::PageAddress,
+    pub runtimes: Vec<RuntimeTargetRow>,
+    pub active_runtime: String,
+    pub view: InspectorView,
+    pub section: EcsSection,
+    pub search: String,
+    pub component_filter: String,
+    pub plugin_owner: String,
+    pub selected_plugin: Option<String>,
+    pub selected_entity: Option<u64>,
+    pub selected_resource: Option<String>,
+    pub compare_before: Option<String>,
+    pub compare_after: Option<String>,
+    pub compare_live: bool,
+    pub graph: PluginGraphSnapshot,
+    pub world: WorldPage,
+    pub entity_detail: Option<EntityDetail>,
+    pub resource_detail: Option<ResourceDetail>,
+    pub snapshots: Vec<SnapshotSummary>,
+    pub diff: Option<SnapshotDiff>,
+    pub diff_pending: bool,
+    pub status_error: Option<String>,
+    pub last_updated_ms: i64,
+    pub effect: InspectorEffect,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectViewRequest {
+    pub view: InspectorView,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectSectionRequest {
+    pub section: EcsSection,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorFilterRequest {
+    pub search: String,
+    pub component_filter: String,
+    pub plugin_owner: String,
+    pub offset: u32,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectPluginRequest {
+    pub plugin_id: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectEntityRequest {
+    pub entity: Option<u64>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectResourceRequest {
+    pub resource_name: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorRefreshRequest {
+    pub force: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSnapshotCaptureRequest {
+    pub label: String,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSnapshotDeleteRequest {
+    pub id: String,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSnapshotPinRequest {
+    pub id: String,
+    pub pinned: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSnapshotDiffRequest {
+    pub before_id: String,
+    pub after_id: Option<String>,
+    pub live: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorOpenSourceRequest {
+    pub file: String,
+    pub line: Option<u32>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorAgentActionRequest {
+    pub kind: AgentPromptKind,
+    pub target_label: String,
+}
