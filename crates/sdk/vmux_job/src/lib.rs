@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_app::{App, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -23,21 +23,18 @@ mod plugin;
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests;
 
+#[vmux_ecs::plugin(requires(OperationPlugin), resources(BlockingRuntime), configure)]
 pub struct JobsPlugin;
 
-impl Plugin for JobsPlugin {
-    fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
-        app.init_resource::<BlockingRuntime>()
-            .configure_sets(
-                Update,
-                (JobSet::Submit, JobSet::Collect, JobSet::Apply)
-                    .chain()
-                    .after(OperationSet::Admit),
-            )
-            .configure_sets(PostUpdate, JobSet::Cleanup);
+impl JobsPlugin {
+    fn configure(&self, app: &mut App) {
+        app.configure_sets(
+            Update,
+            (JobSet::Submit, JobSet::Collect, JobSet::Apply)
+                .chain()
+                .after(OperationSet::Admit),
+        )
+        .configure_sets(PostUpdate, JobSet::Cleanup);
     }
 }
 
@@ -77,7 +74,7 @@ pub trait Job: Clone + Send + Sync + 'static {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum JobSet {
     Submit,
     Collect,

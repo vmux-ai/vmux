@@ -12197,6 +12197,7 @@ dependencies = [
  "bevy_tasks",
  "tokio",
  "uuid",
+ "vmux_macro",
 ]
 
 [[package]]
@@ -12284,6 +12285,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "vmux_macro",
  "web-time",
 ]
 
@@ -12531,6 +12533,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "vmux_channel",
+ "vmux_macro",
  "vmux_path",
 ]
 

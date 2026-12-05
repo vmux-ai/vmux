@@ -227,6 +227,56 @@ impl<'ast> Visit<'ast> for Usage {
         self.testing = previous;
     }
 
+    fn visit_item_struct(&mut self, value: &'ast syn::ItemStruct) {
+        if !self.testing {
+            for attr in &value.attrs {
+                if attr
+                    .path()
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "plugin")
+                    && let syn::Meta::List(list) = &attr.meta
+                {
+                    let parser =
+                        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+                    if let Ok(clauses) = parser.parse2(list.tokens.clone()) {
+                        for clause in clauses {
+                            let syn::Meta::List(items) = clause else {
+                                continue;
+                            };
+                            if !items.path.get_ident().is_some_and(|ident| {
+                                matches!(
+                                    ident.to_string().as_str(),
+                                    "jobs"
+                                        | "messages"
+                                        | "resources"
+                                        | "types"
+                                        | "ui_states"
+                                        | "ui_events"
+                                )
+                            }) {
+                                continue;
+                            }
+                            let type_parser =
+                                syn::punctuated::Punctuated::<Type, syn::Token![,]>::parse_terminated;
+                            if let Ok(types) = type_parser.parse2(items.tokens) {
+                                let mut references = References::default();
+                                for ty in &types {
+                                    references.visit_type(ty);
+                                }
+                                self.types.extend(references.names);
+                                for path in references.paths {
+                                    self.references.insert((self.namespace.clone(), path));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        visit::visit_item_struct(self, value);
+    }
+
     fn visit_item_impl(&mut self, implementation: &'ast syn::ItemImpl) {
         let previous = self.plugin;
         let previous_owner = self.owner.clone();
@@ -235,7 +285,7 @@ impl<'ast> Visit<'ast> for Usage {
                 matches!(part.ident.to_string().as_str(), "Plugin" | "BevyPlugin")
             })
         });
-        self.owner = if self.plugin {
+        self.owner = if self.plugin || implementation.trait_.is_none() {
             match implementation.self_ty.as_ref() {
                 Type::Path(value) if value.qself.is_none() => Some(References::path(&value.path)),
                 _ => None,
@@ -252,7 +302,28 @@ impl<'ast> Visit<'ast> for Usage {
         let previous_testing = self.testing;
         self.testing |= Self::test_only(&function.attrs);
         let previous = self.registration;
-        self.registration = self.plugin && function.sig.ident == "build";
+        let is_configure = !self.plugin
+            && function.sig.ident == "configure"
+            && function.sig.inputs.len() == 2
+            && matches!(
+                function.sig.inputs.iter().nth(1),
+                Some(syn::FnArg::Typed(arg))
+                    if matches!(
+                        arg.ty.as_ref(),
+                        Type::Reference(reference)
+                            if reference.mutability.is_some()
+                                && matches!(
+                                    reference.elem.as_ref(),
+                                    Type::Path(path)
+                                        if path
+                                            .path
+                                            .segments
+                                            .last()
+                                            .is_some_and(|segment| segment.ident == "App")
+                                )
+                    )
+            );
+        self.registration = (self.plugin && function.sig.ident == "build") || is_configure;
         visit::visit_impl_item_fn(self, function);
         self.registration = previous;
         self.testing = previous_testing;

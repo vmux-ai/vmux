@@ -9,13 +9,8 @@ pub use events::{Disabled, Toggle, Toggled};
 mod defaults;
 mod events;
 
+#[vmux_ecs::phantom_default]
 pub struct TogglePlugin<T: Component + Default>(PhantomData<fn() -> T>);
-
-impl<T: Component + Default> Default for TogglePlugin<T> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<T: Component + Default> Plugin for TogglePlugin<T> {
     fn build(&self, app: &mut App) {

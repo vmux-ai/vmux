@@ -7,13 +7,8 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
+#[vmux_ecs::phantom_default]
 pub struct SelectionPlugin<Scope: Send + Sync + 'static = ()>(PhantomData<fn() -> Scope>);
-
-impl<Scope: Send + Sync + 'static> Default for SelectionPlugin<Scope> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<Scope: Send + Sync + 'static> Plugin for SelectionPlugin<Scope> {
     fn build(&self, app: &mut App) {
@@ -27,16 +22,11 @@ impl<Scope: Send + Sync + 'static> Plugin for SelectionPlugin<Scope> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct SelectionSet(TypeId);
 
-impl SelectionSet {
-    pub fn of<Scope: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<Scope>())
-    }
-}
-
 #[derive(Component)]
+#[vmux_ecs::phantom_default(clone, copy)]
 pub struct Selected<Scope: Send + Sync + 'static = ()>(PhantomData<fn() -> Scope>);
 
 impl<Scope: Send + Sync + 'static> Selected<Scope> {
@@ -44,20 +34,6 @@ impl<Scope: Send + Sync + 'static> Selected<Scope> {
         Self(PhantomData)
     }
 }
-
-impl<Scope: Send + Sync + 'static> Default for Selected<Scope> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<Scope: Send + Sync + 'static> Clone for Selected<Scope> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<Scope: Send + Sync + 'static> Copy for Selected<Scope> {}
 
 impl<Scope: Send + Sync + 'static> PartialEq for Selected<Scope> {
     fn eq(&self, _: &Self) -> bool {

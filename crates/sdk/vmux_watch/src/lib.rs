@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin};
+#[cfg(test)]
+use bevy_app::App;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
@@ -12,21 +13,10 @@ use vmux_path::PathIdentity;
 mod driver;
 mod runtime;
 
+#[vmux_macro::plugin(requires(WatchRuntimePlugin), non_unique)]
 pub struct FileWatchPlugin;
 
-impl Plugin for FileWatchPlugin {
-    fn is_unique(&self) -> bool {
-        false
-    }
-
-    fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<WatchRuntimePlugin>() {
-            app.add_plugins(WatchRuntimePlugin);
-        }
-    }
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub enum FileWatchSet {
     Receive,
     Reconcile,

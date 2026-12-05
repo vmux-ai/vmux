@@ -11,6 +11,7 @@ categories = ["asynchronous", "game-engines"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 web-time = { workspace = true }
 
 [lints]

@@ -370,6 +370,85 @@ impl Inventory {
         if matches!(entry.kind, Kind::Impl) && self.plugin_const_only_impl(entry) {
             return self.framework_bootstrap_from(owner, visiting);
         }
+        if let Some((requires, has_declarative, has_configure)) = self.plugin_macro_spec(owner) {
+            let children_ok = requires
+                .iter()
+                .all(|path| self.framework_child(owner, path, &mut visiting.clone()));
+            if children_ok {
+                if matches!(entry.kind, Kind::Struct) && has_declarative && !has_configure {
+                    return true;
+                }
+                if has_configure {
+                    for implementation in self.implementations(owner) {
+                        if matches!(entry.kind, Kind::Impl) && implementation.key != entry.key {
+                            continue;
+                        }
+                        if implementation.implemented_trait.is_some()
+                            || !implementation.production
+                            || implementation.bodies.is_empty()
+                            || !implementation
+                                .bodies
+                                .iter()
+                                .any(|body| body.production && body.name == "configure")
+                            || implementation.bodies.iter().any(|body| {
+                                !body.production
+                                    || !self.bootstrap_arguments(implementation, body, visiting)
+                            })
+                        {
+                            continue;
+                        }
+                        if implementation.registered_systems.is_empty() {
+                            if has_declarative
+                                || self.framework_children(implementation, visiting)
+                                || implementation.bodies.iter().any(|body| {
+                                    body.name == "configure"
+                                        && body.has_message_registration
+                                        && body.bootstrap_app.as_deref().is_some_and(|app| {
+                                            self.framework_handle(
+                                                &implementation.namespace,
+                                                app,
+                                                &mut BTreeSet::new(),
+                                            )
+                                            .as_deref()
+                                                == Some("App")
+                                        })
+                                })
+                            {
+                                return true;
+                            }
+                            continue;
+                        }
+                        let registered =
+                            implementation
+                                .registered_systems
+                                .iter()
+                                .all(|(app, callback)| {
+                                    self.framework_handle(
+                                        &implementation.namespace,
+                                        app,
+                                        &mut BTreeSet::new(),
+                                    )
+                                    .as_deref()
+                                        == Some("App")
+                                        && self
+                                            .function_reference(
+                                                &implementation.namespace,
+                                                callback,
+                                                &mut BTreeSet::new(),
+                                            )
+                                            .is_some_and(|function| {
+                                                function.production
+                                                    && function.private
+                                                    && self.registered_keys.contains(&function.key)
+                                            })
+                                });
+                        if registered {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
         for implementation in self.implementations(owner) {
             if matches!(entry.kind, Kind::Impl) && implementation.key != entry.key {
                 continue;

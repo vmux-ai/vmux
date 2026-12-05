@@ -2,7 +2,12 @@ extern crate self as vmux_ecs;
 
 pub use bevy_ecs;
 
+pub use vmux_macro::component;
 pub use vmux_macro::ecs_channels as channels;
+pub use vmux_macro::phantom_default;
+pub use vmux_macro::plugin;
+pub use vmux_macro::relation;
+pub use vmux_macro::system_set;
 pub use vmux_macro::types;
 
 pub use vmux_channel as channel;

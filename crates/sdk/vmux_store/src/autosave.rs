@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, AppExit, Last, Plugin, PostUpdate};
+use bevy_app::{App, AppExit, Last, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_time::{
@@ -12,51 +12,43 @@ use web_time::Duration;
 
 use crate::state::{Phase, State};
 
+#[vmux_macro::phantom_default]
+#[vmux_macro::plugin(
+    requires(
+        TimePlugin,
+        DeadlinePlugin<(DebounceTag, S)>,
+        DeadlinePlugin<(PeriodicTag, S)>,
+        DeadlinePlugin<(RetryTag, S)>,
+    ),
+    messages(AppExit),
+    configure,
+)]
 pub struct AutoSavePlugin<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
 
-impl<S: Send + Sync + 'static> Default for AutoSavePlugin<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<S: Send + Sync + 'static> Plugin for AutoSavePlugin<S> {
-    fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
-        if !app.is_plugin_added::<DeadlinePlugin<(DebounceTag, S)>>() {
-            app.add_plugins(DeadlinePlugin::<(DebounceTag, S)>::default());
-        }
-        if !app.is_plugin_added::<DeadlinePlugin<(PeriodicTag, S)>>() {
-            app.add_plugins(DeadlinePlugin::<(PeriodicTag, S)>::default());
-        }
-        if !app.is_plugin_added::<DeadlinePlugin<(RetryTag, S)>>() {
-            app.add_plugins(DeadlinePlugin::<(RetryTag, S)>::default());
-        }
-        app.add_message::<AppExit>()
-            .configure_sets(
-                PostUpdate,
-                (
-                    AutoSaveSet::Track,
-                    AutoSaveSet::Apply,
-                    AutoSaveSet::Dispatch,
-                )
-                    .chain(),
+impl<S: Send + Sync + 'static> AutoSavePlugin<S> {
+    fn configure(&self, app: &mut App) {
+        app.configure_sets(
+            PostUpdate,
+            (
+                AutoSaveSet::Track,
+                AutoSaveSet::Apply,
+                AutoSaveSet::Dispatch,
             )
-            .configure_sets(Last, AutoSaveSet::Flush.before(DeadlineSet::Sync))
-            .add_observer(on_dirty::<S>)
-            .add_observer(on_debounce::<S>)
-            .add_observer(on_periodic::<S>)
-            .add_observer(on_retry::<S>)
-            .add_observer(on_result::<S>)
-            .add_systems(PostUpdate, arm_dirty::<S>.in_set(AutoSaveSet::Apply))
-            .add_systems(PostUpdate, dispatch::<S>.in_set(AutoSaveSet::Dispatch))
-            .add_systems(Last, flush_on_exit::<S>.in_set(AutoSaveSet::Flush));
+                .chain(),
+        )
+        .configure_sets(Last, AutoSaveSet::Flush.before(DeadlineSet::Sync))
+        .add_observer(on_dirty::<S>)
+        .add_observer(on_debounce::<S>)
+        .add_observer(on_periodic::<S>)
+        .add_observer(on_retry::<S>)
+        .add_observer(on_result::<S>)
+        .add_systems(PostUpdate, arm_dirty::<S>.in_set(AutoSaveSet::Apply))
+        .add_systems(PostUpdate, dispatch::<S>.in_set(AutoSaveSet::Dispatch))
+        .add_systems(Last, flush_on_exit::<S>.in_set(AutoSaveSet::Flush));
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub enum AutoSaveSet {
     Track,
     Apply,
@@ -65,21 +57,8 @@ pub enum AutoSaveSet {
 }
 
 #[derive(Event, Debug)]
+#[vmux_macro::phantom_default(clone, copy)]
 pub struct Dirty<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
-
-impl<S: Send + Sync + 'static> Default for Dirty<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<S: Send + Sync + 'static> Clone for Dirty<S> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<S: Send + Sync + 'static> Copy for Dirty<S> {}
 
 impl<S: Send + Sync + 'static> Dirty<S> {
     pub fn new() -> Self {
@@ -152,21 +131,8 @@ impl AutoSavePolicy {
 
 #[derive(Component, Debug)]
 #[require(State, AutoSavePolicy)]
+#[vmux_macro::phantom_default(clone, copy)]
 pub struct AutoSave<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
-
-impl<S: Send + Sync + 'static> Default for AutoSave<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<S: Send + Sync + 'static> Clone for AutoSave<S> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<S: Send + Sync + 'static> Copy for AutoSave<S> {}
 
 impl<S: Send + Sync + 'static> AutoSave<S> {
     pub fn new() -> Self {

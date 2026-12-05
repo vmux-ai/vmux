@@ -281,3 +281,108 @@ fn tuple_job_plugin_proves_every_listed_job_adapter() {
         "unregistered job must remain rejected"
     );
 }
+
+#[test]
+fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_macros() {
+    let mut inventory = Inventory::default();
+    inventory.source(
+        "crates/sdk/vmux_macro/src/lib.rs",
+        "#[proc_macro_attribute] pub fn system_set() {} #[proc_macro_attribute] pub fn phantom_default() {} #[proc_macro_attribute] pub fn plugin() {} #[proc_macro_attribute] pub fn relation() {} #[proc_macro_attribute] pub fn component() {}",
+    );
+    inventory.source(
+        "crates/sdk/vmux_ecs/src/lib.rs",
+        "pub use vmux_macro::{component, phantom_default, plugin, relation, system_set};",
+    );
+    inventory.source(
+        "crates/feature/demo/src/lib.rs",
+        r#"
+        use std::any::TypeId;
+        use std::marker::PhantomData;
+        use bevy_app::{App, Plugin, Update};
+        use bevy_ecs::prelude::*;
+
+        #[vmux_ecs::system_set]
+        pub enum DemoSet { Run }
+
+        #[vmux_ecs::system_set(typed)]
+        pub struct TypedSet(TypeId);
+
+        #[vmux_ecs::component(reflect = "demo", default, copy)]
+        pub struct Flag;
+
+        #[vmux_ecs::relation(target = OwnedItems)]
+        pub struct OwnerRef(Entity);
+
+        #[derive(Message)]
+        pub struct DemoEvent;
+
+        #[derive(Resource, Default)]
+        pub struct DemoClock;
+
+        #[vmux_ecs::phantom_default]
+        pub struct GenericChildPlugin<T: Send + Sync + 'static>(PhantomData<fn() -> T>);
+
+        impl<T: Send + Sync + 'static> Plugin for GenericChildPlugin<T> {
+            fn build(&self, app: &mut App) {
+                app.add_systems(Update, run_generic::<T>.in_set(TypedSet::of::<T>()));
+            }
+        }
+
+        fn run_generic<T: Send + Sync + 'static>() {}
+
+        #[vmux_ecs::plugin(types(Flag))]
+        pub struct PureTypesPlugin;
+
+        #[vmux_ecs::plugin(
+            requires(PureTypesPlugin, GenericChildPlugin<Flag>),
+            messages(DemoEvent),
+            resources(DemoClock),
+            configure,
+        )]
+        pub struct DemoPlugin;
+
+        impl DemoPlugin {
+            fn configure(&self, app: &mut App) {
+                app.add_systems(Update, run_demo.in_set(DemoSet::Run));
+            }
+        }
+
+        fn run_demo(_flags: Query<&Flag>, _refs: Query<&OwnerRef>) {}
+
+        mod fake {
+            pub fn component() {}
+        }
+
+        #[fake::component]
+        pub struct FakeComp;
+        "#,
+    );
+    inventory.resolve_usage();
+    let policy = Policy::default();
+    for key in [
+        "crates/feature/demo/src/lib.rs||enum:DemoSet",
+        "crates/feature/demo/src/lib.rs||struct:TypedSet",
+        "crates/feature/demo/src/lib.rs||struct:Flag",
+        "crates/feature/demo/src/lib.rs||struct:OwnerRef",
+        "crates/feature/demo/src/lib.rs||struct:DemoEvent",
+        "crates/feature/demo/src/lib.rs||struct:DemoClock",
+        "crates/feature/demo/src/lib.rs||struct:GenericChildPlugin",
+        "crates/feature/demo/src/lib.rs||struct:PureTypesPlugin",
+        "crates/feature/demo/src/lib.rs||struct:DemoPlugin",
+        "crates/feature/demo/src/lib.rs||impl:DemoPlugin",
+        "crates/feature/demo/src/lib.rs||fn:run_demo",
+    ] {
+        assert!(
+            inventory.canonical(&inventory.entries[key], &policy, &mut BTreeSet::new()),
+            "expected canonical declaration: {key}"
+        );
+    }
+    assert!(
+        !inventory.canonical(
+            &inventory.entries["crates/feature/demo/src/lib.rs||struct:FakeComp"],
+            &policy,
+            &mut BTreeSet::new(),
+        ),
+        "shadowed component macro must remain rejected"
+    );
+}

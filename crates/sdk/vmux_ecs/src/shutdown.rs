@@ -43,7 +43,7 @@ pub struct Shutdown;
 #[derive(ScheduleLabel, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShutdownComplete;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum ShutdownSet {
     Request,
     Drain,

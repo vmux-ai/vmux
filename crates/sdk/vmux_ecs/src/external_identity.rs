@@ -10,15 +10,10 @@ use crate::IdentityLookupError;
 use crate::identity::IdentityMap;
 
 #[allow(clippy::type_complexity)]
+#[vmux_ecs::phantom_default]
 pub struct ExternalIdentityIndexPlugin<P: Component, I: Component, M: Component>(
     PhantomData<fn() -> (P, I, M)>,
 );
-
-impl<P: Component, I: Component, M: Component> Default for ExternalIdentityIndexPlugin<P, I, M> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component> Plugin
     for ExternalIdentityIndexPlugin<P, I, M>
@@ -35,14 +30,8 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct ExternalIdentityIndexSet(TypeId, TypeId, TypeId);
-
-impl ExternalIdentityIndexSet {
-    pub fn of<P: Component, I: Component, M: Component>() -> Self {
-        Self(TypeId::of::<P>(), TypeId::of::<I>(), TypeId::of::<M>())
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExternalIdentity<P, I> {
@@ -51,18 +40,10 @@ pub struct ExternalIdentity<P, I> {
 }
 
 #[derive(Resource)]
+#[vmux_ecs::phantom_default]
 pub struct ExternalIdentityIndex<P: Component, I: Component, M: Component> {
     identities: IdentityMap<ExternalIdentity<P, I>>,
     marker: PhantomData<fn() -> M>,
-}
-
-impl<P: Component, I: Component, M: Component> Default for ExternalIdentityIndex<P, I, M> {
-    fn default() -> Self {
-        Self {
-            identities: IdentityMap::default(),
-            marker: PhantomData,
-        }
-    }
 }
 
 impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>
@@ -87,19 +68,11 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
 }
 
 #[derive(Resource)]
+#[vmux_ecs::phantom_default]
 struct Indexed<P: Component, I: Component, M: Component> {
     entities: HashSet<Entity>,
     #[allow(clippy::type_complexity)]
     marker: PhantomData<fn() -> (P, I, M)>,
-}
-
-impl<P: Component, I: Component, M: Component> Default for Indexed<P, I, M> {
-    fn default() -> Self {
-        Self {
-            entities: HashSet::new(),
-            marker: PhantomData,
-        }
-    }
 }
 
 type Changes<'w, 's, P, I, M> =

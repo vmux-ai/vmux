@@ -6,13 +6,8 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 
+#[vmux_ecs::phantom_default]
 pub struct DirtyPlugin<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
-
-impl<Tag: Send + Sync + 'static> Default for DirtyPlugin<Tag> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<Tag: Send + Sync + 'static> Plugin for DirtyPlugin<Tag> {
     fn build(&self, app: &mut App) {
@@ -24,16 +19,11 @@ impl<Tag: Send + Sync + 'static> Plugin for DirtyPlugin<Tag> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct DirtySet(TypeId);
 
-impl DirtySet {
-    pub fn of<Tag: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<Tag>())
-    }
-}
-
 #[derive(Component)]
+#[vmux_ecs::phantom_default(clone, copy)]
 pub struct Dirty<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
 
 impl<Tag: Send + Sync + 'static> Dirty<Tag> {
@@ -41,20 +31,6 @@ impl<Tag: Send + Sync + 'static> Dirty<Tag> {
         Self(PhantomData)
     }
 }
-
-impl<Tag: Send + Sync + 'static> Default for Dirty<Tag> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<Tag: Send + Sync + 'static> Clone for Dirty<Tag> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<Tag: Send + Sync + 'static> Copy for Dirty<Tag> {}
 
 impl<Tag: Send + Sync + 'static> PartialEq for Dirty<Tag> {
     fn eq(&self, _: &Self) -> bool {
