@@ -1,16 +1,19 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, icons, landing, markdown, site};
+use crate::{docs, framework, icons, landing, markdown, site, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
+const USE_CASES_TITLE: &str = "Vmux Use Cases — Real tasks, end to end";
+const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and server applications with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
 const SITE_URL: &str = "https://vmux.ai/";
+const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
 const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
 const DOCS_URL: &str = "https://vmux.ai/docs";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
@@ -39,7 +42,7 @@ pub enum Route {
     #[route("/_home")]
     HomeStatic {},
     #[route("/use-cases")]
-    UseCasesRedirect {},
+    UseCasesPage {},
     #[route("/framework")]
     FrameworkPage {},
     #[layout(DocsLayout)]
@@ -113,26 +116,15 @@ fn HomeStatic() -> Element {
 }
 
 #[component]
-fn UseCasesRedirect() -> Element {
-    let navigator = use_navigator();
-    use_effect(move || {
-        navigator.replace(Route::DocsIndex {});
-    });
+fn UseCasesPage() -> Element {
     rsx! {
         Metadata {
-            title: DOCS_TITLE.to_string(),
-            description: DOCS_DESCRIPTION.to_string(),
-            keywords: "vmux docs, workflows, UX".to_string(),
-            url: DOCS_URL.to_string(),
+            title: USE_CASES_TITLE.to_string(),
+            description: USE_CASES_DESCRIPTION.to_string(),
+            keywords: "vmux use cases, browser, ACP agents, code editor, terminal, workflows".to_string(),
+            url: USE_CASES_URL.to_string(),
         }
-        document::Meta { http_equiv: "refresh", content: "0;url=/docs" }
-        div { class: "flex min-h-screen items-center justify-center bg-bg px-6 text-sm text-text-muted",
-            p {
-                "Use cases now live in "
-                Link { class: "text-link underline", to: Route::DocsIndex {}, "Docs" }
-                "."
-            }
-        }
+        use_cases::UseCases {}
     }
 }
 

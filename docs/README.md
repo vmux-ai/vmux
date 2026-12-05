@@ -4,14 +4,7 @@
 
 ## UX: use Vmux
 
-Start with [Start with Vmux](ux/getting-things-done.md), written for someone coming from Chrome.
-
-### Use cases
-
-- [Find and book a flight](ux/book-a-flight.md).
-- [Buy something](ux/shopping.md).
-- [Cook dinner](ux/cooking.md).
-- [Fix a bug and make a PR](ux/make-a-pr.md).
+Start with [Start with Vmux](ux/getting-things-done.md), written for someone coming from Chrome, or browse visual walkthroughs on the [Use cases](/use-cases) page.
 
 ### Learn a feature when you need it
 

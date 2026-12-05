@@ -22,4 +22,4 @@ Ask the agent to save a useful comparison or summary in [Knowledge](knowledge.md
 
 Websites remain ordinary web content. Vmux's own pages, such as Code, Terminal, and Sessions, are tools in the same workspace.
 
-Try [Find and book a flight](book-a-flight.md), [Buy something](shopping.md), or [Cook dinner](cooking.md).
+Try [Find and book a flight](/use-cases#book-a-flight), [Buy something](/use-cases#shopping), or [Cook dinner](/use-cases#cooking).

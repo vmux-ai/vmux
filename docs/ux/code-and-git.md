@@ -16,4 +16,4 @@ Open Git to see changed files and their diffs. A commit is a checkpoint in the r
 
 A PR shares that branch for review. It can live in your own fork or the repository you contribute to. Open its link in Browser and return to the Session when feedback needs another change.
 
-Follow [Fix a bug and make a PR](make-a-pr.md) for the complete example. To develop Vmux itself, use [Getting started](../dx/getting-started.md).
+Follow [Fix a bug and make a PR](/use-cases#make-a-pr) for the complete example. To develop Vmux itself, use [Getting started](../dx/getting-started.md).

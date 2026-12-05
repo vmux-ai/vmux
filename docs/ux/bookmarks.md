@@ -21,4 +21,4 @@ Bookmark the airline offer, product page, recipe, or PR. Use [Knowledge](knowled
 
 An agent can list bookmarks, create folders, save pages into a chosen folder, and pin frequently used pages. Tell it which collection you want to organize and which links belong there.
 
-See [Browser](browser.md), [Find and book a flight](book-a-flight.md), [Buy something](shopping.md), and [Cook dinner](cooking.md).
+See [Browser](browser.md), [Find and book a flight](/use-cases#book-a-flight), [Buy something](/use-cases#shopping), and [Cook dinner](/use-cases#cooking).
