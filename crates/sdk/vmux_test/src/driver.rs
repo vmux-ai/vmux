@@ -52,6 +52,9 @@ impl MockHttpServer {
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .expect("configure mock HTTP read timeout");
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .expect("configure mock HTTP write timeout");
                 let request = Self::read_request(&mut stream);
                 let _ = send.send(request);
                 let _ = stream.write_all(reply.as_bytes());

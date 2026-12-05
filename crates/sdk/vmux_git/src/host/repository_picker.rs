@@ -76,6 +76,10 @@ fn poll_repository_pickers(
     mut commands: Commands,
 ) {
     for (entity, picker, result, state) in &pending {
+        if *state == OperationState::Canceled {
+            commands.entity(entity).despawn();
+            continue;
+        }
         if let Some(result) = result {
             if let Some(path) = &result.0 {
                 commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(

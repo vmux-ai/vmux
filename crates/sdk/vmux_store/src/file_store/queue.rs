@@ -47,6 +47,9 @@ impl<S: FileStoreCodec> Plugin for FileStoreQueuePlugin<S> {
 #[derive(Component, Clone)]
 pub(super) struct CanonicalStorePath(PathBuf);
 
+#[derive(Component)]
+struct InFlightStoreIo;
+
 #[derive(Component, Clone, Copy)]
 pub(super) struct QueuedOrder(u64);
 
@@ -76,15 +79,7 @@ pub(super) struct ActiveSave<S: FileStoreCodec> {
     marker: PhantomData<fn() -> S>,
 }
 
-type ActivePaths<'w, 's, S> = Query<
-    'w,
-    's,
-    &'static CanonicalStorePath,
-    Or<(
-        With<IoTask<LoadedSnapshot<S>>>,
-        With<IoTask<SavedSnapshot<S>>>,
-    )>,
->;
+type ActivePaths<'w, 's> = Query<'w, 's, &'static CanonicalStorePath, With<InFlightStoreIo>>;
 
 type QueuedLoads<'w, 's, S> = Query<
     'w,
@@ -204,7 +199,7 @@ fn admit_loads<S: FileStoreCodec>(
 
 fn admit_saves<S: FileStoreCodec>(
     mut requests: MessageReader<FileSaveRequest<S>>,
-    roots: Query<(&StorePath, &StoreScope)>,
+    roots: Query<(Entity, &StorePath, &StoreScope)>,
     mut order: ResMut<QueueOrder<S>>,
     mut results: MessageWriter<FileSaveResult<S>>,
     wake: Option<Res<TaskWake>>,
@@ -214,7 +209,7 @@ fn admit_saves<S: FileStoreCodec>(
         let ticket = &request.ticket;
         if !roots
             .get(ticket.owner)
-            .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+            .is_ok_and(|(_, path, scope)| path.0 == ticket.path && scope.0 == *ticket)
         {
             results.write(FileSaveResult::new(
                 ticket.clone(),
@@ -227,6 +222,19 @@ fn admit_saves<S: FileStoreCodec>(
             continue;
         }
         let canonical = PathIdentity::resolve(&ticket.path).into_path_buf();
+        if roots.iter().any(|(owner, path, _)| {
+            owner != ticket.owner && PathIdentity::resolve(&path.0).as_path() == canonical
+        }) {
+            results.write(FileSaveResult::new(
+                ticket.clone(),
+                request.revision,
+                Err(FileStoreError::DuplicateOwner),
+            ));
+            if let Some(wake) = wake.as_deref() {
+                wake.wake();
+            }
+            continue;
+        }
         commands.spawn((
             CanonicalStorePath(canonical),
             QueuedOrder(order.next()),
@@ -242,7 +250,7 @@ fn admit_saves<S: FileStoreCodec>(
 fn dispatch<S: FileStoreCodec>(
     loads: QueuedLoads<S>,
     saves: QueuedSaves<S>,
-    active: ActivePaths<S>,
+    active: ActivePaths,
     roots: Query<(&StorePath, &StoreScope)>,
     mut save_results: MessageWriter<FileSaveResult<S>>,
     wake: Option<Res<TaskWake>>,
@@ -279,6 +287,7 @@ fn dispatch<S: FileStoreCodec>(
                 .entity(entity)
                 .remove::<(QueuedOrder, QueuedLoad<S>)>()
                 .insert((
+                    InFlightStoreIo,
                     ActiveLoad::<S> {
                         ticket: ticket.clone(),
                         marker: PhantomData,
@@ -315,6 +324,7 @@ fn dispatch<S: FileStoreCodec>(
             .entity(entity)
             .remove::<(QueuedOrder, QueuedSave<S>)>()
             .insert((
+                InFlightStoreIo,
                 ActiveSave::<S> {
                     ticket: ticket.clone(),
                     revision: queued.revision,

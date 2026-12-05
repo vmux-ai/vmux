@@ -109,7 +109,7 @@ fn duplicate_canonical_path_owner_is_rejected() {
 
     let mut app = App::new();
     app.add_plugins(FileStorePlugin::<TextCodec>::default());
-    let _first = spawn_owner(&mut app, path);
+    let _first = spawn_owner(&mut app, path.clone());
     let (_, second_ticket) = spawn_owner(&mut app, alias);
 
     app.world_mut()
@@ -118,6 +118,17 @@ fn duplicate_canonical_path_owner_is_rejected() {
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].ticket, second_ticket);
     assert_eq!(loaded[0].result, Err(FileStoreError::DuplicateOwner));
+
+    app.world_mut().write_message(FileSaveRequest::<TextCodec> {
+        ticket: second_ticket.clone(),
+        revision: 1,
+        snapshot: "blocked".into(),
+    });
+    let saved = drive_until::<FileSaveResult<TextCodec>>(&mut app);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].ticket, second_ticket);
+    assert_eq!(saved[0].result, Err(FileStoreError::DuplicateOwner));
+    assert!(!path.exists());
 }
 
 #[test]

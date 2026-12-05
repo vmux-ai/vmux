@@ -189,7 +189,8 @@ type PendingDialog<'w, 's, R, T> = Query<
     ),
 >;
 
-type ActiveTargets<'w, 's, T> = Query<'w, 's, &'static OperationTarget, With<IoTask<T>>>;
+type ActiveTargets<'w, 's, T> =
+    Query<'w, 's, (&'static OperationTarget, &'static OperationState), With<IoTask<T>>>;
 
 type CanceledDialogs<'w, 's> = Query<
     'w,
@@ -210,7 +211,11 @@ fn dispatch_folders(
     active: ActiveTargets<FolderPickResult>,
     mut commands: Commands,
 ) {
-    let mut busy: HashSet<Entity> = active.iter().map(OperationTarget::entity).collect();
+    let mut busy: HashSet<Entity> = active
+        .iter()
+        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
+        .map(|(target, _)| target.entity())
+        .collect();
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -234,7 +239,11 @@ fn dispatch_files(
     active: ActiveTargets<FilePickResult>,
     mut commands: Commands,
 ) {
-    let mut busy: HashSet<Entity> = active.iter().map(OperationTarget::entity).collect();
+    let mut busy: HashSet<Entity> = active
+        .iter()
+        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
+        .map(|(target, _)| target.entity())
+        .collect();
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -258,7 +267,11 @@ fn dispatch_messages(
     active: ActiveTargets<MessageDialogResult>,
     mut commands: Commands,
 ) {
-    let mut busy: HashSet<Entity> = active.iter().map(OperationTarget::entity).collect();
+    let mut busy: HashSet<Entity> = active
+        .iter()
+        .filter(|(_, state)| matches!(state, OperationState::Pending | OperationState::Running))
+        .map(|(target, _)| target.entity())
+        .collect();
     for (entity, request, mut state, target) in &mut pending {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -302,12 +315,18 @@ fn collect_folders(
         commands.entity(entity).try_remove::<FolderPickRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
+        } else {
+            commands.entity(entity).try_remove::<FolderPickResult>();
         }
     }
     for (entity, state, error) in &failed {
         commands.entity(entity).try_remove::<FolderPickRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
+        } else {
+            commands
+                .entity(entity)
+                .try_remove::<TaskError<FolderPickResult>>();
         }
     }
 }
@@ -321,12 +340,18 @@ fn collect_files(
         commands.entity(entity).try_remove::<FilePickRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
+        } else {
+            commands.entity(entity).try_remove::<FilePickResult>();
         }
     }
     for (entity, state, error) in &failed {
         commands.entity(entity).try_remove::<FilePickRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
+        } else {
+            commands
+                .entity(entity)
+                .try_remove::<TaskError<FilePickResult>>();
         }
     }
 }
@@ -340,12 +365,18 @@ fn collect_messages(
         commands.entity(entity).try_remove::<MessageDialogRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::ok(entity));
+        } else {
+            commands.entity(entity).try_remove::<MessageDialogResult>();
         }
     }
     for (entity, state, error) in &failed {
         commands.entity(entity).try_remove::<MessageDialogRequest>();
         if matches!(state, OperationState::Pending | OperationState::Running) {
             commands.trigger(OperationCompleted::err(entity, error.to_string()));
+        } else {
+            commands
+                .entity(entity)
+                .try_remove::<TaskError<MessageDialogResult>>();
         }
     }
 }
@@ -491,6 +522,30 @@ mod tests {
         assert_eq!(
             app.world().get::<FilePickResult>(file_op),
             Some(&FilePickResult(vec![PathBuf::from("/a")]))
+        );
+    }
+
+    #[test]
+    fn canceled_dialog_strips_late_result_and_does_not_block_same_owner_replacement() {
+        let mut app = App::new();
+        app.add_plugins(NativeDialogPlugin);
+        let owner = app.world_mut().spawn_empty().id();
+        let canceled = app
+            .world_mut()
+            .spawn((
+                OperationBundle::named("dialog.folder"),
+                OperationTarget::new(owner),
+                FolderPickResult(Some(PathBuf::from("/tmp/stale"))),
+            ))
+            .insert(OperationState::Canceled)
+            .id();
+
+        app.update();
+
+        assert!(app.world().get::<FolderPickResult>(canceled).is_none());
+        assert_eq!(
+            app.world().get::<OperationState>(canceled),
+            Some(&OperationState::Canceled)
         );
     }
 }

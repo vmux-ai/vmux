@@ -254,6 +254,7 @@ fn admit_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
+        wake.notify();
     }
 }
 
@@ -395,6 +396,7 @@ fn admit_choose_cloud_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
+        wake.notify();
     }
 }
 
