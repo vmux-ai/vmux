@@ -27,14 +27,13 @@ pub(crate) fn render_expanded_box(
 ) -> String {
     let width = usize::from(cols).max(52);
     let height = usize::from(rows).max(14);
-    let body_h = height.saturating_sub(1);
-    let usable = width.saturating_sub(2);
-    let (side_w, main_w) = Theme::desktop_split_widths(usable, true, 34, 30, 44);
+    let (side_w, _) = Theme::desktop_split_widths(width, true, 32, 28, 42);
     let composed = if side_w > 0 {
+        let main_w = width.saturating_sub(side_w);
         let side = build_sidebar(
             mode,
             side_w,
-            body_h,
+            height,
             frame,
             command,
             branch,
@@ -49,7 +48,7 @@ pub(crate) fn render_expanded_box(
         let main = build_main_pane(
             mode,
             main_w,
-            body_h,
+            height,
             command,
             branch,
             session_elapsed,
@@ -61,15 +60,16 @@ pub(crate) fn render_expanded_box(
             log_scroll,
             follow_logs,
         );
-        Theme::join_columns(&[side, main], " ")
+        Theme::join_columns(&[side, main], "")
     } else {
         build_stacked(
             mode,
-            usable,
-            body_h,
+            width,
+            height,
             frame,
             command,
             branch,
+            session_elapsed,
             completed,
             total,
             active_banner,
@@ -79,15 +79,11 @@ pub(crate) fn render_expanded_box(
             follow_logs,
         )
     };
-    let mut out = String::new();
-    for line in composed.into_iter().take(body_h) {
-        out.push(' ');
-        out.push_str(&Theme::truncate_ellipsis(&line, usable));
-        out.push('\n');
-    }
-    out.push(' ');
-    out.push_str(&expanded_footer(mode, usable, follow_logs));
-    out
+    composed
+        .into_iter()
+        .take(height)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -245,25 +241,23 @@ fn build_main_pane(
     follow_logs: bool,
 ) -> Vec<String> {
     let theme = mode.theme();
-    let p = theme.palette();
-    let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
-    let pct = (completed * 100).checked_div(total).unwrap_or(0);
-    let badge = format!(
-        " {pct}% {completed}/{total} · {} ",
-        TerminalMode::format_elapsed(session_elapsed)
-    );
-    let top_bar = theme.status_bar_row(
-        p.primary,
-        &format!(" ● {command} "),
-        &format!(" {url} "),
-        &badge,
-        width,
-    );
-    let status_line = active_status_line(theme, active_banner, steps);
-    let pane_h = height.saturating_sub(3).max(6);
+    let status_line = theme.canvas_row(&active_status_line(theme, active_banner, steps), width);
+    let pane_h = height.saturating_sub(2).max(4);
     let log_box = build_logs_pane(mode, width, pane_h, logs, log_scroll, follow_logs);
-    let mut out = vec![top_bar, status_line, String::new()];
+    let bottom_bar = bottom_status_bar(
+        theme,
+        width,
+        command,
+        branch,
+        session_elapsed,
+        completed,
+        total,
+        follow_logs,
+    );
+    let mut out = Vec::with_capacity(height);
+    out.push(status_line);
     out.extend(log_box);
+    out.push(bottom_bar);
     out
 }
 
@@ -275,6 +269,7 @@ fn build_stacked(
     frame: usize,
     command: &str,
     branch: Option<&str>,
+    session_elapsed: Duration,
     completed: usize,
     total: usize,
     active_banner: Option<(&str, Option<&str>, Duration)>,
@@ -286,16 +281,19 @@ fn build_stacked(
     let theme = mode.theme();
     let bar = mode.gradient_bar(completed, total, 16, frame);
     let pct = (completed * 100).checked_div(total).unwrap_or(0);
-    let head = format!(
-        "{} {}  {bar} {}",
-        theme.bold(&format!("vmux {command}")),
-        theme.muted(branch.unwrap_or("current")),
-        theme.muted(&format!("{pct}% {completed}/{total}"))
+    let head = theme.canvas_row(
+        &format!(
+            " {} {}  {bar} {}",
+            theme.bold(&format!("vmux {command}")),
+            theme.muted(branch.unwrap_or("current")),
+            theme.muted(&format!("{pct}% {completed}/{total}"))
+        ),
+        width,
     );
-    let status = active_status_line(theme, active_banner, steps);
-    let rem = height.saturating_sub(2);
-    let step_h = (rem / 3).clamp(5, 9);
-    let log_h = rem.saturating_sub(step_h).max(5);
+    let status = theme.canvas_row(&active_status_line(theme, active_banner, steps), width);
+    let rem = height.saturating_sub(3);
+    let step_h = (rem / 3).clamp(4, 9);
+    let log_h = rem.saturating_sub(step_h).max(4);
     let mut step_rows = Vec::new();
     push_pipeline_steps(
         &mut step_rows,
@@ -315,7 +313,40 @@ fn build_stacked(
         log_scroll,
         follow_logs,
     ));
+    out.push(bottom_status_bar(
+        theme,
+        width,
+        command,
+        branch,
+        session_elapsed,
+        completed,
+        total,
+        follow_logs,
+    ));
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bottom_status_bar(
+    theme: Theme,
+    width: usize,
+    command: &str,
+    branch: Option<&str>,
+    session_elapsed: Duration,
+    completed: usize,
+    total: usize,
+    follow_logs: bool,
+) -> String {
+    let p = theme.palette();
+    let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
+    let follow_label = if follow_logs { "pause" } else { "follow" };
+    let mid = format!(" {url} · ^O/Esc collapse · ↑↓/jk scroll · f {follow_label} · ^C cancel ");
+    let pct = (completed * 100).checked_div(total).unwrap_or(0);
+    let badge = format!(
+        " {pct}% {completed}/{total} · {} ",
+        TerminalMode::format_elapsed(session_elapsed)
+    );
+    theme.status_bar_row(p.primary, &format!(" ● {command} "), &mid, &badge, width)
 }
 
 fn active_status_line(
@@ -386,21 +417,4 @@ fn build_logs_pane(
         }
     }
     theme.pane_box_rows(&title, badge, true, width, height, &rows)
-}
-
-fn expanded_footer(mode: TerminalMode, width: usize, follow_logs: bool) -> String {
-    let theme = mode.theme();
-    let follow_label = if follow_logs { "pause" } else { "follow" };
-    let text = format!(
-        "{} {}  {} {}  {} {}  {} {}",
-        theme.text("Ctrl+O / Esc"),
-        theme.muted("collapse"),
-        theme.text("↑↓ / jk"),
-        theme.muted("scroll"),
-        theme.text("f"),
-        theme.muted(follow_label),
-        theme.text("Ctrl+C"),
-        theme.muted("cancel"),
-    );
-    Theme::truncate_ellipsis(&text, width)
 }
