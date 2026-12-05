@@ -5,7 +5,7 @@ use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
 
-const MAX_RECENT_LOGS: usize = 4;
+const MAX_RECENT_LOGS: usize = 500;
 
 static QUIET: AtomicBool = AtomicBool::new(false);
 static COMPILED: AtomicU32 = AtomicU32::new(0);
@@ -13,6 +13,7 @@ static DETAIL: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(Non
 static LOCK_HOLDER: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 static RECENT_LOGS: LazyLock<Mutex<VecDeque<String>>> =
     LazyLock::new(|| Mutex::new(VecDeque::with_capacity(MAX_RECENT_LOGS)));
+static FAILURE_TAIL: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 pub(crate) struct LiveProgress;
 
@@ -27,14 +28,34 @@ impl LiveProgress {
         QUIET.load(Ordering::Acquire)
     }
 
-    pub(crate) fn clear() {
+    pub(crate) fn clear_step() {
         COMPILED.store(0, Ordering::Release);
         if let Ok(mut guard) = DETAIL.lock() {
             *guard = None;
         }
+    }
+
+    pub(crate) fn clear() {
+        Self::clear_step();
         if let Ok(mut logs) = RECENT_LOGS.lock() {
             logs.clear();
         }
+        if let Ok(mut tail) = FAILURE_TAIL.lock() {
+            tail.clear();
+        }
+    }
+
+    pub(crate) fn set_failure_tail(lines: Vec<String>) {
+        if let Ok(mut tail) = FAILURE_TAIL.lock() {
+            *tail = lines;
+        }
+    }
+
+    pub(crate) fn take_failure_tail() -> Vec<String> {
+        FAILURE_TAIL
+            .lock()
+            .map(|mut tail| std::mem::take(&mut *tail))
+            .unwrap_or_default()
     }
 
     pub(crate) fn current() -> Option<String> {

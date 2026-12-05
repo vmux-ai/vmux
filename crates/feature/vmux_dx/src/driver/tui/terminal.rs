@@ -319,12 +319,15 @@ impl KeyReader {
                 (consumed, None)
             }
             [0x02, ..] => (1, Some(CockpitInput::Leader)),
+            [0x0f, ..] => (1, Some(CockpitInput::ToggleExpand)),
+            [0x03, ..] => (1, Some(CockpitInput::Interrupt)),
             [b'k' | b'K', ..] => (1, Some(CockpitInput::Up)),
             [b'j' | b'J', ..] => (1, Some(CockpitInput::Down)),
             [b'l' | b'L', ..] => (1, Some(CockpitInput::Right)),
             [b'h' | b'H', ..] => (1, Some(CockpitInput::Left)),
             [b'\t', ..] => (1, Some(CockpitInput::Tab)),
             [b'o' | b'O', ..] => (1, Some(CockpitInput::NextPane)),
+            [b'f' | b'F', ..] => (1, Some(CockpitInput::ToggleFollow)),
             [b'z' | b'Z', ..] => (1, Some(CockpitInput::ZoomPane)),
             [b's' | b'S', ..] => (1, Some(CockpitInput::ToggleSidebar)),
             [b'1', ..] => (1, Some(CockpitInput::FocusSpaces)),
@@ -337,7 +340,7 @@ impl KeyReader {
             [b'y' | b'Y', ..] => (1, Some(CockpitInput::ConfirmYes)),
             [b'n' | b'N', ..] => (1, Some(CockpitInput::ConfirmNo)),
             [0x1b, ..] => (1, Some(CockpitInput::Escape)),
-            [b'q' | b'Q' | 0x03, ..] => (1, Some(CockpitInput::Quit)),
+            [b'q' | b'Q', ..] => (1, Some(CockpitInput::Quit)),
             _ => (1, None),
         }
     }
@@ -422,7 +425,7 @@ impl TerminalSession {
         }
         let mut stderr = io::stderr().lock();
         if self.inline_lines > 0 {
-            let _ = write!(stderr, "\x1b[{}A\x1b[J", self.inline_lines);
+            let _ = write!(stderr, "\r\x1b[{}A\x1b[J", self.inline_lines);
         }
         let _ = stderr.write_all(card.as_bytes());
         let _ = stderr.flush();
@@ -460,7 +463,7 @@ impl TerminalSession {
             return;
         }
         let mut stderr = io::stderr().lock();
-        let _ = write!(stderr, "\x1b[{lines}A\x1b[J");
+        let _ = write!(stderr, "\r\x1b[{lines}A\x1b[J");
         let _ = stderr.flush();
     }
 }

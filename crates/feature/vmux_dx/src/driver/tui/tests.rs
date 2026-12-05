@@ -9,7 +9,7 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
     let mut reader = KeyReader::new();
     reader
         .pending
-        .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03yn");
+        .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03\x0ffyn");
     let mut decoded = Vec::new();
     while let Some(input) = reader.take_one(true) {
         decoded.push(input);
@@ -33,7 +33,9 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
             CockpitInput::ZoomPane,
             CockpitInput::Escape,
             CockpitInput::Quit,
-            CockpitInput::Quit,
+            CockpitInput::Interrupt,
+            CockpitInput::ToggleExpand,
+            CockpitInput::ToggleFollow,
             CockpitInput::ConfirmYes,
             CockpitInput::ConfirmNo,
         ]

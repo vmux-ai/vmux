@@ -22,32 +22,6 @@ impl TerminalMode {
         )
     }
 
-    pub(crate) fn step_done_line(
-        self,
-        step_name: &str,
-        detail: Option<&str>,
-        elapsed: Duration,
-    ) -> String {
-        let theme = self.theme();
-        let node = theme.green("✓");
-        let timer = theme.muted(&Self::format_duration(elapsed));
-        match detail {
-            Some(detail) if !detail.is_empty() => {
-                format!(
-                    "{}  {node} {}  {}  {timer}\n",
-                    theme.muted("│"),
-                    theme.text(step_name),
-                    theme.muted(detail)
-                )
-            }
-            _ => format!(
-                "{}  {node} {}  {timer}\n",
-                theme.muted("│"),
-                theme.text(step_name)
-            ),
-        }
-    }
-
     pub(crate) fn step_fail_line(self, step_name: &str, elapsed: Duration) -> String {
         let theme = self.theme();
         let node = theme.red("✗");
@@ -100,7 +74,7 @@ pub(crate) fn render_live_box(
 
     let title_styled = theme.bold(&format!(" vmux {command} "));
     let right_styled = theme.muted(&format!(
-        " {} ",
+        " Ctrl+O expand · {} ",
         TerminalMode::format_duration(session_elapsed)
     ));
     let used = 4 + Theme::display_width(&title_styled) + Theme::display_width(&right_styled);
@@ -128,16 +102,8 @@ pub(crate) fn render_live_box(
         steps,
     );
 
-    if !steps.is_empty() {
-        rows.push(theme.muted(&"─".repeat(inner)));
-        push_step_rows(&mut rows, theme, frame, inner, steps);
-    }
-
-    if !recent_logs.is_empty() {
-        rows.push(theme.muted(&"─".repeat(inner)));
-        for line in recent_logs.iter().rev().take(3).rev() {
-            rows.push(format!("  {} {}", theme.muted("›"), theme.muted(line)));
-        }
+    if let Some(latest) = recent_logs.last() {
+        rows.push(format!("{} {}", theme.muted("›"), theme.muted(latest)));
     }
 
     let mut out = Vec::with_capacity(rows.len() + 2);
@@ -232,43 +198,5 @@ fn push_dx_header(
     } else {
         rows.push(left_r1);
         rows.push(left_r2);
-    }
-}
-
-fn push_step_rows(
-    rows: &mut Vec<String>,
-    theme: Theme,
-    frame: usize,
-    inner: usize,
-    steps: &[LiveStepRow],
-) {
-    for (name, state, dur, detail) in steps {
-        let (glyph, label) = match state {
-            LiveStepState::Done => (theme.green("✓"), theme.muted(name)),
-            LiveStepState::Running => (
-                theme.primary(TerminalMode::spinner(frame)),
-                theme.bold(name),
-            ),
-            LiveStepState::Failed => (theme.red("✗"), theme.red(name)),
-            LiveStepState::Pending => (theme.muted("·"), theme.muted(name)),
-        };
-        let detail_text = detail
-            .as_deref()
-            .filter(|d| !d.is_empty())
-            .map(|d| format!("  {}", theme.muted(d)))
-            .unwrap_or_default();
-        let left = format!("  {glyph} {label}{detail_text}");
-        let right_timer = dur
-            .map(|d| theme.muted(&TerminalMode::format_duration(d)))
-            .unwrap_or_default();
-        if right_timer.is_empty() {
-            rows.push(left);
-        } else {
-            let rw = Theme::display_width(&right_timer);
-            let max_l = inner.saturating_sub(rw + 2);
-            let fitted_l = Theme::truncate_ellipsis(&left, max_l);
-            let pad = inner.saturating_sub(Theme::display_width(&fitted_l) + rw);
-            rows.push(format!("{fitted_l}{}{right_timer}", " ".repeat(pad)));
-        }
     }
 }

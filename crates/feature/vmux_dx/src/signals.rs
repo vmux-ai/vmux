@@ -75,6 +75,10 @@ impl Signals {
         if pending == 0 { None } else { Some(pending) }
     }
 
+    pub fn request_interrupt() {
+        Self::forward(2);
+    }
+
     pub fn check() -> Result<()> {
         let pending = INTERRUPTED.load(Ordering::Relaxed);
         if pending != 0 {

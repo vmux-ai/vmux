@@ -15,10 +15,12 @@ use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
 use events::HudEventsPlugin;
+use live::HudLivePlugin;
 use progress::HudProgressPlugin;
 
 mod cockpit;
 mod events;
+mod live;
 mod progress;
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,7 @@ impl bevy_app::Plugin for TuiPlugin {
             CockpitSessionPlugin,
             HudEventsPlugin,
             HudProgressPlugin,
+            HudLivePlugin,
             JobPlugin::<Task<InspectCockpit>>::default(),
         ))
         .configure_sets(
@@ -68,7 +71,12 @@ impl bevy_app::Plugin for TuiPlugin {
                     .after(TuiSet::Flush)
                     .after(ExecutionSet::Finish)
                     .after(crate::tooling::Stage::Finish),
-                (PresentSet::Session, PresentSet::Events, PresentSet::Steps)
+                (
+                    PresentSet::Session,
+                    PresentSet::Events,
+                    PresentSet::Steps,
+                    PresentSet::Live,
+                )
                     .chain()
                     .in_set(TuiSet::Present),
             ),
@@ -90,17 +98,22 @@ pub(super) enum PresentSet {
     Session,
     Events,
     Steps,
+    Live,
 }
 
 #[derive(Resource)]
 pub(super) struct Hud {
     pub(super) writer: LiveWriter,
     pub(super) frame: usize,
-    last_tick: Instant,
+    pub(super) last_tick: Instant,
     pub(super) active_step: Option<Entity>,
-    active_passthrough: bool,
-    active_lock: Option<(Entity, PathBuf, Instant)>,
-    bootstrap_compile: Option<(Entity, Instant)>,
+    pub(super) active_passthrough: bool,
+    pub(super) active_lock: Option<(Entity, PathBuf, Instant)>,
+    pub(super) bootstrap_compile: Option<(Entity, Instant)>,
+    pub(super) expanded: bool,
+    pub(super) log_scroll: usize,
+    pub(super) follow_logs: bool,
+    pub(super) live_session_active: bool,
     saved_theme: ThemePreset,
 }
 
@@ -114,6 +127,10 @@ impl Hud {
             active_passthrough: false,
             active_lock: None,
             bootstrap_compile: None,
+            expanded: false,
+            log_scroll: 0,
+            follow_logs: true,
+            live_session_active: false,
             saved_theme: ThemeStore::load(),
         }
     }
@@ -258,20 +275,6 @@ impl HudSession {
         self.profile = invocation.value("profile").map(str::to_owned);
         self.silent = Self::is_silent(invocation, false);
         self.started = Instant::now();
-    }
-
-    pub(super) fn ensure_header(&mut self, mode: TerminalMode, hud: &mut Hud) -> bool {
-        if !mode.interactive || self.silent || self.header_shown {
-            return false;
-        }
-        let card = mode.header_card(
-            &self.command,
-            self.branch.as_deref(),
-            self.profile.as_deref(),
-        );
-        hud.writer.write_block(&card);
-        self.header_shown = true;
-        true
     }
 
     pub(super) fn display_command(id: &str) -> String {

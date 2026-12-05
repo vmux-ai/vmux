@@ -40,7 +40,10 @@ impl Execution {
             }
             return Ok(());
         }
-        self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        self.command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
         let _group = Signals::track(child.id());
         let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
@@ -60,12 +63,7 @@ impl Execution {
             if let Ok(lines) = tail.lock()
                 && !lines.is_empty()
             {
-                let mut stderr_out = std::io::stderr().lock();
-                let _ = stderr_out.write_all(b"\r\x1b[2K\x1b[?25h");
-                for line in lines.iter() {
-                    let _ = writeln!(stderr_out, "{line}");
-                }
-                let _ = stderr_out.flush();
+                crate::driver::tui::LiveProgress::set_failure_tail(lines.iter().cloned().collect());
             }
             return Err(Failure::status(status).into());
         }

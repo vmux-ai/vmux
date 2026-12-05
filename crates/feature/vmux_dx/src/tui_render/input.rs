@@ -155,7 +155,7 @@ fn apply_leader_input(
         CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
         CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
         CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
-        CockpitInput::Quit => {
+        CockpitInput::Quit | CockpitInput::Interrupt => {
             decided.write(CockpitDecided {
                 root,
                 action: CockpitAction::Quit,
@@ -218,7 +218,7 @@ fn apply_direct_input(
             });
             return true;
         }
-        CockpitInput::Quit | CockpitInput::Escape => {
+        CockpitInput::Quit | CockpitInput::Interrupt | CockpitInput::Escape => {
             decided.write(CockpitDecided {
                 root,
                 action: CockpitAction::Quit,
@@ -229,7 +229,11 @@ fn apply_direct_input(
             });
             return true;
         }
-        CockpitInput::FocusSpaces | CockpitInput::ConfirmYes | CockpitInput::ConfirmNo => {}
+        CockpitInput::FocusSpaces
+        | CockpitInput::ConfirmYes
+        | CockpitInput::ConfirmNo
+        | CockpitInput::ToggleExpand
+        | CockpitInput::ToggleFollow => {}
     }
     false
 }
@@ -290,7 +294,10 @@ fn advance_prompt(
                     });
                     break;
                 }
-                CockpitInput::ConfirmNo | CockpitInput::Quit | CockpitInput::Escape => {
+                CockpitInput::ConfirmNo
+                | CockpitInput::Quit
+                | CockpitInput::Interrupt
+                | CockpitInput::Escape => {
                     decided.write(PromptDecided {
                         root: parent.parent(),
                         confirmed: false,
