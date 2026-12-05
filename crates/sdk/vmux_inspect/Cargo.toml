@@ -1,0 +1,26 @@
+[package]
+name = "vmux_inspect"
+description = "Renderer-free Bevy ECS inspection probe, plugin graph, redaction, and snapshot diff engine"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bevy", "ecs", "debugger", "inspector", "vmux"]
+categories = ["development-tools::debugging", "game-engines"]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_reflect = { workspace = true }
+bevy_utils = { workspace = true, features = ["debug"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs", "manifest"] }
+vmux_time = { version = "=0.0.35", path = "../vmux_time" }
+
+[lints]
+workspace = true

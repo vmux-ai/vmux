@@ -10790,6 +10790,8 @@ dependencies = [
  "vmux_history",
  "vmux_http",
  "vmux_input",
+ "vmux_inspect",
+ "vmux_inspector",
  "vmux_job",
  "vmux_knowledge",
  "vmux_layout",
@@ -11495,6 +11497,46 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_tool",
+]
+
+[[package]]
+name = "vmux_inspect"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bevy_utils",
+ "serde",
+ "serde_json",
+ "uuid",
+ "vmux_api",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_time",
+]
+
+[[package]]
+name = "vmux_inspector"
+version = "0.0.35"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "dioxus",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "vmux_api",
+ "vmux_cef",
+ "vmux_ecs",
+ "vmux_feature",
+ "vmux_inspect",
+ "vmux_job",
+ "vmux_layout",
+ "vmux_macro",
+ "vmux_page",
+ "vmux_tool",
+ "vmux_ui",
 ]
 
 [[package]]

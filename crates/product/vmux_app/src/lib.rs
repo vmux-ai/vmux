@@ -47,6 +47,10 @@ pub use vmux_http as http;
 pub use vmux_http::{
     WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
 };
+#[cfg(feature = "inspect")]
+pub use vmux_inspect as inspect;
+#[cfg(any(feature = "inspector", feature = "inspector-core"))]
+pub use vmux_inspector as inspector;
 #[cfg(feature = "jobs")]
 pub use vmux_job as job;
 #[cfg(any(feature = "knowledge", feature = "knowledge-core"))]
@@ -103,6 +107,8 @@ mod feature_flags_admin;
 mod groups;
 #[cfg(feature = "daemon")]
 mod host_runtime;
+#[cfg(feature = "inspect")]
+mod inspect_probe;
 #[cfg(feature = "menu")]
 pub mod menu {
     pub use vmux_macro::app_menu as menu;
