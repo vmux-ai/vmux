@@ -128,29 +128,20 @@ impl Default for ScreenshotOptions {
 
 impl ScreenshotOptions {
     pub fn from_invocation(invocation: &CliInvocation) -> Result<Self> {
-        let out = match invocation.value("out") {
-            Some(value) if !value.trim().is_empty() => {
+        let out = parse_non_empty(invocation, "out", "Output path")?
+            .map(|value| -> Result<PathBuf> {
                 let path = PathBuf::from(value);
                 let _ = ImageFormat::from_path(&path)?;
-                Some(path)
-            }
-            Some(_) => return Err("Output path must not be empty".into()),
-            None => None,
-        };
-        let preset = match invocation.value("preset") {
-            Some(value) if !value.trim().is_empty() => Some(value.trim().to_owned()),
-            Some(_) => return Err("Preset name must not be empty".into()),
-            None => None,
-        };
-        let presets_file = match invocation.value("presets") {
-            Some(value) if !value.trim().is_empty() => Some(PathBuf::from(value.trim())),
-            Some(_) => return Err("Presets catalog path must not be empty".into()),
-            None => None,
-        };
-        let theme = match invocation.value("theme") {
-            Some(value) => Some(BackdropTheme::parse(value)?),
-            None => None,
-        };
+                Ok(path)
+            })
+            .transpose()?;
+        let preset = parse_non_empty(invocation, "preset", "Preset name")?;
+        let presets_file =
+            parse_non_empty(invocation, "presets", "Presets catalog path")?.map(PathBuf::from);
+        let theme = invocation
+            .value("theme")
+            .map(BackdropTheme::parse)
+            .transpose()?;
         let (backdrop, wallpaper) = BackdropKind::parse(invocation.value("wallpaper"))?;
         let padding = parse_clamped_u32(
             invocation.value("padding"),
@@ -158,11 +149,8 @@ impl ScreenshotOptions {
             MAX_PADDING,
             "--padding",
         )?;
-        let app = match invocation.value("app") {
-            Some(value) if !value.trim().is_empty() => value.trim().to_owned(),
-            Some(_) => return Err("App filter must not be empty".into()),
-            None => DEFAULT_APP.to_owned(),
-        };
+        let app = parse_non_empty(invocation, "app", "App filter")?
+            .unwrap_or_else(|| DEFAULT_APP.to_owned());
         let pid = parse_pid(invocation.value("pid"))?;
         let no_stage = invocation.flag("no-stage");
         let stage_pages = if no_stage {
@@ -170,15 +158,10 @@ impl ScreenshotOptions {
         } else {
             StagedLayout::parse_explicit_pages(invocation)?
         };
-        let settle_ms = match invocation.value("settle-ms") {
-            Some(raw) => Some(parse_clamped_u64(
-                Some(raw),
-                0,
-                MAX_SETTLE_MS,
-                "--settle-ms",
-            )?),
-            None => None,
-        };
+        let settle_ms = invocation
+            .value("settle-ms")
+            .map(|raw| parse_clamped_u64(Some(raw), 0, MAX_SETTLE_MS, "--settle-ms"))
+            .transpose()?;
         Ok(Self {
             out,
             preset,
@@ -208,10 +191,11 @@ impl ScreenshotOptions {
             .unwrap_or(BackdropTheme::Dark);
         let stage_pages = if self.no_stage {
             Vec::new()
-        } else if let Some(pages) = &self.stage_pages {
-            pages.clone()
         } else {
-            preset.map(|entry| entry.pages.clone()).unwrap_or_default()
+            self.stage_pages
+                .clone()
+                .or_else(|| preset.map(|entry| entry.pages.clone()))
+                .unwrap_or_default()
         };
         let settle_ms = self.settle_ms.unwrap_or(if stage_pages.is_empty() {
             DEFAULT_SETTLE_MS
@@ -242,6 +226,14 @@ impl ScreenshotOptions {
             Some(path) => root.join(path),
             None => root.join(DEFAULT_PRESETS_PATH),
         }
+    }
+}
+
+fn parse_non_empty(invocation: &CliInvocation, key: &str, label: &str) -> Result<Option<String>> {
+    match invocation.value(key) {
+        Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
+        Some(_) => Err(format!("{label} must not be empty").into()),
+        None => Ok(None),
     }
 }
 
@@ -362,7 +354,7 @@ impl StudioScreenshotStep {
             return Ok(());
         }
         let shots = self.expand_shots(&checkout.root)?;
-        let results = Self::capture_batch(&shots)?;
+        let results = capture_batch(&shots)?;
         for (shot, frame) in shots.iter().zip(results) {
             println!(
                 "Captured {} ({}x{} pt, backdrop={}, theme={})",
@@ -375,40 +367,40 @@ impl StudioScreenshotStep {
         }
         Ok(())
     }
+}
 
-    #[cfg(target_os = "macos")]
-    fn capture_batch(shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
-        let needs_staging = shots.iter().any(|shot| !shot.stage_pages.is_empty());
-        let mut session = if needs_staging {
-            Some(session::ScreenshotSession::connect()?)
-        } else {
-            None
-        };
-        let mut frames = Vec::with_capacity(shots.len());
-        for shot in shots {
-            if let Some(mcp) = session.as_mut()
-                && !shot.stage_pages.is_empty()
-            {
-                if !mcp.stage(&shot.staged_layout(), 6_000)? {
-                    eprintln!(
-                        "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
-                        shot.output.display()
-                    );
-                }
-                thread::sleep(Duration::from_millis(shot.settle_ms));
+#[cfg(target_os = "macos")]
+fn capture_batch(shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
+    let needs_staging = shots.iter().any(|shot| !shot.stage_pages.is_empty());
+    let mut session = if needs_staging {
+        Some(session::ScreenshotSession::connect()?)
+    } else {
+        None
+    };
+    let mut frames = Vec::with_capacity(shots.len());
+    for shot in shots {
+        if let Some(mcp) = session.as_mut()
+            && !shot.stage_pages.is_empty()
+        {
+            if !mcp.stage(&shot.staged_layout(), 6_000)? {
+                eprintln!(
+                    "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
+                    shot.output.display()
+                );
             }
-            frames.push(MacosCapture::run(shot)?);
+            thread::sleep(Duration::from_millis(shot.settle_ms));
         }
-        if let Some(mut mcp) = session {
-            mcp.restore()?;
-        }
-        Ok(frames)
+        frames.push(MacosCapture::run(shot)?);
     }
+    if let Some(mut mcp) = session {
+        mcp.restore()?;
+    }
+    Ok(frames)
+}
 
-    #[cfg(not(target_os = "macos"))]
-    fn capture_batch(_shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
-        Err("vmux dx screenshot requires macOS with Screen Recording permission".into())
-    }
+#[cfg(not(target_os = "macos"))]
+fn capture_batch(_shots: &[ScreenshotRequest]) -> Result<Vec<CaptureFrame>> {
+    Err("vmux dx screenshot requires macOS with Screen Recording permission".into())
 }
 
 #[cfg(test)]
@@ -615,10 +607,10 @@ mod tests {
             "focused": { "tab": "tab:1", "pane": "pane:3", "stack": "stack:4" }
         });
         assert_eq!(
-            StagedLayout::anchor_url(&live).as_deref(),
+            stage::anchor_url(&live).as_deref(),
             Some("https://example.com/")
         );
-        assert!(!StagedLayout::is_loading(&live));
+        assert!(!stage::is_loading(&live));
 
         let anchored_http = StagedLayout {
             arrangement: StageArrangement::Row,

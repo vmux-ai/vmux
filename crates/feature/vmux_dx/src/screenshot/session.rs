@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::driver::screenshot::McpClient;
 use crate::screenshot::StagedLayout;
+use crate::screenshot::stage::{anchor_url, is_loading};
 
 pub(super) struct ScreenshotSession {
     mcp: McpClient,
@@ -21,7 +22,7 @@ impl ScreenshotSession {
             original_anchor_url: None,
         };
         let snapshot = session.read_layout()?;
-        session.original_anchor_url = StagedLayout::anchor_url(&snapshot);
+        session.original_anchor_url = anchor_url(&snapshot);
         session.saved_layout = Some(snapshot);
         Ok(session)
     }
@@ -85,7 +86,7 @@ impl ScreenshotSession {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         while Instant::now() < deadline {
             let current = self.read_layout()?;
-            if !StagedLayout::is_loading(&current) {
+            if !is_loading(&current) {
                 return Ok(true);
             }
             thread::sleep(Duration::from_millis(200));
