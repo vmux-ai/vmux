@@ -51,7 +51,7 @@ pub(super) fn FindBar(
             input {
                 id: EditorFocus::FIND_INPUT_ID,
                 r#type: "text",
-                class: "w-40 bg-transparent font-sans text-[11px] text-foreground outline-none placeholder:text-muted-foreground",
+                class: "min-w-0 w-24 bg-transparent font-sans text-[11px] text-foreground outline-none placeholder:text-muted-foreground sm:w-40",
                 placeholder: translate("editor-find-placeholder"),
                 value: "{query}",
                 oninput: move |event| {

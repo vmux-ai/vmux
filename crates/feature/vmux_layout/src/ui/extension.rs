@@ -240,7 +240,7 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
                 }
             }
             if open() {
-                DropdownPopup { align: DropdownAlign::End, class: "w-72 p-0",
+                DropdownPopup { align: DropdownAlign::End, class: "w-72 max-w-[calc(100vw-1rem)] p-0",
                     div { class: "border-b border-border/70 px-3 py-2 text-xs font-semibold text-foreground",
                         {translate("extensions-title")}
                     }

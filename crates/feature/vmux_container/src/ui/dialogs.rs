@@ -33,12 +33,12 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
         && !shared().trim().is_empty();
     rsx! {
         DialogRoot { open: true, on_open_change: move |next: bool| { if !next { onclose.call(()); } }, attributes: vec![],
-            DialogContent { class: "max-w-[480px] p-5", attributes: vec![],
+            DialogContent { class: "max-w-[min(480px,calc(100vw-2rem))] p-4 sm:p-5", attributes: vec![],
                 DialogTitle { attributes: vec![], {translate("container-settings")} }
                 if snapshot.running {
                     p { class: "text-xs text-muted-foreground/70", {translate("container-settings-running")} }
                 }
-                div { class: "grid grid-cols-2 gap-4",
+                div { class: "grid grid-cols-1 gap-4 sm:grid-cols-2",
                     label { class: "space-y-1.5", span { class: "text-xs", {translate("container-cpus")} }
                         Input { r#type: "number", class: "w-full", min: "1", value: cpus(), disabled: locked, oninput: move |event: FormEvent| cpus.set(event.value()) }
                     }
@@ -87,7 +87,7 @@ pub(super) fn DeleteDialog(ids: Vec<String>, onclose: EventHandler<()>) -> Eleme
             confirm_label: translate("container-delete"),
             button_size: ButtonSize::Sm,
             cancel_variant: ButtonVariant::Secondary,
-            content_class: "max-w-[420px] p-5".to_string(),
+            content_class: "max-w-[min(420px,calc(100vw-2rem))] p-4 sm:p-5".to_string(),
             on_confirm: move |_| {
                 controls.containers(ids.clone(), ContainerChangeOperation::Remove);
                 onclose.call(());

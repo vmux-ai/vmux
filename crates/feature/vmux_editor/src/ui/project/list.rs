@@ -178,7 +178,7 @@ fn ProjectItem(entry: ProjectEntry, view: ManagerView) -> Element {
     let class = if view == ManagerView::Grid {
         "group flex min-w-0 flex-col gap-3 rounded-lg bg-foreground/[0.025] p-3"
     } else {
-        "group flex min-w-0 items-center gap-3 rounded-md px-2 py-3 hover:bg-foreground/[0.025]"
+        "group flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2 py-3 hover:bg-foreground/[0.025] sm:flex-nowrap"
     };
     rsx! {
         article { class,

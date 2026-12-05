@@ -30,7 +30,7 @@ fn SessionsList(
 ) -> Element {
     rsx! {
         div { class: if scrollable { "min-h-0 flex-1 overflow-auto" } else { "contents" },
-            div { class: "w-full min-w-[44rem] space-y-2 p-2",
+            div { class: "w-full min-w-0 space-y-2 p-2",
                 for group in groups {
                     if !group.sessions.is_empty() {
                         SessionGroup {
@@ -114,7 +114,7 @@ pub(super) fn SessionGroup(
     let section_class = if view == ManagerView::List {
         "p-1"
     } else {
-        "w-[20rem] shrink-0 px-1 pb-1"
+        "w-[min(20rem,calc(100vw-2rem))] shrink-0 px-1 pb-1"
     };
     rsx! {
         section { class: "group/session-section {section_class}",
@@ -338,9 +338,11 @@ pub(super) fn SessionListItem(
                     alt: presentation.agent.name.clone(),
                     class: "size-4 shrink-0 text-[5px]".to_string(),
                 }
-                SessionContextView {
-                    context: presentation.context.clone(),
-                    loading: !repository_ready,
+                div { class: "hidden min-w-0 sm:flex",
+                    SessionContextView {
+                        context: presentation.context.clone(),
+                        loading: !repository_ready,
+                    }
                 }
                 if presentation.runtime.visible {
                     MetadataPill {
@@ -396,7 +398,7 @@ pub(super) fn SessionBoardItem(
             if !presentation.preview.is_empty() {
                 p { class: "mt-1 max-h-8 overflow-hidden text-[10px] leading-4 text-muted-foreground/65", "{presentation.preview}" }
             }
-            div { class: "mt-2 flex min-w-0 flex-nowrap items-center gap-1.5",
+            div { class: "mt-2 flex min-w-0 flex-wrap items-center gap-1.5",
                 AgentThumbnail {
                     src: presentation.agent.icon.clone(),
                     seed: presentation.agent.id.clone(),

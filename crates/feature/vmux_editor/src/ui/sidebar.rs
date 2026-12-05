@@ -95,9 +95,10 @@ pub(super) fn ExplorerSidebar(
     let panel_width = pane.rendered_width();
     let duration = vmux_ui::motion::Motion::LAYOUT_MS;
     let wrapper_width = if open { panel_width } else { 0 };
-    let wrapper_style =
-        format!("--vmux-sidebar-motion-ms:{duration}ms;width:{wrapper_width}px;min-width:0px;");
-    let panel_style = format!("width:{panel_width}px;");
+    let wrapper_style = format!(
+        "--vmux-sidebar-motion-ms:{duration}ms;width:min({wrapper_width}px,50vw);min-width:0px;"
+    );
+    let panel_style = format!("width:min({panel_width}px,50vw);");
     let wrapper_class = if (pane.resizing)() {
         "relative z-[2] h-full shrink-0 [contain:layout_style] transition-none"
     } else {

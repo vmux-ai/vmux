@@ -63,7 +63,7 @@ pub fn WorkspaceLayout(
     };
     let sidebar_style = if sidebar_open() {
         format!(
-            "width:min(var(--vmux-sidebar-width),50vw);opacity:1;border-right-width:1px;transition-duration:{duration}ms;"
+            "width:min(var(--vmux-sidebar-width),42vw);opacity:1;border-right-width:1px;transition-duration:{duration}ms;"
         )
     } else if resizable {
         format!("width:0px;opacity:0;border-right-width:0px;transition-duration:{duration}ms;")
@@ -84,7 +84,7 @@ pub fn WorkspaceLayout(
                     inert: (resizable && !sidebar_open()).then_some(""),
                     if let Some(search) = &search {
                         div {
-                            class: "w-[min(var(--vmux-sidebar-width),50vw)] shrink-0 transition-opacity motion-reduce:transition-none",
+                            class: "w-[min(var(--vmux-sidebar-width),42vw)] shrink-0 transition-opacity motion-reduce:transition-none",
                             style: "opacity:{search_opacity};transition-duration:{duration}ms;",
                             aria_hidden: !sidebar_open(),
                             inert: (!sidebar_open()).then_some(""),
@@ -92,7 +92,7 @@ pub fn WorkspaceLayout(
                         }
                     }
                     div {
-                        class: if resizable { "min-h-0 w-[min(var(--vmux-sidebar-width),50vw)] flex-1 overflow-y-auto px-1 pb-2" } else { "min-h-0 w-full flex-1 overflow-y-auto px-1 pb-2" },
+                        class: if resizable { "min-h-0 w-[min(var(--vmux-sidebar-width),42vw)] flex-1 overflow-y-auto px-1 pb-2" } else { "min-h-0 w-full flex-1 overflow-y-auto px-1 pb-2" },
                         {sidebar}
                     }
                     if resizable && sidebar_open() {
@@ -117,7 +117,7 @@ pub fn WorkspaceLayout(
                     }
                     if !show_sidebar {
                         if let Some(search) = search {
-                            div { class: "w-[min(var(--vmux-sidebar-width),50vw)] min-w-0 shrink-0", {search} }
+                            div { class: "w-[min(var(--vmux-sidebar-width),42vw)] min-w-0 shrink-0", {search} }
                         }
                     }
                     div { class: "min-w-0 flex-1", {toolbar} }
@@ -247,7 +247,7 @@ pub fn ManagerTabs(
         content_class
     };
     rsx! {
-        nav { class: "flex shrink-0 overflow-x-auto bg-foreground/[0.018] px-5 py-2.5",
+        nav { class: "flex shrink-0 overflow-x-auto bg-foreground/[0.018] px-3 py-2 sm:px-5 sm:py-2.5",
             div { class: "{content_class}",
                 div { class: "flex min-w-max items-center gap-0.5 rounded-lg bg-foreground/[0.055] p-1",
                     for tab in tabs {
@@ -322,7 +322,7 @@ pub fn ManagerToolbar(children: Element, #[props(default)] content_class: String
         content_class
     };
     rsx! {
-        header { class: "h-11 shrink-0 bg-foreground/[0.018] px-5",
+        header { class: "h-11 shrink-0 bg-foreground/[0.018] px-3 sm:px-5",
             div { class: "{content_class}", {children} }
         }
     }
@@ -373,7 +373,7 @@ pub fn ManagerDetailField(
         }
         ManagerDetailFieldLayout::Inline => {
             let row_class = cn([
-                "grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-3",
+                "grid grid-cols-1 gap-1 sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:items-center sm:gap-3",
                 class.as_str(),
             ]);
             let dt_class = cn([

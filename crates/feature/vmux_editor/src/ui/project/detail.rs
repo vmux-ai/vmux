@@ -209,7 +209,7 @@ fn ProjectGit(root: String, repository: Option<RepositorySummary>, loading: bool
                             span { class: "truncate text-xs font-medium", "{repository.name}" }
                             span { class: "truncate font-mono text-[10px] text-muted-foreground", "{repository.branch}" }
                         }
-                        div { class: "mt-1 flex items-center gap-3 text-[10px] text-muted-foreground",
+                        div { class: "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground",
                             span { {format!("{} {}", repository.changed_files, translate("git-changes"))} }
                             if repository.ahead > 0 {
                                 span { class: "inline-flex items-center gap-1",

@@ -47,7 +47,7 @@ pub(crate) fn RemoteControl(remote: vmux_api::remote::UiRemote) -> Element {
                     aria_label: translate("live-title"),
                     onclick: move |_| open.set(!open()),
                     span { class: if remote.requested { "size-1.5 rounded-full bg-success" } else { "size-1.5 rounded-full bg-muted-foreground/50" } }
-                    {translate("live-title")}
+                    span { class: "hidden sm:inline", {translate("live-title")} }
                 }
                 button {
                     r#type: "button",
@@ -86,7 +86,7 @@ pub(crate) fn RemoteControl(remote: vmux_api::remote::UiRemote) -> Element {
                         open.set(false);
                     },
                 }
-                div { class: "glass absolute right-0 top-9 z-[999] w-72 overflow-hidden rounded-xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-xl",
+                div { class: "glass absolute right-0 top-9 z-[999] w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border/80 bg-background/95 shadow-2xl backdrop-blur-xl",
                     RemotePanel { remote: remote.clone() }
                 }
             }

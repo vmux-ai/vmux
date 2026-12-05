@@ -33,7 +33,7 @@ pub(super) fn WorkspaceNotePane(
     rsx! {
         div {
             id: SCROLL_ID,
-            class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-6 py-4",
+            class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-4 py-3 sm:px-6 sm:py-4",
             onmounted: move |_| ws.outline_navigation.measure(),
             onresize: move |_| ws.outline_navigation.measure(),
             onscroll: move |_| ws.outline_navigation.measure(),

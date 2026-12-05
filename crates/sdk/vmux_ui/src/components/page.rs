@@ -70,7 +70,7 @@ pub fn PageHeader(
     #[props(default)] content_class: String,
 ) -> Element {
     let class = if class.is_empty() {
-        "shrink-0 px-5 py-3".to_string()
+        "shrink-0 px-3 py-2.5 sm:px-5 sm:py-3".to_string()
     } else {
         class
     };
@@ -93,7 +93,7 @@ pub fn PageContent(
     #[props(default)] content_class: String,
 ) -> Element {
     let class = if class.is_empty() {
-        "min-h-0 flex-1 overflow-auto px-5 py-5".to_string()
+        "min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-5 sm:py-5".to_string()
     } else {
         class
     };

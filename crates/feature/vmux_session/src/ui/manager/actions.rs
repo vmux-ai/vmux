@@ -328,7 +328,7 @@ pub(super) fn MetadataPill(
 pub(super) fn SessionIdPill(label: String, title: String) -> Element {
     rsx! {
         span {
-            class: "inline-flex h-[18px] w-[6.75rem] shrink-0 items-center justify-center rounded-md bg-foreground/[0.025] px-1.5 font-mono text-[9px] text-muted-foreground/55",
+            class: "hidden h-[18px] w-[6.75rem] shrink-0 items-center justify-center rounded-md bg-foreground/[0.025] px-1.5 font-mono text-[9px] text-muted-foreground/55 md:inline-flex",
             title,
             "{label}"
         }
