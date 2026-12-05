@@ -6,6 +6,7 @@ use crate::cargo;
 use crate::compiler_lint;
 use crate::debug;
 use crate::repository::Checkout;
+use crate::screenshot::StudioScreenshotStep;
 use crate::serve::ServePlan;
 use crate::steps::BundleStep;
 use crate::steps::CliCompileStep;
@@ -45,6 +46,7 @@ impl bevy_app::Plugin for OperationsPlugin {
                 plan_bundle,
                 plan_checks,
                 plan_sdk,
+                plan_screenshot,
                 plan_cli_release,
                 plan_internal,
                 refuse_plan,
@@ -253,6 +255,26 @@ fn plan_sdk(mut operations: Planning, mut plans: Plans) {
             "Validate public SDK",
             ConsumerStep(arguments),
         );
+        plans.commands.entity(entity).insert(Planned);
+    }
+}
+
+fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
+    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        if !(dispatch.is_none() && invocation.is("dx.checks.screenshot")) {
+            continue;
+        }
+        let step = match StudioScreenshotStep::from_invocation(invocation) {
+            Ok(step) => step,
+            Err(error) => {
+                plans
+                    .commands
+                    .entity(entity)
+                    .insert((OperationState::Failed, CliResult(Err(error.to_string()))));
+                continue;
+            }
+        };
+        plans.passthrough_step(entity, &mut tail, "Capture studio screenshot", step);
         plans.commands.entity(entity).insert(Planned);
     }
 }

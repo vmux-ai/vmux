@@ -20,6 +20,9 @@ mod example;
 #[path = "dx/packaging.rs"]
 mod packaging;
 #[cfg(unix)]
+#[path = "dx/screenshot.rs"]
+mod screenshot;
+#[cfg(unix)]
 #[path = "dx/tailwind.rs"]
 mod tailwind;
 #[path = "dx/workspace.rs"]

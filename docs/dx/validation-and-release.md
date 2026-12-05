@@ -82,6 +82,19 @@ vmux serve my-vmux
 
 Open the URL shown in Terminal, then visit `/docs`. This starts the website development server and watches its styles while you edit the guides.
 
+## Capture studio screenshots
+
+On macOS, capture a clean website or documentation screenshot of a running Vmux window over a studio backdrop without stealing focus, flashing the Dock, or capturing the cursor or overlapping windows:
+
+```sh
+vmux dx screenshot --list-presets
+vmux dx screenshot --preset hero
+vmux dx screenshot --preset hero-light --padding 96
+vmux dx screenshot --out website/public/custom.png --theme dark --wallpaper path/to/backdrop.png
+```
+
+Requires macOS Screen Recording permission for the calling terminal.
+
 ## Give a distributed build its own name
 
 A personal code change can use the normal development build. For an independently named app, create a `.env` file at the root of your worktree:

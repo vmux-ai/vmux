@@ -1,0 +1,100 @@
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+struct ScreenshotWorkspace {
+    directory: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl ScreenshotWorkspace {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("workspace");
+        std::fs::create_dir_all(root.join("crates/app/vmux_cli")).unwrap();
+        let root = root.canonicalize().unwrap();
+        std::fs::write(
+            root.join("crates/app/vmux_cli/Cargo.toml"),
+            "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
+        )
+        .unwrap();
+        Self { directory, root }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_vmux"));
+        command
+            .current_dir(&self.root)
+            .args(args)
+            .env("CARGO_TARGET_DIR", self.directory.path().join("target"))
+            .env("VMUX_BUILD_STORAGE_MIN_GIB", "0")
+            .env("VMUX_BUILD_STORAGE_WARN_GIB", "0");
+        command.output().unwrap()
+    }
+}
+
+#[test]
+fn dx_screenshot_help_describes_studio_options() {
+    let output = Command::new(env!("CARGO_BIN_EXE_vmux"))
+        .args(["dx", "screenshot", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for expected in [
+        "--out",
+        "--preset",
+        "--theme",
+        "--wallpaper",
+        "--padding",
+        "--app",
+        "--settle-ms",
+        "--list-presets",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected} in:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
+    let workspace = ScreenshotWorkspace::new();
+    let output = workspace.run(&[
+        "dx",
+        "screenshot",
+        "--list-presets",
+        "--root",
+        workspace.root.to_str().unwrap(),
+    ]);
+    assert!(output.status.success(), "{:?}", output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("hero"), "{stdout}");
+    assert!(stdout.contains("website/public/vmux-demo.jpg"), "{stdout}");
+    assert!(stdout.contains("hero-png"), "{stdout}");
+    assert!(stdout.contains("website/public/vmux-demo.png"), "{stdout}");
+    assert!(stdout.contains("hero-light"), "{stdout}");
+    assert!(
+        stdout.contains("website/public/vmux-demo-light.png"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn dx_screenshot_rejects_invalid_output_extension_before_capture() {
+    let workspace = ScreenshotWorkspace::new();
+    let output = workspace.run(&[
+        "dx",
+        "screenshot",
+        "--out",
+        "shot.gif",
+        "--root",
+        workspace.root.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success(), "{:?}", output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Unsupported screenshot extension"),
+        "{stderr}"
+    );
+}

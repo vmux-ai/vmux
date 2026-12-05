@@ -92,6 +92,8 @@ mod routing;
 #[cfg(feature = "development")]
 mod scaffold;
 #[cfg(feature = "development")]
+pub mod screenshot;
+#[cfg(feature = "development")]
 mod serve;
 mod signals;
 #[cfg(feature = "development")]
@@ -177,6 +179,7 @@ impl bevy_app::Plugin for DxPlugin {
             routing::RoutingPlugin,
             launch::LaunchPlugin,
             host_steps::HostStepsPlugin,
+            screenshot::ScreenshotPlugin,
             lifecycle::LifecyclePlugin,
         ))
         .configure_sets(
