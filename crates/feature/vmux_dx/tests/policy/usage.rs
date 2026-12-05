@@ -189,10 +189,36 @@ impl Usage {
                 references.visit_type(value);
             }
         }
+        if let Some(key) = &self.configure_owner {
+            let bucket = self.configure_references.entry(key.clone()).or_default();
+            for path in references.paths {
+                bucket.insert((self.namespace.clone(), path));
+            }
+            return;
+        }
         self.types.extend(references.names);
         for path in references.paths {
             self.references.insert((self.namespace.clone(), path));
         }
+    }
+
+    fn is_mut_app_arg(arg: &syn::FnArg) -> bool {
+        let syn::FnArg::Typed(arg) = arg else {
+            return false;
+        };
+        let Type::Reference(reference) = arg.ty.as_ref() else {
+            return false;
+        };
+        if reference.mutability.is_none() {
+            return false;
+        }
+        let Type::Path(path) = reference.elem.as_ref() else {
+            return false;
+        };
+        path.path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "App")
     }
 }
 
@@ -264,9 +290,12 @@ impl<'ast> Visit<'ast> for Usage {
                                 for ty in &types {
                                     references.visit_type(ty);
                                 }
-                                self.types.extend(references.names);
+                                let bucket = self
+                                    .plugin_attr_references
+                                    .entry((self.namespace.clone(), value.ident.to_string()))
+                                    .or_default();
                                 for path in references.paths {
-                                    self.references.insert((self.namespace.clone(), path));
+                                    bucket.insert((self.namespace.clone(), path));
                                 }
                             }
                         }
@@ -285,7 +314,7 @@ impl<'ast> Visit<'ast> for Usage {
                 matches!(part.ident.to_string().as_str(), "Plugin" | "BevyPlugin")
             })
         });
-        self.owner = if self.plugin || implementation.trait_.is_none() {
+        self.owner = if self.plugin {
             match implementation.self_ty.as_ref() {
                 Type::Path(value) if value.qself.is_none() => Some(References::path(&value.path)),
                 _ => None,
@@ -293,7 +322,42 @@ impl<'ast> Visit<'ast> for Usage {
         } else {
             None
         };
-        visit::visit_item_impl(self, implementation);
+        let inherent_owner = if !self.plugin && implementation.trait_.is_none() {
+            match implementation.self_ty.as_ref() {
+                Type::Path(value) if value.qself.is_none() => Some(References::path(&value.path)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(owner_name) = inherent_owner {
+            for item in &implementation.items {
+                let syn::ImplItem::Fn(function) = item else {
+                    visit::visit_impl_item(self, item);
+                    continue;
+                };
+                let previous_testing = self.testing;
+                self.testing |= Self::test_only(&function.attrs);
+                let previous_configure = self.configure_owner.clone();
+                if !self.testing
+                    && function.sig.ident == "configure"
+                    && function.sig.inputs.len() == 2
+                    && function
+                        .sig
+                        .inputs
+                        .iter()
+                        .nth(1)
+                        .is_some_and(Self::is_mut_app_arg)
+                {
+                    self.configure_owner = Some((self.namespace.clone(), owner_name.clone()));
+                }
+                visit::visit_impl_item_fn(self, function);
+                self.configure_owner = previous_configure;
+                self.testing = previous_testing;
+            }
+        } else {
+            visit::visit_item_impl(self, implementation);
+        }
         self.plugin = previous;
         self.owner = previous_owner;
     }
@@ -302,28 +366,7 @@ impl<'ast> Visit<'ast> for Usage {
         let previous_testing = self.testing;
         self.testing |= Self::test_only(&function.attrs);
         let previous = self.registration;
-        let is_configure = !self.plugin
-            && function.sig.ident == "configure"
-            && function.sig.inputs.len() == 2
-            && matches!(
-                function.sig.inputs.iter().nth(1),
-                Some(syn::FnArg::Typed(arg))
-                    if matches!(
-                        arg.ty.as_ref(),
-                        Type::Reference(reference)
-                            if reference.mutability.is_some()
-                                && matches!(
-                                    reference.elem.as_ref(),
-                                    Type::Path(path)
-                                        if path
-                                            .path
-                                            .segments
-                                            .last()
-                                            .is_some_and(|segment| segment.ident == "App")
-                                )
-                    )
-            );
-        self.registration = (self.plugin && function.sig.ident == "build") || is_configure;
+        self.registration = self.plugin && function.sig.ident == "build";
         visit::visit_impl_item_fn(self, function);
         self.registration = previous;
         self.testing = previous_testing;
@@ -342,7 +385,20 @@ impl<'ast> Visit<'ast> for Usage {
             .replace(format!("{}::{}", self.namespace, function.sig.ident));
         let previous = self.active;
         let previous_registration = self.registration;
+        let previous_configure = self.configure_owner.clone();
         self.registration = !self.testing && function.sig.ident == "main";
+        if !self.testing
+            && !self.registration
+            && function.sig.inputs.len() == 1
+            && function
+                .sig
+                .inputs
+                .first()
+                .is_some_and(Self::is_mut_app_arg)
+        {
+            self.configure_owner =
+                Some((self.namespace.clone(), format!("fn:{}", function.sig.ident)));
+        }
         self.active = self
             .systems
             .contains(&format!("{}::{}", self.namespace, function.sig.ident))
@@ -360,6 +416,7 @@ impl<'ast> Visit<'ast> for Usage {
         self.function = previous_function;
         self.active = previous;
         self.registration = previous_registration;
+        self.configure_owner = previous_configure;
     }
 
     fn visit_type_path(&mut self, value: &'ast syn::TypePath) {
@@ -389,7 +446,8 @@ impl<'ast> Visit<'ast> for Usage {
             return;
         }
         let method = value.method.to_string();
-        if self.registration
+        let registering = self.registration || self.configure_owner.is_some();
+        if registering
             && matches!(
                 method.as_str(),
                 "configure_sets" | "in_set" | "before" | "after"
@@ -399,18 +457,24 @@ impl<'ast> Visit<'ast> for Usage {
                 let mut references = References::default();
                 references.visit_expr(argument);
                 for path in references.paths {
-                    self.references
-                        .insert((self.namespace.clone(), path.clone()));
-                    if let Some((owner, _)) = path.rsplit_once("::") {
+                    if let Some(key) = &self.configure_owner {
+                        let bucket = self.configure_references.entry(key.clone()).or_default();
+                        bucket.insert((self.namespace.clone(), path.clone()));
+                        if let Some((owner, _)) = path.rsplit_once("::") {
+                            bucket.insert((self.namespace.clone(), owner.to_string()));
+                        }
+                    } else {
                         self.references
-                            .insert((self.namespace.clone(), owner.to_string()));
+                            .insert((self.namespace.clone(), path.clone()));
+                        if let Some((owner, _)) = path.rsplit_once("::") {
+                            self.references
+                                .insert((self.namespace.clone(), owner.to_string()));
+                        }
                     }
                 }
             }
         }
-        if self.registration
-            && matches!(method.as_str(), "add_systems" | "add_observer" | "observe")
-        {
+        if registering && matches!(method.as_str(), "add_systems" | "add_observer" | "observe") {
             for argument in &value.args {
                 let mut references = References::default();
                 references.visit_expr(argument);
@@ -430,17 +494,24 @@ impl<'ast> Visit<'ast> for Usage {
                         let path = path.strip_prefix("self::").unwrap_or(path);
                         format!("{namespace}::{path}")
                     };
-                    self.systems.insert(symbol.clone());
-                    if let Some(owner) = &self.owner {
-                        self.owners
-                            .entry((self.namespace.clone(), owner.clone()))
+                    if let Some(key) = &self.configure_owner {
+                        self.configure_systems
+                            .entry(key.clone())
                             .or_default()
                             .insert(symbol);
+                    } else {
+                        self.systems.insert(symbol.clone());
+                        if let Some(owner) = &self.owner {
+                            self.owners
+                                .entry((self.namespace.clone(), owner.clone()))
+                                .or_default()
+                                .insert(symbol);
+                        }
                     }
                 }
             }
         }
-        if (self.registration || self.active)
+        if (registering || self.active)
             && matches!(
                 method.as_str(),
                 "spawn" | "insert" | "insert_resource" | "configure_sets"
@@ -449,13 +520,20 @@ impl<'ast> Visit<'ast> for Usage {
             for argument in &value.args {
                 let mut references = References::default();
                 references.visit_expr(argument);
-                self.types.extend(references.names);
-                for path in references.paths {
-                    self.references.insert((self.namespace.clone(), path));
+                if let Some(key) = &self.configure_owner {
+                    let bucket = self.configure_references.entry(key.clone()).or_default();
+                    for path in references.paths {
+                        bucket.insert((self.namespace.clone(), path));
+                    }
+                } else {
+                    self.types.extend(references.names);
+                    for path in references.paths {
+                        self.references.insert((self.namespace.clone(), path));
+                    }
                 }
             }
         }
-        if (self.registration || self.active)
+        if (registering || self.active)
             && matches!(
                 method.as_str(),
                 "init_resource"

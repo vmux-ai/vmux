@@ -1,7 +1,7 @@
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{ToTokens, quote};
 use syn::parse::{Parse, ParseStream};
-use syn::{Data, DeriveInput, Fields, Ident, Index, Token, Type};
+use syn::{Data, DeriveInput, Fields, Ident, Index, Token, Type, WhereClause, parse_quote};
 
 pub(crate) struct Declaration {
     item: DeriveInput,
@@ -19,13 +19,18 @@ impl Declaration {
     pub(crate) fn expand(&self) -> TokenStream {
         let item = &self.item;
         let name = &item.ident;
-        let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
-        let default_body = self.fields.default_body();
+        let (impl_generics, ty_generics, _) = item.generics.split_for_impl();
+        let default_where = where_with_bounds(
+            &item.generics.where_clause,
+            self.fields.non_phantom(),
+            quote!(::core::default::Default),
+        );
+        let default_body = self.fields.kind.default_body();
         let clone_copy = self.clone_copy_impls();
         quote! {
             #item
 
-            impl #impl_generics ::core::default::Default for #name #ty_generics #where_clause {
+            impl #impl_generics ::core::default::Default for #name #ty_generics #default_where {
                 fn default() -> Self {
                     #default_body
                 }
@@ -37,24 +42,34 @@ impl Declaration {
 
     fn clone_copy_impls(&self) -> TokenStream {
         let name = &self.item.ident;
-        let (impl_generics, ty_generics, where_clause) = self.item.generics.split_for_impl();
+        let (impl_generics, ty_generics, _) = self.item.generics.split_for_impl();
         if self.args.copy {
+            let copy_where = where_with_bounds(
+                &self.item.generics.where_clause,
+                self.fields.non_phantom(),
+                quote!(::core::marker::Copy),
+            );
             return quote! {
-                impl #impl_generics ::core::clone::Clone for #name #ty_generics #where_clause {
+                impl #impl_generics ::core::clone::Clone for #name #ty_generics #copy_where {
                     fn clone(&self) -> Self {
                         *self
                     }
                 }
 
-                impl #impl_generics ::core::marker::Copy for #name #ty_generics #where_clause {}
+                impl #impl_generics ::core::marker::Copy for #name #ty_generics #copy_where {}
             };
         }
         if !self.args.clone {
             return TokenStream::new();
         }
-        let clone_body = self.fields.clone_body();
+        let clone_where = where_with_bounds(
+            &self.item.generics.where_clause,
+            self.fields.non_phantom(),
+            quote!(::core::clone::Clone),
+        );
+        let clone_body = self.fields.kind.clone_body();
         quote! {
-            impl #impl_generics ::core::clone::Clone for #name #ty_generics #where_clause {
+            impl #impl_generics ::core::clone::Clone for #name #ty_generics #clone_where {
                 fn clone(&self) -> Self {
                     #clone_body
                 }
@@ -63,7 +78,12 @@ impl Declaration {
     }
 }
 
-enum FieldLayout {
+struct FieldLayout {
+    kind: FieldKind,
+    non_phantom: Vec<Type>,
+}
+
+enum FieldKind {
     Named(Vec<(Ident, bool)>),
     Unnamed(Vec<bool>),
 }
@@ -76,30 +96,36 @@ impl FieldLayout {
                 "#[phantom_default] applies to a struct",
             ));
         };
-        let (layout, has_phantom) = match &data.fields {
+        let mut non_phantom = Vec::new();
+        let mut has_phantom = false;
+        let kind = match &data.fields {
             Fields::Named(named) => {
                 let mut entries = Vec::with_capacity(named.named.len());
-                let mut found = false;
                 for field in &named.named {
                     let ident = field
                         .ident
                         .clone()
                         .ok_or_else(|| syn::Error::new_spanned(field, "expected named field"))?;
                     let phantom = is_phantom_data(&field.ty);
-                    found |= phantom;
+                    has_phantom |= phantom;
+                    if !phantom {
+                        non_phantom.push(field.ty.clone());
+                    }
                     entries.push((ident, phantom));
                 }
-                (Self::Named(entries), found)
+                FieldKind::Named(entries)
             }
             Fields::Unnamed(unnamed) => {
                 let mut entries = Vec::with_capacity(unnamed.unnamed.len());
-                let mut found = false;
                 for field in &unnamed.unnamed {
                     let phantom = is_phantom_data(&field.ty);
-                    found |= phantom;
+                    has_phantom |= phantom;
+                    if !phantom {
+                        non_phantom.push(field.ty.clone());
+                    }
                     entries.push(phantom);
                 }
-                (Self::Unnamed(entries), found)
+                FieldKind::Unnamed(entries)
             }
             Fields::Unit => {
                 return Err(syn::Error::new_spanned(
@@ -114,9 +140,15 @@ impl FieldLayout {
                 "#[phantom_default] requires at least one PhantomData field",
             ));
         }
-        Ok(layout)
+        Ok(Self { kind, non_phantom })
     }
 
+    fn non_phantom(&self) -> &[Type] {
+        &self.non_phantom
+    }
+}
+
+impl FieldKind {
     fn default_body(&self) -> TokenStream {
         match self {
             Self::Named(entries) => {
@@ -167,6 +199,27 @@ impl FieldLayout {
             }
         }
     }
+}
+
+fn where_with_bounds(
+    base: &Option<WhereClause>,
+    field_types: &[Type],
+    bound: TokenStream,
+) -> Option<WhereClause> {
+    if field_types.is_empty() {
+        return base.clone();
+    }
+    let mut clause = base.clone().unwrap_or_else(|| parse_quote!(where));
+    let mut seen = Vec::new();
+    for ty in field_types {
+        let key = ty.to_token_stream().to_string();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        clause.predicates.push(parse_quote!(#ty: #bound));
+    }
+    Some(clause)
 }
 
 #[derive(Default)]
@@ -233,19 +286,21 @@ mod tests {
             .unwrap()
             .expand()
             .to_string();
-        assert!(
-            output.contains(
-                "impl < Tag : Send + Sync + 'static > :: core :: default :: Default for DirtyPlugin < Tag >"
-            )
-        );
+        assert!(output.contains(
+            "impl < Tag : Send + Sync + 'static > :: core :: default :: Default for DirtyPlugin < Tag >"
+        ));
         assert!(output.contains("Self (:: core :: marker :: PhantomData)"));
+        assert!(!output.contains("where"));
         assert!(!output.contains("Clone"));
     }
 
     #[test]
-    fn phantom_default_supports_named_fields_and_clone_copy() {
+    fn phantom_default_bounds_only_non_phantom_fields_and_preserves_existing_where() {
         let item: DeriveInput = parse_quote! {
-            pub struct Index<I: Component, M: Component = I> {
+            pub struct Index<I, M>
+            where
+                I: Send,
+            {
                 items: Vec<I>,
                 marker: PhantomData<fn() -> M>,
             }
@@ -254,6 +309,9 @@ mod tests {
             .unwrap()
             .expand()
             .to_string();
+        assert!(output.contains("where I : Send , Vec < I > : :: core :: default :: Default"));
+        assert!(output.contains("where I : Send , Vec < I > : :: core :: clone :: Clone"));
+        assert!(!output.contains("M :"));
         assert!(output.contains("items : :: core :: default :: Default :: default ()"));
         assert!(output.contains("marker : :: core :: marker :: PhantomData"));
         assert!(output.contains("items : :: core :: clone :: Clone :: clone (& self . items)"));
@@ -266,7 +324,22 @@ mod tests {
             .expand()
             .to_string();
         assert!(output.contains(":: core :: marker :: Copy for Dirty < S >"));
+        assert!(!output.contains("where"));
         assert!(output.contains("* self"));
+
+        let mixed_copy: DeriveInput = parse_quote! {
+            pub struct Pair<A, B> {
+                value: A,
+                marker: PhantomData<fn() -> B>,
+            }
+        };
+        let output = Declaration::parse(quote!(copy), mixed_copy)
+            .unwrap()
+            .expand()
+            .to_string();
+        assert!(output.contains("where A : :: core :: default :: Default"));
+        assert!(output.contains("where A : :: core :: marker :: Copy"));
+        assert!(!output.contains("B :"));
     }
 
     #[test]

@@ -96,6 +96,90 @@ impl Inventory {
                 }
             }
         }
+        let mut verified_plugin_owners = BTreeSet::new();
+        let mut verified_configure_owners = BTreeSet::new();
+        for entry in self.entries.values() {
+            if !entry.production || !matches!(entry.kind, Kind::Struct) {
+                continue;
+            }
+            let Some((_, _, configure)) = self.plugin_macro_spec(entry) else {
+                continue;
+            };
+            verified_plugin_owners.insert((entry.namespace.clone(), entry.name.clone()));
+            match configure {
+                Some(PluginConfigure::Method) => {
+                    verified_configure_owners.insert((entry.namespace.clone(), entry.name.clone()));
+                }
+                Some(PluginConfigure::Function(path)) => {
+                    if let Some(target) =
+                        self.function_reference(&entry.namespace, &path, &mut BTreeSet::new())
+                        && target.production
+                    {
+                        verified_configure_owners
+                            .insert((target.namespace.clone(), format!("fn:{}", target.name)));
+                    }
+                }
+                None => {}
+            }
+        }
+        for usage in self.usage.values() {
+            for (owner_key, references) in &usage.plugin_attr_references {
+                if !verified_plugin_owners.contains(owner_key) {
+                    continue;
+                }
+                for (namespace, reference) in references {
+                    let mut path = reference.as_str();
+                    loop {
+                        if let Some(entry) = self.resolve(namespace, path, &mut BTreeSet::new()) {
+                            keys.insert(entry.key.clone());
+                            break;
+                        }
+                        let Some((prefix, _)) = path.rsplit_once("::") else {
+                            break;
+                        };
+                        path = prefix;
+                    }
+                }
+            }
+            for (owner_key, symbols) in &usage.configure_systems {
+                if !verified_configure_owners.contains(owner_key) {
+                    continue;
+                }
+                for symbol in symbols {
+                    if let Some(entry) = self.resolve_function(symbol, &mut BTreeSet::new()) {
+                        if !entry.production {
+                            continue;
+                        }
+                        registered.insert(entry.key.clone());
+                        for parameter in &entry.field_paths {
+                            if let Some(value) =
+                                self.resolve(&entry.namespace, parameter, &mut BTreeSet::new())
+                            {
+                                keys.insert(value.key.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            for (owner_key, references) in &usage.configure_references {
+                if !verified_configure_owners.contains(owner_key) {
+                    continue;
+                }
+                for (namespace, reference) in references {
+                    let mut path = reference.as_str();
+                    loop {
+                        if let Some(entry) = self.resolve(namespace, path, &mut BTreeSet::new()) {
+                            keys.insert(entry.key.clone());
+                            break;
+                        }
+                        let Some((prefix, _)) = path.rsplit_once("::") else {
+                            break;
+                        };
+                        path = prefix;
+                    }
+                }
+            }
+        }
         for usage in self.usage.values() {
             for (function, namespace, state, reference) in &usage.states {
                 if self

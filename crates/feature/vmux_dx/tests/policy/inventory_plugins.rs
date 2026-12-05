@@ -192,7 +192,7 @@ impl Inventory {
     pub(super) fn plugin_macro_spec(
         &self,
         entry: &Declaration,
-    ) -> Option<(Vec<String>, bool, bool)> {
+    ) -> Option<(Vec<String>, bool, Option<PluginConfigure>)> {
         for meta in self.vmux_macro_meta(entry, "plugin") {
             let syn::Meta::List(list) = meta else {
                 continue;
@@ -203,7 +203,7 @@ impl Inventory {
             };
             let mut requires = Vec::new();
             let mut has_declarative = false;
-            let mut has_configure = false;
+            let mut configure = None;
             for item in items {
                 match item {
                     syn::Meta::List(clause) if clause.path.is_ident("requires") => {
@@ -245,15 +245,18 @@ impl Inventory {
                         has_declarative = true;
                     }
                     syn::Meta::Path(path) if path.is_ident("configure") => {
-                        has_configure = true;
+                        configure = Some(PluginConfigure::Method);
                     }
                     syn::Meta::NameValue(value) if value.path.is_ident("configure") => {
-                        has_configure = true;
+                        let syn::Expr::Path(path) = value.value else {
+                            return None;
+                        };
+                        configure = Some(PluginConfigure::Function(References::path(&path.path)));
                     }
                     _ => {}
                 }
             }
-            return Some((requires, has_declarative, has_configure));
+            return Some((requires, has_declarative, configure));
         }
         None
     }
@@ -591,9 +594,9 @@ impl Inventory {
             }
         }
         if !installed
-            && let Some((requires, has_declarative, has_configure)) = self.plugin_macro_spec(child)
+            && let Some((requires, has_declarative, configure)) = self.plugin_macro_spec(child)
         {
-            if !has_declarative && !has_configure {
+            if !has_declarative && configure.is_none() {
                 return false;
             }
             for path in &requires {

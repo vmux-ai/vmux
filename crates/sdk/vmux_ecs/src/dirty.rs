@@ -126,4 +126,24 @@ mod tests {
         assert_eq!(app.world().resource::<RebuildCount>().0, 2);
         assert!(app.world().get::<Dirty<SummaryView>>(entity).is_none());
     }
+
+    #[test]
+    fn phantom_default_bounds_non_phantom_fields_without_constraining_phantom_params() {
+        struct NoDefaultOrClone;
+
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct CloneOnly(u32);
+
+        #[vmux_ecs::phantom_default(clone)]
+        struct TaggedBag<I, M> {
+            items: Vec<I>,
+            marker: PhantomData<fn() -> M>,
+        }
+
+        let mut bag = TaggedBag::<CloneOnly, NoDefaultOrClone>::default();
+        assert!(bag.items.is_empty());
+        bag.items.push(CloneOnly(42));
+        let cloned = bag.clone();
+        assert_eq!(cloned.items, vec![CloneOnly(42)]);
+    }
 }

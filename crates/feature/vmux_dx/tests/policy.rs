@@ -499,6 +499,12 @@ struct References<'a> {
     dom_mounts: BTreeSet<(String, String)>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum PluginConfigure {
+    Method,
+    Function(String),
+}
+
 #[derive(Default)]
 struct Usage {
     types: BTreeSet<String>,
@@ -509,6 +515,10 @@ struct Usage {
     owner: Option<String>,
     owners: BTreeMap<(String, String), BTreeSet<String>>,
     registration: bool,
+    configure_owner: Option<(String, String)>,
+    configure_systems: BTreeMap<(String, String), BTreeSet<String>>,
+    configure_references: BTreeMap<(String, String), BTreeSet<(String, String)>>,
+    plugin_attr_references: BTreeMap<(String, String), BTreeSet<(String, String)>>,
     states: BTreeSet<(String, String, String, String)>,
     function: Option<String>,
     namespace: String,

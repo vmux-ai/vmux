@@ -343,7 +343,7 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
 
         impl DemoPlugin {
             fn configure(&self, app: &mut App) {
-                app.add_systems(Update, run_demo.in_set(DemoSet::Run));
+                app.add_systems(Update, (run_demo, ApplyDeferred).chain().in_set(DemoSet::Run));
             }
         }
 
@@ -351,10 +351,35 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
 
         mod fake {
             pub fn component() {}
+            pub fn plugin() {}
         }
 
         #[fake::component]
         pub struct FakeComp;
+
+        #[derive(Component)]
+        pub struct SneakComp;
+
+        pub struct Dead;
+
+        impl Dead {
+            fn configure(&self, app: &mut App) {
+                app.add_systems(Update, sneak);
+            }
+        }
+
+        fn sneak(_s: Query<&SneakComp>) {}
+
+        #[fake::plugin(configure)]
+        pub struct FakePlugin;
+
+        impl FakePlugin {
+            fn configure(&self, app: &mut App) {
+                app.add_systems(Update, fake_sys);
+            }
+        }
+
+        fn fake_sys(_s: Query<&SneakComp>) {}
         "#,
     );
     inventory.resolve_usage();
@@ -377,12 +402,19 @@ fn vmux_ecs_attribute_macros_prove_canonical_declarations_and_reject_shadowed_ma
             "expected canonical declaration: {key}"
         );
     }
-    assert!(
-        !inventory.canonical(
-            &inventory.entries["crates/feature/demo/src/lib.rs||struct:FakeComp"],
-            &policy,
-            &mut BTreeSet::new(),
-        ),
-        "shadowed component macro must remain rejected"
-    );
+    for rejected in [
+        "crates/feature/demo/src/lib.rs||struct:FakeComp",
+        "crates/feature/demo/src/lib.rs||struct:Dead",
+        "crates/feature/demo/src/lib.rs||impl:Dead",
+        "crates/feature/demo/src/lib.rs||fn:sneak",
+        "crates/feature/demo/src/lib.rs||struct:SneakComp",
+        "crates/feature/demo/src/lib.rs||struct:FakePlugin",
+        "crates/feature/demo/src/lib.rs||impl:FakePlugin",
+        "crates/feature/demo/src/lib.rs||fn:fake_sys",
+    ] {
+        assert!(
+            !inventory.canonical(&inventory.entries[rejected], &policy, &mut BTreeSet::new()),
+            "unannotated or shadowed macro declaration must remain rejected: {rejected}"
+        );
+    }
 }
