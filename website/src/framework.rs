@@ -27,26 +27,21 @@ pub fn Framework() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "relative overflow-hidden border-b border-border",
-            div {
-                aria_hidden: "true",
-                class: "ambient-glow animate-glow-pulse pointer-events-none absolute inset-x-0 top-0 mx-auto h-[24rem] max-w-[48rem] -translate-y-1/4",
-            }
-            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-14 pt-12 sm:pb-16 sm:pt-20",
-                p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 pb-14 pt-14 sm:pb-16 sm:pt-20",
+                p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                     "Vmux Framework · Rust made easy · MIT / Apache-2.0"
                 }
-                h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
                     "Cross-platform application framework."
                 }
-                p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
                     span { class: "font-medium text-text", "Rust made easy." }
                     " Composition, convention, and typed macros for desktop, mobile, web, TUI, and servers."
                 }
-                div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3 text-sm",
+                div { class: "mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
-                        class: "action-spring rounded-full bg-accent px-5 py-2.5 font-medium text-bg no-underline shadow-[0_2px_16px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_8px_28px_rgba(244,244,245,0.22)] active:translate-y-0 active:scale-[0.97]",
+                        class: "action-spring rounded-full bg-accent px-5 py-2.5 font-medium text-bg no-underline hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-quickstart".into() },
                         "Quickstart"
                     }

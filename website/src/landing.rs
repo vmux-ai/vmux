@@ -154,25 +154,18 @@ pub fn Landing() -> Element {
 #[component]
 fn Hero() -> Element {
     rsx! {
-        section { class: "relative overflow-hidden border-b border-border",
-            div {
-                aria_hidden: "true",
-                "data-parallax": "0.14",
-                class: "parallax-layer pointer-events-none absolute inset-x-0 top-0 mx-auto h-[28rem] max-w-[52rem] -translate-y-1/4",
-                div { class: "ambient-glow animate-glow-pulse h-full w-full" }
-            }
-            div { class: "relative z-10 mx-auto max-w-6xl px-6 pb-20 pt-12 sm:pb-28 sm:pt-20",
-                p { class: "animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-surface/70 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint backdrop-blur-sm",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+        section { class: "border-b border-border",
+            div { class: "mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pb-28 sm:pt-20",
+                p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                     "Browser + Agent + Harness · Open Source · Rust · macOS 13+"
                 }
-                h1 { class: "animate-fade-up stagger-1 mt-5 max-w-4xl text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
+                h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
                     "Browser + Agent + Harness."
                 }
-                p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
+                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
                     "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a harness built around your task—starting with programming today, and growing to video creators, photographers, office work, home cooking, travel & hotel planning, and whatever people need."
                 }
-                div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3",
+                div { class: "mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
                     InstallCommand {}
                     Link {
@@ -193,11 +186,11 @@ fn DemoFrame() -> Element {
     rsx! {
         figure {
             id: "demo",
-            class: "animate-fade-up stagger-4 mt-12 scroll-mt-24",
+            class: "mt-12 scroll-mt-24",
             div {
                 "data-scroll-stage": "true",
                 class: "scroll-tilt-frame",
-                div { class: "action-spring overflow-hidden rounded-xl border border-border-strong/80 bg-surface/85 shadow-[0_20px_60px_rgba(0,0,0,0.45)] hover:border-border-strong hover:shadow-[0_24px_72px_rgba(0,0,0,0.6)]",
+                div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
                     div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
                         div { class: "flex items-center gap-2",
                             span { class: "h-2 w-2 rounded-full bg-border-strong" }
@@ -235,10 +228,8 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
     rsx! {
         section { class: "relative border-b border-border",
             div { class: "mx-auto max-w-6xl px-6 py-20 sm:py-28",
-                div {
-                    "data-reveal": "true",
-                    class: "scroll-reveal max-w-2xl",
-                    p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                div { class: "max-w-2xl",
+                    p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                         "Three layers in one workspace"
                     }
                     h2 { class: "mt-3 text-3xl font-semibold tracking-[-0.02em] text-text sm:text-4xl",
@@ -251,10 +242,10 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                     div { class: "relative lg:pl-7",
                         div {
                             aria_hidden: "true",
-                            class: "hidden lg:block absolute bottom-8 left-0 top-8 w-px bg-border/80",
+                            class: "hidden lg:block absolute bottom-8 left-0 top-8 w-px bg-border",
                             div {
                                 "data-story-rail": "true",
-                                class: "story-rail-fill h-full w-full bg-gradient-to-b from-link via-link-hover to-link/40",
+                                class: "story-rail-fill h-full w-full bg-text",
                             }
                         }
                         div { class: "space-y-16 lg:space-y-28",
@@ -330,11 +321,10 @@ fn StoryChapter(
     rsx! {
         article {
             "data-story-step": "{idx}",
-            class: "relative transition-opacity duration-500 {chapter_tone} lg:py-8",
+            class: "relative transition-opacity duration-300 {chapter_tone} lg:py-8",
             onmouseenter: move |_| on_focus.call(()),
-            div { class: "inline-flex items-center gap-2.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-link",
-                span { class: if active { "h-2 w-2 rounded-full bg-link shadow-[0_0_12px_rgba(96,165,250,0.8)] transition-all duration-300" } else { "h-1.5 w-1.5 rounded-full bg-border-strong transition-all duration-300" } }
-                "{index} / {label}"
+            p { class: if active { "font-mono text-xs uppercase tracking-[0.14em] text-text" } else { "font-mono text-xs uppercase tracking-[0.14em] text-text-faint" },
+                "{index} — {label}"
             }
             h3 { class: "mt-4 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
                 "{title}"
@@ -377,26 +367,21 @@ fn StickyVisualStage(
     steps: Vec<(String, String)>,
 ) -> Element {
     rsx! {
-        div { class: "animate-panel-reveal glass-card overflow-hidden rounded-2xl border border-border-strong/75 shadow-[0_24px_64px_rgba(0,0,0,0.45)]",
-            div { class: "flex items-center justify-between border-b border-border/80 px-5 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                span { class: "inline-flex items-center gap-2 text-link",
-                    span { class: "h-1.5 w-1.5 rounded-full bg-link" }
-                    "{index} / {label}"
-                }
+        div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
+            div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
+                span { class: "text-text", "{index} — {label}" }
                 span { "live workspace" }
             }
-            div { class: "border-b border-border/70 bg-bg/50 p-3",
-                img {
-                    src: "{illustration}",
-                    alt: "{illustration_alt}",
-                    loading: "lazy",
-                    class: "block h-auto w-full rounded-xl",
-                }
+            img {
+                src: "{illustration}",
+                alt: "{illustration_alt}",
+                loading: "lazy",
+                class: "block h-auto w-full border-b border-border bg-bg",
             }
-            ol { class: "m-0 list-none divide-y divide-border/60 px-5 py-2",
+            ol { class: "m-0 list-none divide-y divide-border px-5",
                 for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
-                    li { class: "group flex items-start gap-3.5 py-3.5",
-                        span { class: "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-link/35 bg-link/10 font-mono text-[11px] font-semibold text-link transition-colors duration-200 group-hover:border-link/70 group-hover:bg-link/20",
+                    li { class: "flex items-baseline gap-4 py-3.5",
+                        span { class: "shrink-0 font-mono text-xs text-text-faint",
                             "0{step_idx + 1}"
                         }
                         div {
@@ -437,12 +422,10 @@ fn AcpAgentLogos() -> Element {
 fn UseCases() -> Element {
     rsx! {
         section { class: "border-b border-border",
-            div {
-                "data-reveal": "true",
-                class: "scroll-reveal mx-auto max-w-6xl px-6 py-16 sm:py-24",
+            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-24",
                 div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
                     div {
-                        p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-link",
+                        p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                             "Use cases"
                         }
                         h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
@@ -457,18 +440,16 @@ fn UseCases() -> Element {
                     }
                 }
                 div { class: "mt-6 flex flex-wrap items-center gap-2",
-                    span { class: "mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                        span { class: "h-1.5 w-1.5 rounded-full bg-link" }
-                        "Available today"
+                    span { class: "mr-1 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
+                        "Today → Expanding"
                     }
                     for (domain, available) in HARNESS_DOMAINS {
                         if *available {
-                            span { class: "inline-flex items-center gap-1.5 rounded-full border border-border-strong/80 bg-surface/80 px-3 py-1 text-xs font-medium text-text",
-                                span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                            span { class: "inline-flex items-center rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-text",
                                 "{domain}"
                             }
                         } else {
-                            span { class: "inline-flex items-center rounded-full border border-border/80 bg-surface/35 px-3 py-1 text-xs text-text-muted",
+                            span { class: "inline-flex items-center rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-text-faint",
                                 "{domain}"
                             }
                         }
@@ -528,9 +509,7 @@ fn FrameworkSection() -> Element {
 
     rsx! {
         section {
-            div {
-                "data-reveal": "true",
-                class: "scroll-reveal mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-24",
+            div { class: "mx-auto grid max-w-6xl gap-10 px-6 py-16 lg:grid-cols-2 lg:items-center sm:py-24",
                 div {
                     "data-parallax": "-0.025",
                     class: "parallax-layer",

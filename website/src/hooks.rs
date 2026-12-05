@@ -143,11 +143,6 @@ mod wasm {
             return;
         };
         apply_scroll_frame();
-        if let Some(document) = window.document()
-            && let Some(root) = document.document_element()
-        {
-            let _ = root.set_attribute("data-reveal-ready", "true");
-        }
         if SCROLL_ATTACHED.with(Cell::get) {
             return;
         }
@@ -189,7 +184,6 @@ mod wasm {
             .unwrap_or(900.0);
         update_parallax_layers(&document, viewport_height);
         update_story_progress(&document, viewport_height);
-        update_scroll_reveals(&document, viewport_height);
     }
 
     fn update_parallax_layers(document: &Document, viewport_height: f64) {
@@ -295,23 +289,6 @@ mod wasm {
                     signal.set(best_idx);
                 }
             });
-        }
-    }
-
-    fn update_scroll_reveals(document: &Document, viewport_height: f64) {
-        if let Ok(nodes) = document.query_selector_all("[data-reveal]") {
-            let threshold = viewport_height * 0.92;
-            for index in 0..nodes.length() {
-                let Some(element) = nodes
-                    .item(index)
-                    .and_then(|node| node.dyn_into::<Element>().ok())
-                else {
-                    continue;
-                };
-                if element.get_bounding_client_rect().top() <= threshold {
-                    let _ = element.set_attribute("data-visible", "true");
-                }
-            }
         }
     }
 

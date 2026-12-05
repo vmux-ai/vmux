@@ -188,9 +188,9 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
     let is_mac = use_is_mac();
     let download = use_dmg_download();
     let class = if compact {
-        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-bg shadow-[0_1px_12px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_6px_20px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.96] sm:text-sm"
+        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-medium text-bg hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.96] sm:text-sm"
     } else {
-        "action-spring group inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-bg shadow-[0_2px_16px_rgba(244,244,245,0.14)] hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-[0_8px_28px_rgba(244,244,245,0.24)] active:translate-y-0 active:scale-[0.97]"
+        "action-spring group inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-bg hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]"
     };
     let label = if compact {
         "Download"
