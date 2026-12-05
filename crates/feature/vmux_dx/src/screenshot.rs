@@ -20,11 +20,11 @@ pub(crate) struct ScreenshotPlugin;
 
 impl bevy_app::Plugin for ScreenshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, run_screenshot.in_set(ExecutionSet::RunNative));
+        app.add_systems(Update, run.in_set(ExecutionSet::RunNative));
     }
 }
 
-fn run_screenshot(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRunner) {
+fn run(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRunner) {
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let step = step.clone();
         if runner.spawn(
