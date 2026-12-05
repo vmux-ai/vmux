@@ -1,7 +1,9 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+use vmux_transport::framing::{Frame, FrameStream};
 use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+use vmux_transport::{Accepted, DeviceId, MessageType, PeerRole, RelaySetup, SingleWorkerRuntime};
 
 struct TestDesktop {
     identity: SelfSignedIdentity,
@@ -169,6 +171,62 @@ async fn an_ordinary_listener_refuses_a_probe() {
 
     assert!(outcome.is_err(), "the probe ALPN must not be offered here");
     assert!(!accepting.await.expect("accept task"));
+}
+
+#[tokio::test]
+async fn frame_stream_round_trip_json_exchanges_account_messages() {
+    let server = TestDesktop::start();
+    let trust = server.trust();
+    let address = server.address;
+    let endpoint = server.endpoint;
+    let responder = tokio::spawn(async move {
+        let incoming = endpoint.accept().await.expect("incoming");
+        let connection = incoming.await.expect("connect");
+        let (mut send, mut recv) = connection.accept_bi().await.expect("bi");
+        let frame = FrameStream::SETUP.accept(&mut recv).await.expect("accept");
+        let request: RelaySetup = frame
+            .read_json(MessageType::ACCOUNT_REQUEST)
+            .expect("decode request");
+        assert_eq!(request.device_id, DeviceId::new("acct-dev"));
+        let reply = Frame::json(MessageType::ACCOUNT_RESPONSE, &Accepted::default()).unwrap();
+        FrameStream::SETUP
+            .open(&mut send, &reply)
+            .await
+            .expect("write reply");
+        send.finish().expect("finish");
+        endpoint.wait_idle().await;
+    });
+
+    let client = trust.endpoint(address).expect("client");
+    let connection = client
+        .connect(address, "localhost")
+        .expect("dial")
+        .await
+        .expect("connect");
+    let reply: Accepted = FrameStream::SETUP
+        .round_trip_json(
+            &connection,
+            MessageType::ACCOUNT_REQUEST,
+            &RelaySetup {
+                device_id: DeviceId::new("acct-dev"),
+                role: PeerRole::Client,
+                token: "tok".into(),
+            },
+            MessageType::ACCOUNT_RESPONSE,
+        )
+        .await
+        .expect("round trip");
+    assert_eq!(reply, Accepted::default());
+    connection.close(0u32.into(), b"done");
+    responder.await.expect("responder");
+}
+
+#[test]
+fn single_worker_runtime_executes_and_drops_cleanly() {
+    let runtime = SingleWorkerRuntime::new().expect("build runtime");
+    let value = runtime.block_on(async { 42usize });
+    assert_eq!(value, 42);
+    drop(runtime);
 }
 
 #[derive(Debug)]

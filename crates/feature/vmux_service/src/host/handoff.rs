@@ -44,11 +44,7 @@ impl RuntimeHandoff {
         }
         let build = lease.active_build()?;
         let data = ProfilePaths::current().shared_data();
-        let directory = if matches!(build.as_str(), "release" | "local") {
-            data.join("services")
-        } else {
-            data.join(&build).join("services")
-        };
+        let directory = ProfilePaths::runtime_data_for(&data, &build).join("services");
         let deadline = Instant::now() + Duration::from_secs(5);
         Self::shutdown_services(&directory, &build, deadline)?;
         loop {

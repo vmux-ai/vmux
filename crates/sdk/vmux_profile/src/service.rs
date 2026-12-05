@@ -58,9 +58,13 @@ impl ServicePaths {
         Self::log_dir().join(self.file_name("log"))
     }
 
+    pub fn log_prefix(&self) -> String {
+        self.stem()
+    }
+
     pub fn current_log(&self) -> PathBuf {
         let date = chrono::Utc::now().format("%Y-%m-%d");
-        Self::log_dir().join(format!("{}.{date}.log", self.stem()))
+        Self::log_dir().join(format!("{}.{date}.log", self.log_prefix()))
     }
 
     pub fn remote(&self) -> RemotePaths {
@@ -262,5 +266,19 @@ mod tests {
                 path.display()
             );
         }
+    }
+
+    #[test]
+    fn named_profile_log_prefix_matches_current_log() {
+        let paths = ServicePaths::for_profile(Profile::named("work"));
+        let current = paths.current_log();
+        let name = current.file_name().unwrap().to_str().unwrap();
+        let expected_prefix = format!("{}.", paths.log_prefix());
+        assert!(
+            name.starts_with(&expected_prefix) && name.ends_with(".log"),
+            "log_prefix {} did not match current_log {name}",
+            paths.log_prefix()
+        );
+        assert!(paths.log_prefix().ends_with("-work"));
     }
 }

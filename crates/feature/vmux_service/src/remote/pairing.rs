@@ -74,6 +74,12 @@ impl PersistedRelay {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PreparedPairing {
+    pub relay: Relay,
+    pub pairing_token: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PairingInfo {
     pub url: String,
     pub deep_link: String,
@@ -87,31 +93,16 @@ impl PairingInfo {
         fingerprint: &str,
         device: &str,
     ) -> Result<Self, String> {
-        let mut url = url::Url::parse(base_url).map_err(|error| error.to_string())?;
-        url.set_fragment(Some(&if fingerprint.is_empty() {
-            format!(
-                "relay_token={relay_token}&pairing_token={pairing_token}&device={device}"
-            )
-        } else {
-            format!(
-                "relay_token={relay_token}&pairing_token={pairing_token}&fp={fingerprint}&device={device}"
-            )
-        }));
-
-        let mut deep_link = url::Url::parse("vmux://pair").map_err(|error| error.to_string())?;
-        deep_link
-            .query_pairs_mut()
-            .append_pair("base", base_url)
-            .append_pair("relay_token", relay_token)
-            .append_pair("pairing_token", pairing_token);
-        if !fingerprint.is_empty() {
-            deep_link.query_pairs_mut().append_pair("fp", fingerprint);
-        }
-        deep_link.query_pairs_mut().append_pair("device", device);
-
+        let link = vmux_transport::PairingLink {
+            base_url: base_url.to_string(),
+            relay_token: relay_token.to_string(),
+            pairing_token: pairing_token.to_string(),
+            fingerprint: fingerprint.to_string(),
+            device: device.to_string(),
+        };
         Ok(Self {
-            url: url.to_string(),
-            deep_link: deep_link.to_string(),
+            url: link.to_web_url().map_err(|error| error.to_string())?,
+            deep_link: link.to_deep_link().map_err(|error| error.to_string())?,
         })
     }
 }

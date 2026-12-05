@@ -20,7 +20,6 @@ use vmux_feature::manifest::FeatureManifest;
 mod auth;
 mod remove;
 mod snapshot;
-mod transport;
 
 pub struct McpConnectionPlugin;
 
@@ -527,8 +526,8 @@ struct McpServerProjection<'w, 's> {
 #[cfg(test)]
 mod tests {
     use super::McpConnectionOperation;
-    use super::transport::{Http, McpCallback};
     use super::{McpPageState, PendingMcpOperation};
+    use crate::driver::oauth::{OauthCallback, OauthTransport};
     use bevy::prelude::*;
     use bevy_cef::prelude::UiInput;
     use vmux_api::mcp::McpServerRequest;
@@ -537,28 +536,40 @@ mod tests {
     #[test]
     fn oauth_callback_requires_the_matching_state() {
         assert_eq!(
-            McpCallback::code("/callback?code=abc&state=expected", "expected").unwrap(),
+            OauthCallback::parse_code("/callback?code=abc&state=expected", "expected").unwrap(),
             "abc"
         );
-        assert!(McpCallback::code("/callback?code=abc&state=wrong", "expected").is_err());
+        assert!(OauthCallback::parse_code("/callback?code=abc&state=wrong", "expected").is_err());
     }
 
     #[test]
     fn oauth_endpoints_require_https() {
-        assert!(Http::https_url("http://example.com", "endpoint").is_err());
-        assert!(Http::https_url("https://example.com", "endpoint").is_ok());
+        let transport = OauthTransport::new().unwrap();
+        assert!(
+            transport
+                .endpoint_url("http://example.com", "endpoint")
+                .is_err()
+        );
+        assert!(
+            transport
+                .endpoint_url("https://example.com", "endpoint")
+                .is_ok()
+        );
     }
 
     #[test]
     fn authorization_metadata_preserves_the_issuer_path() {
+        let transport = OauthTransport::new().unwrap();
         assert_eq!(
-            Http::well_known_url(
-                "https://auth.example.com/tenant",
-                "issuer",
-                "oauth-authorization-server"
-            )
-            .unwrap()
-            .as_str(),
+            transport
+                .well_known_url(
+                    "https://auth.example.com/tenant",
+                    "issuer",
+                    "oauth-authorization-server",
+                    true,
+                )
+                .unwrap()
+                .as_str(),
             "https://auth.example.com/.well-known/oauth-authorization-server/tenant"
         );
     }

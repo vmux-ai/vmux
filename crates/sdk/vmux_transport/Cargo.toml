@@ -23,6 +23,7 @@ rustls-pemfile = { workspace = true }
 webpki-roots = { workspace = true }
 tokio = { workspace = true }
 tracing = "0.1"
+url = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }

@@ -1,5 +1,6 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::quic::endpoint::RECEIVE_WINDOW;
 use crate::quic::{FRAME_VERSION, MessageType};
 
 #[derive(Clone, Copy, Debug)]
@@ -171,16 +172,79 @@ impl Frame {
     }
 }
 
+#[derive(Debug)]
+pub enum RoundTripError {
+    OpenStream(quinn::ConnectionError),
+    Encode(serde_json::Error),
+    FrameTooLarge { len: usize, max: usize },
+    Write(std::io::Error),
+    Finish(quinn::ClosedStream),
+    Receive(FrameError),
+}
+
+impl std::fmt::Display for RoundTripError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OpenStream(error) => write!(formatter, "{error}"),
+            Self::Encode(error) => write!(formatter, "{error}"),
+            Self::FrameTooLarge { len, max } => {
+                write!(formatter, "frame of {len} bytes over the {max} byte limit")
+            }
+            Self::Write(error) => write!(formatter, "{error}"),
+            Self::Finish(error) => write!(formatter, "{error}"),
+            Self::Receive(error) => write!(formatter, "{error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for RoundTripError {}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FrameStream {
     codec: LengthPrefixed,
 }
 
 impl FrameStream {
+    pub const SETUP: Self = Self::new(16 * 1024);
+    pub const CONTROL: Self = Self::new(RECEIVE_WINDOW as usize);
+
     pub const fn new(max_body_bytes: usize) -> Self {
         Self {
             codec: LengthPrefixed::new(max_body_bytes),
         }
+    }
+
+    pub async fn round_trip_json<Req, Resp>(
+        self,
+        connection: &quinn::Connection,
+        request_type: MessageType,
+        request: &Req,
+        response_type: MessageType,
+    ) -> Result<Resp, RoundTripError>
+    where
+        Req: serde::Serialize,
+        Resp: serde::de::DeserializeOwned,
+    {
+        let frame = Frame::json(request_type, request).map_err(RoundTripError::Encode)?;
+        if frame.body.len() > self.codec.max_frame_bytes {
+            return Err(RoundTripError::FrameTooLarge {
+                len: frame.body.len(),
+                max: self.codec.max_frame_bytes,
+            });
+        }
+        let (mut send, mut recv) = connection
+            .open_bi()
+            .await
+            .map_err(RoundTripError::OpenStream)?;
+        self.open(&mut send, &frame)
+            .await
+            .map_err(RoundTripError::Write)?;
+        send.finish().map_err(RoundTripError::Finish)?;
+        self.accept(&mut recv)
+            .await
+            .map_err(RoundTripError::Receive)?
+            .read_json(response_type)
+            .map_err(RoundTripError::Receive)
     }
 
     pub async fn open<W>(self, writer: &mut W, frame: &Frame) -> std::io::Result<()>

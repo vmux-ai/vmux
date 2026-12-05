@@ -1,11 +1,15 @@
 pub use device::DeviceId;
+pub use driver::SingleWorkerRuntime;
+pub use pairing::{PairingLink, PairingLinkError};
 pub use quic::{
     Accepted, ClientCredential, ClientSetup, CloseCode, MessageType, PeerRole, Protocol,
     RelaySetup, SessionAccepted,
 };
 
 pub mod device;
+pub mod driver;
 pub mod framing;
+pub mod pairing;
 pub mod quic;
 #[cfg(all(host, feature = "service"))]
 pub mod service;

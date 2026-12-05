@@ -1,10 +1,10 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use vmux_transport::{ClientCredential, DeviceId};
+use vmux_profile::RemoteAppPaths;
+use vmux_transport::{ClientCredential, DeviceId, PairingLink, PairingLinkError};
 use vmux_ui::i18n::translate;
 
 use crate::driver::credentials::CredentialsFile;
@@ -53,13 +53,7 @@ impl CredentialsPath {
     }
 
     fn default_path() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(
-            PathBuf::from(home)
-                .join("Library/Application Support")
-                .join(vmux_profile::Product::remote_data_name())
-                .join("pairing.json"),
-        )
+        RemoteAppPaths::current().map(|paths| paths.pairing_file())
     }
 }
 
@@ -101,60 +95,14 @@ impl Credentials {
     }
 
     pub(crate) fn parse(input: &str) -> Result<Self, String> {
-        let input = input.trim();
-        let (mut base, params) = if input.starts_with("vmux://") {
-            let parsed = Url::parse(input).map_err(|_| translate("mobile-url-invalid"))?;
-            if parsed.scheme() != "vmux" || parsed.host_str() != Some("pair") {
-                return Err(translate("mobile-url-invalid"));
-            }
-            let params: HashMap<String, String> = parsed
-                .query_pairs()
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect();
-            let raw = params
-                .get("base")
-                .ok_or_else(|| translate("mobile-url-no-address"))?;
-            let base = Url::parse(raw).map_err(|_| translate("mobile-url-bad-address"))?;
-            (base, params)
-        } else {
-            let start = input
-                .find("https://")
-                .or_else(|| input.find("http://"))
-                .ok_or_else(|| translate("mobile-url-paste-full"))?;
-            let candidate = input[start..].split_whitespace().next().unwrap_or_default();
-            let parsed = Url::parse(candidate).map_err(|_| translate("mobile-url-invalid"))?;
-            let mut params = HashMap::new();
-            if let Some(fragment) = parsed.fragment() {
-                for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
-                    params
-                        .entry(name.into_owned())
-                        .or_insert_with(|| value.into_owned());
-                }
-            }
-            (parsed, params)
-        };
-        if !matches!(base.scheme(), "http" | "https") {
-            return Err(translate("mobile-url-scheme"));
-        }
-        let relay_token = Self::required_token(&params, "relay_token")?;
-        let pairing_token = Self::required_token(&params, "pairing_token")?;
-        base.set_fragment(None);
-        base.set_query(None);
-        let base_url = if base.origin().ascii_serialization() == "null" {
-            String::new()
-        } else {
-            base.to_string().trim_end_matches('/').to_string()
-        };
-        if base_url.is_empty() {
-            return Err(translate("mobile-url-no-address"));
-        }
+        let link = PairingLink::parse(input).map_err(Self::translate_error)?;
         Ok(Self {
-            base_url,
-            relay_token,
-            credential: Some(ClientCredential::Pairing(pairing_token)),
+            base_url: link.base_url,
+            relay_token: link.relay_token,
+            credential: Some(ClientCredential::Pairing(link.pairing_token)),
             client_id: DeviceId::new(uuid::Uuid::new_v4().simple().to_string()),
-            fingerprint: params.get("fp").cloned().unwrap_or_default(),
-            device: params.get("device").cloned().unwrap_or_default(),
+            fingerprint: link.fingerprint,
+            device: link.device,
         })
     }
 
@@ -162,19 +110,25 @@ impl Credentials {
         let Some(ClientCredential::Pairing(pairing_token)) = &self.credential else {
             return String::new();
         };
-        let fragment = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("relay_token", &self.relay_token)
-            .append_pair("pairing_token", pairing_token)
-            .append_pair("fp", &self.fingerprint)
-            .append_pair("device", &self.device)
-            .finish();
-        format!("{base}/#{fragment}", base = self.base_url)
+        PairingLink {
+            base_url: self.base_url.clone(),
+            relay_token: self.relay_token.clone(),
+            pairing_token: pairing_token.clone(),
+            fingerprint: self.fingerprint.clone(),
+            device: self.device.clone(),
+        }
+        .to_web_url()
+        .unwrap_or_default()
     }
 
-    fn required_token(params: &HashMap<String, String>, key: &str) -> Result<String, String> {
-        match params.get(key).or_else(|| params.get("token")) {
-            Some(value) if !value.is_empty() => Ok(value.clone()),
-            _ => Err(translate("mobile-url-no-token")),
+    fn translate_error(error: PairingLinkError) -> String {
+        match error {
+            PairingLinkError::MissingUrl => translate("mobile-url-paste-full"),
+            PairingLinkError::InvalidUrl => translate("mobile-url-invalid"),
+            PairingLinkError::MissingAddress => translate("mobile-url-no-address"),
+            PairingLinkError::InvalidAddress => translate("mobile-url-bad-address"),
+            PairingLinkError::UnsupportedScheme => translate("mobile-url-scheme"),
+            PairingLinkError::MissingToken => translate("mobile-url-no-token"),
         }
     }
 }

@@ -3,23 +3,28 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bevy::prelude::Component;
 use reqwest::blocking::{Client, Response};
+use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
+#[derive(Component, Clone)]
 pub(crate) struct OauthTransport {
     client: Client,
     #[cfg(test)]
     pub(crate) allow_loopback_http: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Component, Clone, Deserialize)]
 pub(crate) struct ProtectedResource {
     pub(crate) authorization_servers: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Component, Clone, Deserialize)]
 pub(crate) struct AuthorizationServer {
     pub(crate) authorization_endpoint: String,
     pub(crate) token_endpoint: String,
@@ -35,18 +40,126 @@ struct RegistrationRequest<'a> {
     token_endpoint_auth_method: &'static str,
 }
 
-#[derive(Deserialize)]
+#[derive(Component, Clone, Deserialize)]
 pub(crate) struct ClientRegistration {
     pub(crate) client_id: String,
     pub(crate) client_secret: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Component, Clone, Deserialize)]
 pub(crate) struct TokenResponse {
     pub(crate) access_token: String,
     pub(crate) refresh_token: Option<String>,
     pub(crate) expires_in: Option<u64>,
     pub(crate) scope: Option<String>,
+}
+
+#[derive(Component)]
+pub(crate) struct OauthCallback {
+    listener: TcpListener,
+    pub(crate) redirect: String,
+}
+
+impl OauthCallback {
+    const MAX_REQUEST_LINE_BYTES: u64 = 16 * 1024;
+    const READ_TIMEOUT: Duration = Duration::from_secs(5);
+    const WAIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+    pub(crate) fn bind() -> Result<Self, String> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .map_err(|error| format!("failed to bind OAuth callback: {error}"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| error.to_string())?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| error.to_string())?
+            .port();
+        Ok(Self {
+            listener,
+            redirect: format!("http://127.0.0.1:{port}/callback"),
+        })
+    }
+
+    pub(crate) fn try_clone(&self) -> Result<Self, String> {
+        let listener = self
+            .listener
+            .try_clone()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            listener,
+            redirect: self.redirect.clone(),
+        })
+    }
+
+    pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
+        match self.listener.accept() {
+            Ok((mut stream, _)) => Self::read_stream(&mut stream, expected_state).map(Some),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(format!("OAuth callback failed: {error}")),
+        }
+    }
+
+    pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
+        let deadline = Instant::now() + Self::WAIT_TIMEOUT;
+        loop {
+            if let Some(code) = self.receive_once(expected_state)? {
+                return Ok(code);
+            }
+            if Instant::now() >= deadline {
+                return Err("OAuth authorization timed out".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    pub(crate) fn parse_code(target: &str, expected_state: &str) -> Result<String, String> {
+        let url = Url::parse(&format!("http://127.0.0.1{target}"))
+            .map_err(|error| format!("invalid OAuth callback: {error}"))?;
+        let values: BTreeMap<_, _> = url.query_pairs().collect();
+        let state = values
+            .get("state")
+            .ok_or_else(|| "OAuth callback omitted state".to_string())?;
+        if state.as_ref() != expected_state {
+            return Err("OAuth callback state did not match".to_string());
+        }
+        if let Some(error) = values.get("error") {
+            return Err(values
+                .get("error_description")
+                .map(|description| description.to_string())
+                .unwrap_or_else(|| error.to_string()));
+        }
+        values
+            .get("code")
+            .map(|code| code.to_string())
+            .ok_or_else(|| "OAuth callback omitted authorization code".to_string())
+    }
+
+    fn read_stream(stream: &mut TcpStream, expected_state: &str) -> Result<String, String> {
+        stream
+            .set_read_timeout(Some(Self::READ_TIMEOUT))
+            .map_err(|error| error.to_string())?;
+        let mut request = String::new();
+        let mut reader = BufReader::new(&mut *stream).take(Self::MAX_REQUEST_LINE_BYTES + 1);
+        let length = reader
+            .read_line(&mut request)
+            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
+        if length == 0 || length as u64 > Self::MAX_REQUEST_LINE_BYTES || !request.ends_with('\n') {
+            return Err("invalid OAuth callback".to_string());
+        }
+        let target = request
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .ok_or_else(|| "invalid OAuth callback".to_string())?;
+        let result = Self::parse_code(target, expected_state);
+        let response = match result {
+            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
+            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
+        };
+        let _ = stream.write_all(response);
+        result
+    }
 }
 
 impl OauthTransport {
@@ -72,16 +185,6 @@ impl OauthTransport {
             return Url::parse(&credentials.resource).ok() == Url::parse(resource_url).ok();
         }
         false
-    }
-
-    pub(crate) fn bind_callback() -> Result<(TcpListener, String), String> {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|error| format!("failed to bind OAuth callback: {error}"))?;
-        let port = listener
-            .local_addr()
-            .map_err(|error| error.to_string())?
-            .port();
-        Ok((listener, format!("http://127.0.0.1:{port}/callback")))
     }
 
     pub(crate) fn discover_protected(
@@ -122,6 +225,36 @@ impl OauthTransport {
                 })
                 .send(),
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn authorization_url(
+        &self,
+        authorization: &AuthorizationServer,
+        registration: &ClientRegistration,
+        redirect_uri: &str,
+        challenge: &str,
+        state: &str,
+        resource_url: &str,
+        scopes: &[String],
+    ) -> Result<Url, String> {
+        let mut url = self.endpoint_url(
+            &authorization.authorization_endpoint,
+            "OAuth authorization endpoint",
+        )?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &registration.client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("code_challenge", challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("state", state)
+            .append_pair("resource", resource_url);
+        if !scopes.is_empty() {
+            url.query_pairs_mut()
+                .append_pair("scope", &scopes.join(" "));
+        }
+        Ok(url)
     }
 
     pub(crate) fn exchange(
@@ -184,6 +317,51 @@ impl OauthTransport {
         Ok(())
     }
 
+    pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
+        let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
+        if url.scheme() == "https" {
+            return Ok(url);
+        }
+        #[cfg(test)]
+        if self.allow_loopback_http
+            && url.scheme() == "http"
+            && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+        {
+            return Ok(url);
+        }
+        Err(format!("{label} must use https"))
+    }
+
+    pub(crate) fn well_known_url(
+        &self,
+        value: &str,
+        label: &str,
+        metadata: &str,
+        include_path: bool,
+    ) -> Result<Url, String> {
+        let mut url = self.endpoint_url(value, label)?;
+        let suffix = if include_path {
+            match url.path() {
+                "/" => String::new(),
+                path => path.to_string(),
+            }
+        } else {
+            String::new()
+        };
+        url.set_path(&format!("/.well-known/{metadata}{suffix}"));
+        url.set_query(None);
+        url.set_fragment(None);
+        Ok(url)
+    }
+
+    pub(crate) fn pkce_challenge(verifier: &str) -> String {
+        Self::base64_url(digest(&SHA256, verifier.as_bytes()).as_ref())
+    }
+
+    pub(crate) fn base64_url(bytes: &[u8]) -> String {
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+
     fn discover_json<T: for<'de> Deserialize<'de>>(
         &self,
         value: &str,
@@ -215,131 +393,82 @@ impl OauthTransport {
         }
         serde_json::from_str(&body).map_err(|error| format!("invalid OAuth response: {error}"))
     }
+}
 
-    pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
-        let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
-        if url.scheme() == "https" {
-            return Ok(url);
-        }
-        #[cfg(test)]
-        if self.allow_loopback_http
-            && url.scheme() == "http"
-            && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
-        {
-            return Ok(url);
-        }
-        Err(format!("{label} must use https"))
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    fn well_known_url(
-        &self,
-        value: &str,
-        label: &str,
-        metadata: &str,
-        include_path: bool,
-    ) -> Result<Url, String> {
-        let mut url = self.endpoint_url(value, label)?;
-        let suffix = if include_path {
-            match url.path() {
-                "/" => String::new(),
-                path => path.to_string(),
+    #[test]
+    fn discover_falls_back_from_path_suffixed_well_known_to_root() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("http://127.0.0.1:{port}");
+        let server_base = base.clone();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap().to_string();
+                seen.push(path.clone());
+                let (status, body) = match path.as_str() {
+                    "/.well-known/oauth-protected-resource" => (
+                        "200 OK",
+                        format!(r#"{{"authorization_servers":["{server_base}/tenant"]}}"#),
+                    ),
+                    "/.well-known/oauth-authorization-server" => (
+                        "200 OK",
+                        format!(
+                            r#"{{"authorization_endpoint":"{server_base}/auth","token_endpoint":"{server_base}/token","registration_endpoint":"{server_base}/reg"}}"#
+                        ),
+                    ),
+                    _ => ("404 Not Found", "not found".to_string()),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
             }
-        } else {
-            String::new()
-        };
-        url.set_path(&format!("/.well-known/{metadata}{suffix}"));
-        url.set_query(None);
-        url.set_fragment(None);
-        Ok(url)
+            seen
+        });
+
+        let mut transport = OauthTransport::new().unwrap();
+        transport.allow_loopback_http = true;
+        let protected = transport
+            .discover_protected(&format!("{base}/mcp"))
+            .unwrap();
+        assert_eq!(
+            protected.authorization_servers,
+            vec![format!("{base}/tenant")]
+        );
+        let auth = transport
+            .discover_authorization(&protected.authorization_servers[0])
+            .unwrap();
+        assert_eq!(auth.authorization_endpoint, format!("{base}/auth"));
+        assert_eq!(auth.token_endpoint, format!("{base}/token"));
+
+        let seen = server.join().unwrap();
+        assert_eq!(
+            seen,
+            vec![
+                "/.well-known/oauth-protected-resource/mcp",
+                "/.well-known/oauth-protected-resource",
+                "/.well-known/oauth-authorization-server/tenant",
+                "/.well-known/oauth-authorization-server",
+            ]
+        );
     }
 
-    pub(crate) fn wait_for_callback(
-        listener: TcpListener,
-        expected_state: &str,
-    ) -> Result<String, String> {
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| error.to_string())?;
-        let deadline = Instant::now() + Duration::from_secs(300);
-        loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => return Self::read_callback(&mut stream, expected_state),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        return Err("OAuth authorization timed out".to_string());
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(error) => return Err(format!("OAuth callback failed: {error}")),
-            }
-        }
-    }
-
-    fn read_callback(stream: &mut TcpStream, expected_state: &str) -> Result<String, String> {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .map_err(|error| error.to_string())?;
-        let max_bytes: u64 = 16 * 1024;
-        let mut request = String::new();
-        let mut reader = BufReader::new(&mut *stream).take(max_bytes + 1);
-        let length = reader
-            .read_line(&mut request)
-            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 || length as u64 > max_bytes || !request.ends_with('\n') {
-            return Err("invalid OAuth callback".to_string());
-        }
-        let target = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| "invalid OAuth callback".to_string())?;
-        let result = Self::parse_callback_code(target, expected_state);
-        let response = match result {
-            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
-            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
-        };
-        let _ = stream.write_all(response);
-        result
-    }
-
-    fn parse_callback_code(target: &str, expected_state: &str) -> Result<String, String> {
-        let url = Url::parse(&format!("http://127.0.0.1{target}"))
-            .map_err(|error| format!("invalid OAuth callback: {error}"))?;
-        let values: BTreeMap<_, _> = url.query_pairs().collect();
-        let state = values
-            .get("state")
-            .ok_or_else(|| "OAuth callback omitted state".to_string())?;
-        if state.as_ref() != expected_state {
-            return Err("OAuth callback state did not match".to_string());
-        }
-        if let Some(error) = values.get("error") {
-            return Err(values
-                .get("error_description")
-                .map(|description| description.to_string())
-                .unwrap_or_else(|| error.to_string()));
-        }
-        values
-            .get("code")
-            .map(|code| code.to_string())
-            .ok_or_else(|| "OAuth callback omitted authorization code".to_string())
-    }
-
-    pub(crate) fn base64_url(bytes: &[u8]) -> String {
-        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let first = chunk[0];
-            let second = chunk.get(1).copied().unwrap_or_default();
-            let third = chunk.get(2).copied().unwrap_or_default();
-            encoded.push(table[(first >> 2) as usize] as char);
-            encoded.push(table[(((first & 0b11) << 4) | (second >> 4)) as usize] as char);
-            if chunk.len() > 1 {
-                encoded.push(table[(((second & 0b1111) << 2) | (third >> 6)) as usize] as char);
-            }
-            if chunk.len() > 2 {
-                encoded.push(table[(third & 0b111111) as usize] as char);
-            }
-        }
-        encoded
+    #[test]
+    fn pkce_challenge_uses_url_safe_base64_without_padding() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            OauthTransport::pkce_challenge(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
     }
 }

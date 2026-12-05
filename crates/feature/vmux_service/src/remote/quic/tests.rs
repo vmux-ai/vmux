@@ -218,13 +218,13 @@ pub(crate) mod live {
                 credential,
             };
             let frame = Frame::json(MessageType::CLIENT_SETUP, &setup).expect("encode");
-            RemoteConnection::SETUP
+            FrameStream::SETUP
                 .open(&mut send, &frame)
                 .await
                 .expect("write setup");
             send.finish().expect("finish setup");
 
-            match RemoteConnection::SETUP.accept(&mut recv).await {
+            match FrameStream::SETUP.accept(&mut recv).await {
                 Ok(frame) => {
                     let accepted = frame
                         .read_json::<SessionAccepted>(MessageType::SESSION_ACCEPTED)
@@ -251,13 +251,13 @@ pub(crate) mod live {
         let (mut send, mut recv) = connection.open_bi().await.expect("control stream");
         let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message).expect("encode");
         let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
-        RemoteConnection::CONTROL
+        FrameStream::CONTROL
             .open(&mut send, &frame)
             .await
             .expect("write request");
         send.finish().expect("finish request");
 
-        let answer = RemoteConnection::CONTROL
+        let answer = FrameStream::CONTROL
             .accept(&mut recv)
             .await
             .expect("response");
@@ -268,7 +268,7 @@ pub(crate) mod live {
     }
 
     async fn read_event(recv: &mut quinn::RecvStream) -> Option<SharedEvent> {
-        let frame = RemoteConnection::CONTROL.accept(recv).await.ok()?;
+        let frame = FrameStream::CONTROL.accept(recv).await.ok()?;
         let body = frame.body_of(MessageType::SESSION_EVENT).ok()?;
         rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(body).ok()
     }
@@ -361,7 +361,7 @@ pub(crate) mod live {
             sid: "ghost".into(),
         })
         .expect("encode");
-        RemoteConnection::CONTROL
+        FrameStream::CONTROL
             .open(
                 &mut send,
                 &Frame::new(MessageType::SESSION_EVENTS, body.to_vec()),
@@ -391,7 +391,7 @@ pub(crate) mod live {
         let body = rkyv::to_bytes::<rkyv::rancor::Error>(&SharedMessage::ListSessions)
             .expect("encode")
             .to_vec();
-        RemoteConnection::CONTROL
+        FrameStream::CONTROL
             .open(&mut send, &Frame::new(MessageType(0x0999), body))
             .await
             .expect("write");

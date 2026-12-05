@@ -37,17 +37,6 @@ impl ServiceFsIo {
         Ok(paths)
     }
 
-    pub(crate) fn lock_desktop_exclusive(path: &Path) -> std::io::Result<std::fs::File> {
-        let file = Self::open_lock_file(path)?;
-        file.try_lock().map_err(|error| {
-            std::io::Error::new(
-                std::io::ErrorKind::WouldBlock,
-                format!("Quit Vmux before stopping its service: {error}"),
-            )
-        })?;
-        Ok(file)
-    }
-
     #[cfg(unix)]
     pub(crate) fn is_socket(path: &Path) -> std::io::Result<Option<bool>> {
         match std::fs::symlink_metadata(path) {
@@ -67,18 +56,6 @@ impl ServiceFsIo {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
-    }
-
-    pub(crate) fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(path)
     }
 
     pub(crate) fn lock_is_file(file: &std::fs::File) -> std::io::Result<bool> {

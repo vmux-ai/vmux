@@ -7,12 +7,13 @@ use vmux_api::control::{
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_job::{Job, blocking::Lane};
+use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
 pub(crate) struct Connection {
-    runtime: Option<tokio::runtime::Runtime>,
-    service: Option<ServiceConnection>,
+    service: ServiceConnection,
+    runtime: SingleWorkerRuntime,
 }
 
 impl Connection {
@@ -21,12 +22,10 @@ impl Connection {
         message: ClientMessage,
         timeout: Duration,
     ) -> Result<ServiceMessage, String> {
-        let runtime = self.runtime.as_ref().ok_or("Control runtime retired")?;
-        let service = self.service.as_ref().ok_or("Control service retired")?;
-        runtime.block_on(async {
+        self.runtime.block_on(async {
             tokio::time::timeout(timeout, async {
-                service.send(&message).await?;
-                service
+                self.service.send(&message).await?;
+                self.service
                     .recv()
                     .await?
                     .ok_or_else(|| std::io::Error::other("Control service disconnected"))
@@ -35,15 +34,6 @@ impl Connection {
             .map_err(|_| "Control exchange timed out".to_string())?
             .map_err(|error| error.to_string())
         })
-    }
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.service.take();
-        if let Some(runtime) = self.runtime.take() {
-            runtime.shutdown_background();
-        }
     }
 }
 
@@ -60,11 +50,7 @@ impl Job for Connect {
     type Output = Result<Arc<Connection>, String>;
 
     fn run(self) -> Self::Output {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?;
+        let runtime = SingleWorkerRuntime::new().map_err(|error| error.to_string())?;
         let service = runtime.block_on(async {
             tokio::time::timeout(
                 self.timeout,
@@ -74,10 +60,7 @@ impl Job for Connect {
             .map_err(|_| "Control connect timed out".to_string())?
             .map_err(|error| error.to_string())
         })?;
-        Ok(Arc::new(Connection {
-            runtime: Some(runtime),
-            service: Some(service),
-        }))
+        Ok(Arc::new(Connection { service, runtime }))
     }
 
     fn lane(&self) -> Lane {

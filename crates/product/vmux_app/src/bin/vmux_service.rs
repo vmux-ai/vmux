@@ -1,14 +1,16 @@
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
-use tracing_subscriber::{EnvFilter, fmt};
 use vmux_app::runner::HeadlessTokioRunner;
 use vmux_ecs::service::{Executor, Wake};
-use vmux_profile::ServicePaths;
+use vmux_profile::driver::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::service::ServiceRuntimeFiles;
+use vmux_profile::{DataLease, ServicePaths};
 use vmux_service::DaemonBinary;
 use vmux_service::server::{Daemon, ExitSignal, SocketListener};
 
 fn main() {
-    let _lease = match vmux_profile::DataLease::daemon() {
+    PanicHook::install_for_service();
+    let _lease = match DataLease::daemon() {
         Ok(lease) => lease,
         Err(error) => {
             eprintln!("Cannot start Vmux service: {error}");
@@ -42,25 +44,18 @@ fn main() {
     app.run();
     drop(app);
     drop(runtime);
-    DaemonBootstrap::cleanup();
+    ServiceRuntimeFiles::remove(&ServicePaths::current());
 }
 
 struct DaemonBootstrap;
 
 impl DaemonBootstrap {
-    fn cleanup() {
-        let paths = ServicePaths::current();
-        let _ = std::fs::remove_file(paths.socket());
-        let _ = std::fs::remove_file(paths.pid());
-        let _ = std::fs::remove_file(paths.identity());
-    }
-
     async fn start(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
         let paths = ServicePaths::current();
         let dir = ServicePaths::dir();
         std::fs::create_dir_all(&dir).expect("failed to create service dir");
 
-        DaemonTracing::init();
+        RollingLog::for_service(&paths).init_subscriber("info", false);
 
         let pid = std::process::id();
         std::fs::write(paths.pid(), pid.to_string()).expect("failed to write PID file");
@@ -81,7 +76,6 @@ impl DaemonBootstrap {
             "vmux_service started"
         );
 
-        let cleanup_socket = socket.clone();
         let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
             .expect("install SIGTERM handler");
         tokio::spawn(async move {
@@ -90,39 +84,10 @@ impl DaemonBootstrap {
                 _ = sigterm.recv() => {}
             }
             tracing::info!("shutdown signal received, cleaning up");
-            let _ = std::fs::remove_file(&cleanup_socket);
-            let _ = std::fs::remove_file(paths.pid());
-            let _ = std::fs::remove_file(paths.identity());
+            ServiceRuntimeFiles::remove(&paths);
             let _ = signal_tx.send(()).await;
         });
 
         listener
-    }
-}
-
-struct DaemonTracing;
-
-impl DaemonTracing {
-    fn init() {
-        let dir = ServicePaths::log_dir();
-        std::fs::create_dir_all(&dir).expect("failed to create log dir");
-        let appender = tracing_appender::rolling::Builder::new()
-            .rotation(tracing_appender::rolling::Rotation::DAILY)
-            .filename_prefix(format!("vmux-{}", ServicePaths::build_profile()))
-            .filename_suffix("log")
-            .max_log_files(7)
-            .build(&dir)
-            .expect("build rolling log appender");
-
-        let (writer, guard) = tracing_appender::non_blocking(appender);
-        Box::leak(Box::new(guard));
-
-        let _ = fmt()
-            .with_env_filter(
-                EnvFilter::try_from_env("VMUX_LOG").unwrap_or_else(|_| EnvFilter::new("info")),
-            )
-            .with_writer(writer)
-            .with_target(false)
-            .try_init();
     }
 }

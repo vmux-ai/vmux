@@ -1,11 +1,10 @@
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::time::Duration;
-
-use ring::digest::{SHA256, digest};
 
 use super::*;
 use crate::storage::WriteResult;
 use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
-use std::io::{Read, Write};
 use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 
@@ -13,9 +12,100 @@ use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
     let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     assert_eq!(
-        Pkce::encode_challenge(digest(&SHA256, verifier.as_bytes()).as_ref()),
+        Http::pkce_challenge(verifier),
         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
     );
+}
+
+#[test]
+fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
+    IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base = format!("http://127.0.0.1:{port}");
+    let server_base = base.clone();
+    let server_thread = std::thread::spawn(move || {
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split_whitespace().nth(1).unwrap_or_default();
+            let (status, body) = match path {
+                "/.well-known/oauth-protected-resource" => (
+                    "200 OK",
+                    format!(r#"{{"authorization_servers":["{server_base}/tenant"]}}"#),
+                ),
+                "/.well-known/oauth-authorization-server" => (
+                    "200 OK",
+                    format!(
+                        r#"{{"authorization_endpoint":"{server_base}/authorize","token_endpoint":"{server_base}/token","registration_endpoint":null}}"#
+                    ),
+                ),
+                _ => ("404 Not Found", "not found".to_string()),
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+
+    let mut http = Http::new().unwrap();
+    http.allow_loopback_http = true;
+    let mut app = App::new();
+    app.add_plugins(super::super::McpConnectionPlugin);
+    let owner = app.world_mut().spawn_empty().id();
+    let server = app
+        .world_mut()
+        .spawn(McpCatalogServer {
+            id: "linear".into(),
+            url: format!("{base}/mcp"),
+            scopes: Vec::new(),
+        })
+        .id();
+    let operation = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationRetained,
+            EntityTarget::<McpCatalogServer>::new(server),
+            super::super::McpConnectionOperation,
+            Active,
+            PhaseState(Phase::Protected),
+            Source {
+                generation: 1,
+                id: "linear".into(),
+                owner,
+                disconnect: false,
+            },
+            McpCatalogServer {
+                id: "linear".into(),
+                url: format!("{base}/mcp"),
+                scopes: Vec::new(),
+            },
+            http,
+            CallbackListener::bind().unwrap(),
+        ))
+        .id();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.world().get::<AuthorizationServer>(operation).is_none() {
+        app.update();
+        assert!(
+            Instant::now() < deadline,
+            "UI OAuth discovery did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let discovered = app.world().get::<AuthorizationServer>(operation).unwrap();
+    assert_eq!(
+        discovered.authorization_endpoint,
+        format!("{base}/authorize")
+    );
+    assert_eq!(discovered.token_endpoint, format!("{base}/token"));
+    server_thread.join().unwrap();
 }
 
 struct CompletionWake(std::sync::mpsc::Sender<()>);

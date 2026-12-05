@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::Mutex;
 use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::framing::{Frame, FrameStream, RoundTripError};
 use vmux_transport::quic::endpoint::Trust;
 use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{
@@ -110,9 +110,6 @@ impl Dialled {
 
 impl QuicApi {
     const DIAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-    const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-    const SETUP: FrameStream = FrameStream::new(16 * 1024);
-    const CONTROL: FrameStream = FrameStream::new(Self::MAX_RESPONSE_BYTES);
 
     pub(crate) fn new(endpoint: Endpoint) -> Self {
         let credential = endpoint.credential.clone();
@@ -243,28 +240,19 @@ impl QuicApi {
     }
 
     async fn authenticate_desktop(&self, connection: &quinn::Connection) -> Result<(), QuicError> {
-        let (mut send, mut recv) = connection
-            .open_bi()
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
         let setup = ClientSetup {
             client_id: self.endpoint.client_id.clone(),
             credential: self.credential.lock().await.clone(),
         };
-        let frame = Frame::json(MessageType::CLIENT_SETUP, &setup)
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        Self::SETUP
-            .open(&mut send, &frame)
+        let accepted: SessionAccepted = FrameStream::SETUP
+            .round_trip_json(
+                connection,
+                MessageType::CLIENT_SETUP,
+                &setup,
+                MessageType::SESSION_ACCEPTED,
+            )
             .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        send.finish()
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let accepted = Self::SETUP
-            .accept(&mut recv)
-            .await
-            .map_err(|_| QuicError::from_close(connection))?
-            .read_json::<SessionAccepted>(MessageType::SESSION_ACCEPTED)
-            .map_err(|_| QuicError::from_close(connection))?;
+            .map_err(|error| Self::map_round_trip_error(connection, error))?;
         if let Some(device_token) = accepted.device_token {
             *self.credential.lock().await = ClientCredential::Device(device_token);
         }
@@ -272,30 +260,28 @@ impl QuicApi {
     }
 
     async fn say_hello_to_the_relay(&self, control: &quinn::Connection) -> Result<(), QuicError> {
-        let (mut send, mut recv) = control
-            .open_bi()
-            .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
         let setup = RelaySetup {
             device_id: self.endpoint.desktop.clone(),
             role: PeerRole::Client,
             token: self.endpoint.relay_token.clone(),
         };
-        let frame = Frame::json(MessageType::RELAY_SETUP, &setup)
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        Self::SETUP
-            .open(&mut send, &frame)
+        let _: Accepted = FrameStream::SETUP
+            .round_trip_json(
+                control,
+                MessageType::RELAY_SETUP,
+                &setup,
+                MessageType::RELAY_ACCEPTED,
+            )
             .await
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        send.finish()
-            .map_err(|error| QuicError::Transport(error.to_string()))?;
-        Self::SETUP
-            .accept(&mut recv)
-            .await
-            .map_err(|_| QuicError::from_close(control))?
-            .read_json::<Accepted>(MessageType::RELAY_ACCEPTED)
-            .map_err(|_| QuicError::from_close(control))?;
+            .map_err(|error| Self::map_round_trip_error(control, error))?;
         Ok(())
+    }
+
+    fn map_round_trip_error(connection: &quinn::Connection, error: RoundTripError) -> QuicError {
+        match error {
+            RoundTripError::Receive(_) => QuicError::from_close(connection),
+            other => QuicError::Transport(other.to_string()),
+        }
     }
 
     pub(crate) async fn subscribe(&self, sid: &str) -> Result<Subscription, QuicError> {
@@ -310,7 +296,7 @@ impl QuicApi {
         let body = rkyv::to_bytes::<rkyv::rancor::Error>(&request)
             .map_err(|error| QuicError::Transport(error.to_string()))?;
         let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
-        Self::CONTROL
+        FrameStream::CONTROL
             .open(&mut send, &frame)
             .await
             .map_err(|error| QuicError::Transport(error.to_string()))?;
@@ -335,13 +321,13 @@ impl QuicApi {
         let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message)
             .map_err(|error| QuicError::Transport(error.to_string()))?;
         let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
-        Self::CONTROL
+        FrameStream::CONTROL
             .open(&mut send, &frame)
             .await
             .map_err(|error| QuicError::Transport(error.to_string()))?;
         send.finish()
             .map_err(|error| QuicError::Transport(error.to_string()))?;
-        let answer = Self::CONTROL
+        let answer = FrameStream::CONTROL
             .accept(&mut recv)
             .await
             .map_err(|_| QuicError::from_close(&connection))?;
@@ -370,14 +356,14 @@ impl Subscription {
 
     pub(crate) async fn next_frame(&mut self) -> StreamFrame {
         let frame = if self.opened {
-            match QuicApi::CONTROL.next(&mut self.recv).await {
+            match FrameStream::CONTROL.next(&mut self.recv).await {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return StreamFrame::Ended,
                 Err(_) => return self.read_failure(),
             }
         } else {
             self.opened = true;
-            match QuicApi::CONTROL.accept(&mut self.recv).await {
+            match FrameStream::CONTROL.accept(&mut self.recv).await {
                 Ok(frame) => frame,
                 Err(_) => return self.read_failure(),
             }

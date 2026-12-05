@@ -8,12 +8,19 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["profile", "paths", "identity", "vmux"]
 categories = ["filesystem", "os"]
+
+[features]
+default = []
+logging = ["dep:tracing-appender", "dep:tracing-subscriber"]
+
 [dependencies]
 async-lock = "3"
 chrono = { workspace = true }
 ring = "0.17"
 serde = { workspace = true }
 serde_json = { workspace = true }
+tracing-appender = { version = "0.2", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 url = { workspace = true }
 zeroize = "1"
 

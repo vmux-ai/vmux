@@ -1,8 +1,8 @@
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedMessage};
-use vmux_transport::framing::Frame;
+use vmux_transport::framing::{Frame, FrameStream};
 use vmux_transport::quic::MessageType;
 
-use super::{Rejection, RemoteConnection, RemoteState};
+use super::{Rejection, RemoteState};
 
 pub(super) struct ControlStream {
     send: quinn::SendStream,
@@ -15,7 +15,7 @@ impl ControlStream {
     }
 
     pub(super) async fn dispatch(mut self, state: RemoteState) {
-        let frame = match RemoteConnection::CONTROL.accept(&mut self.recv).await {
+        let frame = match FrameStream::CONTROL.accept(&mut self.recv).await {
             Ok(frame) => frame,
             Err(error) => {
                 self.refuse(Rejection::from(error));
@@ -54,7 +54,7 @@ impl ControlStream {
             return;
         };
         let frame = Frame::new(MessageType::CONTROL_RESPONSE, encoded.to_vec());
-        if RemoteConnection::CONTROL
+        if FrameStream::CONTROL
             .open(&mut self.send, &frame)
             .await
             .is_ok()
@@ -146,10 +146,10 @@ impl SessionEventWriter {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(event).map_err(|_| ())?;
         let frame = Frame::new(MessageType::SESSION_EVENT, bytes.to_vec());
         let written = if self.opened {
-            RemoteConnection::CONTROL.send(&mut self.send, &frame).await
+            FrameStream::CONTROL.send(&mut self.send, &frame).await
         } else {
             self.opened = true;
-            RemoteConnection::CONTROL.open(&mut self.send, &frame).await
+            FrameStream::CONTROL.open(&mut self.send, &frame).await
         };
         written.map_err(|_| ())
     }

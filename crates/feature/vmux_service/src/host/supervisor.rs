@@ -71,17 +71,6 @@ impl RunningDaemon {
     }
 }
 
-pub(crate) struct ServiceRuntimeFiles;
-
-impl ServiceRuntimeFiles {
-    pub(crate) fn remove() {
-        let paths = crate::ServicePaths::current();
-        let _ = crate::driver::service::ServiceFsIo::remove_file(&paths.socket());
-        let _ = crate::driver::service::ServiceFsIo::remove_file(&paths.pid());
-        let _ = crate::driver::service::ServiceFsIo::remove_file(&paths.identity());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

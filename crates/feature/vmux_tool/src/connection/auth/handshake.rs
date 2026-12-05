@@ -1,15 +1,15 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use ring::digest::{SHA256, digest};
 use vmux_ecs::{IoTask, TaskError};
 
-use super::super::transport::{
-    AuthorizationServer, ClientRegistration, Http, McpCallback as CallbackListener, TokenResponse,
-};
 use super::super::{McpAuthorizationUrl, McpCatalogServer};
 use super::{
     Active, CallbackState, Code, Idle, Phase, PhaseState, Pkce, PrimaryFailure, Source, Stage,
+};
+use crate::driver::oauth::{
+    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
+    OauthTransport as Http, TokenResponse,
 };
 
 pub(super) struct HandshakePlugin;
@@ -33,6 +33,7 @@ type ConsentRequests<'w, 's> = Query<
         &'static PhaseState,
         &'static Source,
         &'static McpCatalogServer,
+        &'static Http,
         &'static AuthorizationServer,
         &'static ClientRegistration,
         &'static CallbackListener,
@@ -41,7 +42,7 @@ type ConsentRequests<'w, 's> = Query<
 >;
 
 fn consent(requests: ConsentRequests<'_, '_>, mut commands: Commands) {
-    for (entity, phase, source, server, authorization, registration, callback) in &requests {
+    for (entity, phase, source, server, http, authorization, registration, callback) in &requests {
         if !matches!(phase.0, Phase::Consent) {
             continue;
         }
@@ -50,11 +51,16 @@ fn consent(requests: ConsentRequests<'_, '_>, mut commands: Commands) {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let challenge = Pkce::encode_challenge(digest(&SHA256, verifier.as_bytes()).as_ref());
+        let challenge = Http::pkce_challenge(&verifier);
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let mut url = match Http::https_url(
-            &authorization.authorization_endpoint,
-            "OAuth authorization endpoint",
+        let url = match http.authorization_url(
+            authorization,
+            registration,
+            &callback.redirect,
+            &challenge,
+            &state,
+            &server.url,
+            &server.scopes,
         ) {
             Ok(url) => url,
             Err(error) => {
@@ -64,15 +70,6 @@ fn consent(requests: ConsentRequests<'_, '_>, mut commands: Commands) {
                 continue;
             }
         };
-        url.query_pairs_mut()
-            .append_pair("response_type", "code")
-            .append_pair("client_id", &registration.client_id)
-            .append_pair("redirect_uri", &callback.redirect)
-            .append_pair("code_challenge", &challenge)
-            .append_pair("code_challenge_method", "S256")
-            .append_pair("state", &state)
-            .append_pair("resource", &server.url)
-            .append_pair("scope", &server.scopes.join(" "));
         commands.entity(entity).insert((
             Pkce {
                 verifier,
@@ -144,7 +141,7 @@ fn callback(requests: CallbackRequests<'_, '_>, mut commands: Commands) {
                 .remove::<Code>()
                 .insert(IoTask::spawn(async move {
                     std::thread::sleep(delay);
-                    listener.receive_once(&state).map(Code)
+                    listener.receive_once(&state.0).map(Code)
                 }));
         }
     }

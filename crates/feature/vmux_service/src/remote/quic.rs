@@ -10,7 +10,7 @@ pub(crate) use tests::live;
 use tokio::sync::watch;
 use vmux_transport::DeviceId;
 use vmux_transport::framing::{Frame, FrameError, FrameStream};
-use vmux_transport::quic::endpoint::{RECEIVE_WINDOW, SelfSignedIdentity};
+use vmux_transport::quic::endpoint::SelfSignedIdentity;
 use vmux_transport::quic::{
     ClientCredential, ClientSetup, CloseCode, MessageType, SessionAccepted,
 };
@@ -133,10 +133,6 @@ struct RemoteConnection {
 
 impl RemoteConnection {
     const AUTHORIZATION_POLL: Duration = Duration::from_secs(1);
-    const MAX_HELLO_BYTES: usize = 16 * 1024;
-    const MAX_REQUEST_BYTES: usize = (RECEIVE_WINDOW / 8) as usize;
-    const SETUP: FrameStream = FrameStream::new(Self::MAX_HELLO_BYTES);
-    const CONTROL: FrameStream = FrameStream::new(Self::MAX_REQUEST_BYTES);
 
     fn new(
         connection: quinn::Connection,
@@ -199,7 +195,7 @@ impl RemoteConnection {
                 .close(CloseCode::ProtocolError.as_u32().into(), b"setup");
             return;
         };
-        if Self::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
+        if FrameStream::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
             return;
         }
         let _session = self
@@ -246,12 +242,8 @@ impl RemoteConnection {
     }
 
     async fn read_setup(stream: &mut quinn::RecvStream) -> Result<ClientSetup, Rejection> {
-        match Self::SETUP.accept(stream).await {
-            Ok(frame) => frame
-                .read_json::<ClientSetup>(MessageType::CLIENT_SETUP)
-                .map_err(Rejection::from),
-            Err(error) => Err(Rejection::from(error)),
-        }
+        let frame = FrameStream::SETUP.accept(stream).await?;
+        Ok(frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?)
     }
 }
 
@@ -262,15 +254,7 @@ impl InnerEndpoint {
         socket: Arc<vmux_transport::quic::tunnel::TunnelSocket>,
         identity: &SelfSignedIdentity,
     ) -> Result<Self, String> {
-        let config = identity.server_config()?;
-        let endpoint = quinn::Endpoint::new_with_abstract_socket(
-            quinn::EndpointConfig::default(),
-            Some(config),
-            socket,
-            Arc::new(quinn::TokioRuntime),
-        )
-        .map_err(|error| format!("tunnel endpoint failed: {error}"))?;
-        Ok(Self(endpoint))
+        identity.server_endpoint_on(socket).map(Self)
     }
 
     pub(crate) async fn accept(
