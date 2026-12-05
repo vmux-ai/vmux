@@ -28,10 +28,10 @@ impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SnapshotCorrelationSeq>()
             .add_plugins(JobPlugin::<SnapshotDiffJob>::default())
-            .add_observer(on_snapshot_capture)
-            .add_observer(on_snapshot_delete)
-            .add_observer(on_snapshot_pin)
-            .add_observer(on_snapshot_diff)
+            .add_observer(on_capture)
+            .add_observer(on_delete)
+            .add_observer(on_pin)
+            .add_observer(on_diff)
             .add_systems(
                 Update,
                 (
@@ -85,7 +85,7 @@ impl Job for SnapshotDiffJob {
     }
 }
 
-fn on_snapshot_capture(
+fn on_capture(
     event: On<UiInput<UiSnapshotCaptureRequest>>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
@@ -102,7 +102,7 @@ fn on_snapshot_capture(
     });
 }
 
-fn on_snapshot_delete(
+fn on_delete(
     event: On<UiInput<UiSnapshotDeleteRequest>>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
@@ -119,7 +119,7 @@ fn on_snapshot_delete(
     });
 }
 
-fn on_snapshot_pin(
+fn on_pin(
     event: On<UiInput<UiSnapshotPinRequest>>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
@@ -137,7 +137,7 @@ fn on_snapshot_pin(
     });
 }
 
-fn on_snapshot_diff(
+fn on_diff(
     event: On<UiInput<UiSnapshotDiffRequest>>,
     mut seq: ResMut<SnapshotCorrelationSeq>,
     mut commands: Commands,
