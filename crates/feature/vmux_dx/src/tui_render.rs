@@ -12,7 +12,7 @@ mod cards;
 mod input;
 mod layout;
 mod panes;
-mod progress;
+pub(crate) mod progress;
 mod prompt;
 mod summary;
 #[cfg(test)]
@@ -87,8 +87,6 @@ impl TerminalMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoticeStyle {
-    Info,
-    Warning,
     Detail,
 }
 

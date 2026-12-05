@@ -270,3 +270,51 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
     assert!(error.contains("try"));
     assert!(error.contains("vmux cache clean --apply"));
 }
+
+#[test]
+fn inline_live_box_renders_compact_status_recent_steps_and_logs() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 84,
+        theme: ThemePreset::TokyoNight,
+    };
+    let done = vec![
+        (
+            "Check build storage".to_string(),
+            Duration::from_millis(200),
+        ),
+        ("Prepare CEF helper".to_string(), Duration::from_millis(100)),
+    ];
+    let logs = vec![
+        "Compiled vmux_ecs".to_string(),
+        "Compiled vmux_desktop".to_string(),
+    ];
+    let rendered = progress::render_live_box(
+        mode,
+        2,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        Some(231 * GIB),
+        Duration::from_secs(14),
+        5,
+        9,
+        42,
+        "Build desktop app",
+        Duration::from_secs(12),
+        Some("Compiling vmux_desktop (42 built)"),
+        &done,
+        &logs,
+    );
+    let lines: Vec<&str> = rendered.lines().collect();
+    assert!(lines.first().unwrap().starts_with('╭'));
+    assert!(lines.last().unwrap().starts_with('╰'));
+    assert!(lines.len() <= 8);
+    assert!(rendered.contains("vmux build · vmx-363 · local"));
+    assert!(rendered.contains('■'));
+    assert!(rendered.contains('▫'));
+    assert!(rendered.contains("42 crates"));
+    assert!(rendered.contains("Check build storage"));
+    assert!(rendered.contains("Compiled vmux_desktop"));
+}

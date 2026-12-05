@@ -1,13 +1,18 @@
+use std::collections::VecDeque;
 use std::env;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
 
+const MAX_RECENT_LOGS: usize = 4;
+
 static QUIET: AtomicBool = AtomicBool::new(false);
 static COMPILED: AtomicU32 = AtomicU32::new(0);
 static DETAIL: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 static LOCK_HOLDER: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+static RECENT_LOGS: LazyLock<Mutex<VecDeque<String>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(MAX_RECENT_LOGS)));
 
 pub(crate) struct LiveProgress;
 
@@ -27,10 +32,41 @@ impl LiveProgress {
         if let Ok(mut guard) = DETAIL.lock() {
             *guard = None;
         }
+        if let Ok(mut logs) = RECENT_LOGS.lock() {
+            logs.clear();
+        }
     }
 
     pub(crate) fn current() -> Option<String> {
         DETAIL.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub(crate) fn compiled_count() -> u32 {
+        COMPILED.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn recent_logs() -> Vec<String> {
+        RECENT_LOGS
+            .lock()
+            .map(|logs| logs.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn push_recent_log(raw: &str) {
+        let cleaned = Self::strip_ansi(raw);
+        let trimmed = cleaned.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Ok(mut logs) = RECENT_LOGS.lock() {
+            if logs.back().map(String::as_str) == Some(trimmed) {
+                return;
+            }
+            if logs.len() >= MAX_RECENT_LOGS {
+                logs.pop_front();
+            }
+            logs.push_back(trimmed.to_owned());
+        }
     }
 
     pub(crate) fn set_lock_holder(holder: Option<String>) {
@@ -50,6 +86,7 @@ impl LiveProgress {
         {
             return parsed;
         }
+        Self::push_recent_log(raw);
         if let Some(summary) = Self::extract_status(raw)
             && let Ok(mut guard) = DETAIL.lock()
         {
@@ -71,6 +108,8 @@ impl LiveProgress {
                 let fresh = value.get("fresh").and_then(Value::as_bool).unwrap_or(false);
                 if !fresh {
                     let count = COMPILED.fetch_add(1, Ordering::AcqRel) + 1;
+                    let line = format!("Compiled {name}");
+                    Self::push_recent_log(&line);
                     if let Ok(mut guard) = DETAIL.lock() {
                         *guard = Some(format!("Compiling {name} ({count} built)"));
                     }
@@ -84,6 +123,9 @@ impl LiveProgress {
                     .and_then(|m| m.get("rendered"))
                     .and_then(Value::as_str)
                     .map(|text| text.trim_end_matches(['\r', '\n']).to_owned());
+                if let Some(first) = rendered.as_deref().and_then(|t| t.lines().next()) {
+                    Self::push_recent_log(first);
+                }
                 Some(rendered.filter(|text| !text.is_empty()))
             }
             "build-finished" => Some(None),
