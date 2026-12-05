@@ -1,5 +1,5 @@
 use vmux_profile::RemoteAppPaths;
-use vmux_profile::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::logging::{PanicHook, RollingLog};
 
 pub struct Logs;
 

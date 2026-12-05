@@ -67,12 +67,6 @@ impl ServicePaths {
         Self::log_dir().join(format!("{}.{date}.log", self.log_prefix()))
     }
 
-    pub fn remove_runtime_files(&self) {
-        let _ = std::fs::remove_file(self.socket());
-        let _ = std::fs::remove_file(self.pid());
-        let _ = std::fs::remove_file(self.identity());
-    }
-
     pub fn remote(&self) -> RemotePaths {
         RemotePaths {
             service: self.clone(),

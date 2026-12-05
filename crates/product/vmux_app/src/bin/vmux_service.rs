@@ -2,7 +2,8 @@ use bevy_app::prelude::*;
 use tokio::sync::mpsc;
 use vmux_app::runner::HeadlessTokioRunner;
 use vmux_ecs::service::{Executor, Wake};
-use vmux_profile::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DataLease, ServicePaths};
 use vmux_service::DaemonBinary;
 use vmux_service::server::{Daemon, ExitSignal, SocketListener};
@@ -43,7 +44,7 @@ fn main() {
     app.run();
     drop(app);
     drop(runtime);
-    ServicePaths::current().remove_runtime_files();
+    ServiceRuntimeFiles::remove(&ServicePaths::current());
 }
 
 struct DaemonBootstrap;
@@ -83,7 +84,7 @@ impl DaemonBootstrap {
                 _ = sigterm.recv() => {}
             }
             tracing::info!("shutdown signal received, cleaning up");
-            paths.remove_runtime_files();
+            ServiceRuntimeFiles::remove(&paths);
             let _ = signal_tx.send(()).await;
         });
 

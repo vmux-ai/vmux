@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_transport::service::{ServiceCodec, ServiceConnection};
 
 use super::supervisor::RunningDaemon;
@@ -180,7 +181,7 @@ impl ServiceHandle {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
-                paths.remove_runtime_files();
+                ServiceRuntimeFiles::remove(&paths);
                 return false;
             }
         };
@@ -188,13 +189,13 @@ impl ServiceHandle {
             Ok(p) => p,
             Err(_) => {
                 tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
-                paths.remove_runtime_files();
+                ServiceRuntimeFiles::remove(&paths);
                 return false;
             }
         };
         if unsafe { libc::kill(pid, 0) } != 0 {
             tracing::warn!(pid, "stale service — cleaning up");
-            paths.remove_runtime_files();
+            ServiceRuntimeFiles::remove(&paths);
             return false;
         }
 
@@ -202,7 +203,7 @@ impl ServiceHandle {
             Ok(identity) => identity,
             Err(e) => {
                 tracing::error!(error = %e, "failed to identify current executable");
-                paths.remove_runtime_files();
+                ServiceRuntimeFiles::remove(&paths);
                 return false;
             }
         };
@@ -211,19 +212,19 @@ impl ServiceHandle {
                 Ok(identity) => DaemonIdentity::recorded(&identity),
                 Err(_) => {
                     tracing::warn!("service identity missing, cleaning up");
-                    paths.remove_runtime_files();
+                    ServiceRuntimeFiles::remove(&paths);
                     return false;
                 }
             };
         if !service_identity.matches(&current_identity) {
             tracing::warn!(pid, "service identity mismatch, replacing running daemon");
             let outcome = RunningDaemon::new(pid).replace(|| {
-                let mut stream = std::os::unix::net::UnixStream::connect(&sock)?;
+                let mut stream = crate::driver::service::ServiceFsIo::connect_unix(&sock)?;
                 stream.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
                 ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");
-            paths.remove_runtime_files();
+            ServiceRuntimeFiles::remove(&paths);
             return false;
         }
         true

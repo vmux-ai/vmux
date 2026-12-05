@@ -13,14 +13,16 @@ use bevy_window::{
 use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
 use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet};
 
-pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "diagnostics")]
-pub use driver::diagnostics;
+pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
+pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "relaunch")]
 pub use driver::relaunch;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 
+#[cfg(feature = "diagnostics")]
+pub mod diagnostics;
 mod display;
 #[cfg(any(
     feature = "diagnostics",

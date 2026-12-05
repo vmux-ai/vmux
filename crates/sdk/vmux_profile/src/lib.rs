@@ -8,9 +8,8 @@ pub use service::{RemotePaths, ServicePaths};
 
 #[cfg(target_os = "macos")]
 pub mod account_credentials;
+pub mod driver;
 mod lease;
-#[cfg(feature = "logging")]
-pub mod logging;
 pub mod mcp_credentials;
 mod product;
 mod relocation;
