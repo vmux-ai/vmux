@@ -526,7 +526,7 @@ mod tests {
     }
 
     #[test]
-    fn canceled_dialog_strips_late_result_and_does_not_block_same_owner_replacement() {
+    fn canceled_dialog_strips_late_result() {
         let mut app = App::new();
         app.add_plugins(NativeDialogPlugin);
         let owner = app.world_mut().spawn_empty().id();

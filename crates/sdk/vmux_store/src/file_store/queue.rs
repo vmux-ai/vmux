@@ -1,6 +1,4 @@
-use std::collections::HashSet;
 use std::marker::PhantomData;
-use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -10,9 +8,9 @@ use vmux_task::{IoTask, TaskError, TaskWake};
 use crate::autosave::StorePath;
 
 use super::types::{
-    FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-    FileStoreError, FileStoreSet, LoadedSnapshot, QueueOrder, SavedSnapshot, StoreScope,
-    StoreTicket,
+    ActiveStorePaths, CanonicalStorePath, FileLoadRequest, FileLoadResult, FileSaveRequest,
+    FileSaveResult, FileStoreCodec, FileStoreError, FileStoreSet, InFlightStoreIo, LoadedSnapshot,
+    QueueOrder, SavedSnapshot, StoreScope, StoreTicket,
 };
 
 pub(super) struct FileStoreQueuePlugin<S: FileStoreCodec>(PhantomData<fn() -> S>);
@@ -38,17 +36,7 @@ impl<S: FileStoreCodec> Plugin for FileStoreQueuePlugin<S> {
             )
             .add_systems(Update, dispatch::<S>.in_set(FileStoreSet::Dispatch));
     }
-
-    fn is_unique(&self) -> bool {
-        false
-    }
 }
-
-#[derive(Component, Clone)]
-pub(super) struct CanonicalStorePath(PathBuf);
-
-#[derive(Component)]
-struct InFlightStoreIo;
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct QueuedOrder(u64);
@@ -79,8 +67,6 @@ pub(super) struct ActiveSave<S: FileStoreCodec> {
     marker: PhantomData<fn() -> S>,
 }
 
-type ActivePaths<'w, 's> = Query<'w, 's, &'static CanonicalStorePath, With<InFlightStoreIo>>;
-
 type QueuedLoads<'w, 's, S> = Query<
     'w,
     's,
@@ -108,6 +94,7 @@ type CompletedLoads<'w, 's, S> = Query<
     's,
     (
         Entity,
+        &'static CanonicalStorePath,
         &'static ActiveLoad<S>,
         Option<&'static LoadedSnapshot<S>>,
         Option<&'static TaskError<LoadedSnapshot<S>>>,
@@ -123,6 +110,7 @@ type CompletedSaves<'w, 's, S> = Query<
     's,
     (
         Entity,
+        &'static CanonicalStorePath,
         &'static ActiveSave<S>,
         Option<&'static SavedSnapshot<S>>,
         Option<&'static TaskError<SavedSnapshot<S>>>,
@@ -250,13 +238,12 @@ fn admit_saves<S: FileStoreCodec>(
 fn dispatch<S: FileStoreCodec>(
     loads: QueuedLoads<S>,
     saves: QueuedSaves<S>,
-    active: ActivePaths,
+    mut active: ResMut<ActiveStorePaths>,
     roots: Query<(&StorePath, &StoreScope)>,
     mut save_results: MessageWriter<FileSaveResult<S>>,
     wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {
-    let mut occupied: HashSet<PathBuf> = active.iter().map(|path| path.0.clone()).collect();
     let mut entries: Vec<(u64, Entity, bool)> = Vec::new();
     for (entity, _, order, _) in &loads {
         entries.push((order.0, entity, true));
@@ -279,7 +266,7 @@ fn dispatch<S: FileStoreCodec>(
                 commands.entity(entity).despawn();
                 continue;
             }
-            if !occupied.insert(canonical.0.clone()) {
+            if !active.0.insert(canonical.0.clone()) {
                 continue;
             }
             let path = canonical.0.clone();
@@ -315,7 +302,7 @@ fn dispatch<S: FileStoreCodec>(
             commands.entity(entity).despawn();
             continue;
         }
-        if !occupied.insert(canonical.0.clone()) {
+        if !active.0.insert(canonical.0.clone()) {
             continue;
         }
         let path = canonical.0.clone();
@@ -339,17 +326,19 @@ fn dispatch<S: FileStoreCodec>(
 
 fn collect_loads<S: FileStoreCodec>(
     completed: CompletedLoads<S>,
+    mut active: ResMut<ActiveStorePaths>,
     mut results: MessageWriter<FileLoadResult<S>>,
     mut commands: Commands,
 ) {
-    for (entity, active, snapshot, error) in &completed {
+    for (entity, canonical, load, snapshot, error) in &completed {
         let result = match (snapshot, error) {
             (Some(snapshot), _) => Ok(snapshot.0.clone()),
             (None, Some(error)) => Err(FileStoreError::Io(error.to_string())),
             (None, None) => continue,
         };
+        active.0.remove(&canonical.0);
         results.write(FileLoadResult {
-            ticket: active.ticket.clone(),
+            ticket: load.ticket.clone(),
             result,
         });
         commands.entity(entity).despawn();
@@ -358,18 +347,20 @@ fn collect_loads<S: FileStoreCodec>(
 
 fn collect_saves<S: FileStoreCodec>(
     completed: CompletedSaves<S>,
+    mut active: ResMut<ActiveStorePaths>,
     mut results: MessageWriter<FileSaveResult<S>>,
     mut commands: Commands,
 ) {
-    for (entity, active, saved, error) in &completed {
+    for (entity, canonical, save, saved, error) in &completed {
         let result = match (saved, error) {
             (Some(_), _) => Ok(()),
             (None, Some(error)) => Err(FileStoreError::Io(error.to_string())),
             (None, None) => continue,
         };
+        active.0.remove(&canonical.0);
         results.write(FileSaveResult::new(
-            active.ticket.clone(),
-            active.revision,
+            save.ticket.clone(),
+            save.revision,
             result,
         ));
         commands.entity(entity).despawn();

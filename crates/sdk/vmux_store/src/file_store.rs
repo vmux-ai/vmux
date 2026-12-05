@@ -25,6 +25,9 @@ impl<S: FileStoreCodec> Default for FileStorePlugin<S> {
 
 impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<types::ActiveStorePathsPlugin>() {
+            app.add_plugins(types::ActiveStorePathsPlugin);
+        }
         app.init_resource::<StoreTicketClock>()
             .init_resource::<QueueOrder<S>>()
             .add_message::<FileLoadRequest<S>>()
@@ -45,9 +48,5 @@ impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
                     .chain(),
             )
             .configure_sets(Update, FileStoreSet::Collect.after(IoTaskSet::all()));
-    }
-
-    fn is_unique(&self) -> bool {
-        false
     }
 }

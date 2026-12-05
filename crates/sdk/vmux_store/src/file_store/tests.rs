@@ -159,3 +159,58 @@ fn retired_owner_ticket_cannot_save_and_state_retry_preserves_dirty_revision() {
     assert!(state.retry(rev, FileStoreError::StaleTicket.to_string()));
     assert_eq!(state.dirty(), Some(rev));
 }
+
+struct SecondaryCodec;
+
+impl FileStoreCodec for SecondaryCodec {
+    type Snapshot = String;
+
+    fn read(path: &Path) -> Result<Self::Snapshot, String> {
+        TextCodec::read(path)
+    }
+
+    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), String> {
+        TextCodec::write(path, snapshot)
+    }
+}
+
+#[test]
+fn two_codecs_on_the_same_path_serialize_within_the_same_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.txt");
+
+    let mut app = App::new();
+    app.add_plugins((
+        FileStorePlugin::<TextCodec>::default(),
+        FileStorePlugin::<SecondaryCodec>::default(),
+    ));
+    let (_, ticket) = spawn_owner(&mut app, path.clone());
+
+    app.world_mut().write_message(FileSaveRequest::<TextCodec> {
+        ticket: ticket.clone(),
+        revision: 1,
+        snapshot: "first".into(),
+    });
+    app.world_mut()
+        .write_message(FileLoadRequest::<SecondaryCodec>::new(ticket.clone()));
+
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<super::types::ActiveStorePaths>()
+            .0
+            .len(),
+        1
+    );
+
+    let saved = drive_until::<FileSaveResult<TextCodec>>(&mut app);
+    assert_eq!(saved[0].result, Ok(()));
+    let loaded = drive_until::<FileLoadResult<SecondaryCodec>>(&mut app);
+    assert_eq!(loaded[0].result, Ok("first".to_string()));
+    assert!(
+        app.world()
+            .resource::<super::types::ActiveStorePaths>()
+            .0
+            .is_empty()
+    );
+}
