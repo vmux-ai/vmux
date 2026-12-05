@@ -97,7 +97,9 @@ fn sync_wake(
     let Some(wake) = wake else {
         return;
     };
-    if !wake.is_changed() {
+    let watch_missing = watch.as_ref().is_some_and(|watch| !watch.wake.is_set());
+    let cache_missing = caches.iter().any(|cache| cache.wake.is_none());
+    if !wake.is_changed() && !watch_missing && !cache_missing {
         return;
     }
     if let Some(watch) = watch {

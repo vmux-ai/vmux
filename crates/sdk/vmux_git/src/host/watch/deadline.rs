@@ -30,6 +30,10 @@ impl SharedWake {
         }
     }
 
+    pub(super) fn is_set(&self) -> bool {
+        self.0.lock().ok().is_some_and(|slot| slot.is_some())
+    }
+
     pub(super) fn wake(&self) {
         let waker = self.0.lock().ok().and_then(|slot| slot.clone());
         if let Some(waker) = waker {
