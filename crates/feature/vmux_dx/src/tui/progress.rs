@@ -11,12 +11,11 @@ use crate::driver::debug::{AcquireTarget, AcquiredLock};
 use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
 use crate::driver::tui::LiveProgress;
 use crate::tui_render::TerminalMode;
-use crate::tui_render::builder_feed::DiagnosticLevel;
 use crate::{Artifact, Completed, Running, Step};
 
 use super::{
-    BuilderActive, FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep,
-    PresentSet, ResultOperations, ResultPresented, RunningSteps, SessionCandidates, StepTiming,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
+    ResultOperations, ResultPresented, RunningSteps, SessionCandidates, StepTiming,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -72,10 +71,7 @@ fn track_sessions(
                 {
                     session.profile = Some(profile.to_owned());
                 }
-                if accepted
-                    && !LiveProgress::is_builder_tui()
-                    && session.ensure_header(*mode, &mut hud)
-                {
+                if accepted && session.ensure_header(*mode, &mut hud) {
                     commands.entity(entity).insert(HeaderShown);
                 }
             }
@@ -156,11 +152,9 @@ fn track_locks(
         }
     }
     if let Some((entity, target, started)) = current {
-        if !LiveProgress::is_builder_tui() {
-            for (root, mut session) in &mut sessions {
-                if session.ensure_header(*mode, &mut hud) {
-                    commands.entity(root).insert(HeaderShown);
-                }
+        for (root, mut session) in &mut sessions {
+            if session.ensure_header(*mode, &mut hud) {
+                commands.entity(root).insert(HeaderShown);
             }
         }
         hud.active_lock = Some((entity, target, started));
@@ -169,7 +163,6 @@ fn track_locks(
     if let Some((prev_entity, target, started)) = hud.active_lock.take()
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
-        && !LiveProgress::is_builder_tui()
     {
         let compact = TerminalMode::compact_path(&target, 32);
         let line = mode.step_done_line(
@@ -249,7 +242,7 @@ impl StepCounter<'_, '_> {
 fn track_steps(
     mut steps: RunningSteps,
     counter: StepCounter,
-    mut sessions: Query<(&mut HudSession, Has<BuilderActive>)>,
+    mut sessions: Query<&mut HudSession>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
     wake: Res<JobWake>,
@@ -259,7 +252,7 @@ fn track_steps(
         return;
     }
     for (entity, name, parent, passthrough, running, completed, state, timing) in &mut steps {
-        let Ok((mut session, builder_active)) = sessions.get_mut(parent.parent()) else {
+        let Ok(mut session) = sessions.get_mut(parent.parent()) else {
             continue;
         };
         if session.silent {
@@ -267,16 +260,6 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
-            if builder_active || LiveProgress::is_builder_tui() {
-                LiveProgress::set_quiet(true);
-                commands.entity(entity).insert(StepTiming {
-                    started,
-                    finished: None,
-                    announced: true,
-                    reported_done: false,
-                });
-                continue;
-            }
             LiveProgress::clear();
             if passthrough {
                 LiveProgress::set_quiet(false);
@@ -295,7 +278,6 @@ fn track_steps(
             }
             commands.entity(entity).insert(StepTiming {
                 started,
-                finished: None,
                 announced: true,
                 reported_done: false,
             });
@@ -308,10 +290,6 @@ fn track_steps(
         {
             timing.reported_done = true;
             let elapsed = timing.started.elapsed();
-            timing.finished = Some(elapsed);
-            if builder_active || LiveProgress::is_builder_tui() {
-                continue;
-            }
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
@@ -345,7 +323,7 @@ fn animate(
     mut hud: ResMut<Hud>,
     wake: Res<JobWake>,
 ) {
-    if !mode.interactive || hud.active_passthrough || LiveProgress::is_builder_tui() {
+    if !mode.interactive || hud.active_passthrough {
         return;
     }
     if hud.last_tick.elapsed() >= Duration::from_millis(80) {
@@ -358,13 +336,15 @@ fn animate(
         .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()))
     {
         hud.writer.start_ticker(wake.0.clone());
+        let holder = LiveProgress::lock_holder();
+        let detail = holder.as_deref().unwrap_or(&compact);
         let line = mode.active_line(
             hud.frame,
             0,
             0,
             "Waiting for target cache lock",
             elapsed,
-            Some(&compact),
+            Some(detail),
         );
         hud.writer.draw_transient(&line);
         return;
@@ -484,7 +464,6 @@ fn present_results(
                 }
             }
             Ok(_) => {
-                emit_captured_errors(&mut hud);
                 if let Some(diagnostic) = diagnostic {
                     let hint = TerminalMode::recovery_hint(&diagnostic.0);
                     let card = mode.error_card(&diagnostic.0, hint);
@@ -492,24 +471,11 @@ fn present_results(
                 }
             }
             Err(error) => {
-                emit_captured_errors(&mut hud);
                 let hint = TerminalMode::recovery_hint(error);
                 let card = mode.error_card(error, hint);
                 hud.writer.write_block(&card);
                 result.0 = Ok(1);
             }
         }
-    }
-}
-
-fn emit_captured_errors(hud: &mut Hud) {
-    let snap = LiveProgress::snapshot();
-    for diag in snap
-        .diagnostics
-        .iter()
-        .filter(|d| d.level == DiagnosticLevel::Error)
-        .take(6)
-    {
-        hud.writer.write_block(&format!("{}\n", diag.rendered));
     }
 }

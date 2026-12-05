@@ -1,12 +1,11 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::driver::tui::LiveProgress;
 use crate::policy::GIB;
 use crate::tui_render::{NoticeStyle, TerminalMode};
 
 use super::{
-    ArtifactObserved, BuilderActive, Hud, HudSession, Notice, NoticeTone, PresentSet, StoragePhase,
+    ArtifactObserved, Hud, HudSession, Notice, NoticeTone, PresentSet, StoragePhase,
     StorageReported,
 };
 
@@ -39,7 +38,7 @@ fn observe_artifacts(
 
 fn present_storage(
     mut reports: MessageReader<StorageReported>,
-    mut sessions: Query<(&mut HudSession, Has<BuilderActive>)>,
+    mut sessions: Query<&mut HudSession>,
     preflight_steps: Query<&ChildOf, With<crate::steps::StoragePreflightStep>>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
@@ -52,9 +51,7 @@ fn present_storage(
         let mut defer_check = false;
         let mut duplicate = false;
         let mut silent = false;
-        let mut builder_active = false;
-        if let Ok((mut session, is_builder)) = sessions.get_mut(report.root) {
-            builder_active = is_builder;
+        if let Ok(mut session) = sessions.get_mut(report.root) {
             session.free_bytes = Some(report.free_bytes);
             silent = session.silent;
             match report.phase {
@@ -82,12 +79,6 @@ fn present_storage(
                 Some(cache) => format!("{free_label}, {:.1} GiB caches", cache as f64 / GIB as f64),
                 None => free_label.clone(),
             });
-        }
-        if builder_active {
-            if let Some(warning) = &report.warning {
-                LiveProgress::push_log(&format!("warning: {warning}"));
-            }
-            continue;
         }
         if mode.interactive && !silent {
             if let Some(warning) = &report.warning {
@@ -144,22 +135,15 @@ fn present_storage(
 
 fn present_notices(
     mut notices: MessageReader<Notice>,
-    sessions: Query<(&HudSession, Has<BuilderActive>)>,
-    builders: Query<(), With<BuilderActive>>,
+    sessions: Query<&HudSession>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
 ) {
-    let any_builder = !builders.is_empty();
     for notice in notices.read() {
-        let (silent, builder_active) = notice
+        let silent = notice
             .root
             .and_then(|root| sessions.get(root).ok())
-            .map(|(session, is_builder)| (session.silent, is_builder))
-            .unwrap_or((false, any_builder));
-        if builder_active || LiveProgress::is_builder_tui() {
-            LiveProgress::push_log(&notice.text);
-            continue;
-        }
+            .is_some_and(|session| session.silent);
         if mode.interactive && !silent {
             let style = match notice.tone {
                 NoticeTone::Info => NoticeStyle::Info,

@@ -57,8 +57,7 @@ impl Execution {
         Signals::check()?;
         let status = status?;
         if !status.success() {
-            if !crate::driver::tui::LiveProgress::is_builder_tui()
-                && let Ok(lines) = tail.lock()
+            if let Ok(lines) = tail.lock()
                 && !lines.is_empty()
             {
                 let mut stderr_out = std::io::stderr().lock();
@@ -87,12 +86,15 @@ impl Execution {
             }
             let decoded = String::from_utf8_lossy(&raw);
             let text = decoded.trim_end_matches(['\r', '\n']);
-            crate::driver::tui::LiveProgress::observe_line(text);
-            if let Ok(mut buf) = tail.lock() {
-                if buf.len() >= 120 {
-                    buf.pop_front();
+            if let Some(visible) = crate::driver::tui::LiveProgress::observe_line(text)
+                && let Ok(mut buf) = tail.lock()
+            {
+                for line in visible.lines() {
+                    if buf.len() >= 120 {
+                        buf.pop_front();
+                    }
+                    buf.push_back(line.to_owned());
                 }
-                buf.push_back(text.to_owned());
             }
         }
     }

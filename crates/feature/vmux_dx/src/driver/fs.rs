@@ -106,9 +106,12 @@ impl DxFsIo {
     }
 
     #[cfg(feature = "development")]
-    pub(crate) fn lock_holder(path: &Path) -> Option<(u32, String)> {
-        let raw = fs::read_to_string(path).ok()?;
-        let pid = raw.trim().parse::<u32>().ok()?;
+    pub(crate) fn lock_holder_pid(path: &Path) -> Option<u32> {
+        fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
+    }
+
+    #[cfg(feature = "development")]
+    pub(crate) fn process_command(pid: u32) -> Option<String> {
         let output = Command::new("ps")
             .args(["-p", &pid.to_string(), "-o", "command="])
             .stdin(Stdio::null())
@@ -116,15 +119,13 @@ impl DxFsIo {
             .output()
             .ok()?;
         let cmd = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let summary = if cmd.is_empty() {
-            format!("PID {pid}")
-        } else {
-            match cmd.char_indices().nth(80) {
-                Some((idx, _)) => format!("{}…", &cmd[..idx]),
-                None => cmd,
-            }
-        };
-        Some((pid, summary))
+        if cmd.is_empty() {
+            return None;
+        }
+        Some(match cmd.char_indices().nth(64) {
+            Some((idx, _)) => format!("{}…", &cmd[..idx]),
+            None => cmd,
+        })
     }
 
     #[cfg(feature = "development")]
