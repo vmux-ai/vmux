@@ -580,20 +580,17 @@ mod tests {
     mod replay {
         use super::*;
         use bevy::prelude::*;
-        use bevy_cef::prelude::{
-            BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration,
-            Browsers, UiInput,
-        };
+        use bevy_cef::prelude::Browsers;
         use vmux_ecs::{UiStatePlugin, UiStateWrite};
 
         #[derive(Resource, Default)]
         struct Emitted(Vec<(Entity, Vec<u8>)>);
 
         impl Emitted {
-            fn record(event: On<BinHostEmitEvent>, mut emitted: ResMut<Self>) {
-                if event.id() == CommandBarUiState::id() {
-                    event.mark_delivered();
-                    emitted.0.push((event.webview(), event.payload().to_vec()));
+            fn record(event: On<vmux_ecs::UiEmitEvent>, mut emitted: ResMut<Self>) {
+                if event.id == CommandBarUiState::id() {
+                    event.receipt.mark_delivered();
+                    emitted.0.push((event.target, event.payload().to_vec()));
                 }
             }
 
@@ -638,9 +635,10 @@ mod tests {
                             url: "vmux://start/".into(),
                             ..Default::default()
                         },
-                        BinIpcSurfaceGeneration(1),
-                        BinIpcNavigationRevision(1),
-                        BinIpcEpoch(1),
+                        vmux_ecs::UiIpcGeneration(1),
+                        vmux_ecs::UiIpcNavigationRevision(1),
+                        vmux_ecs::UiIpcEpoch(1),
+                        vmux_ecs::UiIpcReady,
                     ))
                     .id();
                 self.app
@@ -701,10 +699,10 @@ mod tests {
             );
             cache.app.world_mut().despawn(first);
             let reopened = cache.page();
-            cache.app.world_mut().trigger(UiInput {
-                webview: reopened,
-                payload: vmux_api::PageReady {},
-            });
+            cache
+                .app
+                .world_mut()
+                .trigger(vmux_ecs::UiPageReady { page: reopened });
             cache.app.update();
             cache.app.update();
             let bytes = cache.take(reopened);

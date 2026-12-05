@@ -479,14 +479,14 @@ impl SettingsSchema {
 mod projection_tests {
     use super::*;
     use crate::schema::FieldSpec;
-    use bevy_cef::prelude::{BinHostEmitEvent, Browsers};
+    use bevy_cef::prelude::Browsers;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
 
     #[derive(Resource, Default)]
     struct Emitted(Vec<SettingsUiState>);
 
-    fn record_settings_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Emitted>) {
-        if trigger.event().id() != SettingsUiState::id() {
+    fn record_settings_state(trigger: On<vmux_ecs::UiEmitEvent>, mut emitted: ResMut<Emitted>) {
+        if trigger.event().id != SettingsUiState::id() {
             return;
         }
         let frame = rkyv::from_bytes::<
@@ -501,7 +501,7 @@ mod projection_tests {
             }
         };
         emitted.0.push(state);
-        trigger.event().mark_delivered();
+        trigger.event().receipt.mark_delivered();
     }
 
     #[test]
@@ -527,9 +527,10 @@ mod projection_tests {
                     url: "vmux://settings/".to_string(),
                     ..Default::default()
                 },
-                bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                bevy_cef::prelude::BinIpcNavigationRevision(1),
-                bevy_cef::prelude::BinIpcEpoch(1),
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
             ))
             .id();
         app.world_mut().spawn(vmux_api::UiEventPermissions {

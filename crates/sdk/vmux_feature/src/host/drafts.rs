@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::Revision;
+use vmux_ecs::{Revision, UiEvent};
 use vmux_job::JobRequest;
 
 use super::{Context, Draft, Flag, Pending, PublicationAttempt};
@@ -28,14 +27,14 @@ impl Plugin for DraftsPlugin {
 }
 
 fn edit(
-    trigger: On<UiInput<DraftEditRequest>>,
+    trigger: On<UiEvent<DraftEditRequest>>,
     mut contexts: Query<&mut Context>,
     attempts: Query<&PublicationAttempt>,
     mut flags: Query<(&Name, &ChildOf, &mut Flag)>,
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok(context) = contexts.get_mut(page) else {
         return;
     };
@@ -56,14 +55,14 @@ fn edit(
 }
 
 fn configure(
-    trigger: On<UiInput<DraftConfigurationEditRequest>>,
+    trigger: On<UiEvent<DraftConfigurationEditRequest>>,
     mut contexts: Query<&mut Context>,
     attempts: Query<&PublicationAttempt>,
     mut flags: Query<(&Name, &ChildOf, &mut Flag)>,
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok(mut context) = contexts.get_mut(page) else {
         return;
     };
@@ -101,7 +100,7 @@ fn configure(
 }
 
 fn save(
-    trigger: On<UiInput<DraftSaveRequest>>,
+    trigger: On<UiEvent<DraftSaveRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
@@ -109,7 +108,7 @@ fn save(
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
         return;
     };
@@ -172,7 +171,7 @@ fn save(
 }
 
 fn review(
-    trigger: On<UiInput<DraftReviewRequest>>,
+    trigger: On<UiEvent<DraftReviewRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
@@ -180,7 +179,7 @@ fn review(
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
         return;
     };
@@ -243,7 +242,7 @@ fn review(
 }
 
 fn publish(
-    trigger: On<UiInput<DraftPublishRequest>>,
+    trigger: On<UiEvent<DraftPublishRequest>>,
     mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
@@ -251,7 +250,7 @@ fn publish(
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((mut context, attempt)) = contexts.get_mut(page) else {
         return;
     };
@@ -331,7 +330,7 @@ fn publish(
 }
 
 fn discard(
-    trigger: On<UiInput<DraftDiscardRequest>>,
+    trigger: On<UiEvent<DraftDiscardRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     drafts: Query<(Entity, &Name, &Revision, &ChildOf), With<Draft>>,
@@ -339,7 +338,7 @@ fn discard(
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
         return;
     };

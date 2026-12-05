@@ -99,7 +99,7 @@ impl Declaration {
         }
         for chunk in self.args.ui_events.chunks(8) {
             statements.push(quote! {
-                app.add_plugins(::bevy_cef::prelude::UiEventPlugin::<(#(#chunk,)*)>::default());
+                app.add_plugins(::vmux_ecs::UiIpcEventPlugin::<(#(#chunk,)*)>::default());
             });
         }
         match &self.args.configure {
@@ -282,7 +282,7 @@ mod tests {
             "app . add_plugins (:: vmux_ecs :: UiStatePlugin :: < SampleUiState > :: default ()) ;"
         ));
         assert!(output.contains(
-            "app . add_plugins (:: bevy_cef :: prelude :: UiEventPlugin :: < (SampleUiEvent ,) > :: default ()) ;"
+            "app . add_plugins (:: vmux_ecs :: UiIpcEventPlugin :: < (SampleUiEvent ,) > :: default ()) ;"
         ));
         assert!(output.contains("Self :: configure (self , app) ;"));
         assert!(output.contains("fn is_unique (& self) -> bool { false }"));

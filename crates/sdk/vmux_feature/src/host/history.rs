@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_job::JobRequest;
 
 use super::{Context, Draft, Flag, History, Pending, PublicationAttempt, RollbackAttempt};
@@ -16,7 +16,7 @@ impl Plugin for HistoryPlugin {
 }
 
 fn rollback(
-    trigger: On<UiInput<FlagRollbackRequest>>,
+    trigger: On<UiEvent<FlagRollbackRequest>>,
     contexts: Query<(&Context, Has<PublicationAttempt>)>,
     endpoints: Query<&Endpoint>,
     history: Query<(&ChildOf, &History)>,
@@ -24,7 +24,7 @@ fn rollback(
     drafts: Query<&ChildOf, With<Draft>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((context, attempted)) = contexts.get(page) else {
         return;
     };
@@ -59,7 +59,7 @@ fn rollback(
 }
 
 fn restore(
-    trigger: On<UiInput<FlagRollbackRequest>>,
+    trigger: On<UiEvent<FlagRollbackRequest>>,
     mut contexts: Query<(&mut Context, Option<&RollbackAttempt>)>,
     endpoints: Query<&Endpoint>,
     history: Query<(&ChildOf, &History)>,
@@ -67,7 +67,7 @@ fn restore(
     access: crate::access::Access,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok((mut context, attempt)) = contexts.get_mut(page) else {
         return;
     };

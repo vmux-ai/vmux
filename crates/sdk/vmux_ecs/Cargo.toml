@@ -16,14 +16,6 @@ watch = ["dep:vmux_watch"]
 contracts = ["dep:rkyv", "dep:vmux_api"]
 ui = ["contracts"]
 store = ["dep:vmux_store"]
-cef = [
-    "ui",
-    "dep:bevy_asset",
-    "dep:bevy_cef",
-    "dep:bevy_cef_core",
-    "dep:tracing",
-    "dep:vmux_flex",
-]
 headless-host = [
     "cli",
     "watch",
@@ -36,7 +28,12 @@ headless-host = [
     "dep:vmux_transport",
     "dep:tracing",
 ]
-host = ["headless-host", "cef"]
+host = [
+    "headless-host",
+    "ui",
+    "dep:bevy_asset",
+    "dep:vmux_flex",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -63,8 +60,6 @@ tempfile = "3"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_asset = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
-bevy_cef_core = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }

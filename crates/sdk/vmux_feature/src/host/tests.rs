@@ -1,11 +1,11 @@
 use super::*;
 use crate::flag::Value;
-use bevy_cef::prelude::UiInput;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
+use vmux_ecs::UiEvent;
 use vmux_job::JobRequest;
 
 struct Server {
@@ -451,8 +451,8 @@ fn failed_environment_switch_cannot_display_the_previous_environment_values() {
         .app
         .world_mut()
         .spawn(Endpoint::new(&other.url, "other", Some("other-credential".into())).unwrap());
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.page,
         payload: FeaturesOpenRequest {
             environment: "other".into(),
         },
@@ -528,8 +528,8 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
             },
         });
         fixture.app.update();
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.page,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: fixture.page,
             payload: DraftEditRequest {
                 key: "published.flag".into(),
                 enabled: false,
@@ -628,8 +628,8 @@ fn a_publisher_can_rollback_without_manage_and_retry_keeps_the_operation_identit
             .edit
     );
     for index in 0..2 {
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.page,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: fixture.page,
             payload: FlagRollbackRequest { revision: 1 },
         });
         fixture.wait_for_request(&server);
@@ -678,8 +678,8 @@ fn older_audit_pages_append_without_changing_published_or_editable_values() {
             .audit_before,
         Some(3)
     );
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.page,
         payload: FlagAuditRequest { before: 4 },
     });
     assert!(
@@ -691,8 +691,8 @@ fn older_audit_pages_append_without_changing_published_or_editable_values() {
             .pending
             .is_none()
     );
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.page,
         payload: FlagAuditRequest { before: 3 },
     });
     fixture.wait_for_request(&server);
@@ -726,8 +726,8 @@ fn an_audit_completion_cannot_cross_a_replaced_credential_source() {
     fixture.wait_for_request(&server);
     server.release.send(()).unwrap();
     fixture.drain();
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.page,
         payload: FlagAuditRequest { before: 3 },
     });
     fixture.wait_for_request(&server);
@@ -756,8 +756,8 @@ fn the_assignments_navigation_intent_selects_its_page_surface() {
     let mut app = App::new();
     app.add_plugins(FeatureHostPlugin);
     let page = app.world_mut().spawn(Selection::default()).id();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page: page,
         payload: FeatureSelectRequest {
             key: String::new(),
             tab: "assignments".into(),

@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{OperationBundle, Revision, UiStatePlugin};
+use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 
 use crate::administration::{Capabilities, Publication, Snapshot};
@@ -39,14 +38,14 @@ impl Plugin for FeatureHostPlugin {
             JobPlugin::<native::Audit>::default(),
             JobPlugin::<native::Rollback>::default(),
             UiStatePlugin::<FeaturesUiState>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 FeaturesOpenRequest,
                 FeaturesFilterRequest,
                 FeatureSelectRequest,
                 DraftEditRequest,
                 DraftSaveRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 DraftReviewRequest,
                 DraftPublishRequest,
                 DraftDiscardRequest,
@@ -54,7 +53,7 @@ impl Plugin for FeatureHostPlugin {
                 FlagAuditRequest,
             )>::default(),
         ))
-        .add_plugins(UiEventPlugin::<(DraftConfigurationEditRequest,)>::default())
+        .add_plugins(UiIpcEventPlugin::<(DraftConfigurationEditRequest,)>::default())
         .add_message::<Received>()
         .add_message::<ReadRequested>()
         .add_message::<AuditReceived>()

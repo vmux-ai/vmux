@@ -146,14 +146,15 @@ impl SentReveals {
     fn watch(app: &mut App, webview: Entity) {
         let mut browsers = Browsers::default();
         browsers.set_externally_hosted(webview);
-        app.add_plugins(vmux_ecs::UiStatePlugin::<FileUiState>::default())
+        app.add_plugins((vmux_ecs::UiStatePlugin::<FileUiState>::default(),))
             .insert_non_send(browsers)
             .init_resource::<Self>()
             .add_observer(Self::record);
         app.world_mut().entity_mut(webview).insert((
-            bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-            bevy_cef::prelude::BinIpcNavigationRevision(1),
-            bevy_cef::prelude::BinIpcEpoch(1),
+            vmux_ecs::UiIpcGeneration(1),
+            vmux_ecs::UiIpcNavigationRevision(1),
+            vmux_ecs::UiIpcEpoch(1),
+            vmux_ecs::UiIpcReady,
             vmux_ecs::PageMetadata {
                 url: "file:///repo".to_string(),
                 ..Default::default()
@@ -166,11 +167,11 @@ impl SentReveals {
         });
     }
 
-    fn record(emit: On<BinHostEmitEvent>, mut sent: ResMut<Self>) {
-        if emit.id() != FileUiState::id() {
+    fn record(emit: On<vmux_ecs::UiEmitEvent>, mut sent: ResMut<Self>) {
+        if emit.id != FileUiState::id() {
             return;
         }
-        emit.mark_delivered();
+        emit.receipt.mark_delivered();
         let frame = rkyv::from_bytes::<
             vmux_api::UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
             rkyv::rancor::Error,

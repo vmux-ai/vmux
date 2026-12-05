@@ -44,7 +44,10 @@ impl PublishAudit {
         }
         let mut positions = BTreeMap::new();
         for (index, spec) in ALL_CRATES.iter().enumerate() {
-            if positions.insert(spec.name, (index, spec.tier)).is_some() {
+            if positions
+                .insert(spec.name, (index, spec.tier, spec.in_sdk_closure))
+                .is_some()
+            {
                 return Err(format!("Duplicate crate {} in ALL_CRATES", spec.name).into());
             }
         }
@@ -148,7 +151,7 @@ impl PackageAudit<'_> {
 
 struct DependencyAudit {
     expected_version: String,
-    positions: BTreeMap<&'static str, (usize, LicenseTier)>,
+    positions: BTreeMap<&'static str, (usize, LicenseTier, bool)>,
 }
 
 impl DependencyAudit {
@@ -199,7 +202,9 @@ impl DependencyAudit {
                         self.expected_version
                     ));
                 }
-                let Some(&(dep_index, dep_tier)) = self.positions.get(target_name) else {
+                let Some(&(dep_index, dep_tier, dep_in_sdk_closure)) =
+                    self.positions.get(target_name)
+                else {
                     errors.push(format!(
                         "{name}: {section}.{dep_name} depends on unlisted crate {target_name}"
                     ));
@@ -208,6 +213,11 @@ impl DependencyAudit {
                 if spec.tier == LicenseTier::Sdk && dep_tier != LicenseTier::Sdk {
                     errors.push(format!(
                         "{name}: MIT/Apache-2.0 SDK crate cannot depend on copyleft crate {target_name}"
+                    ));
+                }
+                if spec.in_sdk_closure && !dep_in_sdk_closure {
+                    errors.push(format!(
+                        "{name}: publishable SDK closure crate cannot depend on non-SDK-closure crate {target_name}"
                     ));
                 }
                 if dep_index >= index {
@@ -275,5 +285,42 @@ impl<'a> PublishRunner<'a> {
         );
         command.current_dir(self.root).args(args);
         command
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sdk_closure_crate_cannot_depend_on_non_sdk_closure_workspace_crate() {
+        let audit = DependencyAudit {
+            expected_version: "=0.0.35".into(),
+            positions: BTreeMap::from([
+                ("vmux_cef_core", (0, LicenseTier::Sdk, false)),
+                ("vmux_ecs", (1, LicenseTier::Sdk, true)),
+            ]),
+        };
+        let manifest: toml::Value = toml::from_str(
+            r#"
+[dependencies]
+bevy_cef_core = { package = "vmux_cef_core", version = "=0.0.35", path = "../../patches/bevy_cef_core-0.5.2", optional = true }
+"#,
+        )
+        .unwrap();
+        let spec = CrateSpec {
+            name: "vmux_ecs",
+            dir: "crates/sdk/vmux_ecs",
+            tier: LicenseTier::Sdk,
+            in_sdk_closure: true,
+        };
+        let mut errors = Vec::new();
+        audit.verify(&spec, 1, &manifest, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("non-SDK-closure crate vmux_cef_core")),
+            "{errors:?}"
+        );
     }
 }

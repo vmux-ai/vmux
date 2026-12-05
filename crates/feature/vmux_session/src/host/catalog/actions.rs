@@ -229,8 +229,8 @@ fn ready(
     {
         commands.entity(target).insert(SessionDetailView);
         let state = SessionDetailUiState::project(page, &content.catalog, &content.repositories);
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload: vmux_api::address::PageAddressPublish {
                 address: state.address(page.url.clone()),
             },

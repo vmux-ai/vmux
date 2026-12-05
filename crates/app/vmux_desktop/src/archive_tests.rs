@@ -2,10 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-    HostWindow, UiInput,
-};
+use bevy_cef::prelude::{Browsers, HostWindow, UiInput};
 use vmux_api::input::KeyStroke;
 use vmux_ecs::event::{FileResizeEvent, FileUiState};
 use vmux_ecs::{ArchivedPage, PageMetadata, UiState};
@@ -153,9 +150,10 @@ impl ArchiveEditorFixture {
                     .non_send_mut::<Browsers>()
                     .set_externally_hosted(view);
                 self.app.world_mut().entity_mut(view).insert((
-                    BinIpcSurfaceGeneration(1),
-                    BinIpcNavigationRevision(1),
-                    BinIpcEpoch(1),
+                    vmux_ecs::UiIpcGeneration(1),
+                    vmux_ecs::UiIpcNavigationRevision(1),
+                    vmux_ecs::UiIpcEpoch(1),
+                    vmux_ecs::UiIpcReady,
                     vmux_ecs::page::PageReady {},
                     vmux_layout::hosted_page::SurfacePaintReady,
                     vmux_layout::hosted_page::SurfacePresentationReady,
@@ -326,8 +324,8 @@ impl Plugin for ArchiveTestHarnessPlugin {
     }
 }
 
-fn deliver(event: On<BinHostEmitEvent>) {
-    event.event().mark_delivered();
+fn deliver(event: On<vmux_ecs::UiEmitEvent>) {
+    event.event().receipt.mark_delivered();
 }
 
 #[test]

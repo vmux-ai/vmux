@@ -5,13 +5,14 @@ use std::sync::{
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, ResMut,
     SystemSet, With,
 };
 use bevy_ecs::system::SystemParam;
 pub use vmux_api::PageReady;
+
+use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
 pub(crate) use history::HostHistoryPlugin;
 pub use history::{
@@ -155,7 +156,7 @@ impl Plugin for PagePlugin {
         if !app.is_plugin_added::<crate::address::AddressPlugin>() {
             app.add_plugins(crate::address::AddressPlugin);
         }
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             PageReady,
             vmux_api::address::PageAddressRequest,
         )>::default())
@@ -170,10 +171,8 @@ impl Plugin for PagePlugin {
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageEmbedSet;
 
-fn mark_webview_ready(trigger: On<UiInput<PageReady>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event().webview)
-        .insert(trigger.event().payload);
+fn mark_webview_ready(trigger: On<UiPageReady>, mut commands: Commands) {
+    commands.entity(trigger.event().page).insert(PageReady {});
 }
 
 fn embed_static_assets(

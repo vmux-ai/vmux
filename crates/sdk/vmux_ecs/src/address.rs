@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, IntoScheduleConfigs, On, Query, SystemSet, With,
 };
@@ -9,6 +8,7 @@ use vmux_api::address::{
 };
 
 use crate::page::{AddressContribution, AddressIntentRequest, HostsPage, PageManifest};
+use crate::ui::{UiEvent, UiIpcEventPlugin};
 use crate::{PageMetadata, PageOpenRequest, PageOpenTarget, Revision, UiStatePlugin, UiStateWrite};
 
 pub struct AddressPlugin;
@@ -17,7 +17,7 @@ impl Plugin for AddressPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<PageAddressUiState>::with_post_update_flush())
             .add_message::<PageOpenRequest>()
-            .add_plugins(UiEventPlugin::<(PageAddressPublish,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(PageAddressPublish,)>::default())
             .add_observer(publish)
             .add_observer(activate)
             .add_systems(
@@ -182,11 +182,11 @@ fn project(routes: Query<&PageManifest>, pages: Sources, mut commands: Commands)
 }
 
 fn publish(
-    event: On<UiInput<PageAddressPublish>>,
+    event: On<UiEvent<PageAddressPublish>>,
     pages: Query<(&PageMetadata, Option<&AddressContribution>)>,
     mut commands: Commands,
 ) {
-    let owner = event.webview;
+    let owner = event.page;
     let Ok((metadata, current)) = pages.get(owner) else {
         return;
     };

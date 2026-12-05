@@ -253,15 +253,14 @@ fn page_manifest_registers_host() {
             .hosted(HostedPage::page(manifest.url, manifest.title)),
     );
     let mut query = app.world_mut().query::<&PageManifest>();
+    let registered_hosts: Vec<_> = query
+        .iter(app.world())
+        .map(|entry| (entry.asset_host, entry.default_document()))
+        .collect();
 
-    let hosts = bevy_cef_core::prelude::CefEmbeddedHosts(
-        query
-            .iter(app.world())
-            .map(PageManifest::embedded_host)
-            .collect(),
-    );
-
-    assert!(hosts.entry_for_host("history").is_some());
+    assert_eq!(registered_hosts.len(), 1);
+    assert_eq!(registered_hosts[0].0, "history");
+    assert!(registered_hosts[0].1.ends_with("index.html"));
     let mut registration = app.world_mut().query::<(&PageManifest, &HostedPage)>();
     let (registered, hosted) = registration.single(app.world()).unwrap();
     assert_eq!(*registered, manifest);

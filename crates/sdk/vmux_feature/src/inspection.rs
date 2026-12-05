@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::flag::{Context, Decision, Value};
 use crate::manifest::FeatureManifest;
@@ -14,7 +14,7 @@ pub(crate) struct InspectionPlugin;
 
 impl Plugin for InspectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             FeatureOverrideRequest,
             FeatureOverrideClearRequest,
             FeatureAssignmentRetireRequest,
@@ -220,7 +220,7 @@ impl InspectionRow {
 }
 
 fn apply(
-    trigger: On<UiInput<FeatureOverrideRequest>>,
+    trigger: On<UiEvent<FeatureOverrideRequest>>,
     inspection: Inspection,
     mut commands: Commands,
 ) {
@@ -232,7 +232,7 @@ fn apply(
         request.context_generation,
     ) else {
         commands
-            .entity(trigger.event().webview)
+            .entity(trigger.event().page)
             .insert(OverrideOutcome("features-override-unavailable".into()));
         return;
     };
@@ -240,19 +240,19 @@ fn apply(
         Ok(value) => value,
         Err(_) => {
             commands
-                .entity(trigger.event().webview)
+                .entity(trigger.event().page)
                 .insert(OverrideOutcome("features-override-invalid".into()));
             return;
         }
     };
     commands.entity(target).insert(DevelopmentOverride(value));
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event().page)
         .insert(OverrideOutcome(String::new()));
 }
 
 fn clear(
-    trigger: On<UiInput<FeatureOverrideClearRequest>>,
+    trigger: On<UiEvent<FeatureOverrideClearRequest>>,
     inspection: Inspection,
     mut commands: Commands,
 ) {
@@ -264,18 +264,18 @@ fn clear(
         request.context_generation,
     ) else {
         commands
-            .entity(trigger.event().webview)
+            .entity(trigger.event().page)
             .insert(OverrideOutcome("features-override-unavailable".into()));
         return;
     };
     commands.entity(target).remove::<DevelopmentOverride>();
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event().page)
         .insert(OverrideOutcome(String::new()));
 }
 
 fn retire(
-    trigger: On<UiInput<FeatureAssignmentRetireRequest>>,
+    trigger: On<UiEvent<FeatureAssignmentRetireRequest>>,
     inspection: Inspection,
     mut commands: Commands,
 ) {
@@ -289,7 +289,7 @@ fn retire(
         })
     {
         commands
-            .entity(trigger.event().webview)
+            .entity(trigger.event().page)
             .insert(OverrideOutcome("features-assignment-unavailable".into()));
         return;
     }

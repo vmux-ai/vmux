@@ -1,8 +1,6 @@
 use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
 use vmux_job::{JobRequest, JobSet};
 
 use super::{
@@ -89,14 +87,14 @@ fn load(
 }
 
 fn page_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<&PageMetadata>,
     contexts: Query<&Context>,
     endpoints: Query<(Entity, &Endpoint)>,
     declarations: Declarations,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok(metadata) = pages.get(page) else {
         return;
     };
@@ -146,14 +144,14 @@ fn page_ready(
 }
 
 fn open(
-    trigger: On<UiInput<FeaturesOpenRequest>>,
+    trigger: On<UiEvent<FeaturesOpenRequest>>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<(Entity, &Endpoint)>,
     flags: Query<(&ChildOf, &Flag)>,
     attempts: Query<&PublicationAttempt>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok(mut context) = contexts.get_mut(page) else {
         return;
     };
@@ -195,14 +193,14 @@ fn open(
     });
 }
 
-fn filter(trigger: On<UiInput<FeaturesFilterRequest>>, mut selections: Query<&mut Selection>) {
-    if let Ok(mut selection) = selections.get_mut(trigger.event().webview) {
+fn filter(trigger: On<UiEvent<FeaturesFilterRequest>>, mut selections: Query<&mut Selection>) {
+    if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
         selection.query = trigger.event().payload.query.chars().take(128).collect();
     }
 }
 
-fn select(trigger: On<UiInput<FeatureSelectRequest>>, mut selections: Query<&mut Selection>) {
-    if let Ok(mut selection) = selections.get_mut(trigger.event().webview) {
+fn select(trigger: On<UiEvent<FeatureSelectRequest>>, mut selections: Query<&mut Selection>) {
+    if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
         let request = &trigger.event().payload;
         if matches!(
             request.tab.as_str(),
@@ -215,13 +213,13 @@ fn select(trigger: On<UiInput<FeatureSelectRequest>>, mut selections: Query<&mut
 }
 
 fn audit(
-    trigger: On<UiInput<FlagAuditRequest>>,
+    trigger: On<UiEvent<FlagAuditRequest>>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     access: crate::access::Access,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event().page;
     let Ok(mut context) = contexts.get_mut(page) else {
         return;
     };

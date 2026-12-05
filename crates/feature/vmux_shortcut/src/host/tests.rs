@@ -1,7 +1,7 @@
 use super::*;
 use crate::ShortcutProbePress;
 use bevy::input::keyboard::KeyCode;
-use bevy_cef::prelude::{BinHostEmitEvent, BinIpcEventRawBuffer, Browsers, HostWindow};
+use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers, HostWindow};
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_command::{Binding, Source, When};
@@ -16,8 +16,8 @@ use vmux_layout::hosted_page::HostedPagePlugin;
 struct PublishedStates(Vec<(Entity, ShortcutUiState)>);
 
 impl PublishedStates {
-    fn record(trigger: On<BinHostEmitEvent>, mut published: ResMut<Self>) {
-        if trigger.id() != ShortcutUiState::id() {
+    fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut published: ResMut<Self>) {
+        if trigger.id != ShortcutUiState::id() {
             return;
         }
         let Ok(frame) = rkyv::from_bytes::<
@@ -30,14 +30,14 @@ impl PublishedStates {
             .0
             .iter()
             .rev()
-            .find(|(page, _)| *page == trigger.webview())
+            .find(|(page, _)| *page == trigger.target)
             .map(|(_, state)| state.clone());
         let state = match frame {
             UiStateFrame::Snapshot(state) => state,
             UiStateFrame::Updates(updates) => ShortcutUiState::from_updates(previous, updates),
         };
-        published.0.push((trigger.webview(), state));
-        trigger.mark_delivered();
+        published.0.push((trigger.target, state));
+        trigger.receipt.mark_delivered();
     }
 }
 
@@ -93,9 +93,10 @@ impl LayoutCommandFixture {
                     url: ShortcutPlugin::url().to_string(),
                     ..Default::default()
                 },
-                bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                bevy_cef::prelude::BinIpcNavigationRevision(1),
-                bevy_cef::prelude::BinIpcEpoch(1),
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
             ))
             .id();
         app.world_mut()

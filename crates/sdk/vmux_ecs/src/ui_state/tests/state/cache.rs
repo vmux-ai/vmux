@@ -22,7 +22,7 @@ fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_e
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<FileUiState>::default())
         .init_resource::<Emitted>()
-        .add_observer(record_file_state);
+        .add_observer(record_file);
     let entity = app
         .world_mut()
         .spawn((
@@ -33,9 +33,6 @@ fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_e
             },
         ))
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<FileUiState>(&mut app, entity, "file:///first.rs");
     ReadyPage::allow::<FileUiState>(&mut app, "file:///second.rs");
     let meta = |path: &str, revision| FileMetaEvent {
@@ -131,9 +128,6 @@ fn early_state_flush_delivers_before_presentation_in_the_same_frame() {
         .world_mut()
         .spawn(UiState::<SnapshotState>::default())
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -150,14 +144,11 @@ fn same_frame_updates_emit_one_snapshot() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<FileUiState>::default())
         .init_resource::<Emitted>()
-        .add_observer(record_file_state);
+        .add_observer(record_file);
     let entity = app
         .world_mut()
         .spawn(UiState::<FileUiState>::default())
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<FileUiState>(&mut app, entity, "vmux://file/");
 
     app.world_mut()
@@ -200,16 +191,10 @@ fn snapshot_updates_retry_and_replay_the_latest_value() {
     app.update();
     assert!(app.world().resource::<SnapshotEmitted>().frames.is_empty());
 
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: entity,
-        payload: vmux_api::PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page: entity });
     app.update();
 
     let emitted = app.world().resource::<SnapshotEmitted>();
@@ -224,9 +209,6 @@ fn activation_does_not_replay_an_already_synced_snapshot() {
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn_empty().id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -235,8 +217,7 @@ fn activation_does_not_replay_an_already_synced_snapshot() {
         ));
     app.update();
 
-    app.world_mut()
-        .trigger(crate::page::PageActivated::new(entity));
+    app.world_mut().trigger(UiPageActivated { page: entity });
     app.update();
 
     let emitted = app.world().resource::<SnapshotEmitted>();
@@ -257,9 +238,6 @@ fn a_reopened_route_receives_its_cached_snapshot() {
             ..Default::default()
         })
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(first);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, first, "vmux://cached/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -276,14 +254,8 @@ fn a_reopened_route_receives_its_cached_snapshot() {
             ..Default::default()
         })
         .id();
-    app.world_mut()
-        .non_send_mut::<Browsers>()
-        .set_externally_hosted(reopened);
     ReadyPage::authorize::<SnapshotState>(&mut app, reopened, "vmux://cached/");
-    app.world_mut().trigger(UiInput {
-        webview: reopened,
-        payload: vmux_api::PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page: reopened });
     app.update();
     app.update();
 
@@ -321,14 +293,8 @@ fn closing_before_emit_caches_pending_updates() {
             ..Default::default()
         })
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(reopened);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, reopened, "vmux://pending-cache/");
-    app.world_mut().trigger(UiInput {
-        webview: reopened,
-        payload: vmux_api::PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page: reopened });
     app.update();
     app.update();
 
@@ -342,9 +308,6 @@ fn transition_keeps_synced_state_across_activation() {
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn(crate::PageTransition).id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -359,8 +322,7 @@ fn transition_keeps_synced_state_across_activation() {
     app.world_mut()
         .entity_mut(entity)
         .remove::<crate::PageTransition>();
-    app.world_mut()
-        .trigger(crate::page::PageActivated::new(entity));
+    app.world_mut().trigger(UiPageActivated { page: entity });
     app.update();
 
     let emitted = app.world().resource::<SnapshotEmitted>();
@@ -374,10 +336,7 @@ fn blocked_page_retries_its_latest_snapshot_after_restore() {
     app.add_plugins(UiStatePlugin::<SnapshotState>::default())
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
-    let entity = app.world_mut().spawn(BinIpcBlocked).id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
+    let entity = app.world_mut().spawn(UiIpcBlocked).id();
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -389,7 +348,7 @@ fn blocked_page_retries_its_latest_snapshot_after_restore() {
 
     assert!(app.world().resource::<SnapshotEmitted>().frames.is_empty());
 
-    app.world_mut().entity_mut(entity).remove::<BinIpcBlocked>();
+    app.world_mut().entity_mut(entity).remove::<UiIpcBlocked>();
     app.update();
 
     let emitted = app.world().resource::<SnapshotEmitted>();

@@ -238,9 +238,10 @@ mod tests {
                     FileView {
                         path: root.path().join("child/file.rs"),
                     },
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                    bevy_cef::prelude::BinIpcNavigationRevision(1),
-                    bevy_cef::prelude::BinIpcEpoch(1),
+                    vmux_ecs::UiIpcGeneration(1),
+                    vmux_ecs::UiIpcNavigationRevision(1),
+                    vmux_ecs::UiIpcEpoch(1),
+                    vmux_ecs::UiIpcReady,
                 ))
                 .id();
             app.world_mut()
@@ -288,8 +289,8 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
-        fn deliver(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-            event.mark_delivered();
+        fn deliver(event: On<vmux_ecs::UiEmitEvent>) {
+            event.receipt.mark_delivered();
         }
 
         fn entry(name: &str, is_dir: bool) -> FileDirEntry {

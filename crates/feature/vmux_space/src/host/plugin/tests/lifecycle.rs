@@ -47,7 +47,10 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let hosts = CefEmbeddedHosts(
         query
             .iter(app.world())
-            .map(PageManifest::embedded_host)
+            .map(|manifest| bevy_cef_core::prelude::CefEmbeddedHost {
+                host: manifest.asset_host.to_string(),
+                default_document: manifest.default_document(),
+            })
             .collect(),
     );
 
