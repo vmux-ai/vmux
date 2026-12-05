@@ -50,14 +50,14 @@ impl Terminal {
 }
 
 pub(crate) struct LiveWriter {
-    transient_active: bool,
+    transient_lines: usize,
     ticker_stop: Option<Arc<AtomicBool>>,
 }
 
 impl LiveWriter {
     pub(crate) fn new() -> Self {
         Self {
-            transient_active: false,
+            transient_lines: 0,
             ticker_stop: None,
         }
     }
@@ -83,24 +83,39 @@ impl LiveWriter {
         let _ = stderr.flush();
     }
 
-    pub(crate) fn draw_transient(&mut self, line: &str) {
+    pub(crate) fn draw_transient(&mut self, block: &str) {
         let mut stderr = io::stderr().lock();
-        if !self.transient_active {
+        if self.transient_lines == 0 {
             let _ = stderr.write_all(b"\x1b[?25l");
-            self.transient_active = true;
+        } else {
+            if self.transient_lines > 1 {
+                let _ = write!(stderr, "\x1b[{}A", self.transient_lines - 1);
+            }
+            let _ = stderr.write_all(b"\r\x1b[J");
         }
-        let _ = write!(stderr, "\r\x1b[2K{line}");
+        let mut count = 0usize;
+        for (index, line) in block.split('\n').enumerate() {
+            if index > 0 {
+                let _ = stderr.write_all(b"\n");
+            }
+            let _ = write!(stderr, "{line}\x1b[K");
+            count += 1;
+        }
         let _ = stderr.flush();
+        self.transient_lines = count.max(1);
     }
 
     pub(crate) fn clear_transient(&mut self) {
-        if !self.transient_active {
+        if self.transient_lines == 0 {
             return;
         }
         let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(b"\r\x1b[2K\x1b[?25h");
+        if self.transient_lines > 1 {
+            let _ = write!(stderr, "\x1b[{}A", self.transient_lines - 1);
+        }
+        let _ = stderr.write_all(b"\r\x1b[J\x1b[?25h");
         let _ = stderr.flush();
-        self.transient_active = false;
+        self.transient_lines = 0;
     }
 
     pub(crate) fn start_ticker(&mut self, wake: Waker) {

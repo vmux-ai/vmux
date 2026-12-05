@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -209,6 +209,7 @@ pub(crate) struct HudSession {
     pub(super) preflight_storage_reported: bool,
     pub(super) clean_applied: bool,
     pub(super) last_step_detail: Option<String>,
+    pub(super) recent_done: Vec<(String, Duration)>,
     pub(super) started: Instant,
     pub(super) header_shown: bool,
     pub(super) silent: bool,
@@ -246,6 +247,7 @@ impl HudSession {
             preflight_storage_reported: false,
             clean_applied: false,
             last_step_detail: None,
+            recent_done: Vec::new(),
             started: Instant::now(),
             header_shown,
             silent,

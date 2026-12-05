@@ -1,8 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
+use crate::driver::tui::LiveProgress;
 use crate::policy::GIB;
-use crate::tui_render::{NoticeStyle, TerminalMode};
+use crate::tui_render::TerminalMode;
 
 use super::{
     ArtifactObserved, Hud, HudSession, Notice, NoticeTone, PresentSet, StoragePhase,
@@ -82,8 +83,7 @@ fn present_storage(
         }
         if mode.interactive && !silent {
             if let Some(warning) = &report.warning {
-                let line = mode.notice_line(NoticeStyle::Warning, warning);
-                hud.writer.write_block(&line);
+                LiveProgress::push_recent_log(&format!("! {warning}"));
             }
             if matches!(
                 report.phase,
@@ -145,13 +145,7 @@ fn present_notices(
             .and_then(|root| sessions.get(root).ok())
             .is_some_and(|session| session.silent);
         if mode.interactive && !silent {
-            let style = match notice.tone {
-                NoticeTone::Info => NoticeStyle::Info,
-                NoticeTone::Warning => NoticeStyle::Warning,
-                NoticeTone::Stdout => NoticeStyle::Detail,
-            };
-            let line = mode.notice_line(style, &notice.text);
-            hud.writer.write_block(&line);
+            LiveProgress::push_recent_log(&notice.text);
             continue;
         }
         match notice.tone {
