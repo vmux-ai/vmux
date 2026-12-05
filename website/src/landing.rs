@@ -339,7 +339,8 @@ fn StoryChapter(
                 for (text, slug) in links {
                     Link {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::DocPage { slug },
+                        to: Route::DocPage { slug: slug.clone() },
+                        DocIcon { slug }
                         "{text}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
