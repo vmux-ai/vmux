@@ -2,7 +2,6 @@ use super::super::server::{
     Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
 };
 use super::*;
-use bevy::prelude::MinimalPlugins;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
@@ -33,7 +32,10 @@ impl Fixture {
         let (exit, exited) = mpsc::channel(1);
         let installation = Uuid::new_v4();
         let mut daemon = App::new();
-        daemon.add_plugins((MinimalPlugins, ServiceDaemonPlugin));
+        daemon.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ServiceDaemonPlugin,
+        ));
         daemon.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),

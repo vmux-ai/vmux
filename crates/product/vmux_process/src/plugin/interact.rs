@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use alacritty_terminal::term::TermMode;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
 use vmux_api::protocol::ProcessInfo;
 

@@ -220,7 +220,7 @@ impl ProcessConnection {
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        bevy::log::warn!(dropped, "service stream lagged; frames were dropped");
+                        tracing::warn!(dropped, "service stream lagged; frames were dropped");
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }

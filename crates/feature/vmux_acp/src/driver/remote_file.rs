@@ -2,7 +2,7 @@ use std::fs::{DirEntry, FileType, Metadata, ReadDir};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 #[derive(Component, Clone)]
 pub(crate) struct Home {

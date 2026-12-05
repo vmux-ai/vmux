@@ -1,5 +1,5 @@
 use agent_client_protocol::schema::v1::{ToolCallStatus, ToolCallUpdate, ToolKind};
-use bevy::prelude::Entity;
+use bevy_ecs::prelude::Entity;
 
 use super::file_touch::FileTouchTracker;
 use super::{AcpToolInput, TranscriptWriter};

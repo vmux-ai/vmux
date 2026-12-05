@@ -1,5 +1,6 @@
 use agent_client_protocol::schema::v1::{ContentBlock, SessionUpdate};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{
     AgentFileTouched, AgentRequest, AgentRequestId, ServiceMessage, SharedEvent,

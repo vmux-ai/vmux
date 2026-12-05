@@ -1,5 +1,5 @@
 use alacritty_terminal::term::TermMode;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::CopyModeKey;
 use vmux_ecs::event::{TermLine, TermSelectionRange};
 

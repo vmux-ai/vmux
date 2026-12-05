@@ -21,7 +21,10 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, mut exited) = mpsc::channel(1);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ServiceDaemonPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ServiceDaemonPlugin,
+        ));
         app.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),
@@ -126,7 +129,10 @@ impl ProcessAppThread {
         let (stop, stopped) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, vmux_process::ProcessPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                vmux_process::ProcessPlugin,
+            ));
             app.world_mut()
                 .spawn((Name::new("vmux process runtime"), runtime));
             loop {

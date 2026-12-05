@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
@@ -454,7 +455,10 @@ mod tests {
             let (wake, _) = mpsc::unbounded_channel();
             let (_client, bundle) = RemoteAuthorizations::with_store(store.clone(), wake);
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, RemoteAuthorizationPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                RemoteAuthorizationPlugin,
+            ));
             let authority = app.world_mut().spawn(bundle).id();
             app.update();
             Self {

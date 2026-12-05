@@ -1,8 +1,12 @@
 use std::collections::VecDeque;
+#[cfg(feature = "winit")]
 use std::sync::Arc;
 
-use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::{Time, Timer, TimerMode};
+#[cfg(feature = "winit")]
+use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 
 use crate::DaemonBinary;
 #[cfg(target_os = "macos")]
@@ -229,13 +233,19 @@ fn shutdown(
     }
 }
 
-fn start(mut commands: Commands, proxy: Option<Res<EventLoopProxyWrapper>>) {
+fn start(
+    mut commands: Commands,
+    #[cfg(feature = "winit")] proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    #[cfg(feature = "winit")]
     let wake = proxy.map(|wrapper| {
         let proxy = (**wrapper).clone();
         Arc::new(move || {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
         }) as ServiceWake
     });
+    #[cfg(not(feature = "winit"))]
+    let wake: Option<ServiceWake> = None;
     let mut service = commands.spawn((
         Name::new("vmux service"),
         ServiceConnectRetry::default(),

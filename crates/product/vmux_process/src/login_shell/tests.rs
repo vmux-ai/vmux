@@ -4,18 +4,18 @@ use std::os::unix::fs::PermissionsExt;
 
 #[cfg(unix)]
 struct CaptureFixture {
-    app: bevy::prelude::App,
+    app: bevy_app::App,
 }
 
 #[cfg(unix)]
-#[derive(bevy::prelude::Resource)]
+#[derive(bevy_ecs::prelude::Resource)]
 struct CaptureInput {
     name: String,
     body: String,
 }
 
 #[cfg(unix)]
-#[derive(bevy::prelude::Resource)]
+#[derive(bevy_ecs::prelude::Resource)]
 struct CapturePaths {
     _directory: tempfile::TempDir,
     shell: std::path::PathBuf,
@@ -26,27 +26,27 @@ struct CapturePaths {
 struct CaptureFixturePlugin;
 
 #[cfg(unix)]
-impl bevy::prelude::Plugin for CaptureFixturePlugin {
-    fn build(&self, app: &mut bevy::prelude::App) {
+impl bevy_app::Plugin for CaptureFixturePlugin {
+    fn build(&self, app: &mut bevy_app::App) {
         app.init_resource::<CaptureProcess>()
-            .add_systems(bevy::prelude::Startup, create)
-            .add_systems(bevy::prelude::Update, observe);
+            .add_systems(bevy_app::Startup, create)
+            .add_systems(bevy_app::Update, observe);
     }
 }
 
 #[cfg(unix)]
-fn create(input: bevy::prelude::Res<CaptureInput>, mut commands: bevy::prelude::Commands) {
+fn create(input: bevy_ecs::prelude::Res<CaptureInput>, mut commands: bevy_ecs::prelude::Commands) {
     commands.insert_resource(CapturePaths::new(&input.name, &input.body));
 }
 
 #[cfg(unix)]
-#[derive(bevy::prelude::Resource, Default)]
+#[derive(bevy_ecs::prelude::Resource, Default)]
 struct CaptureProcess(Option<libc::pid_t>);
 
 #[cfg(unix)]
 fn observe(
-    paths: bevy::prelude::Res<CapturePaths>,
-    mut process: bevy::prelude::ResMut<CaptureProcess>,
+    paths: bevy_ecs::prelude::Res<CapturePaths>,
+    mut process: bevy_ecs::prelude::ResMut<CaptureProcess>,
 ) {
     if let Ok(text) = std::fs::read_to_string(&paths.pid)
         && let Ok(pid) = text.parse::<libc::pid_t>()
@@ -80,7 +80,7 @@ impl CapturePaths {
 #[cfg(unix)]
 impl CaptureFixture {
     fn new(name: &str, body: &str) -> Self {
-        let mut app = bevy::prelude::App::new();
+        let mut app = bevy_app::App::new();
         app.insert_resource(CaptureInput {
             name: name.to_string(),
             body: body.to_string(),

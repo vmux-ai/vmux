@@ -7,7 +7,7 @@ use agent_client_protocol::schema::v1::{
     ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
     ToolKind,
 };
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentFileTouched, ServiceMessage, SharedEvent};
 use vmux_ecs::ProcessId;

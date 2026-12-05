@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
@@ -81,7 +82,7 @@ mod tests {
     fn acp_feature_manifest_attaches_typed_sections_to_one_entity() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_app::TaskPoolPlugin::default(),
             FeaturePlugin::<crate::Feature>::default(),
             FeaturePlugin::<ForeignFeature>::default(),
             PolicyPlugin,

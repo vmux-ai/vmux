@@ -1,7 +1,9 @@
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use tracing::warn;
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
 use vmux_job::{JobOwner, JobPlugin, JobRequest, JobResult, JobSet};
 
@@ -11,7 +13,7 @@ use crate::driver::approval::{FileJob, ScopeJob};
 
 pub(crate) struct ApprovalSyncPlugin;
 
-impl bevy::prelude::Plugin for ApprovalSyncPlugin {
+impl bevy_app::Plugin for ApprovalSyncPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             JobPlugin::<FileJob>::default(),

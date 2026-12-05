@@ -1,4 +1,4 @@
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 use crate::RemotePaths;
 use crate::driver::file::RemoteFs;

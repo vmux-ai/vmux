@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, CopyModeKey, ProcessInfo};
 use vmux_api::{ProcessId, TermSelectionRange};

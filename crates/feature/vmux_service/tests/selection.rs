@@ -2,7 +2,8 @@ use std::sync::mpsc as std_mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::App;
+use bevy_ecs::prelude::Name;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CopyModeKey, ProcessId};
 use vmux_ecs::event::{TermCursor, TermSelectionRange};
@@ -28,7 +29,10 @@ impl ProcessHarness {
         let thread = std::thread::spawn(move || {
             let mut wake_rx = wake_rx;
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ProcessPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ProcessPlugin,
+            ));
             app.world_mut()
                 .spawn((Name::new("vmux process runtime"), inboxes));
             loop {

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteMediaEntry;
 use vmux_session::SessionId;

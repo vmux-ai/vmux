@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use tokio::sync::{mpsc, watch};
 use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
 use vmux_ecs::service::{Executor, Register, Remote};
@@ -432,7 +433,10 @@ mod tests {
             let (wake, _wakes) = mpsc::unbounded_channel();
             let (exit, exited) = mpsc::channel(1);
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ServiceDaemonPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ServiceDaemonPlugin,
+            ));
             let root = app
                 .world_mut()
                 .spawn((

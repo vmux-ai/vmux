@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::task::Waker;
 
-use bevy::prelude::{
-    App, ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, On, Query, Single,
-    SystemSet, Update,
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::{
+    ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, On, Query, Single,
+    SystemSet,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -38,7 +39,7 @@ pub(crate) mod workspace;
 
 pub(crate) struct AcpRuntimePlugin;
 
-impl bevy::prelude::Plugin for AcpRuntimePlugin {
+impl bevy_app::Plugin for AcpRuntimePlugin {
     fn build(&self, app: &mut App) {
         AcpSessions::add_channels(app);
         app.add_plugins((AcpProjectionPlugin, route::RoutePlugin, query::QueryPlugin))

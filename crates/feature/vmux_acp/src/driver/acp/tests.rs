@@ -5,8 +5,9 @@ use agent_client_protocol::schema::v1::{
     SessionConfigSelectOption, SessionId, SessionMode, SessionModeState, SessionUpdate, TerminalId,
     TextContent, ToolCall, ToolCallUpdateFields, ToolKind,
 };
-use bevy::ecs::system::RunSystemOnce;
-use bevy::prelude::{App, Entity, MinimalPlugins, Name};
+use bevy_app::{App, TaskPoolPlugin};
+use bevy_ecs::prelude::{Entity, Name};
+use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

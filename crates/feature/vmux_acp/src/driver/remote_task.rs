@@ -2,7 +2,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::task::{Wake as TaskWake, Waker};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use vmux_ecs::service::Wake;
