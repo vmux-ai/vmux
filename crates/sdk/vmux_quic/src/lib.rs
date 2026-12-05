@@ -139,7 +139,7 @@ impl QuicServer {
     }
 
     pub fn from_endpoint(endpoint: Endpoint) -> Self {
-        let addr = endpoint.local_addr().ok();
+        let addr = PeerDriver::endpoint_local_addr(&endpoint);
         Self {
             addr,
             server_config: None,
@@ -225,19 +225,12 @@ impl QuicServer {
     }
 
     fn take_endpoint(&mut self, handle: &Handle) -> Result<(Endpoint, SocketAddr), String> {
-        let endpoint = if let Some(endpoint) = self.endpoint.take() {
-            endpoint
-        } else if let (Some(addr), Some(config)) = (self.addr, self.server_config.take()) {
-            let _guard = handle.enter();
-            Endpoint::server(config, addr)
-                .map_err(|error| format!("failed to bind {addr}: {error}"))?
-        } else {
-            return Err("QUIC server endpoint already consumed".to_string());
-        };
-        let local_addr = endpoint
-            .local_addr()
-            .map_err(|error| format!("failed to read endpoint local address: {error}"))?;
-        Ok((endpoint, local_addr))
+        PeerDriver::bind_endpoint(
+            self.endpoint.take(),
+            self.addr,
+            self.server_config.take(),
+            handle,
+        )
     }
 }
 
@@ -371,25 +364,25 @@ fn accept_incoming(
             continue;
         };
         if draining {
-            incoming.refuse();
+            PeerDriver::refuse_incoming(incoming);
             continue;
         }
         let Ok((runtime, limiter)) = servers.get_mut(attempt.server) else {
-            incoming.refuse();
+            PeerDriver::refuse_incoming(incoming);
             continue;
         };
-        let remote_ip = incoming.remote_address().ip();
+        let remote_ip = PeerDriver::incoming_remote_ip(&incoming);
         if let Some(mut limiter) = limiter
             && limiter.check(remote_ip, &clock).is_limited()
         {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
-            incoming.refuse();
+            PeerDriver::refuse_incoming(incoming);
             continue;
         }
         let count = counts.entry(attempt.server).or_insert(0);
         if *count >= runtime.max_peers {
             tracing::debug!(%remote_ip, "QUIC connection refused: max peers reached");
-            incoming.refuse();
+            PeerDriver::refuse_incoming(incoming);
             continue;
         }
         let peer = commands
@@ -419,27 +412,27 @@ fn complete_handshakes(
         };
         if !pending.contains(outcome.peer) {
             if let Ok(connection) = result {
-                connection.close(0u32.into(), b"cancelled");
+                PeerDriver::close_connection(&connection, 0, b"cancelled");
             }
             continue;
         }
         let Ok(runtime) = servers.get(outcome.server) else {
             if let Ok(connection) = result {
-                connection.close(0u32.into(), b"server closed");
+                PeerDriver::close_connection(&connection, 0, b"server closed");
             }
             commands.entity(outcome.peer).try_despawn();
             continue;
         };
         if draining {
             if let Ok(connection) = result {
-                connection.close(0u32.into(), b"shutdown");
+                PeerDriver::close_connection(&connection, 0, b"shutdown");
             }
             commands.entity(outcome.peer).try_despawn();
             continue;
         }
         match result {
             Ok(connection) => {
-                let remote_addr = connection.remote_address();
+                let remote_addr = PeerDriver::connection_remote_addr(&connection);
                 let alpn = PeerDriver::alpn_of(&connection);
                 let streams = Arc::new(Mutex::new(PeerStreams::default()));
                 let driver_task = runtime.spawn_peer_driver(

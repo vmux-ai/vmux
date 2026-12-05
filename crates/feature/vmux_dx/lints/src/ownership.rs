@@ -22,6 +22,7 @@ pub(super) struct Ownership<'tcx> {
     type_refs: HashMap<DefId, HashSet<DefId>>,
     io_adapters: HashSet<DefId>,
     state_io_methods: HashSet<(DefId, DefId)>,
+    free_io_fns: HashSet<DefId>,
     ui_callers: HashSet<DefId>,
     owners: HashMap<DefId, HashSet<DefId>>,
     reported: HashSet<(DefId, String)>,
@@ -160,12 +161,20 @@ impl<'tcx> Ownership<'tcx> {
         } else {
             let krate = cx.tcx.crate_name(function.krate);
             let krate_str = krate.as_str();
-            if Self::is_external_io_crate(krate_str)
+            let from_expansion = expression.span.from_expansion();
+            let direct_io = !from_expansion && Self::is_direct_blocking_io(cx, function, krate_str);
+            let free_fn_io = !from_expansion && Self::is_free_fn_direct_io(cx, function, krate_str);
+            if direct_io
+                || free_fn_io
+                || Self::is_external_io_crate(krate_str)
                 || Self::is_external_io_call(cx, function, krate_str)
             {
                 self.record_io_caller(cx, caller);
-                if Self::is_direct_blocking_io(cx, function, krate_str) {
+                if direct_io {
                     self.record_state_io_method(cx, caller);
+                }
+                if free_fn_io {
+                    self.record_free_io_fn(cx, caller);
                 }
             } else if krate_str == "dioxus" || krate_str.starts_with("dioxus_") {
                 self.ui_callers.insert(caller);
@@ -276,7 +285,50 @@ impl<'tcx> Ownership<'tcx> {
         }
     }
 
+    fn record_free_io_fn(&mut self, cx: &LateContext<'tcx>, caller: DefId) {
+        if cx.tcx.impl_of_assoc(caller).is_none() && matches!(cx.tcx.def_kind(caller), DefKind::Fn)
+        {
+            self.free_io_fns.insert(caller);
+        }
+    }
+
+    fn is_expanded_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
+        if matches!(krate, "tracing_appender" | "tracing_subscriber" | "notify") {
+            return true;
+        }
+        let pretty = cx.tcx.def_path_str(function);
+        if krate == "rusqlite" {
+            return pretty.contains("::Connection::open");
+        }
+        krate == "std"
+            && ["::panic::set_hook", "::panic::take_hook"]
+                .iter()
+                .any(|seg| pretty.contains(seg))
+    }
+
+    fn is_free_fn_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
+        if Self::is_expanded_direct_io(cx, function, krate) {
+            return true;
+        }
+        if !matches!(krate, "std" | "tokio") {
+            return false;
+        }
+        let pretty = cx.tcx.def_path_str(function);
+        [
+            "::net::TcpListener::",
+            "::net::TcpStream::",
+            "::net::UdpSocket::",
+            "::unix::net::UnixListener::",
+            "::unix::net::UnixStream::",
+        ]
+        .iter()
+        .any(|seg| pretty.contains(seg))
+    }
+
     fn is_direct_blocking_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
+        if Self::is_expanded_direct_io(cx, function, krate) {
+            return true;
+        }
         if !matches!(krate, "std" | "tokio") {
             return false;
         }
@@ -690,6 +742,10 @@ impl<'tcx> Ownership<'tcx> {
                 "declaration has no unique resolved registered ECS owner",
             );
         }
+        self.report_direct_io(cx, &package);
+    }
+
+    fn report_direct_io(&mut self, cx: &LateContext<'tcx>, package: &str) {
         let state_io_methods: Vec<(DefId, DefId)> = self.state_io_methods.iter().copied().collect();
         for (owner, method) in state_io_methods {
             if cx.tcx.def_span(method).from_expansion() || self.has_role(owner, "job") {
@@ -707,11 +763,29 @@ impl<'tcx> Ownership<'tcx> {
                     method,
                     "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
                 );
-            } else if !Self::is_dedicated_io_crate(&package) && !Self::is_driver_file(cx, method) {
+            } else if !Self::is_dedicated_io_crate(package) && !Self::is_driver_file(cx, method) {
                 self.report_driver_io(
                     cx,
                     method,
                     "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/",
+                );
+            }
+        }
+        let free_io_fns: Vec<DefId> = self.free_io_fns.iter().copied().collect();
+        for function in free_io_fns {
+            if cx.tcx.def_span(function).from_expansion()
+                || cx
+                    .tcx
+                    .entry_fn(())
+                    .is_some_and(|(entry, _)| entry == function)
+            {
+                continue;
+            }
+            if !Self::is_dedicated_io_crate(package) && !Self::is_driver_file(cx, function) {
+                self.report_driver_io(
+                    cx,
+                    function,
+                    "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/",
                 );
             }
         }
@@ -730,11 +804,6 @@ impl<'tcx> Ownership<'tcx> {
                 | "vmux_vm"
                 | "vmux_transport"
                 | "vmux_process"
-                | "vmux_watch"
-                | "vmux_http"
-                | "vmux_quic"
-                | "vmux_store"
-                | "vmux_clipboard"
                 | "vmux_spawn"
         )
     }

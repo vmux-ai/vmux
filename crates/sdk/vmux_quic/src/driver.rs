@@ -1,3 +1,4 @@
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
@@ -6,7 +7,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
 use quinn::crypto::rustls::HandshakeData;
-use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream};
+use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream, ServerConfig};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -46,12 +47,12 @@ impl ServerRuntime {
         if let Some(task) = self.accept_task.take() {
             task.abort();
         }
-        self.endpoint.set_server_config(None);
+        PeerDriver::stop_endpoint(&self.endpoint);
     }
 
     pub(crate) fn close_endpoint(&mut self) {
         self.stop_accepting();
-        self.endpoint.close(0u32.into(), b"server stopped");
+        PeerDriver::close_endpoint(&self.endpoint);
     }
 
     pub(crate) fn spawn_handshake(
@@ -147,6 +148,76 @@ impl Drop for TaskGuard {
 pub(crate) struct PeerDriver;
 
 impl PeerDriver {
+    pub(crate) fn endpoint_local_addr(endpoint: &Endpoint) -> Option<SocketAddr> {
+        endpoint.local_addr().ok()
+    }
+
+    pub(crate) fn bind_endpoint(
+        endpoint: Option<Endpoint>,
+        addr: Option<SocketAddr>,
+        config: Option<ServerConfig>,
+        handle: &Handle,
+    ) -> Result<(Endpoint, SocketAddr), String> {
+        let endpoint = if let Some(endpoint) = endpoint {
+            endpoint
+        } else if let (Some(addr), Some(config)) = (addr, config) {
+            let _guard = handle.enter();
+            Endpoint::server(config, addr)
+                .map_err(|error| format!("failed to bind {addr}: {error}"))?
+        } else {
+            return Err("QUIC server endpoint already consumed".to_string());
+        };
+        let local_addr = endpoint
+            .local_addr()
+            .map_err(|error| format!("failed to read endpoint local address: {error}"))?;
+        Ok((endpoint, local_addr))
+    }
+
+    pub(crate) fn stop_endpoint(endpoint: &Endpoint) {
+        endpoint.set_server_config(None);
+    }
+
+    pub(crate) fn close_endpoint(endpoint: &Endpoint) {
+        endpoint.close(0u32.into(), b"server stopped");
+    }
+
+    pub(crate) fn incoming_remote_ip(incoming: &Incoming) -> IpAddr {
+        incoming.remote_address().ip()
+    }
+
+    pub(crate) fn refuse_incoming(incoming: Incoming) {
+        incoming.refuse();
+    }
+
+    pub(crate) fn connection_remote_addr(connection: &Connection) -> SocketAddr {
+        connection.remote_address()
+    }
+
+    pub(crate) fn close_connection(connection: &Connection, code: u32, reason: &[u8]) {
+        connection.close(code.into(), reason);
+    }
+
+    pub(crate) fn is_connection_closed(connection: &Connection) -> bool {
+        connection.close_reason().is_some()
+    }
+
+    pub(crate) fn spawn_open_bi_frame(
+        runtime: &Handle,
+        connection: Connection,
+        max_frame_bytes: usize,
+        payload: Bytes,
+    ) {
+        runtime.spawn(async move {
+            let Ok((mut send_stream, _recv_stream)) = connection.open_bi().await else {
+                return;
+            };
+            let codec = LengthPrefixed::new(max_frame_bytes);
+            if codec.write(&mut send_stream, &payload).await.is_ok() {
+                let _ = send_stream.finish();
+            }
+        });
+    }
+
     pub(crate) async fn accept_loop(
         server: Entity,
         endpoint: Endpoint,
