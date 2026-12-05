@@ -169,22 +169,22 @@ fn HeadingBlock(level: u8, inlines: Vec<Inline>) -> Element {
     let id = ParsedHeading::slugify(&Inline::plain_text(&inlines));
     match level {
         1 => {
-            rsx! { h1 { id: "{id}", class: "scroll-mt-6 text-3xl sm:text-4xl font-bold tracking-tight mt-10 mb-4", Inlines { inlines } } }
+            rsx! { h1 { id: "{id}", class: "scroll-mt-24 text-3xl sm:text-4xl font-bold tracking-tight mt-10 mb-4", Inlines { inlines } } }
         }
         2 => {
-            rsx! { h2 { id: "{id}", class: "group scroll-mt-6 text-2xl font-semibold tracking-tight mt-10 mb-3 pb-2 border-b border-border", Inlines { inlines } CopyLink { id: id.clone() } } }
+            rsx! { h2 { id: "{id}", class: "group scroll-mt-24 text-2xl font-semibold tracking-tight mt-10 mb-3 pb-2 border-b border-border", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         3 => {
-            rsx! { h3 { id: "{id}", class: "group scroll-mt-6 mt-6 mb-2 text-lg font-semibold text-text", Inlines { inlines } CopyLink { id: id.clone() } } }
+            rsx! { h3 { id: "{id}", class: "group scroll-mt-24 mt-6 mb-2 text-lg font-semibold text-text", Inlines { inlines } CopyLink { id: id.clone() } } }
         }
         4 => {
-            rsx! { h4 { id: "{id}", class: "scroll-mt-6 text-base font-semibold mt-5 mb-2", Inlines { inlines } } }
+            rsx! { h4 { id: "{id}", class: "scroll-mt-24 text-base font-semibold mt-5 mb-2", Inlines { inlines } } }
         }
         5 => {
-            rsx! { h5 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold uppercase tracking-wide text-text-muted mt-4 mb-1", Inlines { inlines } } }
+            rsx! { h5 { id: "{id}", class: "scroll-mt-24 text-sm font-semibold uppercase tracking-wide text-text-muted mt-4 mb-1", Inlines { inlines } } }
         }
         _ => {
-            rsx! { h6 { id: "{id}", class: "scroll-mt-6 text-sm font-semibold text-text-muted mt-4 mb-1", Inlines { inlines } } }
+            rsx! { h6 { id: "{id}", class: "scroll-mt-24 text-sm font-semibold text-text-muted mt-4 mb-1", Inlines { inlines } } }
         }
     }
 }

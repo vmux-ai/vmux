@@ -182,15 +182,15 @@ fn DocsLayout() -> Element {
             keywords: "vmux docs, UX, DX, Bevy ECS, Dioxus, Vmux Framework".to_string(),
             url: canonical_url,
         }
-        div { class: "flex h-screen flex-col overflow-hidden bg-bg text-text",
+        div { class: "flex min-h-screen flex-col bg-bg text-text",
             site::SiteNav {}
-            div { class: "mx-auto mt-3 flex min-h-0 w-full max-w-6xl flex-1 border-t border-border/60 sm:mt-4",
-                nav { class: "hidden w-64 shrink-0 overflow-y-auto border-r border-border px-3 py-6 md:block",
+            div { class: "mx-auto mt-3 flex w-full max-w-6xl flex-1 border-t border-border/60 sm:mt-4",
+                nav { class: "scrollbar-hidden sticky top-20 hidden max-h-[calc(100vh-5rem)] w-64 shrink-0 self-start overflow-y-auto border-r border-border px-3 py-6 md:block",
                     Sidebar { active_slug: active_slug.clone(), active_heading }
                 }
                 main {
                     id: "doc-main",
-                    class: "min-w-0 flex-1 overflow-y-auto px-6 py-8 sm:px-10",
+                    class: "min-w-0 flex-1 px-6 py-8 sm:px-10",
                     div { class: "mb-6 overflow-hidden rounded-xl border border-border bg-surface/80 backdrop-blur-sm md:hidden",
                         button {
                             r#type: "button",
@@ -369,6 +369,7 @@ mod spy {
             return;
         };
         let scope = main.clone();
+        let update_window = window.clone();
         let mut update = move || {
             if PINNED.with(Cell::get) {
                 return;
@@ -376,8 +377,12 @@ mod spy {
             let Ok(list) = scope.query_selector_all("h2[id], h3[id]") else {
                 return;
             };
-            let rect = scope.get_bounding_client_rect();
-            let line = rect.top() + rect.height() * 0.3;
+            let viewport_height = update_window
+                .inner_height()
+                .ok()
+                .and_then(|value| value.as_f64())
+                .unwrap_or(800.0);
+            let line = viewport_height * 0.3;
             let mut current = String::new();
             for index in 0..list.length() {
                 if let Some(element) = list
@@ -400,7 +405,7 @@ mod spy {
                 return;
             }
             active.set(current.clone());
-            if let Ok(history) = window.history() {
+            if let Ok(history) = update_window.history() {
                 let _ = history.replace_state_with_url(
                     &JsValue::NULL,
                     "",
@@ -412,11 +417,12 @@ mod spy {
         let unpin = Closure::<dyn FnMut()>::new(move || {
             PINNED.with(|pinned| pinned.set(false));
         });
-        let _ = main.add_event_listener_with_callback("wheel", unpin.as_ref().unchecked_ref());
-        let _ = main.add_event_listener_with_callback("touchmove", unpin.as_ref().unchecked_ref());
+        let _ = window.add_event_listener_with_callback("wheel", unpin.as_ref().unchecked_ref());
+        let _ =
+            window.add_event_listener_with_callback("touchmove", unpin.as_ref().unchecked_ref());
         unpin.forget();
         let callback = Closure::<dyn FnMut()>::new(update);
-        let _ = main.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
+        let _ = window.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         callback.forget();
     }
 }
@@ -457,12 +463,10 @@ fn scroll_doc_position() {
         && let Some(target) = document.get_element_by_id(id)
         && main.contains(Some(&target))
     {
-        let top = target.get_bounding_client_rect().top() - main.get_bounding_client_rect().top()
-            + f64::from(main.scroll_top());
-        main.set_scroll_top(top.round() as i32);
+        target.scroll_into_view();
         return;
     }
-    main.set_scroll_top(0);
+    window.scroll_to_with_x_and_y(0.0, 0.0);
 }
 
 #[component]
