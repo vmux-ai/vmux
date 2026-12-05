@@ -27,7 +27,10 @@ pub struct DefaultPlugins;
 #[cfg(feature = "window")]
 impl PluginGroup for DefaultPlugins {
     fn build(self) -> PluginGroupBuilder {
-        let builder = PluginGroupBuilder::start::<Self>()
+        let builder = PluginGroupBuilder::start::<Self>();
+        #[cfg(feature = "window-diagnostics")]
+        let builder = builder.add(vmux_window::DiagnosticsPlugin::default());
+        let builder = builder
             .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
@@ -121,7 +124,39 @@ mod tests {
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
         assert!(app.is_plugin_added::<WindowHostPlugin>());
+        #[cfg(feature = "window-diagnostics")]
+        assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
         assert_eq!(app.world().resource::<WindowHostConfig>().title, "SDK Test");
+    }
+
+    #[cfg(feature = "window-diagnostics")]
+    #[test]
+    fn default_plugins_support_diagnostics_override_and_disable() {
+        let config = vmux_window::DiagnosticsConfig::default()
+            .with_log_filter("sdk_test=debug")
+            .with_panic_hook(false)
+            .with_log_plugin(false);
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .set(WindowHostPlugin::headless("SDK Diagnostics"))
+                .set(vmux_window::DiagnosticsPlugin::new(config.clone())),
+        );
+        app.update();
+        assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
+        assert_eq!(
+            app.world().resource::<vmux_window::DiagnosticsConfig>(),
+            &config
+        );
+
+        let mut disabled = App::new();
+        disabled.add_plugins(
+            DefaultPlugins
+                .set(WindowHostPlugin::headless("SDK No Diagnostics"))
+                .disable::<vmux_window::DiagnosticsPlugin>(),
+        );
+        disabled.update();
+        assert!(!disabled.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
     }
 
     #[cfg(any(feature = "http-server", feature = "quic-server"))]
