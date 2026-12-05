@@ -1,26 +1,23 @@
+@import "../crates/sdk/vmux_ui/assets/theme.css";
 @import "tailwindcss";
 @source "./src/**/*.rs";
 
-@theme {
-    --color-bg: #09090b;
-    --color-surface: #111114;
-    --color-surface-hover: #18181c;
-    --color-border: #232329;
-    --color-border-strong: #32323b;
-    --color-text: #f4f4f5;
-    --color-text-muted: #b4b4bc;
-    --color-text-faint: #8e8e98;
-    --color-accent: #f4f4f5;
-    --color-accent-hover: #ffffff;
-    --color-link: #7dd3fc;
-    --color-link-hover: #bae6fd;
-    --color-code-bg: #0f1014;
-    --font-sans:
-        "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+@theme inline {
+    --color-bg: var(--background);
+    --color-surface: var(--card);
+    --color-surface-hover: var(--secondary);
+    --color-border: var(--border);
+    --color-border-strong: var(--input);
+    --color-text: var(--foreground);
+    --color-text-muted: var(--muted-foreground);
+    --color-text-faint: color-mix(in oklab, var(--muted-foreground) 76%, var(--background));
+    --color-accent: var(--primary);
+    --color-accent-hover: color-mix(in oklab, var(--primary) 88%, white);
+    --color-link: var(--primary);
+    --color-link-hover: color-mix(in oklab, var(--primary) 82%, white);
+    --color-code-bg: color-mix(in oklab, var(--background) 82%, black);
     --font-display:
         "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-    --font-mono:
-        "SF Mono", ui-monospace, "Cascadia Code", "Fira Code", Menlo, monospace;
 }
 
 @layer base {
@@ -28,9 +25,13 @@
         scroll-behavior: smooth;
     }
 
+    html[data-theme="dark"] {
+        color-scheme: dark;
+    }
+
     body {
-        background: var(--color-bg);
-        color: var(--color-text);
+        background: var(--background);
+        color: var(--foreground);
         font-family: var(--font-sans);
         line-height: 1.6;
         -webkit-font-smoothing: antialiased;
@@ -86,7 +87,7 @@
     }
 
     .glass-card {
-        background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+        background: var(--glass);
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
     }

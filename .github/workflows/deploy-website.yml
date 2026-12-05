@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "crates/sdk/vmux_ui/assets/theme.css"
       - "crates/sdk/vmux_markdown/**"
       - "docs/**"
       - "scripts/install.sh"
