@@ -2,6 +2,8 @@
 
 Vmux lets you keep several pages visible together. A Space holds your working context, a Tab keeps an arrangement, and a Pane is an area that displays a page.
 
+![Vmux Space split into Browser, Code Editor, and Terminal panes](/screenshots/layout-panes.png)
+
 ## Start with one page
 
 Open a website as you would in Chrome. When you want an assistant or another source beside it, split the workspace and open that page in another Pane. Resize the boundary so both remain readable.
