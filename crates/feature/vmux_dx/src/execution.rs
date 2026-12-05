@@ -57,7 +57,8 @@ impl Execution {
         Signals::check()?;
         let status = status?;
         if !status.success() {
-            if let Ok(lines) = tail.lock()
+            if !crate::driver::tui::LiveProgress::is_builder_tui()
+                && let Ok(lines) = tail.lock()
                 && !lines.is_empty()
             {
                 let mut stderr_out = std::io::stderr().lock();

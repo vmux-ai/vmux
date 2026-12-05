@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -13,10 +13,12 @@ use crate::driver::tui::{InspectCockpit, LiveWriter, Terminal, TerminalSession};
 use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
+use builder::{BuilderActive, BuilderSessionPlugin};
 use cockpit::CockpitSessionPlugin;
 use events::HudEventsPlugin;
 use progress::HudProgressPlugin;
 
+mod builder;
 mod cockpit;
 mod events;
 mod progress;
@@ -43,6 +45,7 @@ impl bevy_app::Plugin for TuiPlugin {
         .add_plugins((
             CockpitPlugin,
             CockpitSessionPlugin,
+            BuilderSessionPlugin,
             HudEventsPlugin,
             HudProgressPlugin,
             JobPlugin::<Task<InspectCockpit>>::default(),
@@ -298,6 +301,7 @@ impl HudSession {
 #[derive(Component)]
 pub(super) struct StepTiming {
     pub(super) started: Instant,
+    pub(super) finished: Option<Duration>,
     announced: bool,
     reported_done: bool,
 }
