@@ -91,10 +91,19 @@ fn check_outputs(
 ) {
     for (entity, owner, _, output) in &outputs {
         if !output.0.status.success() && !optional.contains(entity) && !failures.contains(owner.0) {
-            commands.entity(owner.0).insert(Failed(
+            let stderr = String::from_utf8_lossy(&output.0.stderr);
+            let detail = if stderr.trim().is_empty() {
+                String::from_utf8_lossy(&output.0.stdout)
+            } else {
+                stderr
+            };
+            let trimmed = detail.trim();
+            let failure = if trimmed.is_empty() {
                 Failure::status(output.0.status)
-                    .context(&String::from_utf8_lossy(&output.0.stderr)),
-            ));
+            } else {
+                Failure::status(output.0.status).context(trimmed)
+            };
+            commands.entity(owner.0).insert(Failed(failure));
         }
     }
 }

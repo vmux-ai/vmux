@@ -15,11 +15,6 @@ pub(super) fn build_side_sheet(
     let theme = mode.theme();
     let focused = panel == CockpitPanel::Spaces;
     let inner = width.saturating_sub(1);
-    let sep = if focused {
-        theme.primary("│")
-    } else {
-        theme.muted("│")
-    };
     let mut rows = Vec::new();
     let (space_name, space_meta) = worktrees
         .get(worktree_index)
@@ -28,8 +23,7 @@ pub(super) fn build_side_sheet(
             (*display, format!("{state} · {}", wt.folder()))
         })
         .unwrap_or(("workspace", "current checkout".into()));
-    let card_top = format!(" {} {}", theme.primary("●"), theme.bold(space_name));
-    rows.push(theme.surface_row(&card_top, inner));
+    rows.push(theme.space_header_row(space_name, false, inner));
     rows.push(format!("   {}", theme.muted(&space_meta)));
     rows.push(String::new());
     let spaces_head = if focused {
@@ -87,14 +81,7 @@ pub(super) fn build_side_sheet(
         "Appearance",
         panel == CockpitPanel::Themes,
     );
-    let mut out = Vec::with_capacity(height);
-    for index in 0..height {
-        let raw = rows.get(index).map(String::as_str).unwrap_or("");
-        let fitted = Theme::truncate_ellipsis(raw, inner);
-        let pad = inner.saturating_sub(Theme::display_width(&fitted));
-        out.push(format!("{fitted}{}{sep}", " ".repeat(pad)));
-    }
-    out
+    theme.sidebar_column(&rows, width, height, focused)
 }
 
 fn push_side_pane(
@@ -326,15 +313,5 @@ pub(super) fn footer_bar(
 }
 
 pub(super) fn join_columns(columns: &[Vec<String>]) -> Vec<String> {
-    let rows = columns.iter().map(Vec::len).max().unwrap_or(0);
-    let mut out = Vec::with_capacity(rows);
-    for row in 0..rows {
-        let line = columns
-            .iter()
-            .map(|col| col.get(row).map(String::as_str).unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join(" ");
-        out.push(line);
-    }
-    out
+    Theme::join_columns(columns, " ")
 }

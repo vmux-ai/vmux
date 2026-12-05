@@ -12,49 +12,8 @@ impl TerminalMode {
         height: usize,
         rows: &[String],
     ) -> Vec<String> {
-        let theme = self.theme();
-        let w = width.max(18);
-        let inner = w.saturating_sub(2);
-        let p = theme.palette();
-        let border_rgb = if focused { p.primary } else { p.muted };
-        let title_styled = if focused {
-            theme.fg_bold(p.fg, title)
-        } else {
-            theme.muted(title)
-        };
-        let badge_styled = if focused {
-            theme.fg(p.primary, badge)
-        } else {
-            theme.muted(badge)
-        };
-        let header_content = if badge.is_empty() {
-            format!(" {title_styled} ")
-        } else {
-            format!(" {badge_styled} {title_styled} ")
-        };
-        let header_w = Theme::display_width(&header_content);
-        let fill = w.saturating_sub(3 + header_w);
-        let top = format!(
-            "{}{header_content}{}",
-            theme.fg(border_rgb, "╭─"),
-            theme.fg(border_rgb, &format!("{}╮", "─".repeat(fill)))
-        );
-        let body_rows = height.saturating_sub(2);
-        let mut out = Vec::with_capacity(height);
-        out.push(top);
-        for index in 0..body_rows {
-            let line = rows.get(index).map(String::as_str).unwrap_or("");
-            let fitted = Theme::truncate_ellipsis(line, inner);
-            let pad = inner.saturating_sub(Theme::display_width(&fitted));
-            out.push(format!(
-                "{}{fitted}{}{}",
-                theme.fg(border_rgb, "│"),
-                " ".repeat(pad),
-                theme.fg(border_rgb, "│")
-            ));
-        }
-        out.push(theme.fg(border_rgb, &format!("╰{}╯", "─".repeat(inner))));
-        out
+        self.theme()
+            .pane_box_rows(title, badge, focused, width, height, rows)
     }
 
     pub(crate) fn card(self, title: &str, title_rgb: Rgb, lines: &[String]) -> String {
