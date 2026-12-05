@@ -15,7 +15,6 @@ mod truncate;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemePreset {
-    #[default]
     CatppuccinMocha,
     CatppuccinLatte,
     CatppuccinFrappe,
@@ -27,6 +26,7 @@ pub enum ThemePreset {
     Nord,
     GruvboxDark,
     OneDark,
+    #[default]
     GithubDark,
     GithubLight,
     SolarizedDark,

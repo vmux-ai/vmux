@@ -266,7 +266,7 @@ mod tests {
         let fallback_light = "(appearance: (mode: light))";
         assert_eq!(
             ThemeStore::parse_shared_settings(fallback_light),
-            Some(ThemePreset::CatppuccinLatte)
+            Some(ThemePreset::GithubLight)
         );
         assert_eq!(ThemeStore::parse_shared_settings("()"), None);
     }
