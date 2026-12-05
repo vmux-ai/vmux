@@ -240,6 +240,25 @@ func clampFrame(_ window: CGRect, to display: CGRect, padding: CGFloat) -> CGRec
     return CGRect(x: left, y: top, width: right - left, height: bottom - top)
 }
 
+func matchesTargetFrame(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+    abs(lhs.origin.x - rhs.origin.x) <= 2.0
+        && abs(lhs.origin.y - rhs.origin.y) <= 2.0
+        && abs(lhs.width - rhs.width) <= 2.0
+        && abs(lhs.height - rhs.height) <= 2.0
+}
+
+@available(macOS 14.0, *)
+func belongsToTarget(_ window: SCWindow, target: TargetWindow) -> Bool {
+    if window.windowID == target.id {
+        return true
+    }
+    guard window.owningApplication?.processID == target.pid else {
+        return false
+    }
+    let title = window.title ?? ""
+    return title.isEmpty && matchesTargetFrame(window.frame, target.bounds)
+}
+
 @available(macOS 14.0, *)
 func captureWithScreenCaptureKit(
     displayID: CGDirectDisplayID,
@@ -249,22 +268,14 @@ func captureWithScreenCaptureKit(
     scale: CGFloat
 ) async throws -> CGImage {
     var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-    var vmuxWindows = content.windows.filter {
-        $0.owningApplication?.processID == target.pid
-            && $0.frame.width >= 200
-            && $0.frame.height >= 200
-    }
+    var vmuxWindows = content.windows.filter { belongsToTarget($0, target: target) }
     var backdropWindow = content.windows.first(where: { $0.windowID == backdropWindowID })
-    if vmuxWindows.isEmpty || backdropWindow == nil {
+    if !vmuxWindows.contains(where: { $0.windowID == target.id }) || backdropWindow == nil {
         content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        vmuxWindows = content.windows.filter {
-            $0.owningApplication?.processID == target.pid
-                && $0.frame.width >= 200
-                && $0.frame.height >= 200
-        }
+        vmuxWindows = content.windows.filter { belongsToTarget($0, target: target) }
         backdropWindow = content.windows.first(where: { $0.windowID == backdropWindowID })
     }
-    guard !vmuxWindows.isEmpty, let backdrop = backdropWindow else {
+    guard vmuxWindows.contains(where: { $0.windowID == target.id }), let backdrop = backdropWindow else {
         throw NSError(domain: "VmuxScreenshot", code: 2, userInfo: [
             NSLocalizedDescriptionKey: "ScreenCaptureKit could not locate both Vmux and backdrop windows. Verify Screen Recording permission in System Settings > Privacy & Security > Screen & System Audio Recording."
         ])

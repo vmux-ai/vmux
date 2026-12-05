@@ -31,11 +31,14 @@ impl StudioScreenshotDriver {
             if let Some(mcp) = session.as_mut()
                 && !request.stage_urls.is_empty()
             {
-                let current = mcp.read_current()?;
-                let staged = request.staged_layout().build(&current)?;
-                let updated = mcp.apply(&staged)?;
+                let updated = mcp.stage(&request.staged_layout())?;
                 mcp.focus_last_tab(&updated)?;
-                mcp.wait_until_loaded(6_000);
+                if !mcp.wait_until_loaded(6_000)? {
+                    eprintln!(
+                        "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
+                        request.output.display()
+                    );
+                }
                 thread::sleep(Duration::from_millis(request.settle_ms));
             }
             frames.push(macos::MacosCapture::run(request)?);

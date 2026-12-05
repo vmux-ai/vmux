@@ -131,13 +131,14 @@ fn install_activation_monitor(
 fn activate_primary_window(
     primary_window: Query<(Entity, &Window), With<bevy::window::PrimaryWindow>>,
 ) {
-    if crate::driver::macos_window::BackgroundWindow::enabled() {
-        return;
-    }
     let Ok((window_entity, window)) = primary_window.single() else {
         return;
     };
     if !window.visible {
+        return;
+    }
+    if crate::driver::macos_window::BackgroundWindow::enabled() {
+        crate::driver::macos_window::BackgroundWindow::order_behind_normal(window_entity);
         return;
     }
     activate_window(window_entity);

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::Result;
+use crate::screenshot::StagedLayout;
 
 pub(super) struct McpLayoutSession {
     child: Child,
@@ -13,6 +14,7 @@ pub(super) struct McpLayoutSession {
     stdout: BufReader<ChildStdout>,
     next_id: u64,
     saved_layout: Option<Value>,
+    staged_tab_ids: Vec<String>,
 }
 
 impl McpLayoutSession {
@@ -35,6 +37,7 @@ impl McpLayoutSession {
             stdout: BufReader::new(stdout),
             next_id: 1,
             saved_layout: None,
+            staged_tab_ids: Vec::new(),
         };
         let _ = session.rpc(
             "initialize",
@@ -65,17 +68,32 @@ impl McpLayoutSession {
             .map_err(|error| format!("Failed to parse update_layout response: {error}").into())
     }
 
+    pub(super) fn stage(&mut self, layout: &StagedLayout) -> Result<Value> {
+        let current = self.read_current()?;
+        let cleaned = Self::without_tabs(&current, &self.staged_tab_ids);
+        let replaced = cleaned != current;
+        let staged = layout.build(&cleaned)?;
+        let updated = match self.apply(&staged) {
+            Ok(updated) => updated,
+            Err(_) if replaced => {
+                let fallback = layout.build(&current)?;
+                self.apply(&fallback)?
+            }
+            Err(error) => return Err(error),
+        };
+        self.sync_staged_tab_ids(&updated);
+        Ok(updated)
+    }
+
     pub(super) fn focus_last_tab(&mut self, updated: &Value) -> Result<()> {
-        let Some(target_id) = updated
+        let target_id = updated
             .get("tabs")
             .and_then(Value::as_array)
             .and_then(|tabs| tabs.last())
             .and_then(|tab| tab.get("id"))
             .and_then(Value::as_str)
             .map(str::to_owned)
-        else {
-            return Ok(());
-        };
+            .ok_or("update_layout response did not include a staged tab id")?;
         for attempt in 0..4 {
             let current = self.read_current()?;
             if Self::is_tab_active(&current, &target_id) {
@@ -84,15 +102,14 @@ impl McpLayoutSession {
             if attempt > 0 {
                 thread::sleep(Duration::from_millis(1_200));
             }
-            let Some(tabs) = current.get("tabs").and_then(Value::as_array) else {
-                return Ok(());
-            };
-            let Some(target_idx) = tabs
+            let tabs = current
+                .get("tabs")
+                .and_then(Value::as_array)
+                .ok_or("read_layout snapshot is missing 'tabs' array")?;
+            let target_idx = tabs
                 .iter()
                 .position(|tab| tab.get("id").and_then(Value::as_str) == Some(target_id.as_str()))
-            else {
-                return Ok(());
-            };
+                .ok_or_else(|| format!("Staged tab '{target_id}' disappeared before activation"))?;
             let target_tab = &tabs[target_idx];
             let mut focused = serde_json::Map::new();
             focused.insert("tab".to_owned(), Value::String(target_id.clone()));
@@ -113,10 +130,50 @@ impl McpLayoutSession {
             if let Some(obj) = next.as_object_mut() {
                 obj.insert("focused".to_owned(), Value::Object(focused));
             }
-            let _ = self.apply(&next);
+            let _ = self.apply(&next)?;
             thread::sleep(Duration::from_millis(500));
         }
-        Ok(())
+        let final_layout = self.read_current()?;
+        if Self::is_tab_active(&final_layout, &target_id) {
+            Ok(())
+        } else {
+            Err(format!("Failed to activate staged tab '{target_id}'").into())
+        }
+    }
+
+    fn without_tabs(snapshot: &Value, ids: &[String]) -> Value {
+        if ids.is_empty() {
+            return snapshot.clone();
+        }
+        let mut next = snapshot.clone();
+        if let Some(tabs) = next.get_mut("tabs").and_then(Value::as_array_mut) {
+            tabs.retain(|tab| {
+                tab.get("id")
+                    .and_then(Value::as_str)
+                    .is_none_or(|id| !ids.iter().any(|staged| staged == id))
+            });
+        }
+        next
+    }
+
+    fn sync_staged_tab_ids(&mut self, updated: &Value) {
+        let Some(tabs) = updated.get("tabs").and_then(Value::as_array) else {
+            return;
+        };
+        let live_ids: Vec<&str> = tabs
+            .iter()
+            .filter_map(|tab| tab.get("id").and_then(Value::as_str))
+            .collect();
+        self.staged_tab_ids
+            .retain(|id| live_ids.contains(&id.as_str()));
+        if let Some(last_id) = tabs
+            .last()
+            .and_then(|tab| tab.get("id"))
+            .and_then(Value::as_str)
+            && !self.staged_tab_ids.iter().any(|id| id == last_id)
+        {
+            self.staged_tab_ids.push(last_id.to_owned());
+        }
     }
 
     fn is_tab_active(snapshot: &Value, tab_id: &str) -> bool {
@@ -131,26 +188,43 @@ impl McpLayoutSession {
             })
     }
 
-    pub(super) fn wait_until_loaded(&mut self, timeout_ms: u64) {
+    pub(super) fn wait_until_loaded(&mut self, timeout_ms: u64) -> Result<bool> {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         while Instant::now() < deadline {
-            if let Ok(current) = self.read_current()
-                && !Self::active_tab_loading(&current)
-            {
-                return;
+            let current = self.read_current()?;
+            if !Self::active_tab_loading(&current) {
+                return Ok(true);
             }
             thread::sleep(Duration::from_millis(200));
         }
+        Ok(false)
     }
 
     pub(super) fn restore(&mut self) -> Result<()> {
         let Some(original) = self.saved_layout.clone() else {
             return Ok(());
         };
-        if self.apply(&original).is_ok() {
-            self.saved_layout = None;
-            return Ok(());
+        let original_err = match self.apply(&original) {
+            Ok(_) => {
+                self.saved_layout = None;
+                self.staged_tab_ids.clear();
+                return Ok(());
+            }
+            Err(error) => error,
+        };
+        if let Err(fallback_err) = self.restore_focus_only(&original) {
+            return Err(format!(
+                "Failed to restore original layout ({original_err}); focus-only fallback also failed: {fallback_err}"
+            )
+            .into());
         }
+        Err(format!(
+            "Failed to restore original layout ({original_err}); restored original tab focus but staged tabs remain open"
+        )
+        .into())
+    }
+
+    fn restore_focus_only(&mut self, original: &Value) -> Result<()> {
         let mut current = self.read_current()?;
         let active_id = original
             .get("tabs")
@@ -177,7 +251,6 @@ impl McpLayoutSession {
             obj.insert("focused".to_owned(), focused);
         }
         let _ = self.apply(&current)?;
-        self.saved_layout = None;
         Ok(())
     }
 

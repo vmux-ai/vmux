@@ -188,9 +188,20 @@ impl ScreenshotRequest {
 
 fn parse_pid(raw: Option<&str>) -> Result<Option<u32>> {
     match raw {
-        Some(value) => Ok(Some(value.trim().parse::<u32>().map_err(|_| {
-            format!("Invalid --pid value '{value}'; expected positive PID")
-        })?)),
+        Some(value) => {
+            let pid = value
+                .trim()
+                .parse::<i32>()
+                .ok()
+                .filter(|&pid| pid > 0)
+                .ok_or_else(|| {
+                    format!(
+                        "Invalid --pid value '{value}'; expected positive PID in 1..={}",
+                        i32::MAX
+                    )
+                })?;
+            Ok(Some(pid as u32))
+        }
         None => Ok(None),
     }
 }
@@ -405,6 +416,14 @@ mod tests {
         );
         assert!(ScreenshotRequest::from_invocation(&invocation(&[("out", "shot.bmp")])).is_err());
         assert!(ScreenshotRequest::from_invocation(&invocation(&[("preset", "nope")])).is_err());
+        assert_eq!(
+            ScreenshotRequest::from_invocation(&invocation(&[("pid", "4242")]))
+                .unwrap()
+                .pid,
+            Some(4242)
+        );
+        assert!(ScreenshotRequest::from_invocation(&invocation(&[("pid", "0")])).is_err());
+        assert!(ScreenshotRequest::from_invocation(&invocation(&[("pid", "2147483648")])).is_err());
     }
 
     #[test]

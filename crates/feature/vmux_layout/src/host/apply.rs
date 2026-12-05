@@ -208,39 +208,7 @@ fn commit(
                 world.despawn(target);
             }
         }
-        let now = vmux_history::LastActivatedAt::now();
-        if let Some(active) = active {
-            for &tab in &all_tabs {
-                if tab != active
-                    && let Ok(mut entity_mut) = world.get_entity_mut(tab)
-                {
-                    entity_mut.remove::<(vmux_ecs::Active, crate::presentation::Transition)>();
-                }
-            }
-            if let Ok(mut entity_mut) = world.get_entity_mut(active) {
-                entity_mut.remove::<crate::presentation::Transition>();
-                entity_mut.insert((
-                    vmux_ecs::Active,
-                    now,
-                    crate::presentation::TransitionRollback,
-                ));
-            }
-            world.trigger(vmux_ecs::ActivateRequest { entity: active });
-        }
-        for id in [
-            intent.snapshot.focused.tab.as_deref(),
-            intent.snapshot.focused.pane.as_deref(),
-            intent.snapshot.focused.stack.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if let Ok((_, target)) = Reconcile::parse(id)
-                && let Ok(mut entity_mut) = world.get_entity_mut(target)
-            {
-                entity_mut.insert(now);
-            }
-        }
+        apply_activation(world, active, &all_tabs, &intent.snapshot.focused);
         {
             let (_, _, mut topology) = params.get_mut(world).unwrap();
             topology.focus(&intent.snapshot.focused);
@@ -248,6 +216,47 @@ fn commit(
         params.apply(world);
         world.flush();
         world.entity_mut(entity).insert(Completed(Ok(())));
+    }
+}
+
+fn apply_activation(
+    world: &mut World,
+    active: Option<Entity>,
+    all_tabs: &[Entity],
+    focused: &crate::protocol::Focus,
+) {
+    let now = vmux_history::LastActivatedAt::now();
+    if let Some(active) = active {
+        for &tab in all_tabs {
+            if tab != active
+                && let Ok(mut entity_mut) = world.get_entity_mut(tab)
+            {
+                entity_mut.remove::<(vmux_ecs::Active, crate::presentation::Transition)>();
+            }
+        }
+        if let Ok(mut entity_mut) = world.get_entity_mut(active) {
+            let changed = !entity_mut.contains::<vmux_ecs::Active>();
+            entity_mut.remove::<crate::presentation::Transition>();
+            entity_mut.insert((vmux_ecs::Active, now));
+            if changed {
+                entity_mut.insert(crate::presentation::TransitionRollback);
+            }
+        }
+        world.trigger(vmux_ecs::ActivateRequest { entity: active });
+    }
+    for id in [
+        focused.tab.as_deref(),
+        focused.pane.as_deref(),
+        focused.stack.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Ok((_, target)) = Reconcile::parse(id)
+            && let Ok(mut entity_mut) = world.get_entity_mut(target)
+        {
+            entity_mut.insert(now);
+        }
     }
 }
 

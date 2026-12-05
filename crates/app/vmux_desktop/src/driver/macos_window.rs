@@ -77,7 +77,6 @@ impl BackgroundWindow {
                     child.setCollectionBehavior(behavior);
                     child.setLevel(NSNormalWindowLevel - 1);
                     child.setIgnoresMouseEvents(true);
-                    child.setFrame_display(window.frame(), false);
                     child.orderWindow_relativeTo(NSWindowOrderingMode::Below, parent_num);
                 }
             }
