@@ -119,3 +119,5 @@ pub use vmux_window::{
     OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowHostConfig,
     WindowHostPlugin,
 };
+#[cfg(feature = "window-diagnostics")]
+pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};

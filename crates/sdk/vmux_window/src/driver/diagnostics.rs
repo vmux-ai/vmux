@@ -1,3 +1,5 @@
+use std::sync::Once;
+
 use bevy_app::App;
 use bevy_log::{BoxedFmtLayer, BoxedLayer};
 use tracing_subscriber::Layer;
@@ -9,7 +11,8 @@ pub struct PanicHook;
 
 impl PanicHook {
     pub fn install() {
-        ProfilePanicHook::install_for_service();
+        static INSTALLED: Once = Once::new();
+        INSTALLED.call_once(ProfilePanicHook::install_for_service);
     }
 }
 

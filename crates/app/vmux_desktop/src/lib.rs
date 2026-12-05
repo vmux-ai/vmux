@@ -53,19 +53,18 @@ pub struct VmuxPlugin;
 
 impl Plugin for VmuxPlugin {
     fn build(&self, app: &mut App) {
+        let diagnostics = vmux_window::DiagnosticsConfig::default();
         let winit_settings = WakePolicy::foreground(false, false);
-        app.insert_resource(winit_settings).add_plugins((
-            DefaultPlugins
-                .set(window::primary_plugin())
-                .set(bevy::log::LogPlugin {
-                    filter: "bevy_camera_controller=warn,dioxus_document=off".into(),
-                    custom_layer: vmux_window::diagnostics::LogForward::file_layer,
-                    fmt_layer: vmux_window::diagnostics::LogForward::stderr_layer,
-                    ..default()
-                }),
-            vmux_app::VmuxPlugin::builder().desktop().build(),
-            DesktopPluginGroup,
-        ));
+        app.insert_resource(winit_settings)
+            .insert_resource(diagnostics.clone())
+            .add_plugins((
+                DefaultPlugins
+                    .set(window::primary_plugin())
+                    .set(diagnostics.log_plugin()),
+                vmux_window::DiagnosticsPlugin::new(diagnostics),
+                vmux_app::VmuxPlugin::builder().desktop().build(),
+                DesktopPluginGroup,
+            ));
     }
 }
 
