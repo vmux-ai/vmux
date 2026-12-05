@@ -9,7 +9,7 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
     let mut reader = KeyReader::new();
     reader
         .pending
-        .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03yn");
+        .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03\x0f\x1b[111;5ufyn");
     let mut decoded = Vec::new();
     while let Some(input) = reader.take_one(true) {
         decoded.push(input);
@@ -33,7 +33,10 @@ fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
             CockpitInput::ZoomPane,
             CockpitInput::Escape,
             CockpitInput::Quit,
-            CockpitInput::Quit,
+            CockpitInput::Interrupt,
+            CockpitInput::ToggleExpand,
+            CockpitInput::ToggleExpand,
+            CockpitInput::ToggleFollow,
             CockpitInput::ConfirmYes,
             CockpitInput::ConfirmNo,
         ]
@@ -86,4 +89,37 @@ fn live_progress_extracts_cargo_and_tool_status_lines() {
         progress::LiveProgress::extract_status("warning: unused variable"),
         None
     );
+}
+
+#[test]
+fn live_progress_parses_cargo_json_and_preserves_plain_and_unknown_json() {
+    LiveProgress::clear();
+    assert_eq!(
+        LiveProgress::observe_line(
+            r#"{"reason":"compiler-artifact","target":{"name":"vmux_ecs"},"fresh":false}"#
+        ),
+        None
+    );
+    assert_eq!(
+        LiveProgress::current().as_deref(),
+        Some("Compiling vmux_ecs (1 built)")
+    );
+    assert_eq!(
+        LiveProgress::observe_line(
+            r#"{"reason":"compiler-message","message":{"rendered":"error: expected `;`\n"}}"#
+        ),
+        Some("error: expected `;`".into())
+    );
+    let custom_json = r#"{"reason":"failure","message":"connection refused"}"#;
+    assert_eq!(
+        LiveProgress::observe_line(custom_json),
+        Some(custom_json.into())
+    );
+    LiveProgress::set_lock_holder(Some("PID 4242: cargo build".into()));
+    assert_eq!(
+        LiveProgress::lock_holder().as_deref(),
+        Some("PID 4242: cargo build")
+    );
+    LiveProgress::set_lock_holder(None);
+    LiveProgress::clear();
 }

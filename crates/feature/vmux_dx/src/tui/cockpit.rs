@@ -250,6 +250,8 @@ fn prompt_clean(
         if !mode.interactive || preview.reclaimable_count == 0 || existing.contains(preview.root) {
             continue;
         }
+        hud.live_session_active = false;
+        hud.expanded = false;
         hud.writer.stop_ticker();
         hud.writer.clear_transient();
         let prompt = commands
@@ -294,6 +296,7 @@ fn drive_terminal(
     mut cockpits: Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
     mut prompts: Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
     mut mode: ResMut<TerminalMode>,
+    hud: Res<Hud>,
     mut session: ResMut<TerminalSession>,
     wake: Res<JobWake>,
     mut keys: MessageWriter<TerminalKey>,
@@ -302,7 +305,9 @@ fn drive_terminal(
     let has_cockpit = !cockpits.is_empty();
     let has_prompt = !prompts.is_empty();
     if !has_cockpit && !has_prompt {
-        session.deactivate();
+        if !hud.live_session_active {
+            session.deactivate();
+        }
         return;
     }
     if let Err(error) = session.ensure_active(has_cockpit, wake.0.clone()) {

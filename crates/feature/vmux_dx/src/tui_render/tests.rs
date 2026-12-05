@@ -270,3 +270,166 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
     assert!(error.contains("try"));
     assert!(error.contains("vmux cache clean --apply"));
 }
+
+#[test]
+fn inline_live_box_renders_compact_progress_bar_and_expand_hint() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 84,
+        theme: ThemePreset::TokyoNight,
+    };
+    let steps = vec![
+        (
+            "Check build storage".to_string(),
+            progress::LiveStepState::Done,
+            Some(Duration::from_millis(200)),
+            None,
+        ),
+        (
+            "Build desktop app".to_string(),
+            progress::LiveStepState::Running,
+            Some(Duration::from_secs(12)),
+            Some("Compiling vmux_desktop (42 built)".to_string()),
+        ),
+        (
+            "Sign desktop app".to_string(),
+            progress::LiveStepState::Pending,
+            None,
+            None,
+        ),
+    ];
+    let logs = vec![
+        "Compiled vmux_ecs".to_string(),
+        "Compiled vmux_desktop".to_string(),
+    ];
+    let rendered = progress::render_live_box(
+        mode,
+        2,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        Some(231 * GIB),
+        Duration::from_secs(14),
+        1,
+        3,
+        42,
+        None,
+        &steps,
+        &logs,
+    );
+    let lines: Vec<&str> = rendered.lines().collect();
+    assert_eq!(lines.len(), 5);
+    assert!(lines.first().unwrap().starts_with('╭'));
+    assert!(lines.last().unwrap().starts_with('╰'));
+    assert!(rendered.contains("vmux build"));
+    assert!(rendered.contains("Ctrl+O expand"));
+    assert!(rendered.contains("Branch:"));
+    assert!(rendered.contains("vmx-363"));
+    assert!(rendered.contains('█'));
+    assert!(rendered.contains('░'));
+    assert!(rendered.contains("33% 1/3"));
+    assert!(rendered.contains("Build desktop app"));
+    assert!(rendered.contains("Compiled vmux_desktop"));
+}
+
+#[test]
+fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 112,
+        theme: ThemePreset::TokyoNight,
+    };
+    let steps = vec![
+        (
+            "Check build storage".to_string(),
+            progress::LiveStepState::Done,
+            Some(Duration::from_millis(200)),
+            None,
+        ),
+        (
+            "Build desktop app".to_string(),
+            progress::LiveStepState::Running,
+            Some(Duration::from_secs(12)),
+            Some("Compiling vmux_desktop".to_string()),
+        ),
+        (
+            "Sign desktop app".to_string(),
+            progress::LiveStepState::Pending,
+            None,
+            None,
+        ),
+    ];
+    let logs = vec![
+        "Compiled vmux_ecs".to_string(),
+        "warning: unused item".to_string(),
+        "Compiled vmux_desktop".to_string(),
+    ];
+    let wide = live_expanded::render_expanded_box(
+        mode,
+        112,
+        24,
+        2,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        Some(55 * GIB),
+        Duration::from_secs(14),
+        1,
+        3,
+        42,
+        None,
+        &steps,
+        &logs,
+        0,
+        true,
+    );
+    assert!(wide.contains("PIPELINE"));
+    assert!(wide.contains("01"));
+    assert!(wide.contains("02"));
+    assert!(wide.contains("03"));
+    assert!(wide.contains('│'));
+    assert!(wide.contains("vmux://build/vmx-363"));
+    assert!(wide.contains("Check build storage"));
+    assert!(wide.contains("Build desktop app"));
+    assert!(wide.contains("Sign desktop app"));
+    assert!(wide.contains("FOLLOW"));
+    assert!(wide.contains("Compiled vmux_desktop"));
+    assert!(wide.lines().last().unwrap().contains("^O/Esc collapse"));
+    assert!(
+        wide.lines()
+            .last()
+            .unwrap()
+            .contains("vmux://build/vmx-363")
+    );
+    assert_eq!(wide.lines().count(), 24);
+
+    let narrow = live_expanded::render_expanded_box(
+        mode,
+        68,
+        20,
+        2,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        None,
+        Duration::from_secs(14),
+        1,
+        3,
+        42,
+        Some((
+            "Waiting for target lock",
+            Some("PID 4242: cargo"),
+            Duration::from_secs(3),
+        )),
+        &steps,
+        &logs,
+        0,
+        false,
+    );
+    assert!(narrow.contains("Pipeline"));
+    assert!(narrow.contains("PAUSED"));
+    assert!(narrow.contains("PID 4242: cargo"));
+    assert_eq!(narrow.lines().count(), 20);
+}

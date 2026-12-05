@@ -1,0 +1,426 @@
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::OperationState;
+use vmux_job::JobWake;
+
+use crate::driver::tui::{LiveProgress, Terminal, TerminalSession};
+use crate::signals::Signals;
+use crate::tui_render::live_expanded::render_expanded_box;
+use crate::tui_render::progress::{LiveStepRow, LiveStepState, render_live_box};
+use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, TerminalMode};
+use crate::{Artifact, Completed, Predecessor, Running, Step};
+
+use super::progress::StepCounter;
+use super::{
+    Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet, ResultOperations,
+    ResultPresented, StepTiming,
+};
+
+pub(super) struct HudLivePlugin;
+
+impl bevy_app::Plugin for HudLivePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (poll_input, render, present_results)
+                .chain()
+                .in_set(PresentSet::Live),
+        );
+    }
+}
+
+type ActiveSteps<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Name, &'static ChildOf, &'static StepTiming),
+    (With<Step>, With<Running>, Without<PassthroughStep>),
+>;
+
+type PendingSteps<'w, 's> =
+    Query<'w, 's, &'static ChildOf, (With<Step>, Without<Completed>, Without<PassthroughStep>)>;
+
+type AllSteps<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Name,
+        &'static ChildOf,
+        Option<&'static Predecessor>,
+        Has<Running>,
+        Has<Completed>,
+        &'static OperationState,
+        Option<&'static StepTiming>,
+    ),
+    With<Step>,
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn poll_input(
+    active_steps: ActiveSteps,
+    pending_steps: PendingSteps,
+    cockpits: Query<(), With<Cockpit>>,
+    prompts: Query<(), With<CleanPrompt>>,
+    sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
+    mode: Res<TerminalMode>,
+    mut hud: ResMut<Hud>,
+    mut session: ResMut<TerminalSession>,
+    wake: Res<JobWake>,
+) {
+    if !mode.interactive || !cockpits.is_empty() || !prompts.is_empty() {
+        return;
+    }
+    let active_root = active_steps
+        .iter()
+        .next()
+        .map(|(_, _, parent, _)| parent.parent())
+        .or_else(|| pending_steps.iter().next().map(ChildOf::parent));
+    let has_live = !hud.active_passthrough
+        && (hud.active_lock.is_some() || hud.bootstrap_compile.is_some() || active_root.is_some());
+    let silent = active_root
+        .and_then(|root| sessions.get(root).ok())
+        .or_else(|| sessions.iter().next())
+        .is_some_and(|(_, s)| s.silent);
+    if !has_live || silent {
+        if hud.live_session_active {
+            session.deactivate();
+            hud.live_session_active = false;
+            hud.expanded = false;
+        }
+        return;
+    }
+    if cfg!(test) {
+        return;
+    }
+    if session.ensure_active(hud.expanded, wake.0.clone()).is_err() {
+        hud.live_session_active = false;
+        hud.expanded = false;
+        return;
+    }
+    hud.writer.stop_ticker();
+    hud.live_session_active = true;
+    let Ok(polled) = session.poll_keys() else {
+        return;
+    };
+    if polled.is_empty() {
+        return;
+    }
+    let visible = usize::from(Terminal::size().1).saturating_sub(6).max(1);
+    let max_scroll = LiveProgress::recent_logs().len().saturating_sub(visible);
+    for input in polled {
+        apply_live_key(input, max_scroll, &mut hud, &mut session, &wake);
+    }
+}
+
+fn apply_live_key(
+    input: CockpitInput,
+    max_scroll: usize,
+    hud: &mut Hud,
+    session: &mut TerminalSession,
+    wake: &JobWake,
+) {
+    match input {
+        CockpitInput::ToggleExpand => {
+            hud.expanded = !hud.expanded;
+            if hud.expanded {
+                hud.follow_logs = true;
+            }
+            let _ = session.ensure_active(hud.expanded, wake.0.clone());
+        }
+        CockpitInput::Escape if hud.expanded => {
+            hud.expanded = false;
+            let _ = session.ensure_active(false, wake.0.clone());
+        }
+        CockpitInput::Up if hud.expanded => {
+            if hud.follow_logs {
+                hud.follow_logs = false;
+                hud.log_scroll = max_scroll;
+            }
+            hud.log_scroll = hud.log_scroll.saturating_sub(1);
+        }
+        CockpitInput::Down if hud.expanded && !hud.follow_logs => {
+            hud.log_scroll = (hud.log_scroll + 1).min(max_scroll);
+            if hud.log_scroll >= max_scroll {
+                hud.follow_logs = true;
+            }
+        }
+        CockpitInput::ToggleFollow if hud.expanded => {
+            hud.follow_logs = !hud.follow_logs;
+            if !hud.follow_logs {
+                hud.log_scroll = max_scroll;
+            }
+        }
+        CockpitInput::Interrupt => Signals::request_interrupt(),
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render(
+    active_steps: ActiveSteps,
+    all_steps: AllSteps,
+    counter: StepCounter,
+    pending_locks: Query<(), With<LockWaitTiming>>,
+    cockpits: Query<(), With<Cockpit>>,
+    prompts: Query<(), With<CleanPrompt>>,
+    sessions: Query<(Entity, &HudSession)>,
+    mode: Res<TerminalMode>,
+    mut hud: ResMut<Hud>,
+    mut session: ResMut<TerminalSession>,
+    wake: Res<JobWake>,
+) {
+    if !mode.interactive || hud.active_passthrough || !cockpits.is_empty() || !prompts.is_empty() {
+        return;
+    }
+    if hud.last_tick.elapsed() >= Duration::from_millis(150) {
+        hud.frame = hud.frame.wrapping_add(1);
+        hud.last_tick = Instant::now();
+    }
+    let lock_info = hud
+        .active_lock
+        .as_ref()
+        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()));
+    let (root_opt, active_banner) = if let Some((compact, elapsed)) = lock_info {
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
+        let detail = LiveProgress::lock_holder().unwrap_or(compact);
+        (
+            sessions.iter().next().map(|(e, _)| e),
+            Some(("Waiting for target lock", Some(detail), elapsed)),
+        )
+    } else if let Some((_, started)) = hud.bootstrap_compile {
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
+        (
+            sessions.iter().next().map(|(e, _)| e),
+            Some((
+                "Updating development CLI",
+                LiveProgress::current(),
+                started.elapsed(),
+            )),
+        )
+    } else {
+        let Some((_, _, parent, _)) = active_steps.iter().next() else {
+            if !hud.live_session_active {
+                if pending_locks.is_empty() {
+                    hud.writer.stop_ticker();
+                }
+                hud.writer.clear_transient();
+            }
+            return;
+        };
+        (Some(parent.parent()), None)
+    };
+    let hud_session = root_opt.and_then(|root| sessions.get(root).ok().map(|(_, s)| s));
+    if hud_session.is_some_and(|s| s.silent) {
+        return;
+    }
+    let (done, total) = root_opt.map_or((0, 0), |root| counter.counts(root));
+    let steps_vec = collect_steps(root_opt, &all_steps);
+    let banner_ref = active_banner
+        .as_ref()
+        .map(|(n, d, dur)| (*n, d.as_deref(), *dur));
+    let logs = LiveProgress::recent_logs();
+    let (cols, rows) = Terminal::size();
+    let rmode = TerminalMode {
+        width: cols,
+        ..*mode
+    };
+    let cmd = hud_session.map_or("build", |s| s.command.as_str());
+    let branch = hud_session.and_then(|s| s.branch.as_deref());
+    let profile = hud_session.and_then(|s| s.profile.as_deref());
+    let free = hud_session.and_then(|s| s.free_bytes);
+    let elapsed = hud_session.map_or(Duration::ZERO, |s| s.started.elapsed());
+    let compiled = LiveProgress::compiled_count();
+    if hud.live_session_active && hud.expanded {
+        let frame = render_expanded_box(
+            rmode,
+            cols,
+            rows,
+            hud.frame,
+            cmd,
+            branch,
+            profile,
+            free,
+            elapsed,
+            done,
+            total,
+            compiled,
+            banner_ref,
+            &steps_vec,
+            &logs,
+            hud.log_scroll,
+            hud.follow_logs,
+        );
+        session.flush_screen(&frame);
+        return;
+    }
+    let block = render_live_box(
+        rmode, hud.frame, cmd, branch, profile, free, elapsed, done, total, compiled, banner_ref,
+        &steps_vec, &logs,
+    );
+    if hud.live_session_active {
+        session.flush_inline(&format!("{block}\n"));
+    } else {
+        hud.writer.draw_transient(&block);
+    }
+}
+
+fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStepRow> {
+    let Some(root) = root_opt else {
+        return Vec::new();
+    };
+    let live_detail = LiveProgress::current();
+    let mut next_of: HashMap<Option<Entity>, Vec<Entity>> = HashMap::new();
+    let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
+    for (entity, name, parent, pred, running, completed, state, timing) in all_steps {
+        if parent.parent() != root {
+            continue;
+        }
+        let st = if *state == OperationState::Failed {
+            LiveStepState::Failed
+        } else if completed {
+            LiveStepState::Done
+        } else if running {
+            LiveStepState::Running
+        } else {
+            LiveStepState::Pending
+        };
+        let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
+        let detail = if running { live_detail.clone() } else { None };
+        next_of.entry(pred.map(|p| p.0)).or_default().push(entity);
+        rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
+    }
+    let mut ordered = Vec::with_capacity(rows.len());
+    let mut queue = VecDeque::new();
+    if let Some(roots) = next_of.remove(&None) {
+        queue.extend(roots);
+    }
+    while let Some(entity) = queue.pop_front() {
+        if let Some(row) = rows.remove(&entity) {
+            ordered.push(row);
+        }
+        if let Some(children) = next_of.remove(&Some(entity)) {
+            queue.extend(children);
+        }
+    }
+    for (_, row) in rows {
+        ordered.push(row);
+    }
+    ordered
+}
+
+fn present_results(
+    mut results: ResultOperations,
+    artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
+    mode: Res<TerminalMode>,
+    mut hud: ResMut<Hud>,
+    mut session: ResMut<TerminalSession>,
+    mut commands: Commands,
+) {
+    for (entity, mut result, hud_session, diagnostic, children) in &mut results {
+        let failure_tail = LiveProgress::take_failure_tail();
+        LiveProgress::set_quiet(false);
+        LiveProgress::clear();
+        if hud.live_session_active {
+            session.deactivate();
+            hud.live_session_active = false;
+            hud.expanded = false;
+        }
+        hud.writer.stop_ticker();
+        hud.writer.clear_transient();
+        commands.entity(entity).insert(ResultPresented);
+        if !failure_tail.is_empty() {
+            hud.writer
+                .write_stderr(&format!("{}\n", failure_tail.join("\n")));
+        }
+        let ready_artifacts: Vec<PathBuf> = children
+            .into_iter()
+            .flat_map(|list| list.iter())
+            .filter_map(|child| artifacts.get(child).ok().map(|a| a.0.clone()))
+            .collect();
+        if !mode.interactive || hud_session.is_some_and(|s| s.silent) {
+            write_plain_result(
+                &mut hud,
+                hud_session,
+                diagnostic,
+                &ready_artifacts,
+                &result.0,
+            );
+            continue;
+        }
+        match &result.0 {
+            Ok(0) => {
+                if let Some(s) = hud_session
+                    && s.header_shown
+                {
+                    let artifact = ready_artifacts
+                        .last()
+                        .or(s.artifact.as_ref())
+                        .map(PathBuf::as_path);
+                    let cmd = if s.command == "cache clean" && !s.clean_applied {
+                        "cache clean preview"
+                    } else {
+                        s.command.as_str()
+                    };
+                    let card = mode.summary_card(
+                        cmd,
+                        (s.branch.as_deref(), s.commit.as_deref()),
+                        s.profile.as_deref(),
+                        artifact,
+                        s.free_bytes,
+                        s.started.elapsed(),
+                    );
+                    hud.writer.write_block(&card);
+                }
+            }
+            Ok(_) => {
+                if let Some(diagnostic) = diagnostic {
+                    let hint = TerminalMode::recovery_hint(&diagnostic.0);
+                    hud.writer
+                        .write_block(&mode.error_card(&diagnostic.0, hint));
+                }
+            }
+            Err(error) => {
+                let hint = TerminalMode::recovery_hint(error);
+                hud.writer.write_block(&mode.error_card(error, hint));
+                result.0 = Ok(1);
+            }
+        }
+    }
+}
+
+fn write_plain_result(
+    hud: &mut Hud,
+    hud_session: Option<&HudSession>,
+    diagnostic: Option<&super::FailedDiagnostic>,
+    ready_artifacts: &[PathBuf],
+    outcome: &Result<u8, String>,
+) {
+    if let Some(s) = hud_session
+        && let Some(line) = &s.pending_check_storage
+    {
+        hud.writer.write_stdout(line);
+    }
+    match outcome {
+        Ok(0) => {
+            for path in ready_artifacts {
+                hud.writer
+                    .write_stdout(&format!("Ready artifact: {}\n", path.display()));
+            }
+        }
+        Ok(_) => {
+            if let Some(diagnostic) = diagnostic {
+                hud.writer
+                    .write_stderr(&format!("vmux: {}\n", diagnostic.0));
+            }
+        }
+        Err(_) => {}
+    }
+}

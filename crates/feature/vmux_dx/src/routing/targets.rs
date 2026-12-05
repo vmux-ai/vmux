@@ -446,10 +446,15 @@ fn finish_build_plan(mut operations: Planning, mut plans: Plans) {
             StorageFinishStep(profile.into()),
         );
         if auto_build {
+            let run_label = if platform == "desktop" {
+                "Launch desktop app"
+            } else {
+                "Run artifact"
+            };
             plans.request(
                 entity,
                 &mut tail,
-                "Run artifact",
+                run_label,
                 debug::Run {
                     profile: profile.into(),
                     platform: platform.into(),

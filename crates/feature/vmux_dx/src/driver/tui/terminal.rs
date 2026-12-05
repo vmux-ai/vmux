@@ -50,14 +50,16 @@ impl Terminal {
 }
 
 pub(crate) struct LiveWriter {
-    transient_active: bool,
+    transient_lines: usize,
+    last_transient: String,
     ticker_stop: Option<Arc<AtomicBool>>,
 }
 
 impl LiveWriter {
     pub(crate) fn new() -> Self {
         Self {
-            transient_active: false,
+            transient_lines: 0,
+            last_transient: String::new(),
             ticker_stop: None,
         }
     }
@@ -83,24 +85,51 @@ impl LiveWriter {
         let _ = stderr.flush();
     }
 
-    pub(crate) fn draw_transient(&mut self, line: &str) {
-        let mut stderr = io::stderr().lock();
-        if !self.transient_active {
-            let _ = stderr.write_all(b"\x1b[?25l");
-            self.transient_active = true;
+    pub(crate) fn draw_transient(&mut self, block: &str) {
+        if self.transient_lines > 0 && block == self.last_transient {
+            return;
         }
-        let _ = write!(stderr, "\r\x1b[2K{line}");
+        let mut out = String::from("\x1b[?2026h");
+        if self.transient_lines == 0 {
+            out.push_str("\x1b[?25l");
+        } else {
+            if self.transient_lines > 1 {
+                out.push_str(&format!("\x1b[{}A", self.transient_lines - 1));
+            }
+            out.push('\r');
+        }
+        let mut count = 0usize;
+        for (index, line) in block.split('\n').enumerate() {
+            if index > 0 {
+                out.push('\n');
+            }
+            out.push_str(line);
+            out.push_str("\x1b[K");
+            count += 1;
+        }
+        if count < self.transient_lines {
+            out.push_str("\x1b[J");
+        }
+        out.push_str("\x1b[?2026l");
+        let mut stderr = io::stderr().lock();
+        let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
+        self.transient_lines = count.max(1);
+        self.last_transient = block.to_owned();
     }
 
     pub(crate) fn clear_transient(&mut self) {
-        if !self.transient_active {
+        if self.transient_lines == 0 {
             return;
         }
         let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(b"\r\x1b[2K\x1b[?25h");
+        if self.transient_lines > 1 {
+            let _ = write!(stderr, "\x1b[{}A", self.transient_lines - 1);
+        }
+        let _ = stderr.write_all(b"\r\x1b[J\x1b[?25h");
         let _ = stderr.flush();
-        self.transient_active = false;
+        self.transient_lines = 0;
+        self.last_transient.clear();
     }
 
     pub(crate) fn start_ticker(&mut self, wake: Waker) {
@@ -149,7 +178,8 @@ impl RawTerminalGuard {
             return Err(io::Error::last_os_error());
         }
         let mut raw = original;
-        raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+        raw.c_iflag &= !libc::IXON;
+        raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::IEXTEN);
         raw.c_cc[libc::VMIN] = 0;
         raw.c_cc[libc::VTIME] = 0;
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } != 0 {
@@ -290,6 +320,12 @@ impl KeyReader {
     }
 
     pub(super) fn decode_prefix(bytes: &[u8]) -> (usize, Option<CockpitInput>) {
+        if bytes.starts_with(b"\x1b[111;5u") {
+            return (8, Some(CockpitInput::ToggleExpand));
+        }
+        if bytes.starts_with(b"\x1b[27;5;111~") {
+            return (11, Some(CockpitInput::ToggleExpand));
+        }
         match bytes {
             [0x1b, b'[' | b'O', b'A', ..] => (3, Some(CockpitInput::Up)),
             [0x1b, b'[' | b'O', b'B', ..] => (3, Some(CockpitInput::Down)),
@@ -304,12 +340,15 @@ impl KeyReader {
                 (consumed, None)
             }
             [0x02, ..] => (1, Some(CockpitInput::Leader)),
+            [0x0f, ..] => (1, Some(CockpitInput::ToggleExpand)),
+            [0x03, ..] => (1, Some(CockpitInput::Interrupt)),
             [b'k' | b'K', ..] => (1, Some(CockpitInput::Up)),
             [b'j' | b'J', ..] => (1, Some(CockpitInput::Down)),
             [b'l' | b'L', ..] => (1, Some(CockpitInput::Right)),
             [b'h' | b'H', ..] => (1, Some(CockpitInput::Left)),
             [b'\t', ..] => (1, Some(CockpitInput::Tab)),
             [b'o' | b'O', ..] => (1, Some(CockpitInput::NextPane)),
+            [b'f' | b'F', ..] => (1, Some(CockpitInput::ToggleFollow)),
             [b'z' | b'Z', ..] => (1, Some(CockpitInput::ZoomPane)),
             [b's' | b'S', ..] => (1, Some(CockpitInput::ToggleSidebar)),
             [b'1', ..] => (1, Some(CockpitInput::FocusSpaces)),
@@ -322,7 +361,7 @@ impl KeyReader {
             [b'y' | b'Y', ..] => (1, Some(CockpitInput::ConfirmYes)),
             [b'n' | b'N', ..] => (1, Some(CockpitInput::ConfirmNo)),
             [0x1b, ..] => (1, Some(CockpitInput::Escape)),
-            [b'q' | b'Q' | 0x03, ..] => (1, Some(CockpitInput::Quit)),
+            [b'q' | b'Q', ..] => (1, Some(CockpitInput::Quit)),
             _ => (1, None),
         }
     }
@@ -388,15 +427,18 @@ impl TerminalSession {
         if frame == self.last_frame {
             return;
         }
-        let mut stderr = io::stderr().lock();
-        let _ = write!(stderr, "\x1b[H");
+        let mut out = String::with_capacity(frame.len() + 64);
+        out.push_str("\x1b[?2026h\x1b[H");
         for (index, line) in frame.split('\n').enumerate() {
             if index > 0 {
-                let _ = stderr.write_all(b"\r\n");
+                out.push_str("\r\n");
             }
-            let _ = write!(stderr, "{line}\x1b[K");
+            out.push_str(line);
+            out.push_str("\x1b[K");
         }
-        let _ = stderr.write_all(b"\x1b[J");
+        out.push_str("\x1b[J\x1b[?2026l");
+        let mut stderr = io::stderr().lock();
+        let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
         self.last_frame = frame.to_owned();
     }
@@ -405,13 +447,26 @@ impl TerminalSession {
         if card == self.last_frame {
             return;
         }
-        let mut stderr = io::stderr().lock();
+        let mut out = String::with_capacity(card.len() + 64);
+        out.push_str("\x1b[?2026h");
         if self.inline_lines > 0 {
-            let _ = write!(stderr, "\x1b[{}A\x1b[J", self.inline_lines);
+            out.push_str(&format!("\r\x1b[{}A", self.inline_lines));
         }
-        let _ = stderr.write_all(card.as_bytes());
+        let mut count = 0usize;
+        for line in card.lines() {
+            out.push('\r');
+            out.push_str(line);
+            out.push_str("\x1b[K\n");
+            count += 1;
+        }
+        if count < self.inline_lines {
+            out.push_str("\x1b[J");
+        }
+        out.push_str("\x1b[?2026l");
+        let mut stderr = io::stderr().lock();
+        let _ = stderr.write_all(out.as_bytes());
         let _ = stderr.flush();
-        self.inline_lines = card.lines().count();
+        self.inline_lines = count;
         self.last_frame = card.to_owned();
     }
 
@@ -445,7 +500,7 @@ impl TerminalSession {
             return;
         }
         let mut stderr = io::stderr().lock();
-        let _ = write!(stderr, "\x1b[{lines}A\x1b[J");
+        let _ = write!(stderr, "\r\x1b[{lines}A\x1b[J");
         let _ = stderr.flush();
     }
 }

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::session::TuiDisplay;
-use crate::theme::BarPosition;
+use crate::theme::{BarPosition, Theme};
 use crate::world::Rect;
 
 use super::RenderedFrame;
@@ -31,11 +31,13 @@ impl RenderedFrame {
     ) -> (Option<Rect>, Option<Rect>, Rect) {
         let width = cols.max(1);
         let height = rows.max(1);
-        let show_sidebar = sidebar_open && width >= 78;
+        let (default_side, _) =
+            Theme::desktop_split_widths(usize::from(width), sidebar_open, 20, 20, 28);
+        let show_sidebar = default_side > 0;
         let side_w = if show_sidebar {
             match sidebar_width {
                 Some(requested) => Self::clamp_sidebar_width(width, requested),
-                None => ((u32::from(width) * 20) / 100).clamp(20, 28) as u16,
+                None => default_side as u16,
             }
         } else {
             0

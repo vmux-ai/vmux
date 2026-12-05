@@ -11,8 +11,9 @@ mod bars;
 mod cards;
 mod input;
 mod layout;
+pub(crate) mod live_expanded;
 mod panes;
-mod progress;
+pub(crate) mod progress;
 mod prompt;
 mod summary;
 #[cfg(test)]
@@ -87,8 +88,6 @@ impl TerminalMode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoticeStyle {
-    Info,
-    Warning,
     Detail,
 }
 
@@ -363,6 +362,9 @@ pub(crate) enum CockpitInput {
     Enter,
     Escape,
     Quit,
+    Interrupt,
+    ToggleExpand,
+    ToggleFollow,
     ConfirmYes,
     ConfirmNo,
 }

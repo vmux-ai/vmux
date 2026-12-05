@@ -13,6 +13,10 @@ impl Theme {
         self.bg_row(self.palette().header, text, width)
     }
 
+    pub fn canvas_row(self, text: &str, width: usize) -> String {
+        self.bg_row(self.palette().bg, text, width)
+    }
+
     fn bg_row(self, color: Rgb, text: &str, width: usize) -> String {
         let trimmed = Self::truncate_ellipsis(text, width);
         let pad = width.saturating_sub(Self::display_width(&trimmed));

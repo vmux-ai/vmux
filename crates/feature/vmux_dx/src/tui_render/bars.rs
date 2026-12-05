@@ -25,17 +25,15 @@ impl TerminalMode {
             if total == 0 {
                 let dist = index.abs_diff(pulse);
                 let glyph = if dist <= 1 {
-                    theme.fg(rgb, "━")
+                    theme.fg(rgb, "█")
                 } else {
-                    theme.muted("─")
+                    theme.muted("░")
                 };
                 bar.push_str(&glyph);
             } else if index < filled {
-                bar.push_str(&theme.fg(rgb, "━"));
-            } else if index == filled && completed < total {
-                bar.push_str(&theme.fg(rgb, "╸"));
+                bar.push_str(&theme.fg(rgb, "█"));
             } else {
-                bar.push_str(&theme.muted("─"));
+                bar.push_str(&theme.muted("░"));
             }
         }
         bar
@@ -67,6 +65,16 @@ impl TerminalMode {
         let secs = duration.as_secs();
         if secs < 60 {
             return format!("{:.1}s", duration.as_secs_f64());
+        }
+        let mins = secs / 60;
+        let rem = secs % 60;
+        format!("{mins}m {rem:02}s")
+    }
+
+    pub(super) fn format_elapsed(duration: Duration) -> String {
+        let secs = duration.as_secs();
+        if secs < 60 {
+            return format!("{secs}s");
         }
         let mins = secs / 60;
         let rem = secs % 60;

@@ -4,9 +4,11 @@ pub use crate::driver::theme_store::ThemeStore;
 pub use color::{Palette, Rgb};
 
 mod ansi;
+mod chrome;
 mod color;
 mod measure;
 mod palettes;
+mod pane;
 mod surface;
 mod title;
 mod truncate;
@@ -202,5 +204,30 @@ mod tests {
         );
         assert_eq!(Theme::short_title("user@host:~/dev/app", 22), "app");
         assert_eq!(Theme::short_title("Editor", 22), "Editor");
+    }
+
+    #[test]
+    fn shared_desktop_chrome_primitives_render_sidebar_status_bar_and_pane_box() {
+        let theme = Theme::new(ThemePreset::TokyoNight, false);
+        assert_eq!(Theme::desktop_split_widths(70, true, 30, 24, 36), (0, 70));
+        assert_eq!(Theme::desktop_split_widths(100, true, 30, 24, 36), (30, 69));
+        let header = theme.space_header_row("vmx-363", false, 20);
+        assert!(header.contains("vmx-363"));
+        let side = theme.sidebar_column(&[header], 21, 3, false);
+        assert_eq!(side.len(), 3);
+        assert!(side.iter().all(|row| row.ends_with('│')));
+        let bar = theme.status_bar_row(
+            theme.palette().primary,
+            " ● build ",
+            " vmux://build/vmx-363 ",
+            " 50% ",
+            60,
+        );
+        assert!(bar.contains("vmux://build/vmx-363"));
+        assert!(bar.contains("50%"));
+        let pane = theme.pane_box_rows("Logs", "FOLLOW", true, 30, 4, &[" line 1".into()]);
+        assert_eq!(pane.len(), 4);
+        assert!(pane[0].starts_with("╭─"));
+        assert!(pane[3].starts_with('╰'));
     }
 }
