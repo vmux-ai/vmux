@@ -33,6 +33,10 @@ impl Terminal {
         env::var_os("HOME").map(std::path::PathBuf::from)
     }
 
+    pub(crate) fn in_vmux_layout() -> bool {
+        env::var_os("VMUX_PROCESS_ID").is_some_and(|v| !v.is_empty())
+    }
+
     pub(crate) fn size() -> (u16, u16) {
         let mut size = libc::winsize {
             ws_row: 0,

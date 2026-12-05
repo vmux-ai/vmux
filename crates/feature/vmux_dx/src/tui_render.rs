@@ -12,6 +12,7 @@ mod cards;
 mod input;
 mod layout;
 pub(crate) mod live_expanded;
+mod live_panes;
 mod panes;
 pub(crate) mod progress;
 mod prompt;

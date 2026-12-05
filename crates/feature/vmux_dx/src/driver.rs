@@ -37,4 +37,6 @@ pub(crate) mod tui;
 #[cfg(feature = "development")]
 pub(crate) mod update;
 #[cfg(feature = "development")]
+pub(crate) mod workflow;
+#[cfg(feature = "development")]
 pub(crate) mod workspace;
