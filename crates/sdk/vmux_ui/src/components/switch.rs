@@ -1,9 +1,9 @@
 use crate::primitives::{Attributes, ControlledState};
 use dioxus::prelude::*;
 
-const SWITCH: &str = "group relative h-6 w-10 cursor-pointer rounded-full border-0 bg-muted shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-muted/70 data-[state=checked]:bg-primary data-[state=checked]:shadow-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const SWITCH: &str = "group relative h-6 w-10 cursor-pointer rounded-full border-0 bg-muted shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-muted/70 data-[state=checked]:bg-[image:var(--primary-gradient)] data-[state=checked]:shadow-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const SWITCH_THUMB: &str = "absolute left-0.5 top-0.5 block size-5 rounded-full bg-foreground/80 shadow-sm transition-transform will-change-transform group-data-[state=checked]:translate-x-4 group-data-[state=checked]:bg-background";
+const SWITCH_THUMB: &str = "absolute left-0.5 top-0.5 block size-5 rounded-full bg-foreground/80 shadow-sm transition-transform will-change-transform group-data-[state=checked]:translate-x-4 group-data-[state=checked]:bg-primary-foreground";
 
 #[derive(Props, Clone, PartialEq)]
 pub struct SwitchProps {
