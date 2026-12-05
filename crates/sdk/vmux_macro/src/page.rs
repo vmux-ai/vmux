@@ -78,6 +78,26 @@ impl PageAliases {
             })
             .collect()
     }
+    fn validate(&self, primary: Option<&LitStr>, input: ParseStream<'_>) -> syn::Result<()> {
+        if !self.0.is_empty() && primary.is_none() {
+            return Err(input.error("aliases requires page = \"...\""));
+        }
+        let mut seen = Vec::new();
+        if let Some(primary) = primary {
+            seen.push(primary.value());
+        }
+        for alias in &self.0 {
+            let value = alias.value();
+            if seen.contains(&value) {
+                return Err(syn::Error::new_spanned(
+                    alias,
+                    "duplicate page selector in aliases",
+                ));
+            }
+            seen.push(value);
+        }
+        Ok(())
+    }
 }
 
 struct Args {
@@ -87,6 +107,119 @@ struct Args {
     states: Vec<Path>,
     events: Vec<Path>,
     native: Option<NativePage>,
+}
+
+struct NativePageBuilder {
+    component: Option<Path>,
+    placement: Placement,
+    document_url: Option<Expr>,
+    dom_group: Option<LitStr>,
+    root_id: Option<LitStr>,
+    root_class: Option<LitStr>,
+    stylesheet: Option<LitStr>,
+    html_attributes: Option<LitStr>,
+    body_class: Option<LitStr>,
+    reports_title: bool,
+    favicon: bool,
+    transparent: bool,
+    owns_subtree: bool,
+    takes: Option<Type>,
+    reactive_takes: bool,
+    claims: Option<Type>,
+}
+
+impl Default for NativePageBuilder {
+    fn default() -> Self {
+        Self {
+            component: None,
+            placement: Placement::Pane,
+            document_url: None,
+            dom_group: None,
+            root_id: None,
+            root_class: None,
+            stylesheet: None,
+            html_attributes: None,
+            body_class: None,
+            reports_title: true,
+            favicon: true,
+            transparent: false,
+            owns_subtree: false,
+            takes: None,
+            reactive_takes: false,
+            claims: None,
+        }
+    }
+}
+
+impl NativePageBuilder {
+    fn parse_flag(&mut self, name: &str) -> bool {
+        match name {
+            "subtree" => self.owns_subtree = true,
+            "preserve_title" => self.reports_title = false,
+            "no_favicon" => self.favicon = false,
+            "transparent" => self.transparent = true,
+            "reactive_takes" => self.reactive_takes = true,
+            _ => return false,
+        }
+        true
+    }
+
+    fn parse_value(&mut self, name: &str, input: ParseStream<'_>) -> syn::Result<bool> {
+        match name {
+            "placement" => self.placement = Placement::parse(input)?,
+            "component" => self.component = Some(input.parse()?),
+            "document_url" => self.document_url = Some(input.parse()?),
+            "dom_group" => self.dom_group = Some(input.parse()?),
+            "root_id" => self.root_id = Some(input.parse()?),
+            "root_class" => self.root_class = Some(input.parse()?),
+            "stylesheet" => self.stylesheet = Some(input.parse()?),
+            "html_attributes" => self.html_attributes = Some(input.parse()?),
+            "body_class" => self.body_class = Some(input.parse()?),
+            "takes" => self.takes = Some(input.parse()?),
+            "claims" => self.claims = Some(input.parse()?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn build(self, has_states: bool, input: ParseStream<'_>) -> syn::Result<Option<NativePage>> {
+        if self.component.is_some() && !has_states {
+            return Err(input.error("page requires states = [...]"));
+        }
+        if self.reactive_takes && self.takes.is_none() {
+            return Err(input.error("reactive_takes requires takes = Type"));
+        }
+        let span = input.span();
+        Ok(self.component.map(|component| NativePage {
+            component,
+            placement: self.placement,
+            document_url: self.document_url,
+            dom_group: self.dom_group,
+            root_id: self.root_id.unwrap_or_else(|| LitStr::new("main", span)),
+            root_class: self.root_class.unwrap_or_else(|| {
+                LitStr::new("flex min-h-0 min-w-0 flex-1 flex-col", span)
+            }),
+            stylesheet: self
+                .stylesheet
+                .unwrap_or_else(|| LitStr::new("./assets/index.css", span)),
+            html_attributes: self
+                .html_attributes
+                .unwrap_or_else(|| LitStr::new(r#"lang="en" class="h-full""#, span)),
+            body_class: self.body_class.unwrap_or_else(|| {
+                LitStr::new(
+                    "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
+                    span,
+                )
+            }),
+            reports_title: self.reports_title,
+            favicon: self.favicon,
+            transparent: self.transparent,
+            owns_subtree: self.owns_subtree,
+            takes: self.takes,
+            reactive_takes: self.reactive_takes,
+            claims: self.claims,
+        }))
+    }
 }
 
 struct NativePage {
@@ -113,66 +246,25 @@ impl Parse for Args {
         let mut owner = None;
         let mut selector: Option<LitStr> = None;
         let mut aliases = PageAliases(Vec::new());
-        let mut component = None;
         let mut states = None;
         let mut events = Vec::new();
-        let mut placement = Placement::Pane;
-        let mut document_url = None;
-        let mut dom_group = None;
-        let mut root_id = None;
-        let mut root_class = None;
-        let mut stylesheet = None;
-        let mut html_attributes = None;
-        let mut body_class = None;
-        let mut reports_title = true;
-        let mut favicon = true;
-        let mut transparent = false;
-        let mut owns_subtree = false;
-        let mut takes = None;
-        let mut reactive_takes = false;
-        let mut claims = None;
+        let mut native = NativePageBuilder::default();
         while !input.is_empty() {
             let key: Ident = input.parse()?;
-            match key.to_string().as_str() {
-                "subtree" => owns_subtree = true,
-                "preserve_title" => reports_title = false,
-                "no_favicon" => favicon = false,
-                "transparent" => transparent = true,
-                "reactive_takes" => reactive_takes = true,
-                "states" => states = Some(Self::paths(input)?),
-                "events" => events = Self::paths(input)?,
-                "aliases" => aliases = PageAliases::parse(input)?,
-                "placement" => {
-                    input.parse::<Token![=]>()?;
-                    let value: Ident = input.parse()?;
-                    placement = match value.to_string().as_str() {
-                        "layout" => Placement::Layout,
-                        "pane" => Placement::Pane,
-                        "modal" => Placement::Modal,
-                        _ => {
-                            return Err(syn::Error::new_spanned(
-                                value,
-                                "placement must be layout, pane, or modal",
-                            ));
+            let name = key.to_string();
+            if !native.parse_flag(&name) {
+                match name.as_str() {
+                    "states" => states = Some(Self::paths(input)?),
+                    "events" => events = Self::paths(input)?,
+                    "aliases" => aliases = PageAliases::parse(input)?,
+                    _ => {
+                        input.parse::<Token![=]>()?;
+                        match name.as_str() {
+                            "owner" => owner = Some(input.parse()?),
+                            "page" => selector = Some(input.parse()?),
+                            _ if native.parse_value(&name, input)? => {}
+                            _ => return Err(syn::Error::new_spanned(key, "unknown page option")),
                         }
-                    };
-                }
-                _ => {
-                    input.parse::<Token![=]>()?;
-                    match key.to_string().as_str() {
-                        "owner" => owner = Some(input.parse()?),
-                        "page" => selector = Some(input.parse()?),
-                        "component" => component = Some(input.parse()?),
-                        "document_url" => document_url = Some(input.parse()?),
-                        "dom_group" => dom_group = Some(input.parse()?),
-                        "root_id" => root_id = Some(input.parse()?),
-                        "root_class" => root_class = Some(input.parse()?),
-                        "stylesheet" => stylesheet = Some(input.parse()?),
-                        "html_attributes" => html_attributes = Some(input.parse()?),
-                        "body_class" => body_class = Some(input.parse()?),
-                        "takes" => takes = Some(input.parse()?),
-                        "claims" => claims = Some(input.parse()?),
-                        _ => return Err(syn::Error::new_spanned(key, "unknown page option")),
                     }
                 }
             }
@@ -180,56 +272,8 @@ impl Parse for Args {
                 input.parse::<Token![,]>()?;
             }
         }
-        if component.is_some() && states.is_none() {
-            return Err(input.error("page requires states = [...]"));
-        }
-        if reactive_takes && takes.is_none() {
-            return Err(input.error("reactive_takes requires takes = Type"));
-        }
-        if !aliases.0.is_empty() && selector.is_none() {
-            return Err(input.error("aliases requires page = \"...\""));
-        }
-        let mut seen = Vec::new();
-        if let Some(primary) = &selector {
-            seen.push(primary.value());
-        }
-        for alias in &aliases.0 {
-            let value = alias.value();
-            if seen.contains(&value) {
-                return Err(syn::Error::new_spanned(
-                    alias,
-                    "duplicate page selector in aliases",
-                ));
-            }
-            seen.push(value);
-        }
-        let native = component.map(|component| NativePage {
-            component,
-            placement,
-            document_url,
-            dom_group,
-            root_id: root_id.unwrap_or_else(|| LitStr::new("main", input.span())),
-            root_class: root_class.unwrap_or_else(|| {
-                LitStr::new("flex min-h-0 min-w-0 flex-1 flex-col", input.span())
-            }),
-            stylesheet: stylesheet
-                .unwrap_or_else(|| LitStr::new("./assets/index.css", input.span())),
-            html_attributes: html_attributes
-                .unwrap_or_else(|| LitStr::new(r#"lang="en" class="h-full""#, input.span())),
-            body_class: body_class.unwrap_or_else(|| {
-                LitStr::new(
-                    "m-0 flex h-full min-h-0 flex-col overflow-hidden bg-background p-0 text-foreground antialiased",
-                    input.span(),
-                )
-            }),
-            reports_title,
-            favicon,
-            transparent,
-            owns_subtree,
-            takes,
-            reactive_takes,
-            claims,
-        });
+        aliases.validate(selector.as_ref(), input)?;
+        let native = native.build(states.is_some(), input)?;
         Ok(Self {
             owner: owner.unwrap_or_else(|| parse_quote!(crate::Feature)),
             selector,
@@ -395,4 +439,19 @@ enum Placement {
     Layout,
     Pane,
     Modal,
+}
+
+impl Placement {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let value: Ident = input.parse()?;
+        match value.to_string().as_str() {
+            "layout" => Ok(Self::Layout),
+            "pane" => Ok(Self::Pane),
+            "modal" => Ok(Self::Modal),
+            _ => Err(syn::Error::new_spanned(
+                value,
+                "placement must be layout, pane, or modal",
+            )),
+        }
+    }
 }

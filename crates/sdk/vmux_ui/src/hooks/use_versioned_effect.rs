@@ -57,10 +57,13 @@ mod tests {
 
     use super::*;
 
+    type KeyedValue = (u64, u64, String);
+    type SignalSlot<T> = Rc<RefCell<Option<Signal<T>>>>;
+
     #[derive(Clone)]
     struct Harness {
-        revision: Rc<RefCell<Option<Signal<(u64, String)>>>>,
-        keyed: Rc<RefCell<Option<Signal<Option<(u64, u64, String)>>>>>,
+        revision: SignalSlot<(u64, String)>,
+        keyed: SignalSlot<Option<KeyedValue>>,
         fired: Rc<RefCell<Vec<String>>>,
         keyed_fired: Rc<RefCell<Vec<String>>>,
         from_current_fired: Rc<RefCell<Vec<String>>>,
@@ -109,8 +112,10 @@ mod tests {
         let initial_key = keyed.peek().as_ref().map(|(k, r, _)| (*k, *r));
         use_keyed_versioned_effect(
             initial_key,
-            move || keyed(),
-            move |val| keyed_fired.borrow_mut().push(val),
+            move || keyed.cloned(),
+            move |val| {
+                keyed_fired.borrow_mut().push(val);
+            },
         );
         rsx! {}
     }
