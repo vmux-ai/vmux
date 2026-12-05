@@ -128,12 +128,15 @@ impl Replies<'_, '_> {
         self.send(root, CliResult(Ok(error.code() as u8)));
     }
 
-    fn request_auto_build(&mut self, root: Entity) {
+    fn request_auto_build(&mut self, root: Entity, step: Entity) {
         self.commands.write_message(tui::Notice {
             root: Some(root),
             tone: tui::NoticeTone::Info,
             text: "No up-to-date desktop build for this commit; building before launch".into(),
         });
+        self.commands
+            .entity(step)
+            .insert(Name::new("Check existing artifact"));
         self.commands
             .entity(root)
             .insert(AutoBuild)
@@ -305,7 +308,7 @@ fn apply(
                         }
                     }
                     if missing {
-                        replies.request_auto_build(parent.parent());
+                        replies.request_auto_build(parent.parent(), entity);
                         mailbox.wake.unpark();
                     }
                 }
