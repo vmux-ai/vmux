@@ -2,6 +2,8 @@
 
 Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a website, search, follow links, and use Back and Forward—then bring an ACP agent and a harness built around your task (starting with programming tools like Code, Git, Terminal, and VMs, plus notes and bookmarks for travel, cooking, creative, and office work) beside those pages whenever you need them.
 
+![Vmux Desktop combining Browser, Workspace Notes, and Git status in one window](/screenshots/workspace-overview.png)
+
 ## Try a real task
 
 Choose the result you want, then follow one example:
