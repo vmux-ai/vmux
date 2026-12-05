@@ -5860,8 +5860,6 @@ dependencies = [
  "heck 0.5.0",
  "proc-macro2",
  "quote",
- "ron",
- "serde",
  "syn 2.0.119",
 ]
 

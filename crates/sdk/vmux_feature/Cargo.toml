@@ -15,7 +15,7 @@ ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
 cache = ["ecs", "dep:vmux_job", "dep:uuid", "dep:async-io"]
 hosting = ["ecs", "dep:url"]
 page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host"]
-http = ["cache", "dep:reqwest", "dep:async-io", "dep:getrandom", "dep:zeroize"]
+http = ["cache", "dep:vmux_api", "vmux_api/product", "dep:reqwest", "dep:async-io", "dep:getrandom", "dep:zeroize"]
 page = ["page-binding", "http", "dep:bevy", "dep:vmux_api", "dep:vmux_macro", "dep:vmux_ui", "dep:dioxus", "dep:inventory", "dep:uuid", "dep:rkyv"]
 
 [dependencies]

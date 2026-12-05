@@ -24,7 +24,7 @@ uuid = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_input = { version = "=0.0.35", path = "../vmux_input" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page" }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true }

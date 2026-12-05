@@ -43,7 +43,7 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tracing = "0.1"
 uuid = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["headless-host"] }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", default-features = false, features = ["settings"] }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }

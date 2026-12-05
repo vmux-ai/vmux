@@ -17,7 +17,7 @@ vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", features 
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_vm = { version = "=0.0.35", path = "../../product/vmux_vm" }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page" }
 rkyv = { workspace = true }
 serde = { workspace = true }

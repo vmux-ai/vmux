@@ -32,7 +32,7 @@ url = { workspace = true }
 quinn = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
 rusqlite = { workspace = true, optional = true }
 
 [dev-dependencies]

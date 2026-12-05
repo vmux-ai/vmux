@@ -170,7 +170,7 @@ vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 
 [dependencies]
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"], optional = true }
 uuid = { workspace = true, optional = true }
 vmux_container = { version = "=0.0.35", path = "../../feature/vmux_container", optional = true }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["manifest"] }
@@ -196,7 +196,7 @@ vmux_knowledge = { version = "=0.0.35", path = "../../feature/vmux_knowledge", d
 vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../vmux_mcp", optional = true }
-vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
+vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro", features = ["product"] }
 vmux_menu = { version = "=0.0.35", path = "../../sdk/vmux_menu", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../../sdk/vmux_quic", optional = true }
 vmux_remote = { version = "=0.0.35", path = "../../feature/vmux_remote", optional = true, default-features = false }

@@ -33,8 +33,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
-vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
+vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro", features = ["product"] }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]

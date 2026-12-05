@@ -1,3 +1,5 @@
+#![cfg(feature = "product")]
+
 use vmux_api::protocol::{
     AgentAttachment, AgentListModels, AgentNewChat, AgentRequest, AgentSelectModel, AgentSetEffort,
     ApprovalDecision, ClientMessage, SharedMessage,

@@ -20,6 +20,7 @@ headless-host = [
     "cli",
     "watch",
     "contracts",
+    "vmux_api/product",
     "store",
     "dep:tokio",
     "vmux_task/tokio",

@@ -32,7 +32,7 @@ vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["contracts", "filesystem"] }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
 vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge" }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, features = ["product"] }
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting" }
 vmux_session = { version = "=0.0.35", path = "../vmux_session" }

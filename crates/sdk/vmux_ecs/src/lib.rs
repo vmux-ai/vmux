@@ -27,19 +27,21 @@ pub use vmux_watch as watch;
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
+#[cfg(feature = "contracts")]
+pub use component::ProcessAnchor;
 pub use component::{
     Active, Bookmark, BookmarkOrder, Collapsed, CollectionView, Cwd, Description,
     EffectiveStartupUrl, EntityTarget, Folder, HostShell, JsonArguments, KeyboardOwner,
     PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
     VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
-#[cfg(feature = "contracts")]
-pub use component::{PendingPrompt, PendingPromptAttachments, ProcessAnchor};
+#[cfg(feature = "headless-host")]
+pub use component::{PendingPrompt, PendingPromptAttachments};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
 };
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", feature = "headless-host"))]
 pub use file_ui_state::{FileUiStateUpdates, FileUiStateWrite};
 pub use generation::{
     AtGeneration, Generation, GenerationPlugin, GenerationSet, GlobalSequence, SequenceCounter,
@@ -126,10 +128,10 @@ pub mod cli;
 mod component;
 mod dirty;
 mod driver;
-#[cfg(feature = "contracts")]
+#[cfg(feature = "headless-host")]
 pub mod event;
 mod external_identity;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", feature = "headless-host"))]
 mod file_ui_state;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
@@ -188,7 +190,7 @@ pub mod store {
         With, WorldFilter,
     };
 }
-#[cfg(feature = "contracts")]
+#[cfg(feature = "headless-host")]
 pub mod team;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod terminal;

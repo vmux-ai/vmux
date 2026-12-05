@@ -11,6 +11,7 @@ categories = ["development-tools", "gui"]
 [features]
 default = ["host", "desktop"]
 host = [
+    "vmux_api/product",
     "vmux_ecs/headless-host",
     "vmux_ecs/ui",
     "dep:bevy_app",
@@ -21,6 +22,7 @@ tui = [
     "dep:dioxus",
     "dep:vmux_tui_dom",
     "dep:vmux_ui",
+    "vmux_ui/product",
 ]
 desktop = [
     "host",
@@ -30,6 +32,7 @@ desktop = [
     "dep:dioxus",
     "dep:vmux_page",
     "dep:vmux_ui",
+    "vmux_ui/product",
     "dep:vmux_window",
 ]
 
