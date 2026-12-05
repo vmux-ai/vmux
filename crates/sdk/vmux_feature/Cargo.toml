@@ -50,5 +50,5 @@ workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-dioxus-ssr = "=0.7.9"
+dioxus-ssr = "0.7.9"
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }

@@ -5,13 +5,42 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Ident, Path, PathArguments, Token, Type};
 
+pub(crate) struct PluginPaths {
+    pub(crate) app: Path,
+    pub(crate) ecs: Path,
+    pub(crate) job: Path,
+}
+
+impl PluginPaths {
+    pub(crate) fn direct() -> Self {
+        Self {
+            app: syn::parse_quote!(::bevy_app),
+            ecs: syn::parse_quote!(::vmux_ecs),
+            job: syn::parse_quote!(::vmux_job),
+        }
+    }
+
+    pub(crate) fn sdk() -> Self {
+        Self {
+            app: syn::parse_quote!(::vmux_sdk::bevy::app),
+            ecs: syn::parse_quote!(::vmux_sdk::ecs),
+            job: syn::parse_quote!(::vmux_sdk::job),
+        }
+    }
+}
+
 pub(crate) struct Declaration {
     item: DeriveInput,
     args: Arguments,
+    paths: PluginPaths,
 }
 
 impl Declaration {
-    pub(crate) fn parse(args: TokenStream, item: DeriveInput) -> syn::Result<Self> {
+    pub(crate) fn parse(
+        args: TokenStream,
+        item: DeriveInput,
+        paths: PluginPaths,
+    ) -> syn::Result<Self> {
         if !matches!(item.data, Data::Struct(_)) {
             return Err(syn::Error::new_spanned(
                 &item,
@@ -25,39 +54,42 @@ impl Declaration {
                 "#[plugin] requires at least one clause or `configure`",
             ));
         }
-        Ok(Self { item, args })
+        Ok(Self { item, args, paths })
     }
 
     pub(crate) fn expand(&self) -> TokenStream {
         let item = &self.item;
         let name = &item.ident;
+        let app_crate = &self.paths.app;
         let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
-        let statements = self.build_statements();
-        let unique = if self.args.non_unique {
-            quote! {
-                fn is_unique(&self) -> bool {
-                    false
-                }
-            }
-        } else {
-            TokenStream::new()
-        };
+        let statements = self.paths.build_statements(&self.args);
+        let unique = self
+            .args
+            .non_unique
+            .then(|| {
+                quote!(
+                    fn is_unique(&self) -> bool {
+                        false
+                    }
+                )
+            })
+            .unwrap_or_default();
         quote! {
             #item
-
-            impl #impl_generics ::bevy_app::Plugin for #name #ty_generics #where_clause {
-                fn build(&self, app: &mut ::bevy_app::App) {
-                    #(#statements)*
-                }
-
+            impl #impl_generics #app_crate::Plugin for #name #ty_generics #where_clause {
+                fn build(&self, app: &mut #app_crate::App) { #(#statements)* }
                 #unique
             }
         }
     }
+}
 
-    fn build_statements(&self) -> Vec<TokenStream> {
+impl PluginPaths {
+    fn build_statements(&self, args: &Arguments) -> Vec<TokenStream> {
+        let ecs_crate = &self.ecs;
+        let job_crate = &self.job;
         let mut statements = Vec::new();
-        for required in &self.args.requires {
+        for required in &args.requires {
             if has_generic_args(required) {
                 statements.push(quote! {
                     if !app.is_plugin_added::<#required>() {
@@ -72,37 +104,37 @@ impl Declaration {
                 });
             }
         }
-        for job in &self.args.jobs {
+        for job in &args.jobs {
             statements.push(quote! {
-                app.add_plugins(::vmux_job::JobPlugin::<#job>::default());
+                app.add_plugins(#job_crate::JobPlugin::<#job>::default());
             });
         }
-        for message in &self.args.messages {
+        for message in &args.messages {
             statements.push(quote! {
                 app.add_message::<#message>();
             });
         }
-        for resource in &self.args.resources {
+        for resource in &args.resources {
             statements.push(quote! {
                 app.init_resource::<#resource>();
             });
         }
-        for ty in &self.args.types {
+        for ty in &args.types {
             statements.push(quote! {
                 app.register_type::<#ty>();
             });
         }
-        for state in &self.args.ui_states {
+        for state in &args.ui_states {
             statements.push(quote! {
-                app.add_plugins(::vmux_ecs::UiStatePlugin::<#state>::default());
+                app.add_plugins(#ecs_crate::UiStatePlugin::<#state>::default());
             });
         }
-        for chunk in self.args.ui_events.chunks(8) {
+        for chunk in args.ui_events.chunks(8) {
             statements.push(quote! {
-                app.add_plugins(::vmux_ecs::UiIpcEventPlugin::<(#(#chunk,)*)>::default());
+                app.add_plugins(#ecs_crate::UiIpcEventPlugin::<(#(#chunk,)*)>::default());
             });
         }
-        match &self.args.configure {
+        match &args.configure {
             Some(ConfigureTarget::Method) => statements.push(quote!(Self::configure(self, app);)),
             Some(ConfigureTarget::Function(path)) => statements.push(quote!(#path(app);)),
             None => {}
@@ -264,7 +296,10 @@ mod tests {
             configure,
             non_unique,
         };
-        let output = Declaration::parse(args, item).unwrap().expand().to_string();
+        let output = Declaration::parse(args, item, PluginPaths::direct())
+            .unwrap()
+            .expand()
+            .to_string();
         assert!(
             output
                 .contains("if ! app . is_plugin_added :: < OperationPlugin > () { app . add_plugins (OperationPlugin) ; }")
@@ -293,10 +328,14 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub struct CustomPlugin;
         };
-        let output = Declaration::parse(quote!(requires(TimePlugin), configure = setup), item)
-            .unwrap()
-            .expand()
-            .to_string();
+        let output = Declaration::parse(
+            quote!(requires(TimePlugin), configure = setup),
+            item,
+            PluginPaths::direct(),
+        )
+        .unwrap()
+        .expand()
+        .to_string();
         assert!(output.contains("setup (app) ;"));
     }
 
@@ -343,7 +382,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item).is_err());
+            assert!(Declaration::parse(args, item, PluginPaths::direct()).is_err());
         }
     }
 }

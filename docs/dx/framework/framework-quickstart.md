@@ -33,10 +33,7 @@ For standalone `MIT OR Apache-2.0` applications without Vmux product features or
 ```toml
 [dependencies]
 bevy_ecs = "0.20"
-dioxus = "=0.7.9"
-rkyv = { version = "0.8", features = ["alloc"] }
-serde = { version = "1", features = ["derive"] }
-vmux_api = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>" }
+dioxus = "0.7.9"
 vmux_sdk = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>", features = ["window-native", "ui"] }
 ```
 

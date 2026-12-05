@@ -1,8 +1,61 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type};
+use syn::parse::Parser;
+use syn::punctuated::Punctuated;
+use syn::{Data, DeriveInput, Fields, GenericArgument, Meta, Path, PathArguments, Token, Type};
 
-pub(crate) fn derive_state(input: &DeriveInput, patch: Option<&Type>) -> syn::Result<TokenStream> {
+pub(crate) fn expand_state(
+    args: TokenStream,
+    input: DeriveInput,
+    api_crate: &str,
+    wire_paths: &crate::contract::WirePaths,
+) -> syn::Result<TokenStream> {
+    let args = Punctuated::<Meta, Token![,]>::parse_terminated.parse2(args)?;
+    let mut event_args = Punctuated::<Meta, Token![,]>::new();
+    let mut patch = None::<Type>;
+    for arg in args {
+        let Meta::NameValue(value) = &arg else {
+            event_args.push(arg);
+            continue;
+        };
+        if !value.path.is_ident("patch") {
+            event_args.push(arg);
+            continue;
+        }
+        if patch.is_some() {
+            return Err(syn::Error::new_spanned(value, "duplicate patch"));
+        }
+        let patch_value = &value.value;
+        patch = Some(syn::parse2(quote!(#patch_value))?);
+    }
+    let state = derive_state(&input, patch.as_ref(), api_crate)?;
+    let event = crate::bin_event::expand(
+        quote!(#event_args),
+        input,
+        crate::bin_event::Direction::Host,
+        api_crate,
+        wire_paths,
+    )?;
+    Ok(quote!(#event #state))
+}
+
+pub(crate) fn expand_patch(
+    args: TokenStream,
+    input: DeriveInput,
+    api_crate: &str,
+    wire_paths: &crate::contract::WirePaths,
+) -> syn::Result<TokenStream> {
+    let patch = derive_patch(&input, api_crate)?;
+    let contract = crate::contract::expand(args, input, wire_paths)?;
+    Ok(quote!(#contract #patch))
+}
+
+pub(crate) fn derive_state(
+    input: &DeriveInput,
+    patch: Option<&Type>,
+    api_crate: &str,
+) -> syn::Result<TokenStream> {
+    let api_path = syn::parse_str::<Path>(api_crate)?;
     let ident = &input.ident;
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(ident, "UiState requires a struct"));
@@ -28,7 +81,7 @@ pub(crate) fn derive_state(input: &DeriveInput, patch: Option<&Type>) -> syn::Re
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     if let Some(patch) = patch {
         return Ok(quote! {
-            impl #impl_generics ::vmux_api::UiState for #ident #type_generics #where_clause {
+            impl #impl_generics #api_path::UiState for #ident #type_generics #where_clause {
                 type Update = #patch;
 
                 fn from_updates(
@@ -36,33 +89,33 @@ pub(crate) fn derive_state(input: &DeriveInput, patch: Option<&Type>) -> syn::Re
                     updates: ::std::vec::Vec<Self::Update>,
                 ) -> Self {
                     let mut state = previous.unwrap_or_default();
-                    <Self as ::vmux_api::UiStateProjection<#patch>>::retain(&mut state);
-                    <Self as ::vmux_api::UiState>::apply_updates(&mut state, updates);
+                    <Self as #api_path::UiStateProjection<#patch>>::retain(&mut state);
+                    <Self as #api_path::UiState>::apply_updates(&mut state, updates);
                     state
                 }
 
                 fn apply_updates(&mut self, updates: ::std::vec::Vec<Self::Update>) {
                     for update in updates {
-                        <Self as ::vmux_api::UiStateProjection<#patch>>::apply(self, update);
+                        <Self as #api_path::UiStateProjection<#patch>>::apply(self, update);
                     }
                 }
 
                 fn retain(&mut self) {
-                    <Self as ::vmux_api::UiStateProjection<#patch>>::retain(self);
+                    <Self as #api_path::UiStateProjection<#patch>>::retain(self);
                 }
 
                 fn navigation_seed(&self) -> ::core::option::Option<Self> {
-                    <Self as ::vmux_api::UiStateProjection<#patch>>::navigation_seed(self)
+                    <Self as #api_path::UiStateProjection<#patch>>::navigation_seed(self)
                 }
 
                 fn navigation_ready(&self) -> bool {
-                    <Self as ::vmux_api::UiStateProjection<#patch>>::navigation_ready(self)
+                    <Self as #api_path::UiStateProjection<#patch>>::navigation_ready(self)
                 }
             }
         });
     }
     Ok(quote! {
-        impl #impl_generics ::vmux_api::UiState for #ident #type_generics #where_clause {
+        impl #impl_generics #api_path::UiState for #ident #type_generics #where_clause {
             type Update = Self;
 
             fn from_updates(
@@ -83,7 +136,8 @@ pub(crate) fn derive_state(input: &DeriveInput, patch: Option<&Type>) -> syn::Re
     })
 }
 
-pub(crate) fn derive_patch(input: &DeriveInput) -> syn::Result<TokenStream> {
+pub(crate) fn derive_patch(input: &DeriveInput, api_crate: &str) -> syn::Result<TokenStream> {
+    let api_path = syn::parse_str::<Path>(api_crate)?;
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(
             &input.ident,
@@ -132,7 +186,7 @@ pub(crate) fn derive_patch(input: &DeriveInput) -> syn::Result<TokenStream> {
                 }
             }
 
-            impl #impl_generics ::vmux_api::UiStatePatch<#payload>
+            impl #impl_generics #api_path::UiStatePatch<#payload>
                 for #ident #type_generics #where_clause
             {
                 fn payload(&self) -> ::core::option::Option<&#payload> {
@@ -191,7 +245,7 @@ mod tests {
                 pub patches: Vec<EditorPatch>,
             }
         };
-        let error = derive_state(&input, None).unwrap_err();
+        let error = derive_state(&input, None, "::vmux_api").unwrap_err();
         assert!(error.to_string().contains("retained snapshot"));
     }
 
@@ -202,7 +256,7 @@ mod tests {
                 pub loaded: bool,
             }
         };
-        let output = derive_state(&input, None).unwrap();
+        let output = derive_state(&input, None, "::vmux_api").unwrap();
         let file = parse2::<syn::File>(output).unwrap();
         assert!(matches!(file.items.as_slice(), [Item::Impl(_)]));
     }
@@ -215,7 +269,7 @@ mod tests {
                 pub cursor: Option<CursorEvent>,
             }
         };
-        let output = derive_patch(&input).unwrap();
+        let output = derive_patch(&input, "::vmux_api").unwrap();
         let file = parse2::<syn::File>(output).unwrap();
         assert_eq!(file.items.len(), 4);
         assert!(file.items.iter().all(|item| matches!(item, Item::Impl(_))));
@@ -228,7 +282,7 @@ mod tests {
                 pub snapshot: Option<Box<Snapshot>>,
             }
         };
-        let output = derive_patch(&input).unwrap();
+        let output = derive_patch(&input, "::vmux_api").unwrap();
         let file = parse2::<syn::File>(output).unwrap();
         let rendered = quote!(#file).to_string();
 

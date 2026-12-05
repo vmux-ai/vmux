@@ -249,10 +249,10 @@ impl ScaffoldTemplate {
 
     fn cargo_toml(self, name: &str) -> String {
         let version = env!("CARGO_PKG_VERSION");
-        let ui_deps = "dioxus = \"=0.7.9\"\nrkyv = { version = \"0.8\", features = [\"alloc\"] }\nserde = { version = \"1\", features = [\"derive\"] }\n";
+        let ui_deps = "dioxus = \"0.7.9\"\n";
         let (features, extra) = match self {
             Self::Desktop => ("\"window-native\", \"ui\"", ui_deps),
-            Self::Web => ("\"web\"", "dioxus = \"=0.7.9\"\n"),
+            Self::Web => ("\"web\"", ui_deps),
             Self::Tui => ("\"ecs\", \"flex\"", ""),
             Self::Mobile => ("\"ui\"", ui_deps),
             Self::Service => ("\"http-server\", \"runner\"", ""),
@@ -434,7 +434,7 @@ mod tests {
 
             if template == ScaffoldTemplate::Web {
                 assert!(cargo.contains("features = [\"web\"]"), "{cargo}");
-                assert!(cargo.contains("dioxus = \"=0.7.9\""), "{cargo}");
+                assert!(cargo.contains("dioxus = \"0.7.9\""), "{cargo}");
                 assert!(!cargo.contains("rkyv"), "{cargo}");
                 assert!(!cargo.contains("serde"), "{cargo}");
                 assert!(main_rs.contains("WebPagePlugin::bind(addr)"), "{main_rs}");

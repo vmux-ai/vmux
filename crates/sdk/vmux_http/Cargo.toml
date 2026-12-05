@@ -18,7 +18,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bytes = { workspace = true }
 dioxus = { workspace = true, optional = true }
-dioxus-ssr = { version = "=0.7.9", optional = true }
+dioxus-ssr = { version = "0.7.9", optional = true }
 http = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }

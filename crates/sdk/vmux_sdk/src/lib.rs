@@ -7,6 +7,8 @@ pub use groups::ServerPlugins;
 
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
+#[cfg(feature = "artifact")]
+pub use vmux_artifact as artifact;
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
@@ -15,8 +17,12 @@ pub use vmux_channel as channel;
 pub use vmux_clipboard as clipboard;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
+#[cfg(feature = "feature")]
+pub use vmux_feature as feature;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
+#[cfg(feature = "git")]
+pub use vmux_git as git;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
 #[cfg(feature = "web")]
@@ -37,6 +43,8 @@ pub use vmux_page as page;
 pub use vmux_path as path;
 #[cfg(feature = "host")]
 pub use vmux_profile as host;
+#[cfg(feature = "project")]
+pub use vmux_project as project;
 #[cfg(feature = "qr")]
 pub use vmux_qr as qr;
 #[cfg(feature = "quic-server")]
@@ -59,6 +67,8 @@ pub use vmux_time as time;
 pub use vmux_transport as transport;
 #[cfg(feature = "tray")]
 pub use vmux_tray as tray;
+#[cfg(feature = "tui")]
+pub use vmux_tui_dom as tui_dom;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "update")]
@@ -84,6 +94,15 @@ pub mod menu {
         MenuSet, MenuWake, Predefined, Selected, Selection, Separator, Submenu, Transient,
         macro_support,
     };
+}
+
+#[doc(hidden)]
+pub mod __private {
+    pub use bevy_app;
+    #[cfg(feature = "contracts")]
+    pub use rkyv;
+    #[cfg(feature = "contracts")]
+    pub use serde;
 }
 
 mod groups;

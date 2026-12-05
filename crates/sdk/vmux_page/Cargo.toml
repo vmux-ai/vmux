@@ -33,9 +33,9 @@ bevy_ecs = { workspace = true }
 bevy_math = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
-dioxus-core = "=0.7.9"
-dioxus-html = { version = "=0.7.9", features = ["serialize"] }
-dioxus-interpreter-js = { version = "=0.7.9", features = [
+dioxus-core = "0.7.9"
+dioxus-html = { version = "0.7.9", features = ["serialize"] }
+dioxus-interpreter-js = { version = "0.7.9", features = [
     "binary-protocol",
     "sledgehammer",
 ] }

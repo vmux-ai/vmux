@@ -52,6 +52,29 @@ impl<'a> Graph<'a> {
         )
     }
 
+    pub(crate) fn pure(tree: &'a str) -> Result<()> {
+        Self(tree).packages(
+            &["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_artifact"],
+            &[
+                "bevy_cef",
+                "bevy_cef_core",
+                "vmux_cef",
+                "vmux_cef_core",
+                "vmux_cef_bridge",
+                "vmux_app",
+                "vmux_browser",
+                "vmux_layout",
+                "vmux_editor",
+                "vmux_service",
+                "vmux_terminal",
+                "vmux_session",
+                "vmux_account",
+                "vmux_command",
+                "vmux_acp",
+            ],
+        )
+    }
+
     fn packages(&self, required: &[&str], forbidden: &[&str]) -> Result<()> {
         let mut packages = HashSet::new();
         for line in self.0.lines() {
