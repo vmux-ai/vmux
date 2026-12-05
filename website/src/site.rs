@@ -8,7 +8,26 @@ pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
 pub const LICENSE_URL: &str = "https://github.com/vmux-ai/vmux/blob/main/LICENSE";
 pub const INSTALL_CMD: &str = "curl -fsSL https://vmux.ai/install | sh";
 
-const ICON: Asset = asset!("/assets/icon.png");
+#[component]
+pub fn BrandMark() -> Element {
+    rsx! {
+        svg {
+            class: "h-5 w-5 shrink-0 transition-transform duration-200 group-hover:scale-105",
+            view_box: "0 0 100 100",
+            fill: "none",
+            "aria-hidden": "true",
+            path {
+                d: "M84 21 C76 35 64 58 52 81 C49 85 44 84 44 79 C52 60 63 38 72 23 C75 19 81 18 84 21 Z",
+                fill: "currentColor",
+                opacity: "0.5",
+            }
+            path {
+                d: "M16 25 C23 18 34 19 38 28 L54 74 C55 79 49 85 43 81 C35 65 26 42 20 30 C18 27 15 26 16 25 Z",
+                fill: "currentColor",
+            }
+        }
+    }
+}
 
 #[component]
 pub fn SiteNav() -> Element {
@@ -27,11 +46,7 @@ pub fn SiteNav() -> Element {
                     Link {
                         class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
                         to: Route::Home {},
-                        img {
-                            src: ICON,
-                            alt: "Vmux",
-                            class: "h-5 w-5 rounded transition-transform duration-200 group-hover:scale-105",
-                        }
+                        BrandMark {}
                         "Vmux"
                     }
                     div { class: "hidden items-center gap-1 sm:flex",

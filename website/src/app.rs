@@ -5,8 +5,8 @@ use crate::{docs, framework, icons, landing, markdown, site};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust application framework";
-const FRAMEWORK_DESCRIPTION: &str = "Build cross-platform desktop, mobile, web, TUI, and server applications in Rust with MIT / Apache-2.0 SDK crates.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
+const FRAMEWORK_DESCRIPTION: &str = "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and server applications with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
@@ -20,6 +20,7 @@ pub fn App() -> Element {
     rsx! {
         document::Meta { charset: "UTF-8" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
+        document::Link { rel: "icon", r#type: "image/svg+xml", href: "/favicon.svg" }
         document::Link { rel: "icon", href: "/favicon.ico", sizes: "any" }
         document::Link { rel: "icon", r#type: "image/png", sizes: "64x64", href: "/favicon.png" }
         document::Link { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" }
