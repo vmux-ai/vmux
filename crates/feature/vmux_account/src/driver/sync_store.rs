@@ -1,8 +1,4 @@
-use std::collections::HashSet;
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -22,77 +18,46 @@ pub(crate) struct Loaded {
 }
 
 impl Store {
+    const SCHEMA_BIT: u32 = 2;
+
     pub(crate) fn path(data: &Path) -> PathBuf {
         data.join("accounts.sqlite")
     }
 
     fn connect(data: &Path) -> Result<Connection, String> {
         let path = Self::path(data);
-        let connection = Connection::open(&path).map_err(|error| error.to_string())?;
+        let mut connection = Connection::open(&path).map_err(|error| error.to_string())?;
         connection
             .busy_timeout(Duration::from_secs(2))
             .map_err(|error| error.to_string())?;
         connection
             .execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
             .map_err(|error| error.to_string())?;
-        if !Self::is_initialized(&path) {
+        let version: u32 = connection
+            .query_row("pragma user_version", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        if version & Self::SCHEMA_BIT == 0 {
             connection
                 .execute_batch("pragma journal_mode = wal;")
                 .map_err(|error| error.to_string())?;
-            Self::schema(&connection)?;
-            Self::mark_initialized(&path);
+            let transaction = connection
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+            let current: u32 = transaction
+                .query_row("pragma user_version", [], |row| row.get(0))
+                .map_err(|error| error.to_string())?;
+            if current & Self::SCHEMA_BIT == 0 {
+                Self::schema(&transaction)?;
+                transaction
+                    .execute_batch(&format!(
+                        "pragma user_version = {};",
+                        current | Self::SCHEMA_BIT
+                    ))
+                    .map_err(|error| error.to_string())?;
+            }
+            transaction.commit().map_err(|error| error.to_string())?;
         }
         Ok(connection)
-    }
-
-    #[cfg(not(unix))]
-    fn initialized_paths() -> &'static Mutex<HashSet<PathBuf>> {
-        static INITIALIZED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
-        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
-    }
-
-    #[cfg(unix)]
-    fn file_identity(path: &Path) -> Option<(u64, u64)> {
-        std::fs::metadata(path)
-            .ok()
-            .map(|metadata| (metadata.dev(), metadata.ino()))
-    }
-
-    #[cfg(unix)]
-    fn initialized_inodes() -> &'static Mutex<HashSet<(u64, u64)>> {
-        static INITIALIZED: OnceLock<Mutex<HashSet<(u64, u64)>>> = OnceLock::new();
-        INITIALIZED.get_or_init(|| Mutex::new(HashSet::new()))
-    }
-
-    fn is_initialized(path: &Path) -> bool {
-        #[cfg(unix)]
-        {
-            let Some(identity) = Self::file_identity(path) else {
-                return false;
-            };
-            Self::initialized_inodes()
-                .lock()
-                .is_ok_and(|set| set.contains(&identity))
-        }
-        #[cfg(not(unix))]
-        {
-            Self::initialized_paths()
-                .lock()
-                .is_ok_and(|set| set.contains(path))
-        }
-    }
-
-    fn mark_initialized(path: &Path) {
-        #[cfg(unix)]
-        if let Some(identity) = Self::file_identity(path)
-            && let Ok(mut set) = Self::initialized_inodes().lock()
-        {
-            set.insert(identity);
-        }
-        #[cfg(not(unix))]
-        if let Ok(mut set) = Self::initialized_paths().lock() {
-            set.insert(path.to_path_buf());
-        }
     }
 
     pub(crate) fn schema(connection: &Connection) -> Result<(), String> {
@@ -657,5 +622,41 @@ mod tests {
                 .any(|detail| detail.contains("idx_profile_outbox_origin_seq")),
             "expected composite outbox index in query plan, got {details:?}"
         );
+    }
+
+    #[test]
+    fn recreating_database_at_same_path_reinitializes_wal_and_both_schemas() {
+        let directory = tempfile::tempdir().unwrap();
+        let initial = crate::driver::database::Database::read(directory.path()).unwrap();
+        assert_eq!(initial.generation, 0);
+        let initial_sync = Store::connect(directory.path()).unwrap();
+        let version: u32 = initial_sync
+            .query_row("pragma user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        drop(initial_sync);
+
+        for suffix in [
+            "accounts.sqlite",
+            "accounts.sqlite-wal",
+            "accounts.sqlite-shm",
+        ] {
+            let file = directory.path().join(suffix);
+            if file.exists() {
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+
+        let recreated = crate::driver::database::Database::read(directory.path()).unwrap();
+        assert_eq!(recreated.generation, 0);
+        let reopened = Store::connect(directory.path()).unwrap();
+        let journal_mode: String = reopened
+            .query_row("pragma journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        let count: i64 = reopened
+            .query_row("select count(*) from profile_outbox", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }
