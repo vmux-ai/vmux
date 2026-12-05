@@ -55,6 +55,7 @@ pub struct ScreenshotRequest {
     pub padding: u32,
     pub app: String,
     pub settle_ms: u64,
+    pub explicit_settle_ms: bool,
     pub stage_urls: Vec<String>,
 }
 
@@ -71,6 +72,7 @@ impl Default for ScreenshotRequest {
             padding: DEFAULT_PADDING,
             app: DEFAULT_APP.to_owned(),
             settle_ms: DEFAULT_SETTLE_MS,
+            explicit_settle_ms: false,
             stage_urls: Vec::new(),
         }
     }
@@ -110,12 +112,9 @@ impl ScreenshotRequest {
         } else {
             DEFAULT_STAGED_SETTLE_MS
         };
-        let settle_ms = parse_clamped_u64(
-            invocation.value("settle-ms"),
-            default_settle,
-            MAX_SETTLE_MS,
-            "--settle-ms",
-        )?;
+        let raw_settle = invocation.value("settle-ms");
+        let settle_ms =
+            parse_clamped_u64(raw_settle, default_settle, MAX_SETTLE_MS, "--settle-ms")?;
         Ok(Self {
             preset,
             output,
@@ -126,6 +125,7 @@ impl ScreenshotRequest {
             padding,
             app,
             settle_ms,
+            explicit_settle_ms: raw_settle.is_some(),
             stage_urls,
         })
     }
@@ -142,10 +142,12 @@ impl ScreenshotRequest {
                 .map(|url| (*url).to_owned())
                 .collect()
         };
-        let settle_ms = if !stage_urls.is_empty() && self.settle_ms == DEFAULT_SETTLE_MS {
-            DEFAULT_STAGED_SETTLE_MS
-        } else {
+        let settle_ms = if self.explicit_settle_ms {
             self.settle_ms
+        } else if stage_urls.is_empty() {
+            DEFAULT_SETTLE_MS
+        } else {
+            DEFAULT_STAGED_SETTLE_MS
         };
         Ok(Self {
             preset,
@@ -278,7 +280,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
 
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -367,6 +369,19 @@ mod tests {
         );
         assert!(shots.iter().all(|shot| shot.backdrop == BackdropKind::Os));
         assert!(shots.iter().all(|shot| !shot.stage_urls.is_empty()));
+        assert!(
+            shots
+                .iter()
+                .all(|shot| shot.settle_ms == DEFAULT_STAGED_SETTLE_MS)
+        );
+
+        let fast_all = StudioScreenshotStep::from_invocation(&invocation(&[
+            ("all", "true"),
+            ("settle-ms", "300"),
+        ]))
+        .unwrap();
+        let fast_shots = fast_all.expand_shots(Path::new("/repo")).unwrap();
+        assert!(fast_shots.iter().all(|shot| shot.settle_ms == 300));
 
         assert!(
             StudioScreenshotStep::from_invocation(&invocation(&[
@@ -409,7 +424,51 @@ mod tests {
         assert_eq!(tabs[1]["name"], STAGED_TAB_NAME);
         assert_eq!(tabs[1]["is_active"], true);
         assert_eq!(tabs[1]["root"]["direction"], "row");
+        assert_eq!(
+            tabs[1]["root"]["children"][0]["stacks"][0]["kind"],
+            "browser"
+        );
         assert_eq!(tabs[1]["root"]["children"][1]["direction"], "column");
+        assert_eq!(
+            tabs[1]["root"]["children"][1]["children"][0]["stacks"][0]["kind"],
+            "browser"
+        );
+        assert_eq!(
+            tabs[1]["root"]["children"][1]["children"][1]["stacks"][0]["kind"],
+            "terminal"
+        );
+
+        for preset in ScreenshotPreset::PAGES {
+            let urls: Vec<String> = preset
+                .default_stage_urls()
+                .iter()
+                .map(|url| (*url).to_owned())
+                .collect();
+            let layout = StagedLayout { preset, urls }.build(&original).unwrap();
+            let root = &layout["tabs"][1]["root"];
+            assert_valid_staged_node(root);
+        }
+    }
+
+    fn assert_valid_staged_node(node: &Value) {
+        match node["kind"].as_str() {
+            Some("split") => {
+                for child in node["children"].as_array().unwrap() {
+                    assert_valid_staged_node(child);
+                }
+            }
+            Some("pane") => {
+                let stacks = node["stacks"].as_array().unwrap();
+                assert!(!stacks.is_empty());
+                for stack in stacks {
+                    let url = stack["url"].as_str().unwrap();
+                    let kind = stack["kind"].as_str().unwrap();
+                    assert!(!url.is_empty());
+                    assert!(matches!(kind, "browser" | "terminal"));
+                }
+            }
+            other => panic!("unexpected node kind: {other:?}"),
+        }
     }
 
     #[test]

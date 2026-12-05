@@ -63,8 +63,9 @@ impl McpLayoutSession {
     }
 
     pub(super) fn restore(&mut self) -> Result<()> {
-        if let Some(layout) = self.saved_layout.take() {
+        if let Some(layout) = self.saved_layout.clone() {
             self.apply(&layout)?;
+            self.saved_layout = None;
         }
         Ok(())
     }
@@ -120,7 +121,9 @@ impl McpLayoutSession {
 
 impl Drop for McpLayoutSession {
     fn drop(&mut self) {
-        let _ = self.restore();
+        if let Err(error) = self.restore() {
+            eprintln!("vmux dx screenshot: failed to restore original layout: {error}");
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

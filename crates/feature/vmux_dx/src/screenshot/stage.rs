@@ -36,6 +36,25 @@ impl StagedLayout {
             .collect())
     }
 
+    pub fn stack_kind(url: &str) -> &'static str {
+        let trimmed = url.trim().to_ascii_lowercase();
+        if trimmed == "vmux://terminal" || trimmed.starts_with("vmux://terminal/") {
+            "terminal"
+        } else {
+            "browser"
+        }
+    }
+
+    pub fn pane(url: &str) -> Value {
+        json!({
+            "kind": "pane",
+            "stacks": [{
+                "url": url,
+                "kind": Self::stack_kind(url),
+            }],
+        })
+    }
+
     pub fn build(&self, original: &Value) -> Result<Value> {
         if self.urls.is_empty() {
             return Err("At least one page URL is required to stage a screenshot layout".into());
@@ -64,29 +83,23 @@ impl StagedLayout {
     }
 
     fn root_node(&self) -> Value {
-        let pane = |url: &str| {
-            json!({
-                "kind": "pane",
-                "stacks": [{ "url": url }],
-            })
-        };
         if self.preset == ScreenshotPreset::LayoutPanes && self.urls.len() == 3 {
             return json!({
                 "kind": "split",
                 "direction": "row",
                 "flex_weights": [1.2, 1.0],
                 "children": [
-                    pane(&self.urls[0]),
+                    Self::pane(&self.urls[0]),
                     {
                         "kind": "split",
                         "direction": "column",
                         "flex_weights": [1.0, 1.0],
-                        "children": [pane(&self.urls[1]), pane(&self.urls[2])],
+                        "children": [Self::pane(&self.urls[1]), Self::pane(&self.urls[2])],
                     },
                 ],
             });
         }
-        let children: Vec<Value> = self.urls.iter().map(|url| pane(url)).collect();
+        let children: Vec<Value> = self.urls.iter().map(|url| Self::pane(url)).collect();
         let weights: Vec<f32> = vec![1.0; children.len()];
         json!({
             "kind": "split",

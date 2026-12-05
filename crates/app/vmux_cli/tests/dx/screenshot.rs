@@ -72,25 +72,88 @@ fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
     ]);
     assert!(output.status.success(), "{:?}", output);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    for expected in [
-        "hero",
-        "website/public/vmux-demo.jpg",
-        "workspace-overview",
-        "website/public/screenshots/workspace-overview.png",
-        "browser-shared",
-        "agents-approval",
-        "code-and-git",
-        "containers-vm",
-        "layout-panes",
-        "projects-sessions",
-        "remote-iphone",
-        "backdrop=os",
-    ] {
-        assert!(
-            stdout.contains(expected),
-            "missing {expected} in:\n{stdout}"
-        );
-    }
+    let rows: Vec<(&str, &str, &str, &str)> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let mut parts = line.split_whitespace();
+            (
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+            )
+        })
+        .collect();
+    let expected = vec![
+        (
+            "hero",
+            "website/public/vmux-demo.jpg",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "hero-png",
+            "website/public/vmux-demo.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "hero-light",
+            "website/public/vmux-demo-light.png",
+            "backdrop=os",
+            "theme=light",
+        ),
+        (
+            "workspace-overview",
+            "website/public/screenshots/workspace-overview.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "browser-shared",
+            "website/public/screenshots/browser-shared.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "agents-approval",
+            "website/public/screenshots/agents-approval.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "code-and-git",
+            "website/public/screenshots/code-and-git.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "containers-vm",
+            "website/public/screenshots/containers-vm.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "layout-panes",
+            "website/public/screenshots/layout-panes.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "projects-sessions",
+            "website/public/screenshots/projects-sessions.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+        (
+            "remote-iphone",
+            "website/public/screenshots/remote-iphone.png",
+            "backdrop=os",
+            "theme=dark",
+        ),
+    ];
+    assert_eq!(rows, expected, "unexpected catalog:\n{stdout}");
 }
 
 #[test]
