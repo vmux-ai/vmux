@@ -2,8 +2,10 @@ use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", all(test, unix)))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct ProfileFsDriver;
@@ -58,6 +60,7 @@ impl ProfileFsDriver {
         Ok(())
     }
 
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub(crate) fn directory_has_entries(path: &Path) -> bool {
         std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
     }
@@ -78,6 +81,28 @@ impl ProfileFsDriver {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let Some(parent) = path.parent() else {
+            return Err("MCP credential path has no parent".to_string());
+        };
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(true).write(true);
+        #[cfg(unix)]
+        {
+            options.mode(0o600);
+        }
+        let mut file = options.open(path).map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|error| error.to_string())?;
+        }
+        file.write_all(bytes).map_err(|error| error.to_string())
+    }
+
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub(crate) fn write_protected(root: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let Some(parent) = path.parent() else {
             return Err(std::io::Error::other(
@@ -102,6 +127,7 @@ impl ProfileFsDriver {
         result
     }
 
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn write_temporary(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let mut options = std::fs::OpenOptions::new();
         options.create_new(true).write(true);
@@ -114,13 +140,8 @@ impl ProfileFsDriver {
         file.sync_all()
     }
 
-    #[cfg(unix)]
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     fn restrict_directory(path: &Path) -> std::io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-    }
-
-    #[cfg(not(unix))]
-    fn restrict_directory(_path: &Path) -> std::io::Result<()> {
-        Ok(())
     }
 }

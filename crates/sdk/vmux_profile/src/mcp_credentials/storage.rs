@@ -5,9 +5,7 @@ use crate::{Profile, ProfilePaths};
 use crate::safe_storage::{ProtectedFile, SafeStorage, SafeStorageContext, SafeStorageName};
 
 #[cfg(not(target_os = "macos"))]
-use std::io::Write;
-#[cfg(all(not(target_os = "macos"), unix))]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use crate::driver::fs::ProfileFsDriver;
 
 #[derive(Clone)]
 pub struct McpCredentialStorage {
@@ -134,40 +132,20 @@ impl McpCredentialStorage {
 #[cfg(not(target_os = "macos"))]
 impl McpCredentialStorage {
     fn load_account(&self, account: &str) -> Result<Option<McpOauthCredentials>, String> {
-        match std::fs::read(self.path(account)) {
-            Ok(bytes) => Self::decode(&bytes).map(Some),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
+        let Some(bytes) = ProfileFsDriver::read_optional(&self.path(account))
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        Self::decode(&bytes).map(Some)
     }
 
     fn store_account(&self, account: &str, bytes: &[u8]) -> Result<(), String> {
-        let path = self.path(account);
-        let Some(parent) = path.parent() else {
-            return Err("MCP credential path has no parent".to_string());
-        };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).truncate(true).write(true);
-        #[cfg(unix)]
-        {
-            options.mode(0o600);
-        }
-        let mut file = options.open(path).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        {
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|error| error.to_string())?;
-        }
-        file.write_all(bytes).map_err(|error| error.to_string())
+        ProfileFsDriver::write_restricted(&self.path(account), bytes)
     }
 
     fn remove_account(&self, account: &str) -> Result<(), String> {
-        match std::fs::remove_file(self.path(account)) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
+        ProfileFsDriver::remove_optional(&self.path(account)).map_err(|error| error.to_string())
     }
 
     fn path(&self, account: &str) -> std::path::PathBuf {
