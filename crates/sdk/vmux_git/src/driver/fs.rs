@@ -9,7 +9,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
-use vmux_ecs::event::FileDirEntry;
+use vmux_api::FileDirEntry;
 
 use crate::core::repository::GitError;
 

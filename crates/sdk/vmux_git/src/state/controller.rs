@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::Component;
-use vmux_api::space::ProjectRow;
+use vmux_api::{FileDirEntry, ProjectRow};
 
 use crate::event::GitCatalog;
 
@@ -204,9 +204,9 @@ pub struct GitCommandLogEntry {
 #[vmux_api::contract(Eq)]
 pub struct GitDirectoryState {
     pub path: String,
-    pub parent_entries: Vec<vmux_ecs::event::FileDirEntry>,
-    pub entries: Vec<vmux_ecs::event::FileDirEntry>,
-    pub children: Option<Vec<vmux_ecs::event::FileDirEntry>>,
+    pub parent_entries: Vec<FileDirEntry>,
+    pub entries: Vec<FileDirEntry>,
+    pub children: Option<Vec<FileDirEntry>>,
     pub selected: u32,
     pub show_hidden: bool,
 }
