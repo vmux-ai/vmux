@@ -135,17 +135,39 @@ fn apply_live_key(
             hud.expanded = false;
             let _ = session.ensure_active(false, wake.0.clone());
         }
-        CockpitInput::Up if hud.expanded => {
-            if hud.follow_logs {
-                hud.follow_logs = false;
-                hud.log_scroll = max_scroll;
+        CockpitInput::ToggleSidebar if hud.expanded => {
+            hud.sidebar_open = !hud.sidebar_open;
+            if !hud.sidebar_open && !hud.focus_logs {
+                hud.focus_logs = true;
             }
-            hud.log_scroll = hud.log_scroll.saturating_sub(1);
         }
-        CockpitInput::Down if hud.expanded && !hud.follow_logs => {
-            hud.log_scroll = (hud.log_scroll + 1).min(max_scroll);
-            if hud.log_scroll >= max_scroll {
-                hud.follow_logs = true;
+        CockpitInput::ZoomPane if hud.expanded => {
+            hud.zoomed = !hud.zoomed;
+        }
+        CockpitInput::Tab | CockpitInput::NextPane if hud.expanded => {
+            if hud.sidebar_open || hud.embedded_page {
+                hud.focus_logs = !hud.focus_logs;
+            }
+        }
+        CockpitInput::Up if hud.expanded => {
+            if hud.focus_logs {
+                if hud.follow_logs {
+                    hud.follow_logs = false;
+                    hud.log_scroll = max_scroll;
+                }
+                hud.log_scroll = hud.log_scroll.saturating_sub(1);
+            } else {
+                hud.step_scroll = hud.step_scroll.saturating_sub(1);
+            }
+        }
+        CockpitInput::Down if hud.expanded => {
+            if hud.focus_logs && !hud.follow_logs {
+                hud.log_scroll = (hud.log_scroll + 1).min(max_scroll);
+                if hud.log_scroll >= max_scroll {
+                    hud.follow_logs = true;
+                }
+            } else if !hud.focus_logs {
+                hud.step_scroll = hud.step_scroll.saturating_add(1);
             }
         }
         CockpitInput::ToggleFollow if hud.expanded => {
@@ -180,43 +202,11 @@ fn render(
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
-    let lock_info = hud
-        .active_lock
-        .as_ref()
-        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()));
-    let (root_opt, active_banner) = if let Some((compact, elapsed)) = lock_info {
-        if !hud.live_session_active {
-            hud.writer.start_ticker(wake.0.clone());
-        }
-        let detail = LiveProgress::lock_holder().unwrap_or(compact);
-        (
-            sessions.iter().next().map(|(e, _)| e),
-            Some(("Waiting for target lock", Some(detail), elapsed)),
-        )
-    } else if let Some((_, started)) = hud.bootstrap_compile {
-        if !hud.live_session_active {
-            hud.writer.start_ticker(wake.0.clone());
-        }
-        (
-            sessions.iter().next().map(|(e, _)| e),
-            Some((
-                "Updating development CLI",
-                LiveProgress::current(),
-                started.elapsed(),
-            )),
-        )
-    } else {
-        let Some((_, _, parent, _)) = active_steps.iter().next() else {
-            if !hud.live_session_active {
-                if pending_locks.is_empty() {
-                    hud.writer.stop_ticker();
-                }
-                hud.writer.clear_transient();
-            }
-            return;
-        };
-        (Some(parent.parent()), None)
-    };
+    let (root_opt, active_banner) =
+        resolve_live_target(&active_steps, &pending_locks, &sessions, &mut hud, &wake);
+    if root_opt.is_none() && active_banner.is_none() {
+        return;
+    }
     let hud_session = root_opt.and_then(|root| sessions.get(root).ok().map(|(_, s)| s));
     if hud_session.is_some_and(|s| s.silent) {
         return;
@@ -255,8 +245,14 @@ fn render(
             banner_ref,
             &steps_vec,
             &logs,
-            hud.log_scroll,
-            hud.follow_logs,
+            (hud.log_scroll, hud.follow_logs),
+            (
+                hud.sidebar_open,
+                hud.zoomed,
+                hud.focus_logs,
+                hud.step_scroll,
+                hud.embedded_page,
+            ),
         );
         session.flush_screen(&frame);
         return;
@@ -270,6 +266,54 @@ fn render(
     } else {
         hud.writer.draw_transient(&block);
     }
+}
+
+type LiveBanner = (&'static str, Option<String>, Duration);
+
+fn resolve_live_target(
+    active_steps: &ActiveSteps,
+    pending_locks: &Query<(), With<LockWaitTiming>>,
+    sessions: &Query<(Entity, &HudSession)>,
+    hud: &mut Hud,
+    wake: &JobWake,
+) -> (Option<Entity>, Option<LiveBanner>) {
+    let lock_info = hud
+        .active_lock
+        .as_ref()
+        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()));
+    if let Some((compact, elapsed)) = lock_info {
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
+        let detail = LiveProgress::lock_holder().unwrap_or(compact);
+        return (
+            sessions.iter().next().map(|(e, _)| e),
+            Some(("Waiting for target lock", Some(detail), elapsed)),
+        );
+    }
+    if let Some((_, started)) = hud.bootstrap_compile {
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
+        return (
+            sessions.iter().next().map(|(e, _)| e),
+            Some((
+                "Updating development CLI",
+                LiveProgress::current(),
+                started.elapsed(),
+            )),
+        );
+    }
+    let Some((_, _, parent, _)) = active_steps.iter().next() else {
+        if !hud.live_session_active {
+            if pending_locks.is_empty() {
+                hud.writer.stop_ticker();
+            }
+            hud.writer.clear_transient();
+        }
+        return (None, None);
+    };
+    (Some(parent.parent()), None)
 }
 
 fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStepRow> {

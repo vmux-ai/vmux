@@ -382,8 +382,8 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         None,
         &steps,
         &logs,
-        0,
-        true,
+        (0, true),
+        (true, false, true, 0, false),
     );
     assert!(wide.contains("PIPELINE"));
     assert!(wide.contains("01"));
@@ -396,7 +396,8 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     assert!(wide.contains("Sign desktop app"));
     assert!(wide.contains("FOLLOW"));
     assert!(wide.contains("Compiled vmux_desktop"));
-    assert!(wide.lines().last().unwrap().contains("^O/Esc collapse"));
+    assert!(wide.lines().last().unwrap().contains("^O close"));
+    assert!(wide.lines().last().unwrap().contains("s/z/Tab"));
     assert!(
         wide.lines()
             .last()
@@ -404,6 +405,57 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
             .contains("vmux://build/vmx-363")
     );
     assert_eq!(wide.lines().count(), 24);
+
+    let embedded_page = live_expanded::render_expanded_box(
+        mode,
+        112,
+        24,
+        2,
+        "workflow",
+        Some("ci"),
+        None,
+        None,
+        Duration::from_secs(10),
+        1,
+        3,
+        0,
+        None,
+        &steps,
+        &logs,
+        (0, true),
+        (false, false, true, 0, true),
+    );
+    assert!(!embedded_page.contains("PIPELINE"));
+    assert!(embedded_page.contains("Pipeline"));
+    assert!(!embedded_page.lines().last().unwrap().contains("vmux://"));
+    assert_eq!(embedded_page.lines().count(), 24);
+
+    let zoomed_logs = live_expanded::render_expanded_box(
+        mode,
+        112,
+        24,
+        2,
+        "workflow",
+        Some("ci"),
+        None,
+        None,
+        Duration::from_secs(10),
+        0,
+        0,
+        0,
+        Some((
+            "Updating development CLI",
+            Some("Compiling vmux_cli"),
+            Duration::from_secs(10),
+        )),
+        &[],
+        &logs,
+        (0, true),
+        (true, true, true, 0, false),
+    );
+    assert!(!zoomed_logs.contains("PIPELINE"));
+    assert!(zoomed_logs.contains("ZOOM"));
+    assert!(zoomed_logs.contains("Compiled vmux_desktop"));
 
     let narrow = live_expanded::render_expanded_box(
         mode,
@@ -425,8 +477,8 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         )),
         &steps,
         &logs,
-        0,
-        false,
+        (0, false),
+        (true, false, true, 0, false),
     );
     assert!(narrow.contains("Pipeline"));
     assert!(narrow.contains("PAUSED"));

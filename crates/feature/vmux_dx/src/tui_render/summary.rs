@@ -64,6 +64,7 @@ impl TerminalMode {
             "setup" => "Development tools ready".into(),
             "stop" => "Development service stopped".into(),
             "reset-layout" => "Layout reset complete".into(),
+            "workflow" => "Workflow completed".into(),
             _ => "Done".into(),
         }
     }

@@ -111,6 +111,11 @@ pub(super) struct Hud {
     pub(super) active_lock: Option<(Entity, PathBuf, Instant)>,
     pub(super) bootstrap_compile: Option<(Entity, Instant)>,
     pub(super) expanded: bool,
+    pub(super) embedded_page: bool,
+    pub(super) sidebar_open: bool,
+    pub(super) zoomed: bool,
+    pub(super) focus_logs: bool,
+    pub(super) step_scroll: usize,
     pub(super) log_scroll: usize,
     pub(super) follow_logs: bool,
     pub(super) live_session_active: bool,
@@ -119,6 +124,7 @@ pub(super) struct Hud {
 
 impl Hud {
     pub(super) fn new() -> Self {
+        let embedded_page = Terminal::in_vmux_layout();
         Self {
             writer: LiveWriter::new(),
             frame: 0,
@@ -128,6 +134,11 @@ impl Hud {
             active_lock: None,
             bootstrap_compile: None,
             expanded: false,
+            embedded_page,
+            sidebar_open: !embedded_page,
+            zoomed: false,
+            focus_logs: true,
+            step_scroll: 0,
             log_scroll: 0,
             follow_logs: true,
             live_session_active: false,
@@ -243,13 +254,17 @@ impl HudSession {
             || invocation.is("dx.help")
             || invocation.is("dx.update")
             || invocation.is("dx.tui")
+            || invocation.is("dx.workflow.list")
             || invocation.command.starts_with("dx.ci.")
     }
 
     pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
         let silent = Self::is_silent(invocation, has_dispatch);
         let command = Self::display_command(&invocation.command);
-        let branch = invocation.value("branch").map(str::to_owned);
+        let branch = invocation
+            .value("branch")
+            .or_else(|| invocation.value("name"))
+            .map(str::to_owned);
         let profile = invocation.value("profile").map(str::to_owned);
         let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
@@ -297,6 +312,7 @@ impl HudSession {
             "dx.reset-layout" => "reset-layout".into(),
             "dx.cache.status" => "cache status".into(),
             "dx.cache.clean" => "cache clean".into(),
+            "dx.workflow.run" => "workflow".into(),
             other => other.trim_start_matches("dx.").replace('.', " "),
         }
     }

@@ -1,0 +1,325 @@
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+
+use yaml_rust::{Yaml, YamlLoader};
+
+use crate::Result;
+use crate::driver::workflow::WorkflowIo;
+use crate::workflow::WorkflowStep;
+
+type StepSpec = (
+    String,
+    Option<String>,
+    Option<String>,
+    Vec<(String, String)>,
+    Option<PathBuf>,
+    bool,
+);
+
+type JobSpec = (
+    String,
+    String,
+    Vec<String>,
+    Vec<(String, String)>,
+    Option<PathBuf>,
+    Vec<StepSpec>,
+);
+
+pub(crate) type WorkflowListing = (String, String, PathBuf, usize, usize);
+
+pub(crate) fn discover(root: &Path) -> Vec<WorkflowListing> {
+    let io = WorkflowIo::new(root.to_path_buf());
+    let mut out = Vec::new();
+    for (id, path) in io.list_yaml_files() {
+        let Ok(source) = io.read_yaml(&path) else {
+            continue;
+        };
+        let Ok((name, jobs)) = parse_yaml(&source, &id) else {
+            continue;
+        };
+        let step_count: usize = jobs
+            .iter()
+            .map(|job| job.5.iter().filter(|s| s.1.is_some()).count())
+            .sum();
+        out.push((id, name, path, jobs.len(), step_count));
+    }
+    out
+}
+
+pub(crate) fn load_plan(
+    root: &Path,
+    selector: &str,
+    job_filter: Option<&str>,
+) -> Result<(String, Vec<(String, WorkflowStep)>)> {
+    let io = WorkflowIo::new(root.to_path_buf());
+    let path = resolve_path(root, &io, selector)?;
+    let source = io.read_yaml(&path)?;
+    let fallback = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("workflow");
+    let (wf_name, jobs) = parse_yaml(&source, fallback)?;
+    let ordered = order_jobs(&jobs, job_filter)?;
+    let multi_job = ordered.len() > 1;
+    let mut planned = Vec::new();
+    let mut skipped_uses = 0usize;
+    for job in ordered {
+        for (step_name, run, uses, step_env, step_workdir, continue_on_error) in &job.5 {
+            let Some(script) = run else {
+                if uses.is_some() {
+                    skipped_uses += 1;
+                }
+                continue;
+            };
+            let label = if multi_job {
+                format!("{}: {step_name}", job.1)
+            } else {
+                step_name.clone()
+            };
+            let mut merged = job.3.clone();
+            merge_env(&mut merged, step_env);
+            planned.push((
+                label,
+                WorkflowStep {
+                    script: script.clone(),
+                    workdir: step_workdir.clone().or_else(|| job.4.clone()),
+                    env: merged,
+                    continue_on_error: *continue_on_error,
+                },
+            ));
+        }
+    }
+    if planned.is_empty() {
+        if skipped_uses > 0 {
+            return Err(format!(
+                "Workflow '{wf_name}' has no local 'run:' steps ({skipped_uses} external 'uses:' steps skipped)"
+            )
+            .into());
+        }
+        return Err(format!("Workflow '{wf_name}' contains no runnable steps").into());
+    }
+    Ok((wf_name, planned))
+}
+
+fn resolve_path(root: &Path, io: &WorkflowIo, selector: &str) -> Result<PathBuf> {
+    if let Some(direct) = io.resolve_direct(selector) {
+        return Ok(direct);
+    }
+    let discovered = discover(root);
+    if let Some((_, _, path, _, _)) = discovered
+        .iter()
+        .find(|(id, _, _, _, _)| id.eq_ignore_ascii_case(selector))
+    {
+        return Ok(path.clone());
+    }
+    if let Some((_, _, path, _, _)) = discovered
+        .iter()
+        .find(|(_, name, _, _, _)| name.eq_ignore_ascii_case(selector))
+    {
+        return Ok(path.clone());
+    }
+    let ids: Vec<&str> = discovered
+        .iter()
+        .map(|(id, _, _, _, _)| id.as_str())
+        .collect();
+    if ids.is_empty() {
+        Err(format!(
+            "Workflow '{selector}' not found (no YAML files in .vmux/workflows or .github/workflows)"
+        )
+        .into())
+    } else {
+        Err(format!(
+            "Workflow '{selector}' not found; available: {}",
+            ids.join(", ")
+        )
+        .into())
+    }
+}
+
+fn parse_yaml(source: &str, fallback_name: &str) -> Result<(String, Vec<JobSpec>)> {
+    let docs = YamlLoader::load_from_str(source)
+        .map_err(|error| format!("Invalid workflow YAML: {error}"))?;
+    let Some(doc) = docs.first() else {
+        return Err("Workflow YAML document is empty".into());
+    };
+    let wf_name = doc["name"].as_str().unwrap_or(fallback_name).to_owned();
+    let top_env = parse_env(&doc["env"]);
+    let top_workdir = doc["defaults"]["run"]["working-directory"]
+        .as_str()
+        .map(PathBuf::from);
+    let Some(jobs_hash) = doc["jobs"].as_hash() else {
+        return Err(format!("Workflow '{wf_name}' is missing a 'jobs' mapping").into());
+    };
+    let mut jobs = Vec::with_capacity(jobs_hash.len());
+    for (key, job_yaml) in jobs_hash {
+        let Some(id) = key.as_str() else {
+            continue;
+        };
+        let label = job_yaml["name"].as_str().unwrap_or(id).to_owned();
+        let needs = parse_needs(&job_yaml["needs"]);
+        let mut env = top_env.clone();
+        merge_env(&mut env, &parse_env(&job_yaml["env"]));
+        let workdir = job_yaml["defaults"]["run"]["working-directory"]
+            .as_str()
+            .map(PathBuf::from)
+            .or_else(|| top_workdir.clone());
+        let steps = parse_steps(&job_yaml["steps"]);
+        jobs.push((id.to_owned(), label, needs, env, workdir, steps));
+    }
+    Ok((wf_name, jobs))
+}
+
+fn parse_steps(yaml: &Yaml) -> Vec<StepSpec> {
+    let Some(list) = yaml.as_vec() else {
+        return Vec::new();
+    };
+    let mut steps = Vec::with_capacity(list.len());
+    for (index, item) in list.iter().enumerate() {
+        let run = item["run"].as_str().map(str::to_owned);
+        let uses = item["uses"].as_str().map(str::to_owned);
+        let default_name = run
+            .as_deref()
+            .and_then(|r| r.lines().find(|l| !l.trim().is_empty()))
+            .map(|l| l.trim().to_owned())
+            .unwrap_or_else(|| format!("Step {}", index + 1));
+        let name = item["name"]
+            .as_str()
+            .or_else(|| item["id"].as_str())
+            .map(str::to_owned)
+            .unwrap_or(default_name);
+        steps.push((
+            name,
+            run,
+            uses,
+            parse_env(&item["env"]),
+            item["working-directory"].as_str().map(PathBuf::from),
+            item["continue-on-error"].as_bool().unwrap_or(false),
+        ));
+    }
+    steps
+}
+
+fn order_jobs<'a>(jobs: &'a [JobSpec], job_filter: Option<&str>) -> Result<Vec<&'a JobSpec>> {
+    let index_by_id: HashMap<&str, usize> = jobs
+        .iter()
+        .enumerate()
+        .map(|(idx, job)| (job.0.as_str(), idx))
+        .collect();
+    for job in jobs {
+        for dep in &job.2 {
+            if !index_by_id.contains_key(dep.as_str()) {
+                return Err(format!("Job '{}' depends on unknown job '{dep}'", job.0).into());
+            }
+        }
+    }
+    let selected = select_job_indices(jobs, &index_by_id, job_filter)?;
+    let mut indegree: HashMap<usize, usize> = HashMap::new();
+    let mut dependents: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &idx in &selected {
+        let mut deg = 0usize;
+        for dep in &jobs[idx].2 {
+            let dep_idx = index_by_id[dep.as_str()];
+            if selected.contains(&dep_idx) {
+                deg += 1;
+                dependents.entry(dep_idx).or_default().push(idx);
+            }
+        }
+        indegree.insert(idx, deg);
+    }
+    let mut queue: VecDeque<usize> = selected
+        .iter()
+        .copied()
+        .filter(|idx| indegree[idx] == 0)
+        .collect();
+    let mut ordered = Vec::with_capacity(selected.len());
+    while let Some(idx) = queue.pop_front() {
+        ordered.push(&jobs[idx]);
+        if let Some(children) = dependents.get(&idx) {
+            for &child in children {
+                if let Some(deg) = indegree.get_mut(&child) {
+                    *deg -= 1;
+                    if *deg == 0 {
+                        queue.push_back(child);
+                    }
+                }
+            }
+        }
+    }
+    if ordered.len() != selected.len() {
+        return Err("Workflow job 'needs' graph contains a cycle".into());
+    }
+    Ok(ordered)
+}
+
+fn select_job_indices(
+    jobs: &[JobSpec],
+    index_by_id: &HashMap<&str, usize>,
+    job_filter: Option<&str>,
+) -> Result<BTreeSet<usize>> {
+    let Some(target) = job_filter else {
+        return Ok((0..jobs.len()).collect());
+    };
+    let Some(&start) = index_by_id.get(target) else {
+        let ids: Vec<&str> = jobs.iter().map(|j| j.0.as_str()).collect();
+        return Err(format!(
+            "Job '{target}' not found; available jobs: {}",
+            ids.join(", ")
+        )
+        .into());
+    };
+    let mut set = BTreeSet::new();
+    let mut stack = vec![start];
+    while let Some(idx) = stack.pop() {
+        if set.insert(idx) {
+            for dep in &jobs[idx].2 {
+                stack.push(index_by_id[dep.as_str()]);
+            }
+        }
+    }
+    Ok(set)
+}
+
+fn parse_needs(yaml: &Yaml) -> Vec<String> {
+    if let Some(single) = yaml.as_str() {
+        return vec![single.to_owned()];
+    }
+    if let Some(list) = yaml.as_vec() {
+        return list
+            .iter()
+            .filter_map(Yaml::as_str)
+            .map(str::to_owned)
+            .collect();
+    }
+    Vec::new()
+}
+
+fn parse_env(yaml: &Yaml) -> Vec<(String, String)> {
+    let Some(hash) = yaml.as_hash() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(hash.len());
+    for (key, value) in hash {
+        let Some(k) = key.as_str() else {
+            continue;
+        };
+        let v = match value {
+            Yaml::String(s) => s.clone(),
+            Yaml::Integer(i) => i.to_string(),
+            Yaml::Real(r) => r.clone(),
+            Yaml::Boolean(b) => b.to_string(),
+            _ => continue,
+        };
+        out.push((k.to_owned(), v));
+    }
+    out
+}
+
+fn merge_env(target: &mut Vec<(String, String)>, overrides: &[(String, String)]) {
+    for (key, value) in overrides {
+        if let Some(existing) = target.iter_mut().find(|(k, _)| k == key) {
+            existing.1 = value.clone();
+        } else {
+            target.push((key.clone(), value.clone()));
+        }
+    }
+}

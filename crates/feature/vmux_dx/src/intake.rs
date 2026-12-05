@@ -201,7 +201,9 @@ type Preparations<'w, 's, F> = Query<
 
 fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut commands: Commands) {
     for (entity, invocation, dispatch, resolved_context) in &requests {
-        if invocation.command.starts_with("dx.ci.") {
+        if invocation.command.starts_with("dx.ci.")
+            || invocation.command.starts_with("dx.workflow.")
+        {
             continue;
         }
         if invocation.is("dx.update") || invocation.is("dx.tui") {

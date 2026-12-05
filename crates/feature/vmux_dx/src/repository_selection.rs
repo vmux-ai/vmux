@@ -108,7 +108,9 @@ type Incoming<'w, 's> = Query<
 
 fn request(requests: Incoming, mut commands: Commands) {
     for (entity, invocation) in &requests {
-        if invocation.command.starts_with("dx.ci.") {
+        if invocation.command.starts_with("dx.ci.")
+            || invocation.command.starts_with("dx.workflow.")
+        {
             continue;
         }
         if !invocation.command.starts_with("dx.")

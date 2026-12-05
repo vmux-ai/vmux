@@ -125,6 +125,10 @@ mod tui_render;
 #[cfg(feature = "development")]
 pub mod updates;
 #[cfg(feature = "development")]
+mod workflow;
+#[cfg(feature = "development")]
+mod workflow_plan;
+#[cfg(feature = "development")]
 mod workspace;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -179,6 +183,7 @@ impl bevy_app::Plugin for DxPlugin {
             ),
             intake::IntakePlugin,
             routing::RoutingPlugin,
+            workflow::WorkflowPlugin,
             launch::LaunchPlugin,
             host_steps::HostStepsPlugin,
             setup::SetupPlugin,
