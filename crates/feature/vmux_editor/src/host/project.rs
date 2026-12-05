@@ -410,11 +410,10 @@ impl ProjectPageQueries<'_, '_> {
             entity, &state,
         ));
         if matches!(state.view, ProjectView::Detail(_)) {
-            let wake = JobWake::optional_waker(wake);
             commands.entity(entity).insert(ProjectCatalogTask::spawn(
                 root.to_path_buf(),
                 revision,
-                wake,
+                JobWake::optional_waker(wake),
                 registrations.snapshot(root),
             ));
         }
@@ -440,8 +439,7 @@ impl ProjectPageQueries<'_, '_> {
             webview: entity,
             cwd: None,
         });
-        let has_catalog = self.catalogs.contains(entity);
-        if !has_catalog {
+        if !self.catalogs.contains(entity) {
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 entity,
                 &ProjectUiState {
@@ -450,11 +448,10 @@ impl ProjectPageQueries<'_, '_> {
                 },
             ));
         }
-        let wake = JobWake::optional_waker(wake);
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision,
-            wake,
+            JobWake::optional_waker(wake),
             registrations.snapshot(root),
         ));
     }

@@ -330,12 +330,10 @@ type RunningOperations<'w, 's, R> = Query<
 fn poll<R: Component + Clone>(
     mut operations: RunningOperations<R>,
     busy: Query<&Busy>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake
-        .as_ref()
-        .map_or(std::task::Waker::noop(), |wake| &wake.0);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
     let mut context = std::task::Context::from_waker(waker);
     for (entity, operation_target, target, mutation, mut task) in &mut operations {
         let std::task::Poll::Ready(result) =
