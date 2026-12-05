@@ -110,14 +110,6 @@ fn build_sidebar(
     let inner = width.saturating_sub(1);
     let sep = theme.muted("│");
     let mut rows = Vec::new();
-    let dots = format!(
-        "{} {} {}",
-        theme.muted("●"),
-        theme.muted("●"),
-        theme.muted("●")
-    );
-    rows.push(format!("{dots}  {}", theme.muted("vmux")));
-    rows.push(String::new());
     let branch_label = branch.unwrap_or("current");
     let card_top = format!(" {} {}", theme.primary("●"), theme.bold(branch_label));
     rows.push(theme.surface_row(&card_top, inner));
