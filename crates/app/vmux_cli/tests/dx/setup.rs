@@ -22,8 +22,14 @@ fn setup_runs_non_interactively_without_tty_and_with_explicit_flags() {
         &["setup", "--yes"][..],
     ] {
         let fixture = Fixture::new();
+        let home = fixture.directory.path().join("home");
+        std::fs::create_dir_all(
+            home.join(".local/share/Chromium Embedded Framework.framework/Libraries"),
+        )
+        .unwrap();
         fixture
             .command()
+            .env("HOME", &home)
             .args(args)
             .write_stdin("")
             .assert()
