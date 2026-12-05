@@ -56,6 +56,14 @@ impl Profile {
         &self.target
     }
 
+    pub fn capabilities(&self) -> &[String] {
+        &self.capabilities
+    }
+
+    pub fn permissions(&self) -> &[String] {
+        &self.permissions
+    }
+
     fn validate(&self) -> Result<(), String> {
         Metadata::identifier(&self.target)?;
         for values in [&self.capabilities, &self.permissions] {
