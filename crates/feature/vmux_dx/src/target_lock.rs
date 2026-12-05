@@ -41,13 +41,14 @@ impl TargetLock {
         Self::check()?;
         let path = Self::path(root, target)?;
         let mut waiting = false;
+        let mut last_pid: Option<u32> = None;
         let file = if cfg!(target_os = "macos") {
             loop {
                 Self::check()?;
                 if crate::driver::fs::DxFsIo::shlock(&path)? {
                     break;
                 }
-                report_holder(&path);
+                refresh_holder(&path, &mut last_pid);
                 if !waiting {
                     on_wait();
                     waiting = true;
@@ -62,7 +63,7 @@ impl TargetLock {
                 if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
                     break;
                 }
-                report_holder(&path);
+                refresh_holder(&path, &mut last_pid);
                 if !waiting {
                     on_wait();
                     waiting = true;
@@ -130,9 +131,18 @@ impl Drop for TargetLock {
     }
 }
 
-fn report_holder(path: &Path) {
-    let holder =
-        crate::driver::fs::DxFsIo::lock_holder(path).map(|(pid, cmd)| format!("PID {pid}: {cmd}"));
+fn refresh_holder(path: &Path, last_pid: &mut Option<u32>) {
+    let pid = crate::driver::fs::DxFsIo::lock_holder_pid(path);
+    if pid == *last_pid {
+        return;
+    }
+    *last_pid = pid;
+    let holder = pid.map(
+        |pid| match crate::driver::fs::DxFsIo::process_command(pid) {
+            Some(cmd) => format!("PID {pid}: {cmd}"),
+            None => format!("PID {pid}"),
+        },
+    );
     crate::driver::tui::LiveProgress::set_lock_holder(holder);
 }
 

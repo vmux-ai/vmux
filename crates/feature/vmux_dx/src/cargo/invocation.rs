@@ -218,7 +218,7 @@ fn execute(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<Job
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
         let mut arguments = request.arguments.clone();
-        if crate::driver::tui::LiveProgress::is_builder_tui()
+        if crate::driver::tui::LiveProgress::is_quiet()
             && matches!(
                 arguments.first().and_then(|arg| arg.to_str()),
                 Some("build" | "check" | "clippy")
@@ -232,10 +232,7 @@ fn execute(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<Job
                 .iter()
                 .position(|arg| arg == "--")
                 .unwrap_or(arguments.len());
-            arguments.insert(
-                insert_at,
-                OsString::from("--message-format=json-render-diagnostics"),
-            );
+            arguments.insert(insert_at, OsString::from("--message-format=json"));
         }
         io.request(
             &mut sequence,

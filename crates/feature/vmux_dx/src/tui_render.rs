@@ -8,9 +8,6 @@ use input::CockpitInputPlugin;
 use layout::CockpitLayoutPlugin;
 
 mod bars;
-pub(crate) mod builder;
-pub(crate) mod builder_feed;
-mod builder_panes;
 mod cards;
 mod input;
 mod layout;
@@ -361,8 +358,6 @@ pub(crate) enum CockpitInput {
     FocusActions,
     FocusThemes,
     Profile,
-    FilterErrors,
-    ToggleFollow,
     ThemeNext,
     ThemePrev,
     Enter,

@@ -316,8 +316,6 @@ impl KeyReader {
             [b'2', ..] => (1, Some(CockpitInput::FocusActions)),
             [b'3', ..] => (1, Some(CockpitInput::FocusThemes)),
             [b'p' | b'P', ..] => (1, Some(CockpitInput::Profile)),
-            [b'e' | b'E', ..] => (1, Some(CockpitInput::FilterErrors)),
-            [b'f' | b'F', ..] => (1, Some(CockpitInput::ToggleFollow)),
             [b't', ..] => (1, Some(CockpitInput::ThemeNext)),
             [b'T', ..] => (1, Some(CockpitInput::ThemePrev)),
             [b'\r' | b'\n', ..] => (1, Some(CockpitInput::Enter)),
