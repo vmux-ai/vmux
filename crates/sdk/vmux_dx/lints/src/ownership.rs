@@ -804,12 +804,12 @@ impl<'tcx> Ownership<'tcx> {
         }
     }
 
-    fn is_exempt_package(package: &str) -> bool {
+    pub(super) fn is_exempt_package(package: &str) -> bool {
         !package.starts_with("vmux_")
             || matches!(package, "vmux_macro" | "vmux_cef" | "vmux_cef_core")
     }
 
-    fn is_driver_file(cx: &LateContext<'_>, def_id: DefId) -> bool {
+    pub(super) fn is_driver_file(cx: &LateContext<'_>, def_id: DefId) -> bool {
         let span = cx.tcx.def_span(def_id);
         let file_name = cx.tcx.sess.source_map().span_to_filename(span);
         let rustc_span::FileName::Real(real) = file_name else {
