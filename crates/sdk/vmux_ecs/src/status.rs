@@ -1,48 +1,31 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use bevy_app::{App, Plugin};
+#[cfg(test)]
+use bevy_app::App;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::world::DeferredWorld;
-use bevy_reflect::{Reflect, std_traits::ReflectDefault};
+use bevy_reflect::std_traits::ReflectDefault;
 
 use crate::{Operation, OperationState, TargetedOperations};
 
+#[vmux_ecs::plugin(types(Loading, Ready, Busy, Failure, Progress, Retired))]
 pub struct StatusPlugin;
 
-impl Plugin for StatusPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<Loading>()
-            .register_type::<Ready>()
-            .register_type::<Busy>()
-            .register_type::<Failure>()
-            .register_type::<Progress>()
-            .register_type::<Retired>();
-    }
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 #[component(on_insert = on_loading)]
 pub struct Loading;
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 #[component(on_insert = on_ready)]
 pub struct Ready;
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Busy;
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default)]
 #[component(on_insert = on_failure)]
 pub struct Failure(pub String);
 
@@ -62,9 +45,7 @@ impl fmt::Display for Failure {
     }
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default)]
 pub struct Progress {
     pub completed: u64,
     pub total: Option<u64>,
@@ -109,9 +90,7 @@ impl Progress {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 #[component(on_insert = on_retired)]
 pub struct Retired;
 

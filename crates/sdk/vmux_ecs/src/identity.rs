@@ -7,13 +7,8 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
+#[vmux_ecs::phantom_default]
 pub struct IdentityIndexPlugin<I: Component, M: Component = I>(PhantomData<fn() -> (I, M)>);
-
-impl<I: Component, M: Component> Default for IdentityIndexPlugin<I, M> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<I: Component + Clone + Eq + Hash, M: Component> Plugin for IdentityIndexPlugin<I, M> {
     fn build(&self, app: &mut App) {
@@ -28,30 +23,15 @@ impl<I: Component + Clone + Eq + Hash, M: Component> Plugin for IdentityIndexPlu
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct IdentityIndexSet(TypeId, TypeId);
 
-impl IdentityIndexSet {
-    pub fn of<I: Component, M: Component>() -> Self {
-        Self(TypeId::of::<I>(), TypeId::of::<M>())
-    }
-}
-
 #[derive(Resource)]
+#[vmux_ecs::phantom_default]
 pub struct IdentityIndex<I: Component, M: Component = I> {
     identities: IdentityMap<I>,
     scoped: IdentityMap<(Entity, I)>,
     marker: PhantomData<fn() -> M>,
-}
-
-impl<I: Component, M: Component> Default for IdentityIndex<I, M> {
-    fn default() -> Self {
-        Self {
-            identities: IdentityMap::default(),
-            scoped: IdentityMap::default(),
-            marker: PhantomData,
-        }
-    }
 }
 
 impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndex<I, M> {
@@ -124,18 +104,10 @@ impl<I: std::fmt::Debug> std::fmt::Display for IdentityLookupError<I> {
 }
 
 #[derive(Resource)]
+#[vmux_ecs::phantom_default]
 struct IndexedIdentities<I: Component, M: Component> {
     entities: HashSet<Entity>,
     marker: PhantomData<fn() -> (I, M)>,
-}
-
-impl<I: Component, M: Component> Default for IndexedIdentities<I, M> {
-    fn default() -> Self {
-        Self {
-            entities: HashSet::new(),
-            marker: PhantomData,
-        }
-    }
 }
 
 #[derive(SystemParam)]

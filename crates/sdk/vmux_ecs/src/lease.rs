@@ -6,13 +6,8 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 
+#[vmux_ecs::phantom_default]
 pub struct LeasePlugin<K: Clone + Eq + Hash + Send + Sync + 'static>(PhantomData<fn() -> K>);
-
-impl<K: Clone + Eq + Hash + Send + Sync + 'static> Default for LeasePlugin<K> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<K: Clone + Eq + Hash + Send + Sync + 'static> Plugin for LeasePlugin<K> {
     fn build(&self, app: &mut App) {
@@ -29,14 +24,8 @@ impl<K: Clone + Eq + Hash + Send + Sync + 'static> Plugin for LeasePlugin<K> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct LeaseSet(TypeId);
-
-impl LeaseSet {
-    pub fn of<K: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<K>())
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LeaseMode {

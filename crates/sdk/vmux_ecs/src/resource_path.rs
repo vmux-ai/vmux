@@ -3,12 +3,10 @@ use std::fmt::{self, Write};
 use std::path::Component;
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::prelude::*;
-use bevy_reflect::{Reflect, std_traits::ReflectDefault};
+use bevy_ecs::reflect::ReflectComponent;
+use bevy_reflect::std_traits::ReflectDefault;
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct FilePath(PathBuf);
 
 impl FilePath {
@@ -104,9 +102,7 @@ impl From<&str> for FilePath {
     }
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct ContentDigest(String);
 
 impl ContentDigest {

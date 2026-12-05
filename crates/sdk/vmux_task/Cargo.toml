@@ -18,6 +18,7 @@ bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
 [lints]
 workspace = true

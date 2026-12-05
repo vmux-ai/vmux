@@ -96,6 +96,90 @@ impl Inventory {
                 }
             }
         }
+        let mut verified_plugin_owners = BTreeSet::new();
+        let mut verified_configure_owners = BTreeSet::new();
+        for entry in self.entries.values() {
+            if !entry.production || !matches!(entry.kind, Kind::Struct) {
+                continue;
+            }
+            let Some((_, _, configure)) = self.plugin_macro_spec(entry) else {
+                continue;
+            };
+            verified_plugin_owners.insert((entry.namespace.clone(), entry.name.clone()));
+            match configure {
+                Some(PluginConfigure::Method) => {
+                    verified_configure_owners.insert((entry.namespace.clone(), entry.name.clone()));
+                }
+                Some(PluginConfigure::Function(path)) => {
+                    if let Some(target) =
+                        self.function_reference(&entry.namespace, &path, &mut BTreeSet::new())
+                        && target.production
+                    {
+                        verified_configure_owners
+                            .insert((target.namespace.clone(), format!("fn:{}", target.name)));
+                    }
+                }
+                None => {}
+            }
+        }
+        for usage in self.usage.values() {
+            for (owner_key, references) in &usage.plugin_attr_references {
+                if !verified_plugin_owners.contains(owner_key) {
+                    continue;
+                }
+                for (namespace, reference) in references {
+                    let mut path = reference.as_str();
+                    loop {
+                        if let Some(entry) = self.resolve(namespace, path, &mut BTreeSet::new()) {
+                            keys.insert(entry.key.clone());
+                            break;
+                        }
+                        let Some((prefix, _)) = path.rsplit_once("::") else {
+                            break;
+                        };
+                        path = prefix;
+                    }
+                }
+            }
+            for (owner_key, symbols) in &usage.configure_systems {
+                if !verified_configure_owners.contains(owner_key) {
+                    continue;
+                }
+                for symbol in symbols {
+                    if let Some(entry) = self.resolve_function(symbol, &mut BTreeSet::new()) {
+                        if !entry.production {
+                            continue;
+                        }
+                        registered.insert(entry.key.clone());
+                        for parameter in &entry.field_paths {
+                            if let Some(value) =
+                                self.resolve(&entry.namespace, parameter, &mut BTreeSet::new())
+                            {
+                                keys.insert(value.key.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            for (owner_key, references) in &usage.configure_references {
+                if !verified_configure_owners.contains(owner_key) {
+                    continue;
+                }
+                for (namespace, reference) in references {
+                    let mut path = reference.as_str();
+                    loop {
+                        if let Some(entry) = self.resolve(namespace, path, &mut BTreeSet::new()) {
+                            keys.insert(entry.key.clone());
+                            break;
+                        }
+                        let Some((prefix, _)) = path.rsplit_once("::") else {
+                            break;
+                        };
+                        path = prefix;
+                    }
+                }
+            }
+        }
         for usage in self.usage.values() {
             for (function, namespace, state, reference) in &usage.states {
                 if self
@@ -576,6 +660,8 @@ impl Inventory {
                 continue;
             }
             let mut component = None;
+            let mut macro_system_set = false;
+            let mut macro_relation_target = None;
             for path in &entry.derive_paths {
                 if self
                     .framework_handle(&entry.namespace, path, &mut BTreeSet::new())
@@ -593,11 +679,34 @@ impl Inventory {
                     .find(|path| path.rsplit("::").next() == Some("Component"))
                     .cloned();
             }
-            components.push((entry.key.clone(), component));
+            if component.is_none() && self.vmux_macro_attr(entry, "component") {
+                component = Some("bevy_ecs::component::Component".into());
+            }
+            if component.is_none() && self.vmux_macro_attr(entry, "relation") {
+                component = Some("bevy_ecs::component::Component".into());
+                macro_relation_target = self.relation_target_attr(entry);
+            }
+            if self.vmux_macro_attr(entry, "system_set") {
+                macro_system_set = true;
+            }
+            components.push((
+                entry.key.clone(),
+                component,
+                macro_system_set,
+                macro_relation_target,
+            ));
         }
-        for (key, path) in components {
+        for (key, path, macro_system_set, macro_relation_target) in components {
             let entry = self.entries.get_mut(&key).unwrap();
-            entry.ecs = entry.syntax_ecs || path.is_some();
+            entry.ecs = entry.syntax_ecs || path.is_some() || macro_system_set;
+            if macro_system_set {
+                entry
+                    .derive_paths
+                    .insert("bevy_ecs::schedule::SystemSet".into());
+            }
+            if entry.relation_target.is_none() {
+                entry.relation_target = macro_relation_target;
+            }
             entry.component_path = path;
             entry.component_hooks = if entry.component_path.is_some() {
                 entry.declared_hooks.clone()

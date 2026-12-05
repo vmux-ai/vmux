@@ -16,13 +16,8 @@ pub trait IoTaskList<E: Send + Sync + 'static = String> {
     fn register(app: &mut App);
 }
 
+#[vmux_macro::phantom_default]
 pub struct IoTaskPlugin<T, E: Send + Sync + 'static = String>(PhantomData<fn() -> (T, E)>);
-
-impl<T, E: Send + Sync + 'static> Default for IoTaskPlugin<T, E> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<T, E> Plugin for IoTaskPlugin<T, E>
 where
@@ -38,7 +33,7 @@ where
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub struct IoTaskSet(TypeId);
 
 impl IoTaskSet {

@@ -294,7 +294,9 @@ impl BodyShape {
     }
 
     pub(super) fn app(signature: &syn::Signature) -> Option<String> {
-        if signature.ident != "build" || signature.inputs.len() != 2 {
+        if !matches!(signature.ident.to_string().as_str(), "build" | "configure")
+            || signature.inputs.len() != 2
+        {
             return None;
         }
         let syn::FnArg::Typed(argument) = signature.inputs.iter().nth(1)? else {

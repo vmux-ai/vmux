@@ -8,13 +8,8 @@ use bevy_reflect::{CreateTypeData, TypeRegistry};
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::SaveWorld;
 
+#[vmux_macro::phantom_default]
 pub struct SchemaPlugin<S: Schema>(PhantomData<fn() -> S>);
-
-impl<S: Schema> Default for SchemaPlugin<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<S: Schema> Plugin for SchemaPlugin<S> {
     fn build(&self, app: &mut App) {

@@ -22,13 +22,8 @@ mod io_list;
 #[cfg(feature = "tokio")]
 mod tokio_task;
 
+#[vmux_macro::phantom_default]
 pub struct TaskPlugin<T: Send + Sync + 'static>(PhantomData<fn() -> T>);
-
-impl<T: Send + Sync + 'static> Default for TaskPlugin<T> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<T: Send + Sync + 'static> Plugin for TaskPlugin<T> {
     fn build(&self, app: &mut App) {
@@ -41,14 +36,8 @@ impl<T: Send + Sync + 'static> Plugin for TaskPlugin<T> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set(typed)]
 pub struct TaskSet(TypeId);
-
-impl TaskSet {
-    pub fn of<T: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<T>())
-    }
-}
 
 #[derive(Component, Clone)]
 pub struct TaskToken {

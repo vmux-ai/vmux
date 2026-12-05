@@ -14,6 +14,7 @@ bevy_ecs = { workspace = true }
 notify = { workspace = true }
 tracing = "0.1"
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 
 [dev-dependencies]

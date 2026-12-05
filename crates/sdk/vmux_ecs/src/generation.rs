@@ -9,13 +9,8 @@ use bevy_ecs::prelude::*;
 
 use crate::{Operation, OperationState, OperationTarget};
 
+#[vmux_ecs::phantom_default]
 pub struct GenerationPlugin<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
-
-impl<Tag: Send + Sync + 'static> Default for GenerationPlugin<Tag> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<Tag: Send + Sync + 'static> Plugin for GenerationPlugin<Tag> {
     fn build(&self, app: &mut App) {
@@ -28,14 +23,8 @@ impl<Tag: Send + Sync + 'static> Plugin for GenerationPlugin<Tag> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct GenerationSet(TypeId);
-
-impl GenerationSet {
-    pub fn of<Tag: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<Tag>())
-    }
-}
 
 #[derive(Component)]
 pub struct SequenceCounter<Tag: Send + Sync + 'static = ()> {

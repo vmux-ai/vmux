@@ -36,22 +36,16 @@ pub struct WindowFullscreen(pub bool);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TuiWindow;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct WindowFullscreenSet;
 
-#[derive(Component, Clone, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default)]
 pub struct Cwd(pub PathBuf);
 
-#[derive(Component, Clone, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default)]
 pub struct Description(pub String);
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Terminal;
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
@@ -124,60 +118,38 @@ pub struct HostShell(pub String);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RegistrationOrder(pub u32);
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default)]
-#[reflect(Component)]
+#[vmux_ecs::component(reflect = "vmux_history", default, copy)]
 #[require(TransitionType)]
-#[type_path = "vmux_history"]
 pub struct Visit;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_history"]
+#[vmux_ecs::component(reflect = "vmux_history", default, copy)]
 pub struct Url;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_history"]
+#[vmux_ecs::component(reflect = "vmux_history", default, copy)]
 pub struct VisitCount(pub u32);
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Active;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct BookmarkOrder(pub u32);
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Pin;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Bookmark;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Folder;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Collapsed;
 
-#[derive(Component, Clone, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default)]
 pub struct Uuid(pub String);
 
-#[derive(Component, Clone, Copy, Debug, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_history"]
+#[vmux_ecs::component(reflect = "vmux_history", copy)]
 pub struct VisitedUrl(pub Entity);
 
 impl Default for VisitedUrl {
@@ -186,9 +158,7 @@ impl Default for VisitedUrl {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_history"]
+#[vmux_ecs::component(reflect = "vmux_history", default, copy)]
 pub enum TransitionType {
     #[default]
     Link,

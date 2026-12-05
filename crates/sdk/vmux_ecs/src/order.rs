@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_reflect::{Reflect, std_traits::ReflectDefault};
+use bevy_reflect::std_traits::ReflectDefault;
 
 pub struct OrderPlugin;
 
@@ -18,12 +18,10 @@ impl Plugin for OrderPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct OrderSet;
 
-#[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq, PartialOrd, Ord)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy, ord)]
 pub struct Order(pub u32);
 
 impl Order {

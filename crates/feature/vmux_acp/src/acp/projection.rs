@@ -8,7 +8,7 @@ use vmux_ecs::Order;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use self::file_touch::{AcpFileTouch, FileTouchTracker};
-use super::{AcpProjectionEvent, AcpSessionConfigs};
+use super::AcpSessionConfigs;
 use crate::driver::acp::AcpProjectionSenders;
 
 mod blocks;

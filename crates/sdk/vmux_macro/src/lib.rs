@@ -8,13 +8,18 @@ mod app_plugin;
 mod bin_event;
 mod channel;
 mod command;
+mod component;
 mod contract;
 mod menu;
 mod page;
+mod phantom_default;
+mod plugin;
+mod relation;
 mod service_message;
 mod store;
 mod story_catalog;
 mod string_id;
+mod system_set;
 mod tool_input;
 mod ui_event_variants;
 mod ui_state;
@@ -266,6 +271,51 @@ pub fn variant_names(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match variant_names::expand(input) {
         Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn system_set(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match system_set::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn phantom_default(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match phantom_default::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn plugin(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match plugin::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn relation(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match relation::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match component::Declaration::parse(args.into(), item) {
+        Ok(declaration) => declaration.expand().into(),
         Err(error) => error.to_compile_error().into(),
     }
 }

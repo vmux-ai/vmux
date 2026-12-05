@@ -222,23 +222,8 @@ impl OperationState {
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-#[relationship(relationship_target = TargetedOperations)]
+#[vmux_ecs::relation(target = TargetedOperations)]
 pub struct OperationTarget(Entity);
-
-impl OperationTarget {
-    pub const fn new(entity: Entity) -> Self {
-        Self(entity)
-    }
-
-    pub const fn entity(&self) -> Entity {
-        self.0
-    }
-}
-
-#[derive(Component, Debug)]
-#[relationship_target(relationship = OperationTarget)]
-pub struct TargetedOperations(Vec<Entity>);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Reflect, Deserialize, Serialize)]
 #[component(immutable)]

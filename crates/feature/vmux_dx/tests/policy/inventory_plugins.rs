@@ -110,7 +110,155 @@ impl Inventory {
                 matched += 1;
             }
         }
+        if matched == 0
+            && method.ident == "of"
+            && self.typed_system_set_attr(owner)
+            && owner.field_types.len() == arguments.args.len()
+        {
+            return true;
+        }
         matched == 1
+    }
+
+    pub(super) fn vmux_macro_attr(&self, entry: &Declaration, macro_name: &str) -> bool {
+        let expected = format!("crates/sdk/vmux_macro/src/lib.rs||fn:{macro_name}");
+        entry.contract_paths.iter().any(|path| {
+            self.function_reference(&entry.namespace, path, &mut BTreeSet::new())
+                .is_some_and(|attr| {
+                    attr.key == expected && attr.reference_paths.contains("proc_macro_attribute")
+                })
+        })
+    }
+
+    pub(super) fn vmux_macro_meta(&self, entry: &Declaration, macro_name: &str) -> Vec<syn::Meta> {
+        let expected = format!("crates/sdk/vmux_macro/src/lib.rs||fn:{macro_name}");
+        let attrs = match &entry.syntax {
+            Some(Item::Struct(item)) => &item.attrs,
+            Some(Item::Enum(item)) => &item.attrs,
+            _ => return Vec::new(),
+        };
+        let mut matched = Vec::new();
+        for meta in Declarations::metadata(attrs, true) {
+            let path = References::path(meta.path());
+            if self
+                .function_reference(&entry.namespace, &path, &mut BTreeSet::new())
+                .is_some_and(|attr| {
+                    attr.key == expected && attr.reference_paths.contains("proc_macro_attribute")
+                })
+            {
+                matched.push(meta);
+            }
+        }
+        matched
+    }
+
+    pub(super) fn typed_system_set_attr(&self, entry: &Declaration) -> bool {
+        for meta in self.vmux_macro_meta(entry, "system_set") {
+            let syn::Meta::List(list) = meta else {
+                continue;
+            };
+            if let Ok(ident) = syn::parse2::<syn::Ident>(list.tokens)
+                && ident == "typed"
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn relation_target_attr(&self, entry: &Declaration) -> Option<String> {
+        for meta in self.vmux_macro_meta(entry, "relation") {
+            let syn::Meta::List(list) = meta else {
+                continue;
+            };
+            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+            let Ok(items) = syn::parse::Parser::parse2(parser, list.tokens) else {
+                continue;
+            };
+            for item in items {
+                let syn::Meta::NameValue(value) = item else {
+                    continue;
+                };
+                if value.path.is_ident("target")
+                    && let syn::Expr::Path(target) = value.value
+                {
+                    return Some(References::path(&target.path));
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn plugin_macro_spec(
+        &self,
+        entry: &Declaration,
+    ) -> Option<(Vec<String>, bool, Option<PluginConfigure>)> {
+        for meta in self.vmux_macro_meta(entry, "plugin") {
+            let syn::Meta::List(list) = meta else {
+                continue;
+            };
+            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+            let Ok(items) = syn::parse::Parser::parse2(parser, list.tokens) else {
+                continue;
+            };
+            let mut requires = Vec::new();
+            let mut has_declarative = false;
+            let mut configure = None;
+            for item in items {
+                match item {
+                    syn::Meta::List(clause) if clause.path.is_ident("requires") => {
+                        let type_parser =
+                            syn::punctuated::Punctuated::<Type, syn::Token![,]>::parse_terminated;
+                        let Ok(types) = syn::parse::Parser::parse2(type_parser, clause.tokens)
+                        else {
+                            return None;
+                        };
+                        for ty in types {
+                            let Type::Path(path) = ty else {
+                                return None;
+                            };
+                            let last_has_args = path.path.segments.last().is_some_and(|seg| {
+                                !matches!(seg.arguments, syn::PathArguments::None)
+                            });
+                            let name = References::path(&path.path);
+                            if last_has_args {
+                                requires.push(format!("{name}::default"));
+                            } else {
+                                requires.push(name);
+                            }
+                        }
+                        has_declarative = true;
+                    }
+                    syn::Meta::List(clause)
+                        if clause.path.get_ident().is_some_and(|ident| {
+                            matches!(
+                                ident.to_string().as_str(),
+                                "jobs"
+                                    | "messages"
+                                    | "resources"
+                                    | "types"
+                                    | "ui_states"
+                                    | "ui_events"
+                            )
+                        }) =>
+                    {
+                        has_declarative = true;
+                    }
+                    syn::Meta::Path(path) if path.is_ident("configure") => {
+                        configure = Some(PluginConfigure::Method);
+                    }
+                    syn::Meta::NameValue(value) if value.path.is_ident("configure") => {
+                        let syn::Expr::Path(path) = value.value else {
+                            return None;
+                        };
+                        configure = Some(PluginConfigure::Function(References::path(&path.path)));
+                    }
+                    _ => {}
+                }
+            }
+            return Some((requires, has_declarative, configure));
+        }
+        None
     }
 
     pub(super) fn phantom_data(&self, namespace: &str, path: &str) -> bool {
@@ -246,6 +394,12 @@ impl Inventory {
                     methods += 1;
                 }
             }
+        }
+        if methods == 0
+            && self.vmux_macro_attr(owner, "phantom_default")
+            && self.plugin_markers(owner)
+        {
+            return self.framework_child_interfaces(owner, visiting);
         }
         if methods != 1 {
             return false;
@@ -438,6 +592,19 @@ impl Inventory {
                     return false;
                 }
             }
+        }
+        if !installed
+            && let Some((requires, has_declarative, configure)) = self.plugin_macro_spec(child)
+        {
+            if !has_declarative && configure.is_none() {
+                return false;
+            }
+            for path in &requires {
+                if !self.framework_child(child, path, &mut visiting.clone()) {
+                    return false;
+                }
+            }
+            return true;
         }
         installed
     }

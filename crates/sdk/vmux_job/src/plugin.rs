@@ -8,13 +8,8 @@ pub trait JobList: 'static {
     fn register(app: &mut App);
 }
 
+#[vmux_ecs::phantom_default]
 pub struct JobPlugin<J: JobList>(PhantomData<fn() -> J>);
-
-impl<J: JobList> Default for JobPlugin<J> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<J: JobList> Plugin for JobPlugin<J> {
     fn build(&self, app: &mut App) {

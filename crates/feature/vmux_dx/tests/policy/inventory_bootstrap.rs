@@ -370,6 +370,75 @@ impl Inventory {
         if matches!(entry.kind, Kind::Impl) && self.plugin_const_only_impl(entry) {
             return self.framework_bootstrap_from(owner, visiting);
         }
+        if let Some((requires, has_declarative, configure)) = self.plugin_macro_spec(owner) {
+            let children_ok = requires
+                .iter()
+                .all(|path| self.framework_child(owner, path, &mut visiting.clone()));
+            if children_ok {
+                if matches!(entry.kind, Kind::Struct) && has_declarative && configure.is_none() {
+                    return true;
+                }
+                if matches!(configure, Some(PluginConfigure::Method)) {
+                    for implementation in self.implementations(owner) {
+                        if matches!(entry.kind, Kind::Impl) && implementation.key != entry.key {
+                            continue;
+                        }
+                        if implementation.implemented_trait.is_some()
+                            || !implementation.production
+                            || implementation.bodies.is_empty()
+                            || !implementation
+                                .bodies
+                                .iter()
+                                .any(|body| body.production && body.name == "configure")
+                            || implementation.bodies.iter().any(|body| {
+                                !body.production
+                                    || !self.bootstrap_arguments(implementation, body, visiting)
+                            })
+                        {
+                            continue;
+                        }
+                        if implementation.registered_systems.is_empty() {
+                            if has_declarative
+                                || self.framework_children(implementation, visiting)
+                                || implementation.bodies.iter().any(|body| {
+                                    body.name == "configure"
+                                        && body.has_message_registration
+                                        && body.bootstrap_app.as_deref().is_some_and(|app| {
+                                            self.framework_handle(
+                                                &implementation.namespace,
+                                                app,
+                                                &mut BTreeSet::new(),
+                                            )
+                                            .as_deref()
+                                                == Some("App")
+                                        })
+                                })
+                            {
+                                return true;
+                            }
+                            continue;
+                        }
+                        if self.registered_plugin_callbacks(implementation) {
+                            return true;
+                        }
+                    }
+                }
+                if let Some(PluginConfigure::Function(path)) = &configure
+                    && matches!(entry.kind, Kind::Struct)
+                    && let Some(function) =
+                        self.function_reference(&owner.namespace, path, &mut BTreeSet::new())
+                    && function.production
+                    && function.private
+                    && function.bodies.iter().all(|body| {
+                        body.production && self.bootstrap_arguments(function, body, visiting)
+                    })
+                    && (has_declarative || !function.registered_systems.is_empty())
+                    && self.registered_plugin_callbacks(function)
+                {
+                    return true;
+                }
+            }
+        }
         for implementation in self.implementations(owner) {
             if matches!(entry.kind, Kind::Impl) && implementation.key != entry.key {
                 continue;
@@ -418,64 +487,67 @@ impl Inventory {
                 }
                 continue;
             }
-            let registered = implementation
-                .registered_systems
-                .iter()
-                .all(|(app, callback)| {
-                    if self
-                        .framework_handle(&implementation.namespace, app, &mut BTreeSet::new())
-                        .as_deref()
-                        != Some("App")
-                    {
-                        return false;
-                    }
-                    if matches!(
-                        self.framework_handle(
-                            &implementation.namespace,
-                            callback,
-                            &mut BTreeSet::new(),
-                        )
-                        .as_deref(),
-                        Some(
-                            "ApplyDeferred"
-                                | "save_on"
-                                | "load_on"
-                                | "save_on_default_event"
-                                | "load_on_default_event"
-                        )
-                    ) {
-                        return true;
-                    }
-                    if let Some(function) = self.function_reference(
-                        &implementation.namespace,
-                        callback,
-                        &mut BTreeSet::new(),
-                    ) {
-                        return function.production
-                            && function.private
-                            && self.registered_keys.contains(&function.key);
-                    }
-                    if !callback.contains("::")
-                        && let Some(keys) = self
-                            .functions
-                            .get(&format!("{}::{callback}", implementation.namespace))
-                        && keys.len() > 1
-                    {
-                        return keys.iter().all(|key| {
-                            self.entries.get(key).is_some_and(|function| {
-                                function.production
-                                    && function.private
-                                    && self.registered_keys.contains(&function.key)
-                            })
-                        });
-                    }
-                    false
-                });
-            if registered {
+            if self.registered_plugin_callbacks(implementation) {
                 return true;
             }
         }
         false
+    }
+
+    fn registered_plugin_callbacks(&self, implementation: &Declaration) -> bool {
+        implementation
+            .registered_systems
+            .iter()
+            .all(|(app, callback)| {
+                if self
+                    .framework_handle(&implementation.namespace, app, &mut BTreeSet::new())
+                    .as_deref()
+                    != Some("App")
+                {
+                    return false;
+                }
+                if matches!(
+                    self.framework_handle(
+                        &implementation.namespace,
+                        callback,
+                        &mut BTreeSet::new(),
+                    )
+                    .as_deref(),
+                    Some(
+                        "ApplyDeferred"
+                            | "save_on"
+                            | "load_on"
+                            | "save_on_default_event"
+                            | "load_on_default_event"
+                    )
+                ) {
+                    return true;
+                }
+                if let Some(function) = self.function_reference(
+                    &implementation.namespace,
+                    callback,
+                    &mut BTreeSet::new(),
+                ) {
+                    return function.production
+                        && function.private
+                        && self.registered_keys.contains(&function.key);
+                }
+                if !callback.contains("::")
+                    && let Some(keys) = self
+                        .functions
+                        .get(&format!("{}::{callback}", implementation.namespace))
+                    && keys.len() > 1
+                {
+                    return keys.iter().all(|key| {
+                        self.entries.get(key).is_some_and(|function| {
+                            function.production
+                                && function.private
+                                && self.registered_keys.contains(&function.key)
+                        })
+                    });
+                }
+                false
+            })
     }
 
     pub(super) fn bootstrap_arguments(

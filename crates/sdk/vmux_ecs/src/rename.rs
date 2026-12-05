@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_reflect::{Reflect, std_traits::ReflectDefault};
+use bevy_reflect::std_traits::ReflectDefault;
 
 pub struct RenamePlugin;
 
@@ -10,9 +10,7 @@ impl Plugin for RenamePlugin {
     }
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect)]
-#[reflect(Component, Default)]
-#[type_path = "vmux_ecs"]
+#[vmux_ecs::component(reflect = "vmux_ecs", default, hash)]
 pub struct Icon(pub String);
 
 impl Icon {

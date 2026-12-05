@@ -356,7 +356,10 @@ impl<'ast> Visit<'ast> for References<'_> {
         if self.include_tests || !Usage::test_only(&function.attrs) {
             let previous = self.inside_build;
             let previous_app = self.build_app.clone();
-            self.inside_build = function.sig.ident == "build";
+            self.inside_build = matches!(
+                function.sig.ident.to_string().as_str(),
+                "build" | "configure"
+            );
             self.build_app = None;
             if self.inside_build {
                 for argument in &function.sig.inputs {

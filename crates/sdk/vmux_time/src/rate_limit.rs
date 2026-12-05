@@ -8,13 +8,8 @@ use web_time::{Duration, Instant};
 
 use crate::{Clock, TimePlugin};
 
+#[vmux_macro::phantom_default]
 pub struct RateLimitPlugin<K: Eq + Hash + Send + Sync + 'static>(PhantomData<fn() -> K>);
-
-impl<K: Eq + Hash + Send + Sync + 'static> Default for RateLimitPlugin<K> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<K: Eq + Hash + Send + Sync + 'static> Plugin for RateLimitPlugin<K> {
     fn build(&self, app: &mut App) {
