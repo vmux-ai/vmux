@@ -2,8 +2,10 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
-use vmux_ecs::{JobWake, UiEvent, UiPlugin};
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget, UiEvent, UiPlugin};
+use vmux_window::dialog::{
+    FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
+};
 
 use crate::event::GitRepositoryPickerRequest;
 use crate::state::{GitRepositoryPicked, GitUiState};
@@ -12,16 +14,21 @@ pub(super) struct RepositoryPickerPlugin;
 
 impl Plugin for RepositoryPickerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::events::<GitRepositoryPickerRequest>())
-            .add_observer(request)
-            .add_systems(Update, poll_repository_pickers);
+        app.add_plugins((
+            NativeDialogPlugin,
+            UiPlugin::events::<GitRepositoryPickerRequest>(),
+        ))
+        .add_observer(request)
+        .add_systems(
+            Update,
+            poll_repository_pickers.after(NativeDialogSet::Collect),
+        );
     }
 }
 
 #[derive(Component)]
 struct PendingGitRepositoryPicker {
     webview: Entity,
-    task: Task<Option<PathBuf>>,
 }
 
 impl PendingGitRepositoryPicker {
@@ -41,7 +48,6 @@ impl PendingGitRepositoryPicker {
 fn request(
     trigger: On<UiEvent<GitRepositoryPickerRequest>>,
     pending: Query<&PendingGitRepositoryPicker>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -49,46 +55,53 @@ fn request(
         return;
     }
     let path = PathBuf::from(&trigger.event().payload.path);
-    let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let initial = PendingGitRepositoryPicker::initial_directory(&path);
-        let selected = rfd::AsyncFileDialog::new()
-            .set_title("Choose Git repository")
-            .set_directory(initial)
-            .pick_folder()
-            .await
-            .map(|folder| folder.path().to_path_buf());
-        if let Some(wake) = wake {
-            wake.wake_by_ref();
-        }
-        selected
-    });
-    commands.spawn(PendingGitRepositoryPicker { webview, task });
+    let initial = PendingGitRepositoryPicker::initial_directory(&path);
+    commands.spawn((
+        OperationBundle::named("git.repository_picker"),
+        OperationTarget::new(webview),
+        PendingGitRepositoryPicker { webview },
+        FolderPickRequest::default()
+            .titled("Choose Git repository")
+            .in_directory(initial),
+    ));
 }
 
 fn poll_repository_pickers(
-    mut pending: Query<(Entity, &mut PendingGitRepositoryPicker)>,
+    pending: Query<(
+        Entity,
+        &PendingGitRepositoryPicker,
+        Option<&FolderPickResult>,
+        &OperationState,
+    )>,
     mut commands: Commands,
 ) {
-    for (entity, mut picker) in &mut pending {
-        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
+    for (entity, picker, result, state) in &pending {
+        if *state == OperationState::Canceled {
+            commands.entity(entity).despawn();
             continue;
-        };
-        if let Some(path) = selected {
-            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                picker.webview,
-                &GitRepositoryPicked {
-                    path: path.to_string_lossy().into_owned(),
-                },
-            ));
         }
-        commands.entity(entity).despawn();
+        if let Some(result) = result {
+            if let Some(path) = &result.0 {
+                commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                    picker.webview,
+                    &GitRepositoryPicked {
+                        path: path.to_string_lossy().into_owned(),
+                    },
+                ));
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_test::{RecordedUiState, UiStateRecorderPlugin};
 
     #[test]
     fn repository_picker_starts_at_the_nearest_existing_directory() {
@@ -101,5 +114,27 @@ mod tests {
             PendingGitRepositoryPicker::initial_directory(&missing),
             existing
         );
+    }
+
+    #[test]
+    fn repository_picker_publishes_selected_path_to_ui_state() {
+        let mut app = App::new();
+        app.add_plugins((
+            RepositoryPickerPlugin,
+            UiStateRecorderPlugin::<GitUiState>::default(),
+        ));
+        let webview = app.world_mut().spawn_empty().id();
+        app.world_mut().spawn((
+            OperationBundle::named("git.repository_picker").running(),
+            OperationTarget::new(webview),
+            PendingGitRepositoryPicker { webview },
+            FolderPickResult(Some(PathBuf::from("/tmp/example-repo"))),
+        ));
+
+        app.update();
+
+        let recorded = app.world().resource::<RecordedUiState<GitUiState>>();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded.for_page(webview).len(), 1);
     }
 }

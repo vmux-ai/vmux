@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     ApplyPhase, Disable, DurableRevision, Environment, Installation, LastOperation, Phase, Plan,
@@ -194,7 +194,7 @@ fn memory(
             continue;
         }
         commands.spawn((
-            Operation::bundle("flags.cache.disable").expect("durable disable kind"),
+            OperationBundle::named("flags.cache.disable"),
             ChildOf(observed.store),
             Disable {
                 evaluation,

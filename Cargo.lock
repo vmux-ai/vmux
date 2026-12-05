@@ -11104,7 +11104,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle 0.6.2",
- "rfd 0.15.4",
  "ron 0.12.1",
  "serde",
  "tempfile",
@@ -11229,7 +11228,6 @@ dependencies = [
  "percent-encoding",
  "regex",
  "reqwest",
- "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
  "ropey",
@@ -11270,6 +11268,7 @@ dependencies = [
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
+ "vmux_window",
  "web-time",
  "zip",
 ]
@@ -11363,6 +11362,7 @@ dependencies = [
  "vmux_job",
  "vmux_macro",
  "vmux_page",
+ "vmux_test",
  "vmux_ui",
  "zeroize",
 ]
@@ -11410,7 +11410,6 @@ dependencies = [
  "dioxus-ssr",
  "libc",
  "percent-encoding",
- "rfd 0.15.4",
  "rkyv",
  "serde",
  "sha2",
@@ -11429,8 +11428,10 @@ dependencies = [
  "vmux_path",
  "vmux_spawn",
  "vmux_syntax",
+ "vmux_test",
  "vmux_tui_dom",
  "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]
@@ -11555,7 +11556,6 @@ dependencies = [
  "percent-encoding",
  "qrcode",
  "raw-window-handle 0.6.2",
- "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
  "serde",
@@ -11582,6 +11582,7 @@ dependencies = [
  "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]
@@ -11980,7 +11981,6 @@ dependencies = [
  "image",
  "moonshine-save",
  "percent-encoding",
- "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
  "serde",
@@ -12006,6 +12006,7 @@ dependencies = [
  "vmux_runner",
  "vmux_tool",
  "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]
@@ -12099,7 +12100,6 @@ dependencies = [
  "bevy_world_serialization",
  "dioxus",
  "moonshine-save",
- "rfd 0.15.4",
  "rkyv",
  "ron 0.12.1",
  "serde",
@@ -12124,6 +12124,7 @@ dependencies = [
  "vmux_setting",
  "vmux_tool",
  "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]
@@ -12143,7 +12144,6 @@ dependencies = [
  "bevy_ecs",
  "dioxus",
  "moonshine-save",
- "rfd 0.15.4",
  "rkyv",
  "serde",
  "serde_json",
@@ -12160,6 +12160,7 @@ dependencies = [
  "vmux_runner",
  "vmux_space",
  "vmux_ui",
+ "vmux_window",
 ]
 
 [[package]]
@@ -12171,7 +12172,10 @@ dependencies = [
  "bevy_reflect",
  "bevy_world_serialization",
  "moonshine-save",
+ "tempfile",
  "vmux_macro",
+ "vmux_path",
+ "vmux_task",
  "vmux_time",
  "web-time",
 ]
@@ -12474,7 +12478,6 @@ dependencies = [
  "chrono",
  "dioxus",
  "parking_lot",
- "rfd 0.15.4",
  "ring",
  "rkyv",
  "ron 0.12.1",
@@ -12494,6 +12497,7 @@ dependencies = [
  "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
+ "vmux_window",
  "zeroize",
 ]
 
@@ -12539,6 +12543,7 @@ dependencies = [
  "bevy_input",
  "bevy_log",
  "bevy_math",
+ "bevy_tasks",
  "bevy_window",
  "bevy_winit",
  "block2 0.6.2",
@@ -12549,6 +12554,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-user-notifications 0.3.2",
  "raw-window-handle 0.6.2",
+ "rfd 0.15.4",
  "serde",
  "tempfile",
  "tokio",
@@ -12562,6 +12568,7 @@ dependencies = [
  "vmux_page",
  "vmux_profile",
  "vmux_runner",
+ "vmux_test",
 ]
 
 [[package]]

@@ -34,7 +34,7 @@ impl<T: Send + Sync + 'static> Plugin for TaskPlugin<T> {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (collect::<T>, discard::<T>)
+            (bind_waker::<T>, collect::<T>, discard::<T>)
                 .chain()
                 .in_set(TaskSet::of::<T>()),
         );
@@ -177,8 +177,15 @@ fn bind<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext
     let mut current = world.get_mut::<TaskToken>(context.entity).unwrap();
     current.cancel();
     *current = token;
-    if let Some(waker) = world.get::<TaskWaker>(context.entity) {
-        waker.current().wake_by_ref();
+    let fallback = world.get_resource::<TaskWake>().map(|wake| wake.0.clone());
+    if let Some(mut waker) = world.get_mut::<TaskWaker>(context.entity) {
+        if !waker.is_bound()
+            && let Some(fallback) = fallback
+        {
+            waker.bind(fallback);
+        } else {
+            waker.current().wake_by_ref();
+        }
     }
 }
 
@@ -295,6 +302,20 @@ impl<T: Send + Sync + 'static> Command for Discard<T> {
             .is_some_and(|task| task.token.same(&self.token))
         {
             world.entity_mut(self.entity).remove::<AsyncTask<T>>();
+        }
+    }
+}
+
+fn bind_waker<T: Send + Sync + 'static>(
+    wake: Option<Res<TaskWake>>,
+    mut wakers: Query<&mut TaskWaker, With<AsyncTask<T>>>,
+) {
+    let Some(wake) = wake else {
+        return;
+    };
+    for mut waker in &mut wakers {
+        if !waker.is_bound() {
+            waker.bind(wake.0.clone());
         }
     }
 }

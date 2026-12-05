@@ -5,7 +5,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     Abandoned, Binding, DurableRevision, Environment, Installation, Plan, Ready, Retained,
@@ -220,7 +220,7 @@ fn propose_clear(
                 continue;
             }
             commands.spawn((
-                Operation::bundle("flags.cache.clear").expect("retention clear kind"),
+                OperationBundle::named("flags.cache.clear"),
                 ChildOf(approval.binding.store),
                 Clear {
                     evaluation,

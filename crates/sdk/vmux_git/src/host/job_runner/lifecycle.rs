@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_path::PathIdentity;
 
 use super::super::job::{GitReadJob, RepositoryJob};
@@ -50,7 +50,7 @@ fn accept(trigger: On<Add<GitJob>>, jobs: AcceptedJobs, mut commands: Commands) 
     }
     commands.entity(entity).insert((
         GitMutation,
-        Operation::bundle("git.change").unwrap(),
+        OperationBundle::named("git.change"),
         OperationTarget::new(job.webview),
     ));
 }

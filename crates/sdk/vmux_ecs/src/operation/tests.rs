@@ -602,3 +602,57 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
         Some(&OperationState::Canceled)
     );
 }
+
+#[test]
+fn named_operation_and_completed_helpers_drive_success_and_failure() {
+    let mut app = App::new();
+    app.add_plugins(OperationPlugin);
+    let target = app.world_mut().spawn_empty().id();
+    let ok_op = app
+        .world_mut()
+        .spawn(OperationBundle::named("demo.ok").running().target(target))
+        .id();
+    let err_op = app
+        .world_mut()
+        .spawn(OperationBundle::named("demo.err").retained())
+        .id();
+    assert_eq!(
+        app.world()
+            .get::<OperationKind>(ok_op)
+            .map(OperationKind::as_str),
+        Some("demo.ok")
+    );
+    assert_eq!(
+        app.world()
+            .get::<OperationTarget>(ok_op)
+            .map(OperationTarget::entity),
+        Some(target)
+    );
+    assert!(app.world().get::<OperationRetained>(err_op).is_some());
+
+    app.world_mut().trigger(OperationCompleted::ok(ok_op));
+    app.world_mut()
+        .trigger(OperationCompleted::err(err_op, "disk full"));
+    app.update();
+
+    assert_eq!(
+        app.world().get::<OperationState>(ok_op),
+        Some(&OperationState::Succeeded)
+    );
+    assert_eq!(
+        app.world().get::<OperationState>(err_op),
+        Some(&OperationState::Failed)
+    );
+    assert_eq!(
+        app.world()
+            .get::<OperationError>(err_op)
+            .map(OperationError::message),
+        Some("disk full")
+    );
+}
+
+#[test]
+#[should_panic(expected = "operation kind must not be empty")]
+fn named_operation_rejects_blank_kind() {
+    let _ = OperationBundle::named("   ");
+}

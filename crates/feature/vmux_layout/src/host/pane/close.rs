@@ -1,12 +1,11 @@
 use bevy::ecs::system::Commands;
-use bevy::{
-    ecs::relationship::Relationship,
-    prelude::*,
-    tasks::{IoTaskPool, Task, futures_lite::future},
-};
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use bevy::{ecs::relationship::Relationship, prelude::*};
+use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 use vmux_history::LastActivatedAt;
+use vmux_window::dialog::{
+    DialogButtons, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin, NativeDialogSet,
+};
 
 use crate::{
     CloseRequiresConfirmation,
@@ -21,7 +20,8 @@ pub(super) struct ClosePlugin;
 
 impl Plugin for ClosePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CloseRequest>()
+        app.add_plugins(NativeDialogPlugin)
+            .add_message::<CloseRequest>()
             .add_message::<PaneCloseRequest>()
             .add_message::<CloseDialogResult>()
             .add_systems(
@@ -34,7 +34,7 @@ impl Plugin for ClosePlugin {
             .add_systems(
                 Update,
                 (
-                    poll_dialogs,
+                    poll_dialogs.after(NativeDialogSet::Collect),
                     process_force_closes,
                     apply_dialog_results,
                     start_dialogs,
@@ -63,7 +63,6 @@ struct CloseDialogResult {
 #[derive(Component)]
 struct CloseDialogOperation {
     target: Entity,
-    task: Task<bool>,
 }
 
 fn request(
@@ -265,19 +264,27 @@ fn pane_has_close_confirmation(
 }
 
 fn poll_dialogs(
-    mut dialogs: Query<(Entity, &mut CloseDialogOperation)>,
+    dialogs: Query<(
+        Entity,
+        &CloseDialogOperation,
+        Option<&MessageDialogResult>,
+        &OperationState,
+    )>,
     mut results: MessageWriter<CloseDialogResult>,
     mut commands: Commands,
 ) {
-    for (entity, mut dialog) in &mut dialogs {
-        let Some(confirmed) = future::block_on(future::poll_once(&mut dialog.task)) else {
+    for (entity, dialog, result, state) in &dialogs {
+        if let Some(result) = result {
+            results.write(CloseDialogResult {
+                target: dialog.target,
+                confirmed: result.0,
+            });
+            commands.entity(entity).despawn();
             continue;
-        };
-        results.write(CloseDialogResult {
-            target: dialog.target,
-            confirmed,
-        });
-        commands.entity(entity).despawn();
+        }
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
+        }
     }
 }
 
@@ -311,31 +318,24 @@ fn apply_dialog_results(
 fn start_dialogs(
     dialogs: Query<(), With<CloseDialogOperation>>,
     pending_panes: Query<Entity, (With<PendingPaneClose>, With<Pane>)>,
-    wake: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     if !dialogs.is_empty() {
         return;
     }
-    let target = pending_panes.iter().next();
-    let Some(target) = target else {
+    let Some(target) = pending_panes.iter().next() else {
         return;
     };
     commands.entity(target).remove::<PendingPaneClose>();
-    let wake = wake.as_deref().map(|proxy| (**proxy).clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let result = rfd::AsyncMessageDialog::new()
-            .set_title("Close terminal?")
-            .set_description("A process is still running in this terminal. Close anyway?")
-            .set_buttons(rfd::MessageButtons::YesNo)
-            .show()
-            .await;
-        if let Some(wake) = wake {
-            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
-        }
-        matches!(result, rfd::MessageDialogResult::Yes)
-    });
-    commands.spawn(CloseDialogOperation { target, task });
+    commands.spawn((
+        OperationBundle::named("layout.close_pane_confirm"),
+        CloseDialogOperation { target },
+        MessageDialogRequest::new(
+            "Close terminal?",
+            "A process is still running in this terminal. Close anyway?",
+        )
+        .buttons(DialogButtons::YesNo),
+    ));
 }
 
 #[cfg(test)]

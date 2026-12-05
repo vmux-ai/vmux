@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_job::{Job, JobOwner, JobRequest, JobResult};
 
 #[cfg(feature = "http")]
@@ -195,10 +195,7 @@ fn send(
         let Ok(handle) = stores.get(owner.parent()) else {
             continue;
         };
-        let mut io = commands.spawn((
-            Operation::bundle("flags.cache.io").expect("cache IO operation"),
-            ChildOf(entity),
-        ));
+        let mut io = commands.spawn((OperationBundle::named("flags.cache.io"), ChildOf(entity)));
         match phase {
             Phase::Write => {
                 #[cfg(feature = "http")]

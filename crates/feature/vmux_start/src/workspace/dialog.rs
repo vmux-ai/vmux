@@ -1,13 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::StartSelectWorkspace;
-use vmux_ecs::PageMetadata;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata};
 use vmux_ui::i18n::translate;
+use vmux_window::dialog::{
+    DialogButtons, FolderPickRequest, FolderPickResult, MessageDialogRequest, MessageDialogResult,
+    NativeDialogPlugin, NativeDialogSet,
+};
 
 use super::WorkspacePhase;
 use super::{Chosen, PickerRevision};
@@ -16,7 +18,8 @@ pub(super) struct WorkspaceDialogPlugin;
 
 impl Plugin for WorkspaceDialogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(select)
+        app.add_plugins(NativeDialogPlugin)
+            .add_observer(select)
             .add_observer(folder_picked)
             .add_observer(initialize_git)
             .add_systems(
@@ -27,6 +30,7 @@ impl Plugin for WorkspaceDialogPlugin {
                     finish_initialize_git,
                 )
                     .chain()
+                    .after(NativeDialogSet::Collect)
                     .in_set(WorkspacePhase::Dialog),
             );
     }
@@ -36,7 +40,6 @@ impl Plugin for WorkspaceDialogPlugin {
 pub(super) struct Picker {
     webview: Entity,
     revision: u64,
-    task: Task<Option<PathBuf>>,
 }
 
 #[derive(Component)]
@@ -44,7 +47,6 @@ pub(super) struct InitializePrompt {
     webview: Entity,
     revision: u64,
     path: PathBuf,
-    task: Task<bool>,
 }
 
 #[derive(Component)]
@@ -78,7 +80,6 @@ fn select(
     pending_prompts: Query<&InitializePrompt>,
     pending_inits: Query<&InitializeGitTask>,
     projects: vmux_ecs::profile::Projects,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
@@ -98,7 +99,6 @@ fn select(
     }
     let revision = PickerRevision::next(current_revision);
     commands.entity(webview).insert(PickerRevision(revision));
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
     let initial_dir = projects
         .path()
         .ok()
@@ -111,57 +111,50 @@ fn select(
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .filter(|path| path.is_dir())
         .unwrap_or_else(|| PathBuf::from("/"));
-    let task = IoTaskPool::get().spawn(async move {
-        let selected = rfd::AsyncFileDialog::new()
-            .set_title(translate("agent-project-choose"))
-            .set_directory(initial_dir)
-            .pick_folder()
-            .await
-            .map(|handle| handle.path().to_path_buf());
-        if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
-        selected
-    });
-    commands.spawn(Picker {
-        webview,
-        revision,
-        task,
-    });
+    commands.spawn((
+        OperationBundle::named("start.workspace_picker"),
+        OperationTarget::new(webview),
+        Picker { webview, revision },
+        FolderPickRequest::default()
+            .titled(translate("agent-project-choose"))
+            .in_directory(initial_dir),
+    ));
 }
 
 fn finish_pickers(
-    mut pending: Query<(Entity, &mut Picker)>,
+    pending: Query<(Entity, &Picker, Option<&FolderPickResult>, &OperationState)>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
     mut commands: Commands,
 ) {
-    for (entity, mut picker) in &mut pending {
-        let Some(selected) = future::block_on(future::poll_once(&mut picker.task)) else {
-            continue;
-        };
-        commands.entity(entity).despawn();
-        let Some(path) = selected else {
-            continue;
-        };
-        let valid = pages.get(picker.webview).is_ok_and(|(page, current)| {
-            page.url.starts_with(crate::StartPlugin::url())
-                && current.is_some_and(|current| current.matches(picker.revision))
-        });
-        if !valid {
+    for (entity, picker, result, state) in &pending {
+        if let Some(result) = result {
+            commands.entity(entity).despawn();
+            let Some(path) = result.0.clone() else {
+                continue;
+            };
+            let valid = pages.get(picker.webview).is_ok_and(|(page, current)| {
+                page.url.starts_with(crate::StartPlugin::url())
+                    && current.is_some_and(|current| current.matches(picker.revision))
+            });
+            if !valid {
+                continue;
+            }
+            commands.trigger(FolderPicked {
+                webview: picker.webview,
+                revision: picker.revision,
+                path,
+            });
             continue;
         }
-        commands.trigger(FolderPicked {
-            webview: picker.webview,
-            revision: picker.revision,
-            path,
-        });
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
+        }
     }
 }
 
 fn folder_picked(
     trigger: On<FolderPicked>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -193,58 +186,58 @@ fn folder_picked(
         });
         return;
     }
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let confirmed = matches!(
-            rfd::AsyncMessageDialog::new()
-                .set_title(translate("space-initialize-git-question"))
-                .set_description(translate("project-import-not-repository"))
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show()
-                .await,
-            rfd::MessageDialogResult::Yes
-        );
-        if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
-        confirmed
-    });
-    commands.spawn(InitializePrompt {
-        webview: event.webview,
-        revision: event.revision,
-        path,
-        task,
-    });
+    commands.spawn((
+        OperationBundle::named("start.initialize_git_prompt"),
+        OperationTarget::new(event.webview),
+        InitializePrompt {
+            webview: event.webview,
+            revision: event.revision,
+            path,
+        },
+        MessageDialogRequest::new(
+            translate("space-initialize-git-question"),
+            translate("project-import-not-repository"),
+        )
+        .buttons(DialogButtons::YesNo),
+    ));
 }
 
 fn finish_initialize_prompts(
-    mut pending: Query<(Entity, &mut InitializePrompt)>,
+    pending: Query<(
+        Entity,
+        &InitializePrompt,
+        Option<&MessageDialogResult>,
+        &OperationState,
+    )>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
     mut commands: Commands,
 ) {
-    for (entity, mut prompt) in &mut pending {
-        let Some(confirmed) = future::block_on(future::poll_once(&mut prompt.task)) else {
-            continue;
-        };
-        commands.entity(entity).despawn();
-        let valid = pages.get(prompt.webview).is_ok_and(|(page, current)| {
-            page.url.starts_with(crate::StartPlugin::url())
-                && current.is_some_and(|current| current.matches(prompt.revision))
-        });
-        if !valid {
+    for (entity, prompt, result, state) in &pending {
+        if let Some(result) = result {
+            commands.entity(entity).despawn();
+            let valid = pages.get(prompt.webview).is_ok_and(|(page, current)| {
+                page.url.starts_with(crate::StartPlugin::url())
+                    && current.is_some_and(|current| current.matches(prompt.revision))
+            });
+            if !valid {
+                continue;
+            }
+            if result.0 {
+                commands.trigger(InitializeGitRequested {
+                    webview: prompt.webview,
+                    revision: prompt.revision,
+                    path: prompt.path.clone(),
+                });
+            } else {
+                commands.trigger(Chosen {
+                    webview: prompt.webview,
+                    path: prompt.path.clone(),
+                });
+            }
             continue;
         }
-        if confirmed {
-            commands.trigger(InitializeGitRequested {
-                webview: prompt.webview,
-                revision: prompt.revision,
-                path: prompt.path.clone(),
-            });
-        } else {
-            commands.trigger(Chosen {
-                webview: prompt.webview,
-                path: prompt.path.clone(),
-            });
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).despawn();
         }
     }
 }

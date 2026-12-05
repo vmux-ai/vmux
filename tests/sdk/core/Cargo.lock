@@ -3824,6 +3824,8 @@ dependencies = [
  "bevy_world_serialization",
  "moonshine-save",
  "vmux_macro",
+ "vmux_path",
+ "vmux_task",
  "vmux_time",
  "web-time",
 ]

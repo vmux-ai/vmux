@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::system::RunSystemOnce;
+
 use super::*;
 
 struct ChannelWake {
@@ -513,17 +515,11 @@ fn tuple_job_plugin_registers_multiple_job_types() {
     ));
     let first = app
         .world_mut()
-        .spawn((
-            Operation::bundle("add-one").unwrap(),
-            JobRequest(AddOneJob(4)),
-        ))
+        .spawn((OperationBundle::named("add-one"), JobRequest(AddOneJob(4))))
         .id();
     let second = app
         .world_mut()
-        .spawn((
-            Operation::bundle("double").unwrap(),
-            JobRequest(DoubleJob(7)),
-        ))
+        .spawn((OperationBundle::named("double"), JobRequest(DoubleJob(7))))
         .id();
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -538,4 +534,60 @@ fn tuple_job_plugin_registers_multiple_job_types() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+#[test]
+fn inserting_job_request_wakes_job_wake_and_tracks_active_captures() {
+    let (wake_tx, wake_rx) = mpsc::sync_channel(8);
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+
+    let mut app = App::new();
+    app.add_plugins(JobPlugin::<OrderedGateJob>::default())
+        .insert_resource(JobWake(Waker::from(Arc::new(ChannelWake {
+            output: wake_tx,
+            source: JobWake(Waker::noop().clone()),
+        }))));
+
+    let op = app
+        .world_mut()
+        .spawn((
+            OperationBundle::named("wake.check"),
+            JobRequest(OrderedGateJob {
+                id: 1,
+                started: started_tx,
+                release: Arc::new(Mutex::new(release_rx)),
+            }),
+        ))
+        .id();
+    assert!(
+        wake_rx.try_recv().is_ok(),
+        "inserting JobRequest must wake JobWake"
+    );
+
+    app.update();
+    app.update();
+    assert_eq!(started_rx.recv_timeout(Duration::from_secs(3)).unwrap(), 1);
+    let active = app
+        .world_mut()
+        .run_system_once(move |captures: ActiveJobCaptures| {
+            (captures.contains(op), captures.count(), captures.is_empty())
+        })
+        .unwrap();
+    assert_eq!(active, (true, 1, false));
+
+    release_tx.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app.world().get::<JobResult<OrderedGateJob>>(op).is_none() {
+        assert!(Instant::now() < deadline);
+        app.update();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let after = app
+        .world_mut()
+        .run_system_once(move |captures: ActiveJobCaptures| {
+            (captures.contains(op), captures.count(), captures.is_empty())
+        })
+        .unwrap();
+    assert_eq!(after, (false, 0, true));
 }

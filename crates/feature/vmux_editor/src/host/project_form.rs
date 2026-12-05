@@ -8,6 +8,7 @@ use bevy::tasks::Task;
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::OperationPlugin;
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
+use vmux_window::dialog::NativeDialogPlugin;
 
 use crate::project::{
     ProjectFolderPickRequest, ProjectFormUiState, ProjectId, ProjectSaveRequest, ProjectSource,
@@ -26,6 +27,7 @@ impl Plugin for ProjectFormPlugin {
             app.add_plugins(OperationPlugin);
         }
         app.add_plugins((
+            NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectFormUiState>::default(),
             UiEventPlugin::<(ProjectSaveRequest, ProjectFolderPickRequest)>::default(),
         ))
@@ -45,7 +47,6 @@ struct SelectedFolder {
 struct FolderTask {
     webview: Entity,
     request_id: String,
-    task: Task<Result<Option<PathBuf>, String>>,
 }
 
 #[derive(Component)]

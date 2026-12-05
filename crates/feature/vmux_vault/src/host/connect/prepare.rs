@@ -2,6 +2,8 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
+use vmux_ecs::OperationState;
+use vmux_window::dialog::FolderPickResult;
 
 use crate::driver::vault::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
@@ -134,26 +136,45 @@ fn claim_repo(
 }
 
 fn drain_folder_dialog(
-    mut ops: Query<(
+    ops: Query<(
         Entity,
         &VaultWake,
         Has<ConnectCanceling>,
         Has<VaultOperationRequest<VaultChooseCloudFolderRequest>>,
-        &mut FolderDialogTask,
+        &FolderDialogTask,
     )>,
+    dialogs: Query<(Option<&FolderPickResult>, &OperationState)>,
     mut commands: Commands,
 ) {
-    for (entity, wake, canceling, require_existing, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
-            continue;
-        };
-        commands.entity(entity).remove::<FolderDialogTask>();
+    for (entity, wake, canceling, require_existing, dialog) in &ops {
         if canceling {
+            commands.entity(dialog.0).try_despawn();
+            commands.entity(entity).remove::<FolderDialogTask>();
             wake.notify();
             continue;
         }
-        match result {
-            Ok(folder) => {
+        let Ok((result, state)) = dialogs.get(dialog.0) else {
+            commands
+                .entity(entity)
+                .remove::<(FolderDialogTask, ConnectActive)>()
+                .insert(VaultOperationOutcome(Err(String::new())));
+            wake.notify();
+            continue;
+        };
+        let picked = match result {
+            Some(result) => Some(result.0.clone()),
+            None if !matches!(state, OperationState::Pending | OperationState::Running) => {
+                Some(None)
+            }
+            None => None,
+        };
+        let Some(picked) = picked else {
+            continue;
+        };
+        commands.entity(dialog.0).try_despawn();
+        commands.entity(entity).remove::<FolderDialogTask>();
+        match picked {
+            Some(folder) => {
                 commands.entity(entity).insert((
                     ConnectFolderMode {
                         folder,
@@ -162,11 +183,11 @@ fn drain_folder_dialog(
                     ConnectPendingClaim,
                 ));
             }
-            Err(error) => {
+            None => {
                 commands
                     .entity(entity)
                     .remove::<ConnectActive>()
-                    .insert(VaultOperationOutcome(Err(error)));
+                    .insert(VaultOperationOutcome(Err(String::new())));
             }
         }
         wake.notify();

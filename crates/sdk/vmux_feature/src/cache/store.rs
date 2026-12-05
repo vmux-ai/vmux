@@ -1,6 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 use vmux_job::{JobOwner, JobResult, JobSet};
 
 use super::{
@@ -94,7 +94,7 @@ fn open(stores: UnopenedStores, mut commands: Commands) {
     for (store, location) in &stores {
         commands.entity(store).insert(Opening);
         commands.spawn((
-            Operation::bundle("flags.cache.open").expect("cache open kind"),
+            OperationBundle::named("flags.cache.open"),
             ChildOf(store),
             Open {
                 path: location.0.clone(),

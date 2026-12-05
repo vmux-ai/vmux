@@ -77,6 +77,11 @@ impl TaskWake {
     pub fn wake(&self) {
         self.0.wake_by_ref();
     }
+
+    pub fn poll_once<F: Future + Unpin>(&self, future: &mut F) -> Poll<F::Output> {
+        let mut context = Context::from_waker(&self.0);
+        Pin::new(future).poll(&mut context)
+    }
 }
 
 #[derive(Component)]

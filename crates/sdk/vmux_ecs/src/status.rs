@@ -192,7 +192,7 @@ fn on_retired(mut world: DeferredWorld, context: HookContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{OperationPlugin, OperationTarget};
+    use crate::{OperationBundle, OperationPlugin, OperationTarget};
 
     #[test]
     fn ready_failure_and_loading_enforce_mutual_exclusion() {
@@ -235,19 +235,19 @@ mod tests {
         let owner = app.world_mut().spawn((Loading, Busy)).id();
         let pending = app
             .world_mut()
-            .spawn((Operation::bundle("op.pending").unwrap(), ChildOf(owner)))
+            .spawn((OperationBundle::named("op.pending"), ChildOf(owner)))
             .id();
         let running = app
             .world_mut()
             .spawn((
-                Operation::bundle("op.running").unwrap().running(),
+                OperationBundle::named("op.running").running(),
                 ChildOf(owner),
             ))
             .id();
         let targeted = app
             .world_mut()
             .spawn((
-                Operation::bundle("op.targeted").unwrap().running(),
+                OperationBundle::named("op.targeted").running(),
                 OperationTarget::new(owner),
             ))
             .id();

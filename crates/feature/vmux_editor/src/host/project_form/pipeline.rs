@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::OperationCompleted;
+use vmux_ecs::{OperationCompleted, OperationState};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
+use vmux_window::dialog::{FolderPickResult, NativeDialogSet};
 
 use super::{
     Feedback, FolderTask, PendingCommit, PreparationTask, PreparedSave, SaveDraft, SavePlan,
@@ -20,7 +21,7 @@ impl Plugin for PipelinePlugin {
             Update,
             (
                 prepare,
-                finish_picks,
+                finish_picks.after(NativeDialogSet::Collect),
                 finish_preparations,
                 finish_provisions,
                 finish_validations,
@@ -113,7 +114,7 @@ fn prepare(
             result
         });
         commands.entity(entity).remove::<SaveDraft>().insert((
-            vmux_ecs::OperationState::Running,
+            OperationState::Running,
             PreparationTask {
                 webview: draft.webview,
                 request_id: draft.request.request_id.clone(),
@@ -124,25 +125,43 @@ fn prepare(
 }
 
 fn finish_picks(
-    mut tasks: Query<(Entity, &mut FolderTask)>,
+    tasks: Query<(
+        Entity,
+        &FolderTask,
+        Option<&FolderPickResult>,
+        &OperationState,
+    )>,
     mut feedback: Feedback,
     mut commands: Commands,
 ) {
-    for (entity, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+    for (entity, task, result, state) in &tasks {
+        let Some(result) = result else {
+            if !matches!(state, OperationState::Pending | OperationState::Running) {
+                if feedback.matches(task.webview, &task.request_id) {
+                    feedback.finish(task.webview, &task.request_id, Ok(None), None);
+                }
+                commands.entity(entity).despawn();
+            }
             continue;
         };
         if !feedback.matches(task.webview, &task.request_id) {
             commands.entity(entity).despawn();
             continue;
         }
-        if let Ok(Some(directory)) = &result {
+        let outcome = match &result.0 {
+            Some(folder) => folder
+                .canonicalize()
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            None => Ok(None),
+        };
+        if let Ok(Some(directory)) = &outcome {
             commands.entity(task.webview).insert(SelectedFolder {
                 request_id: task.request_id.clone(),
                 directory: directory.clone(),
             });
         }
-        feedback.finish(task.webview, &task.request_id, result, None);
+        feedback.finish(task.webview, &task.request_id, outcome, None);
         commands.entity(entity).despawn();
     }
 }

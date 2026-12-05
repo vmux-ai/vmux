@@ -88,6 +88,10 @@ impl std::task::Wake for EventLoopWake {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send_event(WinitUserEvent::WakeUp);
     }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let _ = self.0.send_event(WinitUserEvent::WakeUp);
+    }
 }
 
 #[cfg(test)]

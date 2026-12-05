@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, Operation, OperationCompleted, OperationState, OperationTarget};
+use vmux_ecs::{Cwd, OperationBundle, OperationCompleted, OperationState, OperationTarget};
 
 use crate::{Document, DocumentConnection, Root, Server, ServerKey, Set, Transport};
 
@@ -206,7 +206,7 @@ fn accept(
         commands.entity(server).remove::<(Stopped, ServerFailure)>();
         let operation = commands
             .spawn((
-                Operation::bundle("lsp.start").unwrap(),
+                OperationBundle::named("lsp.start"),
                 OperationTarget::new(server),
                 ChildOf(server),
             ))

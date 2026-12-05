@@ -1,11 +1,5 @@
-use std::io::Write;
-use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::task::Waker;
-use std::thread::JoinHandle;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::Receiver;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::flag::{Configuration, Context as FlagContext, Subject, SubjectKind};
@@ -13,7 +7,7 @@ use crate::manifest::{FeatureManifest, FeatureManifestSource};
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, Provider, Tick};
-use vmux_ecs::JobWake;
+use vmux_test::{MockHttpServer, TestAppExt, TestJobWake};
 
 struct FixtureFeature;
 
@@ -24,82 +18,22 @@ impl FeatureManifestSource for FixtureFeature {
 
 pub(crate) struct Server {
     pub(crate) url: String,
-    pub(crate) requests: Receiver<String>,
-    stopped: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    inner: MockHttpServer,
 }
 
 impl Server {
     pub(crate) fn new(replies: Vec<String>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!(
-            "http://{}/v1/flags/snapshot",
-            listener.local_addr().unwrap()
-        );
-        listener.set_nonblocking(true).unwrap();
-        let stopped = Arc::new(AtomicBool::new(false));
-        let stop = stopped.clone();
-        let (send, requests) = mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            for reply in replies {
-                let mut stream = loop {
-                    if stop.load(Ordering::Acquire) {
-                        return;
-                    }
-                    match listener.accept() {
-                        Ok((stream, _)) => break stream,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(1))
-                        }
-                        Err(error) => panic!("HTTP fixture accept failed: {error}"),
-                    }
-                };
-                stream.set_nonblocking(false).unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let request = Self::request(&mut stream);
-                send.send(request).unwrap();
-                stream.write_all(reply.as_bytes()).unwrap();
-            }
-        });
-        Self {
-            url,
-            requests,
-            stopped,
-            worker: Some(worker),
-        }
-    }
-
-    fn request(stream: &mut TcpStream) -> String {
-        let mut bytes = Vec::new();
-        while !bytes.ends_with(b"\r\n\r\n") {
-            let mut byte = [0u8];
-            stream.read_exact(&mut byte).unwrap();
-            bytes.push(byte[0]);
-            assert!(
-                bytes.len() <= 8192,
-                "HTTP fixture request headers exceed bound"
-            );
-        }
-        String::from_utf8(bytes).unwrap()
+        let inner = MockHttpServer::new("/v1/flags/snapshot", replies);
+        let url = inner.url().to_string();
+        Self { url, inner }
     }
 
     pub(crate) fn reply(status: u16, body: &str, etag: &str) -> String {
-        format!(
-            "HTTP/1.1 {status} fixture\r\nContent-Length: {}\r\nETag: {etag}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
+        MockHttpServer::reply(status, body, &[("ETag", etag)])
     }
-}
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.stopped.store(true, Ordering::Release);
-        let outcome = self.worker.take().unwrap().join();
-        if !std::thread::panicking() {
-            outcome.unwrap();
-        }
+    pub(crate) fn requests(&self) -> &Receiver<String> {
+        self.inner.requests()
     }
 }
 
@@ -108,18 +42,6 @@ struct Fixture {
     provider: Entity,
     flag: Entity,
     server: Server,
-}
-
-struct Notify(mpsc::SyncSender<()>);
-
-impl std::task::Wake for Notify {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
 }
 
 impl Fixture {
@@ -180,23 +102,18 @@ impl Fixture {
             .get_mut::<PollState>(self.provider)
             .unwrap()
             .next_at = 0;
-        let timeout = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            let state = self.app.world().get::<PollState>(self.provider).unwrap();
-            if state.pending.is_none() && state.next_at > 0 {
-                return self
-                    .server
-                    .requests
-                    .recv_timeout(Duration::from_secs(1))
-                    .unwrap();
-            }
-            assert!(
-                Instant::now() < timeout,
-                "production HTTP plugin did not complete its fetch"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        let provider = self.provider;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                let state = world.get::<PollState>(provider).unwrap();
+                state.pending.is_none() && state.next_at > 0
+            })
+            .expect("production HTTP plugin did not complete its fetch");
+        self.server
+            .inner
+            .requests()
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
     }
 
     fn enabled(&self) -> bool {
@@ -204,10 +121,9 @@ impl Fixture {
     }
 
     fn wakes(&mut self) -> Receiver<()> {
-        let (send, wake) = mpsc::sync_channel(8);
-        self.app
-            .insert_resource(JobWake(Waker::from(Arc::new(Notify(send)))));
-        wake
+        let (wake, rx) = TestJobWake::channel(8);
+        self.app.insert_resource(wake);
+        rx
     }
 
     fn document(revision: u64, until: u64) -> String {

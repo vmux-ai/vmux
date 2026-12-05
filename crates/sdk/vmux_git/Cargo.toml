@@ -30,9 +30,9 @@ desktop = [
     "dep:bevy_cef_core",
     "dep:bevy_tasks",
     "dep:dioxus",
-    "dep:rfd",
     "dep:vmux_page",
     "dep:vmux_ui",
+    "dep:vmux_window",
 ]
 
 [lib]
@@ -63,7 +63,7 @@ bevy_cef = { workspace = true, optional = true }
 bevy_cef_core = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
 libc = "0.2"
-rfd = { workspace = true, optional = true }
+vmux_window = { version = "=0.0.35", path = "../vmux_window", features = ["dialog"], optional = true }
 syntect = { workspace = true }
 similar = "2"
 tempfile = "3"
@@ -75,3 +75,4 @@ workspace = true
 [dev-dependencies]
 bevy_tasks = { workspace = true }
 dioxus-ssr = "=0.7.9"
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }

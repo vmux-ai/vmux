@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_io::Timer;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, Operation, Revision};
+use vmux_ecs::{JobWake, OperationBundle, Revision};
 use vmux_job::{JobRequest, JobSet};
 use zeroize::Zeroizing;
 
@@ -220,7 +220,7 @@ fn poll(
             };
             let task = commands
                 .spawn((
-                    Operation::bundle("feature.fetch").expect("static operation kind"),
+                    OperationBundle::named("feature.fetch"),
                     ChildOf(provider),
                     Pending {
                         generation: generation.0,

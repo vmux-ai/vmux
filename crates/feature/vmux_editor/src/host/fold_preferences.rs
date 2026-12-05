@@ -5,7 +5,9 @@ use bevy::app::{App, Plugin, Update};
 use bevy::ecs::prelude::*;
 use bevy::ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
-pub use vmux_ecs::store::{Phase, State};
+pub use vmux_ecs::store::{
+    Phase, State, StoreScope as Scope, StoreTicket as Ticket, StoreTicketClock as Clock,
+};
 use vmux_ecs::{OperationPlugin, Revision};
 
 mod persist;
@@ -57,16 +59,6 @@ pub struct FileId(pub PathBuf);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Collapsed(pub BTreeSet<u32>);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ticket {
-    pub owner: Entity,
-    pub path: PathBuf,
-    pub generation: u64,
-}
-
-#[derive(Component)]
-pub(crate) struct Scope(pub Ticket);
 
 #[derive(Message, Clone)]
 pub struct UpdateRequest {
@@ -179,23 +171,6 @@ impl Preferences<'_, '_> {
             }
         }
         found
-    }
-}
-
-#[derive(Resource, Default)]
-struct Clock(u64);
-
-impl Clock {
-    fn next(&mut self, owner: Entity, path: &Path) -> Ticket {
-        self.0 = self
-            .0
-            .checked_add(1)
-            .expect("fold store generation exhausted");
-        Ticket {
-            owner,
-            path: path.to_path_buf(),
-            generation: self.0,
-        }
     }
 }
 

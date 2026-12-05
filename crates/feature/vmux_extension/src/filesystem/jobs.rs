@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, Operation};
+use vmux_ecs::{Cwd, OperationBundle};
 use vmux_job::Job;
 
 use crate::core::{CleanupRequest, LoadRequest, Ticket, WriteTaskRequest};
@@ -24,7 +24,7 @@ impl Queued {
     pub(super) fn bundle(ticket: Ticket, directory: std::path::PathBuf, order: u64) -> impl Bundle {
         (
             Cwd(directory),
-            Operation::bundle("extension.file").unwrap(),
+            OperationBundle::named("extension.file"),
             Self(order),
             Lease(ticket),
         )

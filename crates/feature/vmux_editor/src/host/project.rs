@@ -11,6 +11,7 @@ use bevy::tasks::Task;
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::OperationPlugin;
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
+use vmux_window::dialog::{FolderPickRequest, NativeDialogPlugin};
 
 use super::project_form::ProjectFormPlugin;
 use super::project_store::{ProjectSaved, ProjectStorePlugin, Registrations, StoreSet};
@@ -51,6 +52,7 @@ impl Plugin for ProjectPagePlugin {
             app.add_plugins(OperationPlugin);
         }
         app.add_plugins((
+            NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectUiState>::default(),
             ProjectStorePlugin,
             ProjectFormPlugin,
@@ -279,18 +281,15 @@ pub(super) struct ProjectImport;
 
 impl ProjectImport {
     async fn select(root: &Path) -> Result<Option<ProjectSaved>, String> {
-        let selected = rfd::AsyncFileDialog::new()
-            .set_title(vmux_ui::i18n::translate("project-import"))
-            .pick_folder()
+        let selected = FolderPickRequest::default()
+            .titled(vmux_ui::i18n::translate("project-import"))
+            .pick()
             .await;
         let Some(selected) = selected else {
             return Ok(None);
         };
-        Self::register(root, selected.path())?;
-        let directory = selected
-            .path()
-            .canonicalize()
-            .map_err(|error| error.to_string())?;
+        Self::register(root, &selected)?;
+        let directory = selected.canonicalize().map_err(|error| error.to_string())?;
         Ok(Some(PendingSource::new(root, &directory, None).0))
     }
 

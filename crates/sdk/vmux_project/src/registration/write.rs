@@ -4,7 +4,9 @@ use std::collections::{BTreeSet, HashSet};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
-use vmux_ecs::{Operation, OperationCompleted, OperationState, OperationTarget, Ready};
+use vmux_ecs::{
+    Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, Ready,
+};
 
 use super::Registrations;
 use super::model::{
@@ -104,7 +106,7 @@ fn write(
             let ticket = clock.ticket(owner, &root.0);
             let accepted = commands
                 .spawn((
-                    Operation::bundle("project.write").unwrap().running(),
+                    OperationBundle::named("project.write").running(),
                     OperationTarget::new(owner),
                     ChildOf(owner),
                 ))

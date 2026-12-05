@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use vmux_ecs::{Operation, Revision};
+use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     Accepted, ApplyPhase, Artifact, Binding, LastOperation, Phase, Plan, Save, SaveSnapshot,
@@ -94,7 +94,7 @@ fn receive(
             continue;
         }
         commands.spawn((
-            Operation::bundle("flags.cache.snapshot").expect("snapshot cache operation"),
+            OperationBundle::named("flags.cache.snapshot"),
             ChildOf(request.store),
             Save {
                 identity: request.identity.clone(),

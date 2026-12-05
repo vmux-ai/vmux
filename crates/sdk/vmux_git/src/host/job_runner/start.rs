@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{Operation, OperationBundle, OperationRetained};
 use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
 
 use crate::event::GitOperationError;
@@ -226,7 +226,7 @@ fn submit_work<W: GitWork>(jobs: PendingGitJobs<W>, mut commands: Commands) {
     for (entity, work, repository) in batch {
         let mut entity_commands = commands.entity(entity);
         if !jobs.has_operation(entity) {
-            entity_commands.insert(Operation::bundle("git.read").expect("valid git read kind"));
+            entity_commands.insert(OperationBundle::named("git.read"));
         }
         entity_commands.insert((GitJobRunning, JobRequest(GitExec::new(work, repository))));
     }

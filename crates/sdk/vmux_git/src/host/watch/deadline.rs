@@ -1,13 +1,20 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
 
 use super::info::RepoInfoCache;
 use super::targets::GitWatchTarget;
+
+#[derive(Component)]
+pub(super) struct SubscriptionDeadline;
+
+pub(super) struct SubscriptionRetryDeadline;
+
+pub(super) struct RepoInfoMaintenanceDeadline;
 
 #[derive(Clone, Default)]
 pub(super) struct SharedWake(Arc<Mutex<Option<std::task::Waker>>>);
@@ -23,148 +30,14 @@ impl SharedWake {
         }
     }
 
+    pub(super) fn is_set(&self) -> bool {
+        self.0.lock().ok().is_some_and(|slot| slot.is_some())
+    }
+
     pub(super) fn wake(&self) {
         let waker = self.0.lock().ok().and_then(|slot| slot.clone());
         if let Some(waker) = waker {
             waker.wake_by_ref();
-        }
-    }
-
-    pub(super) fn current(&self) -> Option<std::task::Waker> {
-        self.0.lock().ok().and_then(|slot| slot.clone())
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum GitWatchDeadlineOwner {
-    Subscriptions,
-    RepoInfo,
-}
-
-#[derive(Resource, Clone, Default)]
-pub(super) struct GitWatchDeadline {
-    state: Arc<(Mutex<GitWatchDeadlineState>, Condvar)>,
-}
-
-#[derive(Default)]
-struct GitWatchDeadlineState {
-    deadlines: HashMap<GitWatchDeadlineOwner, Instant>,
-    proxy: Option<std::task::Waker>,
-    shared: Option<SharedWake>,
-    worker_started: bool,
-}
-
-impl GitWatchDeadline {
-    pub(super) fn schedule(
-        &self,
-        owner: GitWatchDeadlineOwner,
-        deadline: Instant,
-        proxy: Option<&vmux_ecs::JobWake>,
-    ) {
-        if let Some(proxy) = proxy {
-            self.schedule_inner(owner, deadline, Some(&proxy.0), None);
-        }
-    }
-
-    pub(super) fn schedule_shared(
-        &self,
-        owner: GitWatchDeadlineOwner,
-        deadline: Instant,
-        wake: &SharedWake,
-    ) {
-        self.schedule_inner(owner, deadline, None, Some(wake));
-    }
-
-    fn schedule_inner(
-        &self,
-        owner: GitWatchDeadlineOwner,
-        deadline: Instant,
-        proxy: Option<&std::task::Waker>,
-        shared: Option<&SharedWake>,
-    ) {
-        let start_worker = {
-            let (state, wake) = &*self.state;
-            let Ok(mut state) = state.lock() else {
-                return;
-            };
-            if state
-                .deadlines
-                .get(&owner)
-                .is_some_and(|current| *current <= deadline)
-            {
-                return;
-            }
-            state.deadlines.insert(owner, deadline);
-            if let Some(shared) = shared {
-                state.shared = Some(shared.clone());
-                if let Some(current) = shared.current() {
-                    state.proxy = Some(current);
-                }
-            } else if let Some(proxy) = proxy {
-                state.proxy = Some(proxy.clone());
-            }
-            let start_worker = !state.worker_started;
-            state.worker_started = true;
-            wake.notify_one();
-            start_worker
-        };
-        if start_worker {
-            let state = Arc::clone(&self.state);
-            let _ = std::thread::Builder::new()
-                .name("vmux-git-watch-deadline".to_string())
-                .spawn(move || GitWatchDeadlineState::run(state));
-        }
-    }
-
-    pub(super) fn cancel(&self, owner: GitWatchDeadlineOwner) {
-        let (state, wake) = &*self.state;
-        let Ok(mut state) = state.lock() else {
-            return;
-        };
-        if state.deadlines.remove(&owner).is_some() {
-            wake.notify_one();
-        }
-    }
-}
-
-impl GitWatchDeadlineState {
-    fn run(state: Arc<(Mutex<Self>, Condvar)>) {
-        let (lock, wake) = &*state;
-        let Ok(mut current) = lock.lock() else {
-            return;
-        };
-        loop {
-            let Some(deadline) = current.deadlines.values().copied().min() else {
-                let Ok(next) = wake.wait(current) else {
-                    return;
-                };
-                current = next;
-                continue;
-            };
-            let delay = deadline.saturating_duration_since(Instant::now());
-            if !delay.is_zero() {
-                let Ok((next, timeout)) = wake.wait_timeout(current, delay) else {
-                    return;
-                };
-                current = next;
-                if !timeout.timed_out()
-                    || current.deadlines.values().copied().min() != Some(deadline)
-                {
-                    continue;
-                }
-            }
-            let now = Instant::now();
-            current.deadlines.retain(|_, deadline| *deadline > now);
-            let shared = current.shared.clone();
-            let proxy = current.proxy.clone();
-            drop(current);
-            if let Some(waker) = shared.and_then(|shared| shared.current()).or(proxy) {
-                waker.wake_by_ref();
-            }
-            let Ok(next) = lock.lock() else {
-                return;
-            };
-            current = next;
         }
     }
 }

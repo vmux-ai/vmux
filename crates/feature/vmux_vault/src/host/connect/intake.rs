@@ -16,13 +16,13 @@ use crate::state::{
 };
 use crate::storage::RepositoryVisibility;
 use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
+use vmux_window::dialog::FolderPickRequest;
 
 pub(super) struct IntakePlugin;
 
@@ -91,7 +91,7 @@ fn admit_create(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.create").unwrap().running(),
+                OperationBundle::named("vault.create").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -156,7 +156,7 @@ fn admit_remote(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.connect").unwrap().running(),
+                OperationBundle::named("vault.connect").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -215,32 +215,27 @@ fn admit_folder(
             entity,
             wake.0.clone(),
         );
-        let dialog_wake = wake.0.clone();
-        let dialog = IoTaskPool::get().spawn(async move {
-            let initial_dir = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .map(|home| home.join("Library/CloudStorage"))
-                .filter(|path| path.is_dir())
-                .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
-            let mut dialog = rfd::AsyncFileDialog::new();
-            if let Some(initial_dir) = initial_dir {
-                dialog = dialog.set_directory(initial_dir);
-            }
-            let result = match dialog.pick_folder().await {
-                Some(folder) => Ok(folder.path().to_path_buf()),
-                None => Err(String::new()),
-            };
-            if let Some(wake) = dialog_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
-            }
-            result
-        });
+        let initial_dir = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join("Library/CloudStorage"))
+            .filter(|path| path.is_dir())
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+        let mut dialog_request = FolderPickRequest::default();
+        if let Some(initial_dir) = initial_dir {
+            dialog_request = dialog_request.in_directory(initial_dir);
+        }
+        let dialog = commands
+            .spawn((
+                OperationBundle::named("vault.connect_folder.dialog"),
+                dialog_request,
+            ))
+            .id();
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.connect_folder").unwrap().running(),
+                OperationBundle::named("vault.connect_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -259,6 +254,7 @@ fn admit_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
+        wake.notify();
     }
 }
 
@@ -303,9 +299,7 @@ fn admit_create_cloud_folder(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.create_cloud_folder")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.create_cloud_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -368,29 +362,22 @@ fn admit_choose_cloud_folder(
             wake.0.clone(),
         );
         let initial_root = PathBuf::from(&request.0.root);
-        let dialog_wake = wake.0.clone();
-        let dialog = IoTaskPool::get().spawn(async move {
-            let mut dialog = rfd::AsyncFileDialog::new();
-            if initial_root.is_dir() {
-                dialog = dialog.set_directory(initial_root);
-            }
-            let result = match dialog.pick_folder().await {
-                Some(folder) => Ok(folder.path().to_path_buf()),
-                None => Err(String::new()),
-            };
-            if let Some(wake) = dialog_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
-            }
-            result
-        });
+        let mut dialog_request = FolderPickRequest::default();
+        if initial_root.is_dir() {
+            dialog_request = dialog_request.in_directory(initial_root);
+        }
+        let dialog = commands
+            .spawn((
+                OperationBundle::named("vault.choose_cloud_folder.dialog"),
+                dialog_request,
+            ))
+            .id();
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.choose_cloud_folder")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.choose_cloud_folder").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value()),
@@ -409,6 +396,7 @@ fn admit_choose_cloud_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
+        wake.notify();
     }
 }
 

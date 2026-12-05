@@ -16,6 +16,7 @@ menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
+dialog = ["dep:rfd"]
 shutdown-signal = ["dep:tokio", "dep:bevy_winit"]
 macos-glass = [
     "dep:bevy_winit",
@@ -47,6 +48,7 @@ vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_input = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6", optional = true }
@@ -102,10 +104,12 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 raw-window-handle = { version = "0.6", optional = true }
 
 [dev-dependencies]
+bevy_tasks = { workspace = true }
 dioxus = { workspace = true }
 serde = { workspace = true }
 tempfile = "3"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]
 workspace = true

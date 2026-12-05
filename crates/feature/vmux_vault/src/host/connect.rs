@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
+use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 use zeroize::Zeroizing;
 
 mod bootstrap;
@@ -40,34 +41,36 @@ enum ConnectPhase {
 
 impl Plugin for ConnectionPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (
-                ConnectPhase::Intake,
-                ConnectPhase::Prepare,
-                ConnectPhase::Transport,
-                ConnectPhase::Inspect,
-                ConnectPhase::Hydrate,
-                ConnectPhase::Bootstrap,
-                ConnectPhase::Publish,
-                ConnectPhase::Finalize,
+        app.add_plugins(NativeDialogPlugin)
+            .configure_sets(
+                Update,
+                (
+                    ConnectPhase::Intake,
+                    ConnectPhase::Prepare,
+                    ConnectPhase::Transport,
+                    ConnectPhase::Inspect,
+                    ConnectPhase::Hydrate,
+                    ConnectPhase::Bootstrap,
+                    ConnectPhase::Publish,
+                    ConnectPhase::Finalize,
+                )
+                    .chain()
+                    .in_set(ConnectionSet)
+                    .after(NativeDialogSet::Collect)
+                    .after(KeyAuthoritySet)
+                    .after(SyncSet)
+                    .before(OperationSet),
             )
-                .chain()
-                .in_set(ConnectionSet)
-                .after(KeyAuthoritySet)
-                .after(SyncSet)
-                .before(OperationSet),
-        )
-        .add_plugins((
-            intake::IntakePlugin,
-            prepare::PreparePlugin,
-            transport::TransportPlugin,
-            inspect::InspectPlugin,
-            hydrate::HydratePlugin,
-            bootstrap::BootstrapPlugin,
-            publish::PublishPlugin,
-            finalize::FinalizePlugin,
-        ));
+            .add_plugins((
+                intake::IntakePlugin,
+                prepare::PreparePlugin,
+                transport::TransportPlugin,
+                inspect::InspectPlugin,
+                hydrate::HydratePlugin,
+                bootstrap::BootstrapPlugin,
+                publish::PublishPlugin,
+                finalize::FinalizePlugin,
+            ));
     }
 }
 
@@ -265,7 +268,7 @@ struct ConnectRestoreOriginCheck;
 struct ConnectRestoreOriginApply;
 
 #[derive(Component)]
-struct FolderDialogTask(Task<Result<PathBuf, String>>);
+struct FolderDialogTask(Entity);
 
 #[derive(Component)]
 struct FsUnitTask(Task<Result<(), String>>);

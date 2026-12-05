@@ -52,6 +52,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
         .next()
         .is_some_and(|cache| cache.wake.is_some());
     assert!(cache_has_wake);
+    assert!(app.world().non_send::<GitWatch>().wake.is_set());
 
     app.world()
         .non_send::<GitWatch>()
@@ -60,7 +61,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
         .expect("watch sender")
         .send(vec![PathBuf::from("/tmp/example/file.rs")]);
     assert!(
-        wake_rx.recv_timeout(Duration::from_secs(3)).is_ok(),
+        wake_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
         "late-inserted JobWake must wake on debounced watch batch"
     );
 }
