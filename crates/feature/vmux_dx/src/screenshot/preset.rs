@@ -1,10 +1,10 @@
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use crate::Result;
+use crate::driver::screenshot::PresetCatalogIo;
 
 pub const DEFAULT_PADDING: u32 = 0;
 pub const MAX_PADDING: u32 = 400;
@@ -150,12 +150,7 @@ pub struct ScreenshotCatalog {
 
 impl ScreenshotCatalog {
     pub fn load(path: &Path) -> Result<Self> {
-        let content = fs::read_to_string(path).map_err(|error| {
-            format!(
-                "Failed to read screenshot preset catalog {}: {error}",
-                path.display()
-            )
-        })?;
+        let content = PresetCatalogIo::read(path)?;
         Self::parse(&content)
     }
 

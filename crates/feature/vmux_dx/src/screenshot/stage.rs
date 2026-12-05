@@ -87,6 +87,7 @@ impl StagedLayout {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn anchor_url(snapshot: &Value) -> Option<String> {
     let pane_id = snapshot.pointer("/focused/pane").and_then(Value::as_str)?;
     let anchor = find_pane(&active_tab(snapshot)?["root"], pane_id)?;
@@ -97,6 +98,7 @@ pub(super) fn anchor_url(snapshot: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn is_loading(snapshot: &Value) -> bool {
     active_tab(snapshot).is_some_and(|tab| node_loading(&tab["root"]))
 }
@@ -159,6 +161,7 @@ fn is_http_url(url: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn active_tab(snapshot: &Value) -> Option<&Value> {
     let tabs = snapshot.get("tabs")?.as_array()?;
     tabs.iter()
@@ -178,6 +181,7 @@ fn find_pane<'a>(node: &'a Value, pane_id: &str) -> Option<&'a Value> {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn node_loading(node: &Value) -> bool {
     match node.get("kind").and_then(Value::as_str) {
         Some("pane") => node
