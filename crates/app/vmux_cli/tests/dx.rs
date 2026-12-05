@@ -22,6 +22,8 @@ mod packaging;
 #[cfg(unix)]
 #[path = "dx/screenshot.rs"]
 mod screenshot;
+#[path = "dx/setup.rs"]
+mod setup;
 #[cfg(unix)]
 #[path = "dx/tailwind.rs"]
 mod tailwind;

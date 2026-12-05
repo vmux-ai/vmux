@@ -4,34 +4,50 @@ Build Vmux, make one visible change, and try it. You can keep the result as your
 
 ## Get a checkout running
 
-You need a Mac, [Rust](https://rustup.rs/), and Apple's command-line tools.
+You need a Mac (Apple Silicon), [Rust](https://rustup.rs/), and Apple's command-line tools.
+
+1. Install the Vmux CLI:
+
+```sh
+curl -fsSL https://vmux.ai/install | sh
+```
+
+2. Clone the repository and run the one-shot interactive setup:
 
 ```sh
 git clone https://github.com/vmux-ai/vmux.git
 cd vmux
-git worktree add .worktrees/my-vmux -b my-vmux
-cd .worktrees/my-vmux
-```
-
-A worktree is another directory for a branch. This one holds your changes and builds. Use your fork's clone URL if you want to save personal changes there.
-
-Install the Vmux development command, prepare its tools, and check the setup:
-
-```sh
-cargo install --path crates/app/vmux_cli --no-default-features --features dx
 vmux setup
-vmux doctor
-vmux internal setup-hooks
 ```
 
-Build your branch and open it:
+Use your fork's clone URL if you want to keep personal changes there. If you prefer installing the CLI from source instead of the standalone installer, run `cargo install --path crates/app/vmux_cli --no-default-features --features dx` inside the checkout before `vmux setup`.
+
+In an interactive terminal, `vmux setup` walks you through the full onboarding flow in one command:
+
+- **Feature worktree**: creates or switches to a worktree under `~/.vmux/worktrees/vmux-ai/vmux/<name>` (defaulting to `my-vmux`), keeping the primary checkout clean on `main`.
+- **Development tools**: prepares the Chromium Embedded Framework (CEF), Tailwind CSS, packaging tools, local signing identity, and CEF helper.
+- **Git pre-push hook**: installs the formatting hook for the repository.
+- **Health check**: verifies your toolchain and prints the exact commands to build and launch.
+
+3. Build your branch and open it:
 
 ```sh
+cd ~/.vmux/worktrees/vmux-ai/vmux/my-vmux
 vmux build my-vmux
 vmux desktop my-vmux
 ```
 
 `build` prepares the app; `desktop` (or `run`) opens the finished build without compiling, or builds it first if no completed artifact exists. After an edit, rebuild with `vmux build my-vmux` and open again. If the build reports an error, fix it before running the app.
+
+### Non-interactive and CI setup
+
+When stdin is not a TTY, when `CI` is set, or when `--non-interactive` / `-y` (`--yes`) is passed, `vmux setup` skips all prompts and runs development tool preparation directly for the current checkout:
+
+```sh
+vmux setup --non-interactive
+vmux doctor
+vmux internal setup-hooks
+```
 
 ## Make your first change
 
@@ -65,9 +81,10 @@ explicit platform selection, including mobile and web.
 ## Interactive TUI and themes
 
 In an interactive terminal, developer commands show live step progress, elapsed time,
-summaries, and recovery hints, and `vmux cache clean` offers an inline confirmation when
-reclaimable caches are found. Run `vmux tui` to open the interactive multi-pane developer
-cockpit for picking a worktree, build profile, command, and color theme:
+summaries, and recovery hints, `vmux setup` guides one-shot developer onboarding, and
+`vmux cache clean` offers an inline confirmation when reclaimable caches are found. Run
+`vmux tui` to open the interactive multi-pane developer cockpit for picking a worktree,
+build profile, command, and color theme:
 
 ```sh
 vmux tui
@@ -78,9 +95,9 @@ vmux tui --theme tokyo-night
 Themes match the desktop app's built-in color schemes and persist between invocations
 (`VMUX_TUI_THEME` overrides per shell). Bare `vmux tui` requires an interactive terminal (TTY)
 and exits with a terminal-required error in non-interactive sessions, while `--list-themes` and
-`--theme` work non-interactively. Other developer commands (`vmux build`, `vmux desktop`,
-`vmux cache clean`, and related workflows) automatically fall back to concise single-line
-plain-text output without prompting in non-TTY sessions, when `CI` is set, or when
+`--theme` work non-interactively. Other developer commands (`vmux setup`, `vmux build`,
+`vmux desktop`, `vmux cache clean`, and related workflows) automatically fall back to concise
+single-line plain-text output without prompting in non-TTY sessions, when `CI` is set, or when
 `VMUX_NO_TUI=1`.
 
 ## CLI updates

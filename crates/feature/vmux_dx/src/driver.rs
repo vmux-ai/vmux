@@ -23,6 +23,10 @@ pub(crate) mod reset;
 #[cfg(feature = "development")]
 pub(crate) mod screenshot;
 #[cfg(feature = "development")]
+pub(crate) mod setup;
+#[cfg(all(test, feature = "development"))]
+mod setup_tests;
+#[cfg(feature = "development")]
 pub(crate) mod source;
 #[cfg(feature = "development")]
 pub(crate) mod storage;

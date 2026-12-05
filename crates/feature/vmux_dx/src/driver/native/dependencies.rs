@@ -362,8 +362,8 @@ impl Native {
         self.get(key, default)
     }
 
-    pub fn doctor(&self) -> Result<()> {
-        let mut missing = false;
+    pub fn doctor_checks(&self) -> Result<Vec<(String, std::result::Result<String, String>)>> {
+        let mut results = Vec::new();
         for (key, name) in [
             ("CARGO_BIN", "cargo"),
             ("RUSTUP_BIN", "rustup"),
@@ -374,23 +374,31 @@ impl Native {
             let binary = self.get(key, name);
             let mut command = self.command(&binary);
             command.arg("--version");
-            match Execution::new(command).output_any(None) {
-                Ok(output) if output.status.success() => println!(
-                    "{}: {}",
-                    name,
-                    String::from_utf8_lossy(&output.stdout).trim()
-                ),
-                _ => {
-                    eprintln!("{name}: missing");
-                    missing = true;
+            let status = match Execution::new(command).output_any(None) {
+                Ok(output) if output.status.success() => {
+                    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
                 }
-            }
+                _ => Err("missing".into()),
+            };
+            results.push((name.to_owned(), status));
         }
         if cfg!(target_os = "macos") {
-            match self.validate_cef(&self.framework()?) {
-                Ok(()) => println!("CEF: verified"),
+            let status = match self.validate_cef(&self.framework()?) {
+                Ok(()) => Ok("verified".into()),
+                Err(error) => Err(error.to_string()),
+            };
+            results.push(("CEF".to_owned(), status));
+        }
+        Ok(results)
+    }
+
+    pub fn doctor(&self) -> Result<()> {
+        let mut missing = false;
+        for (name, status) in self.doctor_checks()? {
+            match status {
+                Ok(detail) => println!("{name}: {detail}"),
                 Err(error) => {
-                    eprintln!("CEF: {error}");
+                    eprintln!("{name}: {error}");
                     missing = true;
                 }
             }

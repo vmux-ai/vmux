@@ -109,6 +109,20 @@ pub(crate) struct DoctorStep;
 
 #[derive(Component, Clone)]
 #[require(Step)]
+pub(crate) struct SetupHooksStep;
+
+#[derive(Component, Clone)]
+#[require(Step)]
+pub(crate) struct SetupHealthStep {
+    pub platform: String,
+    pub profile: String,
+    pub worktree: PathBuf,
+    pub branch: Option<String>,
+    pub switched_worktree: bool,
+}
+
+#[derive(Component, Clone)]
+#[require(Step)]
 pub(crate) struct ScopeStep(pub Vec<OsString>);
 
 impl ScopeStep {

@@ -198,7 +198,7 @@ pub(crate) struct HeaderShown;
 pub(crate) struct FailedDiagnostic(pub String);
 
 #[derive(Component)]
-pub(super) struct HudSession {
+pub(crate) struct HudSession {
     pub(super) command: String,
     pub(super) branch: Option<String>,
     pub(super) commit: Option<String>,
@@ -258,6 +258,10 @@ impl HudSession {
         self.profile = invocation.value("profile").map(str::to_owned);
         self.silent = Self::is_silent(invocation, false);
         self.started = Instant::now();
+    }
+
+    pub(crate) fn set_branch(&mut self, branch: Option<String>) {
+        self.branch = branch;
     }
 
     pub(super) fn ensure_header(&mut self, mode: TerminalMode, hud: &mut Hud) -> bool {
