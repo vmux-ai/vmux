@@ -14,7 +14,7 @@ pub trait FileStoreCodec: Send + Sync + 'static {
     fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), String>;
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub enum FileStoreSet {
     Collect,
     Admit,

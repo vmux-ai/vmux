@@ -7,7 +7,7 @@ use vmux_time::BackoffPolicy;
 
 use crate::Uuid;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum OperationSet {
     Policy,
     Admit,

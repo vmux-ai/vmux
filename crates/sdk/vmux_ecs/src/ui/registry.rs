@@ -13,13 +13,8 @@ use super::{
     UiIpcNavigationRevision, UiIpcPlugin, UiReceiveRaw,
 };
 
+#[crate::phantom_default]
 pub struct UiIpcEventPlugin<E>(PhantomData<fn() -> E>);
-
-impl<E> Default for UiIpcEventPlugin<E> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<E: UiEventSet> Plugin for UiIpcEventPlugin<E> {
     fn build(&self, app: &mut App) {

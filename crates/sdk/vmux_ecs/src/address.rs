@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Component, Entity, IntoScheduleConfigs, On, Query, SystemSet, With,
+    ChildOf, Commands, Component, Entity, IntoScheduleConfigs, On, Query, With,
 };
 use vmux_api::address::{
     AddressEffect, AddressIntent, AddressOption, PageAddress, PageAddressPublish,
@@ -27,7 +27,7 @@ impl Plugin for AddressPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AddressProjectionSet;
 
 #[derive(Component)]

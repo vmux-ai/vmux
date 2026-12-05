@@ -43,7 +43,7 @@ impl bevy_app::Plugin for FeaturePlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum Set {
     Clock,
     Prepare,

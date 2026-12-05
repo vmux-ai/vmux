@@ -5,13 +5,8 @@ use bevy_ecs::prelude::{Entity, On, ResMut, Resource};
 use vmux_api::UiState as UiStateContract;
 use vmux_ecs::UiStateWrite;
 
+#[vmux_ecs::phantom_default]
 pub struct UiStateRecorderPlugin<S: UiStateContract>(PhantomData<fn() -> S>);
-
-impl<S: UiStateContract> Default for UiStateRecorderPlugin<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<S: UiStateContract> Plugin for UiStateRecorderPlugin<S> {
     fn build(&self, app: &mut App) {

@@ -25,7 +25,7 @@ pub trait StoreAppExt {
         T: Component;
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 enum TrackSet {
     Detect,
     Emit,

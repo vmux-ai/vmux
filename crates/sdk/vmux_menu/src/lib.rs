@@ -50,10 +50,10 @@ impl Plugin for MenuPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[vmux_macro::system_set]
 pub(crate) struct ForwardEventsSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[vmux_macro::system_set]
 pub enum MenuSet {
     Forward,
     Dispatch,

@@ -8,13 +8,13 @@ use crate::grid::{CellGrid, TuiHitMap};
 use crate::input::TuiTerminalInput;
 use crate::style::ColorProfile;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum TuiInputSet {
     Drain,
     Route,
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct TuiExitSet;
 
 #[derive(Resource, Clone, Copy, Debug, Default)]

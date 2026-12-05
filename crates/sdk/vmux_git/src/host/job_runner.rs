@@ -30,7 +30,7 @@ mod lifecycle;
 mod start;
 mod work;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum JobPhaseSet {
     RetireFlush,
     Poll,
@@ -123,7 +123,7 @@ struct GitJobRetired;
 #[derive(Component)]
 struct GitMutation;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub(super) struct RetirementSet;
 
 #[derive(SystemParam)]

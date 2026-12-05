@@ -1,6 +1,6 @@
 #[cfg(feature = "contracts")]
 use bevy_ecs::prelude::Event;
-use bevy_ecs::prelude::{Component, ReflectComponent, SystemSet};
+use bevy_ecs::prelude::{Component, ReflectComponent};
 use bevy_reflect::Reflect;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
@@ -12,13 +12,13 @@ pub enum WorkspaceKind {
     Knowledge,
 }
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct TabCommandSet;
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct StackCommandSet;
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct ComputeFocusSet;
 
 #[cfg(feature = "contracts")]

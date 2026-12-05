@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query, SystemSet,
+    Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
 };
 
 pub(crate) struct HostHistoryPlugin;
@@ -25,7 +25,7 @@ impl Plugin for HostHistoryPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum HostHistorySet {
     Step,
     Apply,

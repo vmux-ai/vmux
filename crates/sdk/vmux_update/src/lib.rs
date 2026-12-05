@@ -38,7 +38,7 @@ impl Plugin for UpdatePlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum UpdateSet {
     Apply,
     Schedule,

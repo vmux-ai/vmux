@@ -21,7 +21,7 @@ mod debounce;
 mod editor;
 mod scheduler;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum StatusSet {
     Refresh,
     Branches,

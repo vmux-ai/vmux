@@ -22,7 +22,7 @@ impl Plugin for ScreenshotPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct ScreenshotSet;
 
 #[derive(Message, Clone, Debug)]

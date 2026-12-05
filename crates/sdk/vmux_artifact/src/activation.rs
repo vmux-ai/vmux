@@ -12,7 +12,7 @@ use crate::package_path::PackageName;
 
 pub struct PackageActivationPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct ActivationSet;
 
 impl Plugin for PackageActivationPlugin {

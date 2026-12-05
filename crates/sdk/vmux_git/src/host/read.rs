@@ -41,7 +41,7 @@ impl Plugin for ReadPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub(super) struct ReadSet;
 
 #[derive(EntityEvent)]

@@ -6,8 +6,7 @@ use std::sync::{
 use bevy_app::{App, Plugin, Startup};
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, ResMut,
-    SystemSet, With,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Message, On, Query, ResMut, With,
 };
 use bevy_ecs::system::SystemParam;
 pub use vmux_api::PageReady;
@@ -168,7 +167,7 @@ impl Plugin for PagePlugin {
     }
 }
 
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct PageEmbedSet;
 
 fn mark_webview_ready(trigger: On<UiPageReady>, mut commands: Commands) {

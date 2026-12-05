@@ -7,7 +7,7 @@ use crate::{
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Query, Res, Resource,
-    SystemSet, With, Without,
+    With, Without,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
@@ -76,7 +76,7 @@ impl Plugin for WebPagePlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum WebPageSet {
     Dispatch,
     Route,

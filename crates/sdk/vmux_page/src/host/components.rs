@@ -1,8 +1,6 @@
 use std::collections::HashSet;
 
-use bevy_ecs::prelude::{
-    ChildOf, Component, Entity, EntityEvent, Query, Resource, SystemSet, With,
-};
+use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource, With};
 use bevy_ecs::system::SystemParam;
 use bevy_window::{PrimaryWindow, Window};
 use vmux_ecs::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
@@ -10,7 +8,7 @@ use vmux_flex::ComputedNode;
 
 use crate::Page;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub enum PageHostSet {
     Drain,
     Manage,

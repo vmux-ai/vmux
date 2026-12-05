@@ -79,7 +79,7 @@ impl Plugin for HttpServerPlugin {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ServerInstalled;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum HttpServerSet {
     Accept,
     Serve,
