@@ -1,8 +1,6 @@
 use super::*;
 use bevy::ecs::system::Commands;
-use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-};
+use bevy_cef::prelude::Browsers;
 use bevy_cef_core::prelude::WebviewCefStateEvent;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin, Url, VisitCount};
@@ -137,11 +135,11 @@ fn build_test_page(mut commands: Commands) {
     commands.spawn(Browser::new("https://example.com"));
 }
 
-fn record(trigger: On<BinHostEmitEvent>, mut delivered: ResMut<DeliveredLayoutStates>) {
-    if trigger.event().id() != crate::state::LayoutUiState::id() {
+fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut delivered: ResMut<DeliveredLayoutStates>) {
+    if trigger.event().id != crate::state::LayoutUiState::id() {
         return;
     }
-    trigger.event().mark_delivered();
+    trigger.event().receipt.mark_delivered();
     delivered.0 += 1;
 }
 
@@ -150,7 +148,6 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        vmux_cef_bridge::CefUiBridgePlugin,
         vmux_ecs::UiStatePlugin::<crate::state::LayoutUiState>::default(),
     ))
     .init_resource::<DeliveredLayoutStates>()
@@ -160,9 +157,10 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
         .spawn(LayoutCef::bundle(Entity::PLACEHOLDER))
         .id();
     app.world_mut().entity_mut(entity).insert((
-        BinIpcSurfaceGeneration(1),
-        BinIpcNavigationRevision(1),
-        BinIpcEpoch(1),
+        vmux_ecs::UiIpcGeneration(1),
+        vmux_ecs::UiIpcNavigationRevision(1),
+        vmux_ecs::UiIpcEpoch(1),
+        vmux_ecs::UiIpcReady,
     ));
     app.world_mut().spawn(UiEventPermissions {
         url: "vmux://layout/",

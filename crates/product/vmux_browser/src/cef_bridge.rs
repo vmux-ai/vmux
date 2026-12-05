@@ -1,14 +1,14 @@
-use bevy_app::{App, Last, Plugin, PostUpdate, Update};
+use bevy::app::{App, Last, Plugin, PostUpdate, Update};
+use bevy::ecs::prelude::{
+    Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, NonSend, On,
+    Query, Remove, Res, SystemSet, With, World,
+};
+use bevy::ecs::schedule::ApplyDeferred;
 use bevy_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
     BinIpcSurfaceGeneration, Browsers, UiEventPlugin, UiEventSystems, UiInput,
 };
 use bevy_cef_core::prelude::CefEmbeddedHost;
-use bevy_ecs::prelude::{
-    Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, NonSend, On,
-    Query, Remove, Res, With, World,
-};
-use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::address::{PageAddressPublish, PageAddressRequest};
 use vmux_api::space::ProjectActivateRequest;
 use vmux_api::{BinEvent, PageReady};
@@ -19,10 +19,10 @@ use vmux_ecs::{
     UiStateFlushSet,
 };
 
-#[vmux_ecs::system_set]
-pub struct CefUiSyncSet;
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CefUiSyncSet;
 
-pub struct CefUiBridgePlugin;
+pub(crate) struct CefUiBridgePlugin;
 
 impl CefUiBridgePlugin {
     pub fn embedded_host(manifest: &PageManifest) -> CefEmbeddedHost {
@@ -253,8 +253,8 @@ fn sync_authority(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::prelude::{ResMut, Resource};
     use bevy_cef_core::prelude::BinIpcEventRaw;
-    use bevy_ecs::prelude::{ResMut, Resource};
     use vmux_api::{UiEventPermissions, UiStateFrame};
     use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};
 

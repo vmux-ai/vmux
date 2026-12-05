@@ -460,7 +460,6 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 MinimalPlugins,
-                vmux_cef_bridge::CefUiBridgePlugin,
                 SpaceComposerPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_session::state::ChatUiState>::default(),
             ))
@@ -478,9 +477,10 @@ mod tests {
                         url: "vmux://sessions/late-session".to_string(),
                         ..Default::default()
                     },
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                    bevy_cef::prelude::BinIpcNavigationRevision(1),
-                    bevy_cef::prelude::BinIpcEpoch(1),
+                    vmux_ecs::UiIpcGeneration(1),
+                    vmux_ecs::UiIpcNavigationRevision(1),
+                    vmux_ecs::UiIpcEpoch(1),
+                    vmux_ecs::UiIpcReady,
                 ))
                 .id();
             app.world_mut().spawn(vmux_api::UiEventPermissions {
@@ -494,8 +494,8 @@ mod tests {
             Self { app, view }
         }
 
-        fn delivered(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-            event.mark_delivered();
+        fn delivered(event: On<vmux_ecs::UiEmitEvent>) {
+            event.receipt.mark_delivered();
         }
 
         fn bind(&mut self, path: &std::path::Path) -> Entity {

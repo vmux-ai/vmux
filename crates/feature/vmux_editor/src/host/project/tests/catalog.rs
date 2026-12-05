@@ -155,7 +155,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
     );
     page.app
         .world_mut()
-        .get_mut::<bevy_cef::prelude::BinIpcEpoch>(page.view)
+        .get_mut::<vmux_ecs::UiIpcEpoch>(page.view)
         .unwrap()
         .0 = 0;
     page.app.update();
@@ -174,7 +174,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
     }
     page.app
         .world_mut()
-        .get_mut::<bevy_cef::prelude::BinIpcEpoch>(page.view)
+        .get_mut::<vmux_ecs::UiIpcEpoch>(page.view)
         .unwrap()
         .0 = 1;
     page.app.world_mut().trigger(UiInput {

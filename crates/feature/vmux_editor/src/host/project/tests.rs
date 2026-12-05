@@ -15,8 +15,8 @@ struct ProjectPage {
 }
 
 impl ProjectPage {
-    fn deliver_frame(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-        event.mark_delivered();
+    fn deliver_frame(event: On<vmux_ecs::UiEmitEvent>) {
+        event.receipt.mark_delivered();
     }
 
     fn seed(snapshot: Snapshot, root: &Path) -> Result<BTreeSet<String>, vmux_project::Error> {
@@ -54,7 +54,6 @@ impl ProjectPage {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
-            vmux_cef_bridge::CefUiBridgePlugin,
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))
@@ -87,9 +86,10 @@ impl ProjectPage {
                     url: url.to_string(),
                     ..Default::default()
                 },
-                bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                bevy_cef::prelude::BinIpcNavigationRevision(1),
-                bevy_cef::prelude::BinIpcEpoch(1),
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
             ))
             .id();
         app.world_mut()

@@ -181,7 +181,7 @@ type CatalogReads<'w, 's> = Query<
         &'static vmux_ecs::PageMetadata,
         &'static ProjectPageRevision,
         Option<&'static ProjectId>,
-        Option<&'static bevy_cef::prelude::BinIpcEpoch>,
+        Option<&'static vmux_ecs::UiIpcEpoch>,
     ),
 >;
 

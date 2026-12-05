@@ -1,10 +1,7 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
-    UiInput,
-};
+use bevy_cef::prelude::{Browsers, UiInput};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiStateWrite};
@@ -23,7 +20,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     let bytes = b"invalid persisted settings";
     std::fs::write(&config, bytes).unwrap();
     let mut app = App::new();
-    app.add_plugins((vmux_cef_bridge::CefUiBridgePlugin, ContainerPlugin))
+    app.add_plugins(ContainerPlugin)
         .insert_resource(Source(config.clone()));
     app.world_mut().run_schedule(Startup);
     let page = app
@@ -38,9 +35,10 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
             LastError::default(),
             KeyboardOwner,
             PageReady {},
-            BinIpcSurfaceGeneration(1),
-            BinIpcNavigationRevision(1),
-            BinIpcEpoch(1),
+            vmux_ecs::UiIpcGeneration(1),
+            vmux_ecs::UiIpcNavigationRevision(1),
+            vmux_ecs::UiIpcEpoch(1),
+            vmux_ecs::UiIpcReady,
         ))
         .id();
     let mut browsers = Browsers::default();
@@ -223,11 +221,11 @@ fn record_write(_: On<UiStateWrite<ContainerUiState>>, mut delivery: ResMut<Deli
     delivery.writes += 1;
 }
 
-fn record_frame(event: On<BinHostEmitEvent>, mut delivery: ResMut<Delivery>) {
-    if event.event().id() != ContainerUiState::id() {
+fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>) {
+    if event.event().id != ContainerUiState::id() {
         return;
     }
-    event.event().mark_delivered();
+    event.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<
         vmux_api::UiStateFrame<ContainerUiState, ContainerUiState>,
         rkyv::rancor::Error,
@@ -243,7 +241,7 @@ fn record_frame(event: On<BinHostEmitEvent>, mut delivery: ResMut<Delivery>) {
 #[test]
 fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
     let mut app = App::new();
-    app.add_plugins((vmux_cef_bridge::CefUiBridgePlugin, ContainerPlugin))
+    app.add_plugins(ContainerPlugin)
         .add_message::<AppExit>()
         .init_resource::<Delivery>()
         .add_observer(record_write)
@@ -279,9 +277,10 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
             },
             Revision::default(),
             LastError::default(),
-            BinIpcSurfaceGeneration(1),
-            BinIpcNavigationRevision(1),
-            BinIpcEpoch(1),
+            vmux_ecs::UiIpcGeneration(1),
+            vmux_ecs::UiIpcNavigationRevision(1),
+            vmux_ecs::UiIpcEpoch(1),
+            vmux_ecs::UiIpcReady,
         ))
         .id();
     let mut browsers = Browsers::default();
@@ -315,10 +314,8 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
         app.world().resource::<Delivery>().frames[2].control_error,
         "start refused"
     );
-    app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: page });
     app.world_mut().run_schedule(Update);
     app.world_mut().run_schedule(Last);
     assert_eq!(app.world().resource::<Delivery>().writes, 3);

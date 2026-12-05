@@ -58,8 +58,5 @@ dioxus = { workspace = true }
 dioxus-ssr = "=0.7.9"
 tempfile = "3"
 
-[target.'cfg(not(target_os = "ios"))'.dev-dependencies]
-vmux_cef_bridge = { version = "=0.0.35", path = "../../product/vmux_cef_bridge" }
-
 [lints]
 workspace = true

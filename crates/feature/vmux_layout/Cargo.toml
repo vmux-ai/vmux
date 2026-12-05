@@ -80,7 +80,6 @@ vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features
 tokio.workspace = true
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 dioxus-ssr = "=0.7.9"
-vmux_cef_bridge = { version = "=0.0.35", path = "../../product/vmux_cef_bridge" }
 
 [lints]
 workspace = true

@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     use crate::edit::highlight_cache::HighlightCache;
     use crate::keymap::EditorKeymap;
-    use bevy_cef::prelude::{BinHostEmitEvent, Browsers};
+    use bevy_cef::prelude::Browsers;
     use std::sync::{Arc, Mutex};
     use vmux_api::BinEvent;
     use vmux_ecs::event::FileUiState;
@@ -268,15 +268,14 @@ mod tests {
             app.add_plugins(MinimalPlugins)
                 .add_message::<crate::lsp::manager::LspGoto>()
                 .add_plugins((
-                    vmux_cef_bridge::CefUiBridgePlugin,
                     NavigationPlugin,
                     vmux_ecs::UiStatePlugin::<FileUiState>::default(),
                 ))
-                .add_observer(move |trigger: On<BinHostEmitEvent>| {
-                    if trigger.event().id() != FileUiState::id() {
+                .add_observer(move |trigger: On<vmux_ecs::UiEmitEvent>| {
+                    if trigger.event().id != FileUiState::id() {
                         return;
                     }
-                    trigger.event().mark_delivered();
+                    trigger.event().receipt.mark_delivered();
                     let frame = rkyv::from_bytes::<
                         vmux_api::UiStateFrame<
                             FileUiState,
@@ -314,9 +313,10 @@ mod tests {
                         scroll_revision: 0,
                     },
                     EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                    bevy_cef::prelude::BinIpcNavigationRevision(1),
-                    bevy_cef::prelude::BinIpcEpoch(1),
+                    vmux_ecs::UiIpcGeneration(1),
+                    vmux_ecs::UiIpcNavigationRevision(1),
+                    vmux_ecs::UiIpcEpoch(1),
+                    vmux_ecs::UiIpcReady,
                     PageMetadata {
                         title: String::new(),
                         url: "file:///tmp/goto.rs".to_string(),

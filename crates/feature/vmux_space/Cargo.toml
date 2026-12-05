@@ -54,7 +54,6 @@ tempfile = "3"
 
 [target.'cfg(not(target_os = "ios"))'.dev-dependencies]
 bevy_cef_core = { workspace = true }
-vmux_cef_bridge = { version = "=0.0.35", path = "../../product/vmux_cef_bridge" }
 
 [lints]
 workspace = true

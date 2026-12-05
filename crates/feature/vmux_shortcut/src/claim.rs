@@ -69,7 +69,7 @@ fn publish(
 mod tests {
     use super::*;
     use bevy::input::keyboard::KeyCode;
-    use bevy_cef::prelude::{BinHostEmitEvent, Browsers};
+    use bevy_cef::prelude::Browsers;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
     use vmux_command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
 
@@ -92,12 +92,12 @@ mod tests {
         }
 
         fn record(
-            trigger: On<BinHostEmitEvent>,
+            trigger: On<vmux_ecs::UiEmitEvent>,
             mut pushed: ResMut<Self>,
             mut rejected: ResMut<Rejected>,
         ) {
-            if trigger.id() != KeyClaimsUiState::id() {
-                rejected.0.push(trigger.id().to_string());
+            if trigger.id != KeyClaimsUiState::id() {
+                rejected.0.push(trigger.id.to_string());
                 return;
             }
             let Ok(frame) = rkyv::from_bytes::<
@@ -111,14 +111,14 @@ mod tests {
                 .0
                 .iter()
                 .rev()
-                .find(|(page, _)| *page == trigger.webview())
+                .find(|(page, _)| *page == trigger.target)
                 .map(|(_, state)| state.clone());
             let claims = match frame {
                 UiStateFrame::Snapshot(state) => state,
                 UiStateFrame::Updates(updates) => KeyClaimsUiState::from_updates(previous, updates),
             };
-            pushed.0.push((trigger.webview(), claims));
-            trigger.mark_delivered();
+            pushed.0.push((trigger.target, claims));
+            trigger.receipt.mark_delivered();
         }
     }
 
@@ -160,7 +160,6 @@ mod tests {
 
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
-                .add_plugins(vmux_cef_bridge::CefUiBridgePlugin)
                 .add_plugins(ClaimPlugin)
                 .init_resource::<Pushed>()
                 .init_resource::<Rejected>()
@@ -183,9 +182,10 @@ mod tests {
                     url: "about:blank".to_string(),
                     ..Default::default()
                 },
-                bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                bevy_cef::prelude::BinIpcNavigationRevision(1),
-                bevy_cef::prelude::BinIpcEpoch(1),
+                vmux_ecs::UiIpcGeneration(1),
+                vmux_ecs::UiIpcNavigationRevision(1),
+                vmux_ecs::UiIpcEpoch(1),
+                vmux_ecs::UiIpcReady,
             )
         }
 
@@ -262,10 +262,7 @@ mod tests {
         Seam::publish(&mut app, page, &["chat", "chat.selector"]);
         let before = Pushed::codes(app.world(), page).len();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
-            payload: vmux_ecs::page::PageReady {},
-        });
+        app.world_mut().trigger(vmux_ecs::UiPageReady { page });
         app.update();
 
         assert_eq!(

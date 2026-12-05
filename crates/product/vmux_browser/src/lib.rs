@@ -36,6 +36,7 @@ pub use window_drag::{WindowDragRegion, WindowDragRegions};
 pub(crate) struct Feature;
 
 mod appearance;
+mod cef_bridge;
 mod command;
 mod dom_snapshot;
 mod driver;
@@ -188,7 +189,7 @@ impl Plugin for BrowserPlugin {
         let startup_locale = appearance::BrowserLocale::requested(&startup_appearance.locale);
         let startup_accept_language_list = startup_locale.accept_language_list();
         app.add_plugins((
-            vmux_cef_bridge::CefUiBridgePlugin,
+            cef_bridge::CefUiBridgePlugin,
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
@@ -203,7 +204,7 @@ impl Plugin for BrowserPlugin {
         let embedded_hosts = CefEmbeddedHosts(
             page_manifests
                 .iter()
-                .map(vmux_cef_bridge::CefUiBridgePlugin::embedded_host)
+                .map(cef_bridge::CefUiBridgePlugin::embedded_host)
                 .collect(),
         );
         let scheme_routes = Self::scheme_routes(&embedded_scheme, &page_manifests);
@@ -284,7 +285,7 @@ fn sync_embedded_page_config(
     let embedded_hosts = CefEmbeddedHosts(
         page_manifests
             .iter()
-            .map(vmux_cef_bridge::CefUiBridgePlugin::embedded_host)
+            .map(cef_bridge::CefUiBridgePlugin::embedded_host)
             .collect(),
     );
     let scheme_routes = BrowserPlugin::scheme_routes(&embedded_scheme, &page_manifests);

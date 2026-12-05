@@ -10891,7 +10891,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
@@ -10961,20 +10960,6 @@ dependencies = [
  "vmux_api",
  "vmux_cef_core",
  "zeroize",
-]
-
-[[package]]
-name = "vmux_cef_bridge"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "rkyv",
- "serde",
- "vmux_api",
- "vmux_cef",
- "vmux_cef_core",
- "vmux_ecs",
 ]
 
 [[package]]
@@ -11070,7 +11055,6 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -11099,7 +11083,6 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
@@ -11131,7 +11114,6 @@ dependencies = [
  "vmux_browser",
  "vmux_capture",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
@@ -11262,7 +11244,6 @@ dependencies = [
  "vmux_api",
  "vmux_artifact",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11580,7 +11561,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
@@ -12042,7 +12022,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12066,7 +12045,6 @@ dependencies = [
  "serde",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12126,7 +12104,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_bridge",
  "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",

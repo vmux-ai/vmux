@@ -276,7 +276,6 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 MinimalPlugins,
-                vmux_cef_bridge::CefUiBridgePlugin,
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))
@@ -294,9 +293,10 @@ mod tests {
                         url: url.to_string(),
                         ..Default::default()
                     },
-                    bevy_cef::prelude::BinIpcSurfaceGeneration(1),
-                    bevy_cef::prelude::BinIpcNavigationRevision(1),
-                    bevy_cef::prelude::BinIpcEpoch(1),
+                    vmux_ecs::UiIpcGeneration(1),
+                    vmux_ecs::UiIpcNavigationRevision(1),
+                    vmux_ecs::UiIpcEpoch(1),
+                    vmux_ecs::UiIpcReady,
                 ))
                 .id();
             app.world_mut()
@@ -310,8 +310,8 @@ mod tests {
             Self { app, view }
         }
 
-        fn deliver(event: On<bevy_cef::prelude::BinHostEmitEvent>) {
-            event.mark_delivered();
+        fn deliver(event: On<vmux_ecs::UiEmitEvent>) {
+            event.receipt.mark_delivered();
         }
 
         fn snapshot(&mut self, root: &std::path::Path) -> super::super::project_store::Snapshot {
