@@ -41,7 +41,7 @@ fn Hero() -> Element {
                 }
                 div { class: "mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
-                        class: "action-spring rounded-full bg-accent px-5 py-2.5 font-medium text-bg no-underline hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]",
+                        class: "action-spring rounded-full bg-primary px-5 py-2.5 font-medium text-primary-foreground no-underline hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-quickstart".into() },
                         "Quickstart"
                     }
