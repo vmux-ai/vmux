@@ -84,16 +84,18 @@ Open the URL shown in Terminal, then visit `/docs`. This starts the website deve
 
 ## Capture studio screenshots
 
-On macOS, capture a clean website or documentation screenshot of a running Vmux window over a studio backdrop without stealing focus, flashing the Dock, or capturing the cursor or overlapping windows:
+On macOS, capture real website and documentation screenshots of a running Vmux window over the current macOS desktop wallpaper (preserving native window vibrancy/glass) without stealing focus, flashing the Dock, or capturing the cursor or overlapping windows:
 
 ```sh
 vmux dx screenshot --list-presets
+vmux dx screenshot --all
 vmux dx screenshot --preset hero
-vmux dx screenshot --preset hero-light --padding 96
-vmux dx screenshot --out website/public/custom.png --theme dark --wallpaper path/to/backdrop.png
+vmux dx screenshot --preset browser-shared
+vmux dx screenshot --page "vmux://projects/,vmux://terminal/" --out website/public/screenshots/custom.png
+vmux dx screenshot --preset hero --wallpaper path/to/wallpaper.heic --padding 96
 ```
 
-Requires macOS Screen Recording permission for the calling terminal.
+By default, `--wallpaper os` reads the active macOS desktop wallpaper behind the Vmux window (`--wallpaper gradient` or a custom image path are also supported). `--all` and per-page presets temporarily stage each page layout in a new tab via `vmux mcp`, capture it non-intrusively, and restore your original tabs automatically (pass `--no-stage` to capture the current window as-is). Requires macOS Screen Recording permission for the calling terminal.
 
 ## Give a distributed build its own name
 

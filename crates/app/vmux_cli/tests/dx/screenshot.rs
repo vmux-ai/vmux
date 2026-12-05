@@ -43,6 +43,9 @@ fn dx_screenshot_help_describes_studio_options() {
     for expected in [
         "--out",
         "--preset",
+        "--all",
+        "--page",
+        "--no-stage",
         "--theme",
         "--wallpaper",
         "--padding",
@@ -69,32 +72,45 @@ fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
     ]);
     assert!(output.status.success(), "{:?}", output);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("hero"), "{stdout}");
-    assert!(stdout.contains("website/public/vmux-demo.jpg"), "{stdout}");
-    assert!(stdout.contains("hero-png"), "{stdout}");
-    assert!(stdout.contains("website/public/vmux-demo.png"), "{stdout}");
-    assert!(stdout.contains("hero-light"), "{stdout}");
-    assert!(
-        stdout.contains("website/public/vmux-demo-light.png"),
-        "{stdout}"
-    );
+    for expected in [
+        "hero",
+        "website/public/vmux-demo.jpg",
+        "workspace-overview",
+        "website/public/screenshots/workspace-overview.png",
+        "browser-shared",
+        "agents-approval",
+        "code-and-git",
+        "containers-vm",
+        "layout-panes",
+        "projects-sessions",
+        "remote-iphone",
+        "backdrop=os",
+    ] {
+        assert!(
+            stdout.contains(expected),
+            "missing {expected} in:\n{stdout}"
+        );
+    }
 }
 
 #[test]
-fn dx_screenshot_rejects_invalid_output_extension_before_capture() {
+fn dx_screenshot_rejects_invalid_option_combinations_before_capture() {
     let workspace = ScreenshotWorkspace::new();
-    let output = workspace.run(&[
+    let root = workspace.root.to_str().unwrap();
+
+    let bad_ext = workspace.run(&["dx", "screenshot", "--out", "shot.gif", "--root", root]);
+    assert!(!bad_ext.status.success(), "{:?}", bad_ext);
+    assert!(String::from_utf8_lossy(&bad_ext.stderr).contains("Unsupported screenshot extension"));
+
+    let bad_all = workspace.run(&[
         "dx",
         "screenshot",
+        "--all",
         "--out",
-        "shot.gif",
+        "one.png",
         "--root",
-        workspace.root.to_str().unwrap(),
+        root,
     ]);
-    assert!(!output.status.success(), "{:?}", output);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("Unsupported screenshot extension"),
-        "{stderr}"
-    );
+    assert!(!bad_all.status.success(), "{:?}", bad_all);
+    assert!(String::from_utf8_lossy(&bad_all.stderr).contains("Cannot combine --all with --out"));
 }

@@ -10,8 +10,6 @@ For shopping, include the budget and delivery country. For cooking, include ingr
 
 ## Let tools support the task
 
-![Agent Session with explicit tool approval and live result pane](/illustrations/agents-approval.svg)
-
 Connected agents can use the available tools alongside you: project management to choose the working context, Browser for sources, Knowledge for saved notes, Editor for local files, Git for changes, and Terminal for commands.
 
 Keep those pages beside the Session when you want to inspect the work. You can read the source, edit a note, inspect a diff, or take over a terminal yourself.
