@@ -66,7 +66,7 @@ impl Native {
         }
     }
 
-    fn hooks(&self) -> Result<()> {
+    pub fn hooks(&self) -> Result<()> {
         let binary = self
             .checkout
             .tools_root(&self.environment)
@@ -89,6 +89,20 @@ impl Native {
         )?;
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755))?;
         Ok(())
+    }
+
+    pub fn pre_push_hook_installed(&self) -> bool {
+        let Ok(path) = self.text(
+            "git",
+            &[
+                OsStr::new("rev-parse"),
+                OsStr::new("--path-format=absolute"),
+                OsStr::new("--git-common-dir"),
+            ],
+        ) else {
+            return false;
+        };
+        PathBuf::from(path.trim()).join("hooks/pre-push").is_file()
     }
 
     fn pre_push(&mut self) -> Result<()> {

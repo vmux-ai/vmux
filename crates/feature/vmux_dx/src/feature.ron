@@ -44,11 +44,13 @@
             (id: "branch", index: Some(1), value_name: Some("BRANCH")),
             (id: "root", long: Some("root"), value_name: Some("PATH")),
         ]),
-        (id: "dx.setup", name: "setup", about: Some("Prepare development tools"), arguments: [
+        (id: "dx.setup", name: "setup", about: Some("Interactive developer onboarding and tool setup"), arguments: [
             (id: "profile", long: Some("profile"), short: Some('p'), default: Some("dev"), values: ["dev", "local", "release"]),
             (id: "platform", long: Some("platform"), short: Some('P'), default: Some("desktop"), values: ["desktop", "ios", "android", "web"]),
             (id: "branch", index: Some(1), value_name: Some("BRANCH")),
             (id: "root", long: Some("root"), value_name: Some("PATH")),
+            (id: "non-interactive", long: Some("non-interactive"), flag: true, help: Some("Skip interactive prompts and run tool setup directly")),
+            (id: "yes", long: Some("yes"), short: Some('y'), flag: true, help: Some("Skip interactive prompts and run tool setup directly")),
         ]),
         (id: "dx.internal", name: "internal", hidden: true, arguments: [
             (id: "root", long: Some("root"), value_name: Some("PATH")),

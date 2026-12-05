@@ -7,6 +7,7 @@ use crate::compiler_lint;
 use crate::debug;
 use crate::repository::Checkout;
 use crate::serve::ServePlan;
+use crate::setup::SetupOnboarding;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
 use crate::steps::CssStep;
@@ -17,6 +18,8 @@ use crate::steps::NativeToolsStep;
 use crate::steps::PackageToolsStep;
 use crate::steps::ResetLayoutStep;
 use crate::steps::SeedStep;
+use crate::steps::SetupHealthStep;
+use crate::steps::SetupHooksStep;
 use crate::steps::SimulatorStep;
 use crate::steps::StorageCheckStep;
 use crate::steps::TailwindStep;
@@ -275,8 +278,9 @@ fn plan_doctor(mut operations: Planning, mut plans: Plans) {
     }
 }
 
-fn plan_setup(mut operations: Planning, mut plans: Plans) {
+fn plan_setup(mut operations: Planning, onboarding: Query<&SetupOnboarding>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+        let profile = invocation.value("profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         if !(dispatch.is_none() && invocation.is("dx.setup")) {
             continue;
@@ -326,6 +330,29 @@ fn plan_setup(mut operations: Planning, mut plans: Plans) {
                     TailwindStep,
                 );
             }
+        }
+
+        if let Ok(state) = onboarding.get(entity)
+            && state.interactive
+        {
+            plans.step(
+                entity,
+                &mut tail,
+                "Install Git pre-push hook",
+                SetupHooksStep,
+            );
+            plans.passthrough_step(
+                entity,
+                &mut tail,
+                "Verify development environment",
+                SetupHealthStep {
+                    platform: platform.into(),
+                    profile: profile.into(),
+                    worktree: state.worktree.clone(),
+                    branch: state.branch.clone(),
+                    switched_worktree: state.switched_worktree,
+                },
+            );
         }
 
         plans.commands.entity(entity).insert(Planned);

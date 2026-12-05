@@ -34,9 +34,26 @@ use vmux_ecs::cli::CliResult;
 
 pub(crate) struct IntakePlugin;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PrepareSet {
+    Tools,
+    Onboard,
+    Configure,
+}
+
 impl bevy_app::Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (
+                PrepareSet::Tools,
+                PrepareSet::Onboard,
+                PrepareSet::Configure,
+            )
+                .chain()
+                .in_set(ExecuteStep::Prepare),
+        )
+        .add_systems(
             Update,
             (normalize, initialize).chain().in_set(Stage::Initialize),
         )
@@ -44,18 +61,16 @@ impl bevy_app::Plugin for IntakePlugin {
             Update,
             (
                 admit,
-                (
-                    resolve,
-                    load_settings,
-                    configure_target,
-                    ensure_tooling,
-                    configure_settings,
-                    accept,
-                )
-                    .chain(),
+                (resolve, load_settings, configure_target, ensure_tooling).chain(),
             )
                 .chain()
-                .in_set(ExecuteStep::Prepare),
+                .in_set(PrepareSet::Tools),
+        )
+        .add_systems(
+            Update,
+            (configure_settings, accept)
+                .chain()
+                .in_set(PrepareSet::Configure),
         );
     }
 }
@@ -166,7 +181,7 @@ struct SettingsLoaded;
 struct TargetConfigured;
 
 #[derive(Component)]
-struct ToolsPrepared;
+pub(crate) struct ToolsPrepared;
 
 #[derive(Component)]
 struct SettingsConfigured;
@@ -198,7 +213,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         if invocation.is("dx.help") {
             println!(
-                "Vmux development commands: tui, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+                "Vmux development commands: tui, setup, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
             continue;
