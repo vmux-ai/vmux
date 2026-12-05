@@ -51,14 +51,14 @@ pub fn SiteNav() -> Element {
                     }
                     div { class: "hidden items-center gap-1 sm:flex",
                         Link {
-                            class: if docs_active { active_pill } else { idle_pill },
-                            to: Route::DocsIndex {},
-                            "Docs"
-                        }
-                        Link {
                             class: if framework_active { active_pill } else { idle_pill },
                             to: Route::FrameworkPage {},
                             "Framework"
+                        }
+                        Link {
+                            class: if docs_active { active_pill } else { idle_pill },
+                            to: Route::DocsIndex {},
+                            "Docs"
                         }
                         a {
                             class: "{idle_pill}",
@@ -71,14 +71,14 @@ pub fn SiteNav() -> Element {
                 }
                 div { class: "flex items-center gap-1.5 sm:gap-2",
                     Link {
-                        class: if docs_active { mobile_active } else { mobile_idle },
-                        to: Route::DocsIndex {},
-                        "Docs"
-                    }
-                    Link {
                         class: if framework_active { mobile_active } else { mobile_idle },
                         to: Route::FrameworkPage {},
                         "Framework"
+                    }
+                    Link {
+                        class: if docs_active { mobile_active } else { mobile_idle },
+                        to: Route::DocsIndex {},
+                        "Docs"
                     }
                     DownloadButton { compact: true }
                 }
