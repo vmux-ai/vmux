@@ -28,7 +28,7 @@ impl Plugin for SessionPlugin {
             .add_observer(on_select_view)
             .add_observer(on_select_section)
             .add_observer(on_filter)
-            .add_observer(on_select_plugin)
+            .add_observer(on_select_node)
             .add_observer(on_select_entity)
             .add_observer(on_select_resource)
             .add_observer(on_refresh)
@@ -214,7 +214,7 @@ fn on_filter(
     }
 }
 
-fn on_select_plugin(
+fn on_select_node(
     event: On<UiInput<InspectorSelectPluginRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {

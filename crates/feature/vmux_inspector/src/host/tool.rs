@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::AgentRequestId;
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::InspectProbeUpdateSet;
-use vmux_tool::{ToolDispatchSet, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet};
+use vmux_tool::{ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet};
 
 mod answer;
 mod dispatch;
@@ -16,40 +16,7 @@ impl Plugin for InspectToolPlugin {
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
             .configure_sets(Update, ToolQueryRouteSet.before(InspectProbeUpdateSet))
-            .add_systems(
-                Update,
-                (
-                    dispatch::runtimes,
-                    dispatch::graph,
-                    dispatch::world,
-                    dispatch::entity,
-                    dispatch::snapshot,
-                    dispatch::diff,
-                )
-                    .in_set(ToolDispatchSet),
-            )
-            .add_systems(
-                Update,
-                (
-                    dispatch::route_world_queries,
-                    dispatch::route_snapshot_queries,
-                )
-                    .in_set(ToolQueryRouteSet),
-            )
-            .add_systems(
-                Update,
-                (
-                    answer::runtimes,
-                    answer::graph,
-                    answer::world,
-                    answer::entity,
-                    answer::resource,
-                    answer::snapshot_capture,
-                    answer::snapshot_list,
-                    answer::diff,
-                )
-                    .after(InspectProbeUpdateSet),
-            );
+            .add_plugins((dispatch::ToolDispatchPlugin, answer::ToolAnswerPlugin));
     }
 }
 

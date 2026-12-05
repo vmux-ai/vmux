@@ -2,14 +2,35 @@ use bevy::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
-    InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectResourceResponse,
-    InspectRuntimesResponse, InspectSnapshotCaptured, InspectSnapshotsListed, InspectWorldResponse,
-    diff as inspect_diff,
+    InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectProbeUpdateSet,
+    InspectResourceResponse, InspectRuntimesResponse, InspectSnapshotCaptured,
+    InspectSnapshotsListed, InspectWorldResponse, diff as inspect_diff,
 };
 
 use super::PendingToolReply;
 
-pub(super) fn runtimes(
+pub(super) struct ToolAnswerPlugin;
+
+impl Plugin for ToolAnswerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                runtimes,
+                graph,
+                world,
+                entity,
+                resource,
+                snapshot_capture,
+                snapshot_list,
+                diff,
+            )
+                .after(InspectProbeUpdateSet),
+        );
+    }
+}
+
+fn runtimes(
     mut responses: MessageReader<InspectRuntimesResponse>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -30,7 +51,7 @@ pub(super) fn runtimes(
     }
 }
 
-pub(super) fn graph(
+fn graph(
     mut responses: MessageReader<InspectGraphResponse>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -51,7 +72,7 @@ pub(super) fn graph(
     }
 }
 
-pub(super) fn world(
+fn world(
     mut responses: MessageReader<InspectWorldResponse>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -72,7 +93,7 @@ pub(super) fn world(
     }
 }
 
-pub(super) fn entity(
+fn entity(
     mut responses: MessageReader<InspectEntityResponse>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -97,7 +118,7 @@ pub(super) fn entity(
     }
 }
 
-pub(super) fn resource(
+fn resource(
     mut responses: MessageReader<InspectResourceResponse>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -122,7 +143,7 @@ pub(super) fn resource(
     }
 }
 
-pub(super) fn snapshot_capture(
+fn snapshot_capture(
     mut responses: MessageReader<InspectSnapshotCaptured>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -147,7 +168,7 @@ pub(super) fn snapshot_capture(
     }
 }
 
-pub(super) fn snapshot_list(
+fn snapshot_list(
     mut responses: MessageReader<InspectSnapshotsListed>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -168,7 +189,7 @@ pub(super) fn snapshot_list(
     }
 }
 
-pub(super) fn diff(
+fn diff(
     mut responses: MessageReader<InspectDiffPrepared>,
     pending: Query<(Entity, &PendingToolReply)>,
     mut service_requests: MessageWriter<ServiceRequest>,
