@@ -4,19 +4,16 @@ use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
 
 pub(crate) use crate::driver::client_operation::ClientOperations;
-use crate::driver::client_operation::{
-    ClaimClientOperation, ClientOperationInbox, ReleaseClientOperation,
-};
+use crate::driver::client_operation::{ClaimClientOperation, ReleaseClientOperation};
 
 pub struct ClientOperationPlugin;
 
 impl Plugin for ClientOperationPlugin {
     fn build(&self, app: &mut App) {
+        ClientOperations::add_channels(app);
         app.add_systems(
             Update,
             (
-                receive_requests,
-                ApplyDeferred,
                 release_client_operations,
                 ApplyDeferred,
                 claim_client_operations,
@@ -38,15 +35,6 @@ struct ClientOperationSequence(u64);
 
 #[derive(Clone, Copy)]
 pub(crate) struct ClientOperationOrder;
-
-fn receive_requests(mut inbox: Single<&mut ClientOperationInbox>, mut commands: Commands) {
-    while let Ok(request) = inbox.0.releases.try_recv() {
-        commands.spawn(request);
-    }
-    while let Ok(request) = inbox.0.claims.try_recv() {
-        commands.spawn(request);
-    }
-}
 
 fn release_client_operations(
     operations: Query<(Entity, &ClientOperationId)>,

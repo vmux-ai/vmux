@@ -1,12 +1,8 @@
-#[vmux_api::contract(Default, Eq, PartialOrd, Ord, Hash)]
-#[serde(transparent)]
+#[derive(Default)]
+#[vmux_api::string_id]
 pub struct ToolProvider(pub String);
 
 impl ToolProvider {
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
     pub fn id(&self) -> &str {
         &self.0
     }

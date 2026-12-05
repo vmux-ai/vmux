@@ -17,12 +17,11 @@ pub struct Session;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionDuplicate(pub Entity);
 
-#[derive(
-    Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Default, Reflect)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]
+#[vmux_api::string_id]
 pub struct AgentId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -54,11 +53,10 @@ impl AgentFamily {
     }
 }
 
-#[derive(
-    Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Default, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_session"]
+#[vmux_api::string_id]
 pub struct StageId(pub String);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
@@ -175,12 +173,11 @@ pub struct ProviderSessionTombstone;
 #[type_path = "vmux_session"]
 pub struct SourceUpdatedAt(pub i64);
 
-#[derive(
-    Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Default, Reflect)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]
+#[vmux_api::string_id]
 pub struct ProviderKind(pub String);
 
 impl Borrow<str> for ProviderKind {
@@ -189,12 +186,11 @@ impl Borrow<str> for ProviderKind {
     }
 }
 
-#[derive(
-    Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize,
-)]
+#[derive(Component, Default, Reflect)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]
+#[vmux_api::string_id]
 pub struct ProviderSessionId(pub String);
 
 impl Borrow<str> for ProviderSessionId {

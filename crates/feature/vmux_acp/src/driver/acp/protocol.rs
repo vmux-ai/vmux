@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::task::Waker;
 
 use agent_client_protocol::schema::v1::PermissionOptionKind as Kind;
 use agent_client_protocol::schema::v1::{
@@ -11,7 +10,7 @@ use agent_client_protocol::schema::v1::{
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
 use vmux_api::session::RemoteApproval;
-use vmux_ecs::channel::{AsyncChannel, ChannelSender};
+use vmux_ecs::channel::ChannelSender;
 
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
@@ -27,16 +26,12 @@ pub(crate) struct AcpSelectedConfigInput {
     pub(crate) config_options: Vec<SessionConfigOption>,
 }
 
+#[vmux_ecs::channels]
 pub(crate) struct AcpProjectionSenders {
     events: ChannelSender<AcpProjectionEvent>,
 }
 
 impl AcpProjectionSenders {
-    pub(crate) fn open_with_waker(waker: Waker) -> (Self, AsyncChannel<AcpProjectionEvent>) {
-        let (events, channel) = AsyncChannel::unbounded_with_waker(waker);
-        (Self { events }, channel)
-    }
-
     pub(crate) fn begin_history_replay(&self) {
         let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
     }

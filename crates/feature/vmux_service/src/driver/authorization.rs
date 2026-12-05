@@ -8,8 +8,10 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 use vmux_ecs::Generation;
+use vmux_ecs::channel::SpawnSender;
 use vmux_transport::{ClientCredential, DeviceId};
 
+use super::ServiceWake;
 use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
 use crate::remote::authorization::{AuthorizationAuthority, PairingCredential};
@@ -132,14 +134,14 @@ pub enum AuthorizationOutcome {
     Paired { device_token: String },
 }
 
+#[vmux_ecs::channels]
 #[derive(Clone, Component)]
 pub(crate) struct RemoteAuthorizations {
-    authenticate_device: mpsc::UnboundedSender<AuthenticateDevice>,
-    pair_device: mpsc::UnboundedSender<PairDevice>,
-    revalidate: mpsc::UnboundedSender<RevalidateAuthorization>,
-    revoke: mpsc::UnboundedSender<RevokeAuthorization>,
-    reset: mpsc::UnboundedSender<ResetAuthorization>,
-    wake: mpsc::UnboundedSender<()>,
+    authenticate_device: SpawnSender<AuthenticateDevice>,
+    pair_device: SpawnSender<PairDevice>,
+    revalidate: SpawnSender<RevalidateAuthorization>,
+    revoke: SpawnSender<RevokeAuthorization>,
+    reset: SpawnSender<ResetAuthorization>,
 }
 
 impl RemoteAuthorizations {
@@ -151,31 +153,14 @@ impl RemoteAuthorizations {
         store: RemoteAuthorizationStore,
         wake: mpsc::UnboundedSender<()>,
     ) -> (Self, impl Bundle) {
-        let (authenticate_device, authenticate_device_inbox) = mpsc::unbounded_channel();
-        let (pair_device, pair_device_inbox) = mpsc::unbounded_channel();
-        let (revalidate, revalidate_inbox) = mpsc::unbounded_channel();
-        let (revoke, revoke_inbox) = mpsc::unbounded_channel();
-        let (reset, reset_inbox) = mpsc::unbounded_channel();
+        let (senders, receivers) = Self::open_with_waker(ServiceWake::waker(wake));
         (
-            Self {
-                authenticate_device,
-                pair_device,
-                revalidate,
-                revoke,
-                reset,
-                wake,
-            },
+            senders,
             (
                 AuthorizationAuthority::new(store.path),
                 Generation::<AuthorizationAuthority>::default(),
                 PairingCredential::default(),
-                AuthorizationInbox(AuthorizationReceivers {
-                    authenticate_device: authenticate_device_inbox,
-                    pair_device: pair_device_inbox,
-                    revalidate: revalidate_inbox,
-                    revoke: revoke_inbox,
-                    reset: reset_inbox,
-                }),
+                receivers,
             ),
         )
     }
@@ -204,7 +189,6 @@ impl RemoteAuthorizations {
                 })
                 .map_err(|_| Self::unavailable())?,
         }
-        self.wake.send(()).map_err(|_| Self::unavailable())?;
         receiver.await.map_err(|_| Self::unavailable())?
     }
 
@@ -221,7 +205,6 @@ impl RemoteAuthorizations {
                 response: Some(response),
             })
             .map_err(|_| Self::unavailable())?;
-        self.wake.send(()).map_err(|_| Self::unavailable())?;
         receiver.await.map_err(|_| Self::unavailable())?
     }
 
@@ -234,7 +217,6 @@ impl RemoteAuthorizations {
                 response: Some(response),
             })
             .map_err(|_| Self::unavailable())?;
-        self.wake.send(()).map_err(|_| Self::unavailable())?;
         receiver.await.map_err(|_| Self::unavailable())?
     }
 
@@ -246,7 +228,6 @@ impl RemoteAuthorizations {
                 response: Some(response),
             })
             .map_err(|_| Self::unavailable())?;
-        self.wake.send(()).map_err(|_| Self::unavailable())?;
         receiver.await.map_err(|_| Self::unavailable())?
     }
 
@@ -257,17 +238,6 @@ impl RemoteAuthorizations {
         )
     }
 }
-
-pub(crate) struct AuthorizationReceivers {
-    pub(crate) authenticate_device: mpsc::UnboundedReceiver<AuthenticateDevice>,
-    pub(crate) pair_device: mpsc::UnboundedReceiver<PairDevice>,
-    pub(crate) revalidate: mpsc::UnboundedReceiver<RevalidateAuthorization>,
-    pub(crate) revoke: mpsc::UnboundedReceiver<RevokeAuthorization>,
-    pub(crate) reset: mpsc::UnboundedReceiver<ResetAuthorization>,
-}
-
-#[derive(Component)]
-pub(crate) struct AuthorizationInbox(pub(crate) AuthorizationReceivers);
 
 #[derive(Component)]
 pub(crate) struct AuthenticateDevice {

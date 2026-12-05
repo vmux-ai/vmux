@@ -1,33 +1,38 @@
+use bevy_app::App;
+use bevy_ecs::prelude::Bundle;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::mpsc;
+use vmux_ecs::channel::ChannelSender;
 use vmux_transport::DeviceId;
+
+#[vmux_ecs::channels]
+#[derive(Clone)]
+struct SessionSenders {
+    started: ChannelSender<SessionStarted>,
+    ended: ChannelSender<SessionEnded>,
+}
 
 #[derive(Clone)]
 pub(crate) struct SessionPublisher {
-    started: mpsc::UnboundedSender<SessionStarted>,
-    ended: mpsc::UnboundedSender<SessionEnded>,
+    senders: SessionSenders,
     registered: Arc<AtomicBool>,
     unentitled: Arc<AtomicBool>,
 }
 
 impl SessionPublisher {
-    pub(crate) fn channel() -> (
-        Self,
-        mpsc::UnboundedReceiver<SessionStarted>,
-        mpsc::UnboundedReceiver<SessionEnded>,
-    ) {
-        let (started, started_inbox) = mpsc::unbounded_channel();
-        let (ended, ended_inbox) = mpsc::unbounded_channel();
+    pub(crate) fn add_channels(app: &mut App) {
+        SessionSenders::add_channels(app);
+    }
+
+    pub(crate) fn channel() -> (Self, impl Bundle) {
+        let (senders, receivers) = SessionSenders::open();
         (
             Self {
-                started,
-                ended,
+                senders,
                 registered: Arc::new(AtomicBool::new(false)),
                 unentitled: Arc::new(AtomicBool::new(false)),
             },
-            started_inbox,
-            ended_inbox,
+            receivers,
         )
     }
 
@@ -54,10 +59,10 @@ impl SessionPublisher {
     }
 
     pub(super) fn open(&self, id: usize, device: DeviceId) -> SessionLease {
-        let _ = self.started.send(SessionStarted { id, device });
+        let _ = self.senders.started.send(SessionStarted { id, device });
         SessionLease {
             id,
-            ended: self.ended.clone(),
+            ended: self.senders.ended.clone(),
         }
     }
 }
@@ -81,7 +86,7 @@ pub(crate) struct SessionEnded {
 
 pub(super) struct SessionLease {
     id: usize,
-    ended: mpsc::UnboundedSender<SessionEnded>,
+    ended: ChannelSender<SessionEnded>,
 }
 
 impl Drop for SessionLease {

@@ -39,7 +39,8 @@ pub struct SettingsPolicySet;
 #[derive(Component)]
 pub struct SpaceSetting;
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component)]
+#[vmux_api::string_id]
 pub struct SpaceSettingKey(pub String);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -51,7 +52,8 @@ pub struct SpaceActiveProject(pub Option<String>);
 #[derive(Component)]
 pub struct KnownProject;
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component)]
+#[vmux_api::string_id]
 pub struct KnownProjectId(pub String);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]

@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::prelude::{
-    App, Commands, Component, Entity, Message, MessageReader, Name, Plugin, Query, Single,
-    SystemSet,
+    App, Commands, Component, Entity, Message, MessageReader, Name, On, Plugin, Query, SystemSet,
 };
 use serde_json::Value;
+use vmux_ecs::channel::{ChannelReceived, ChannelSender};
 
 use crate::lsp::wire::{ErrorCode, RequestId};
 
@@ -15,8 +15,11 @@ pub struct ServerRequestPlugin;
 
 impl Plugin for ServerRequestPlugin {
     fn build(&self, app: &mut App) {
+        ServerInputSender::add_channels(app);
         app.add_systems(PreStartup, spawn_input)
             .add_message::<ServerReply>()
+            .add_observer(on_apply_edit)
+            .add_observer(on_server_log)
             .configure_sets(
                 Update,
                 (
@@ -28,29 +31,14 @@ impl Plugin for ServerRequestPlugin {
             )
             .add_systems(
                 Update,
-                (
-                    spawn_apply_edit_requests.in_set(ServerRequestSet::Receive),
-                    write_server_logs.in_set(ServerRequestSet::Receive),
-                    answer_server_requests.in_set(ServerRequestSet::Reply),
-                ),
+                answer_server_requests.in_set(ServerRequestSet::Reply),
             );
     }
 }
 
 fn spawn_input(mut commands: Commands) {
-    let (apply_edit_sender, apply_edit_receiver) = crossbeam_channel::unbounded();
-    let (log_sender, log_receiver) = crossbeam_channel::unbounded();
-    commands.spawn((
-        Name::new("LSP server input"),
-        ServerInputSender {
-            apply_edits: apply_edit_sender,
-            logs: log_sender,
-            server: None,
-            transport: None,
-        },
-        ApplyEditInbox(apply_edit_receiver),
-        ServerLogInbox(log_receiver),
-    ));
+    let (sender, receivers) = ServerInputSender::open();
+    commands.spawn((Name::new("LSP server input"), sender, receivers));
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -60,11 +48,14 @@ pub enum ServerRequestSet {
     Reply,
 }
 
+#[vmux_ecs::channels]
 #[derive(Component, Clone)]
 pub struct ServerInputSender {
-    pub(crate) apply_edits: crossbeam_channel::Sender<ApplyEditInput>,
-    pub(crate) logs: crossbeam_channel::Sender<ServerLogInput>,
+    pub(crate) apply_edits: ChannelSender<ApplyEditInput>,
+    pub(crate) logs: ChannelSender<ServerLogInput>,
+    #[channel(default)]
     pub(crate) server: Option<Entity>,
+    #[channel(default)]
     pub(crate) transport: Option<uuid::Uuid>,
 }
 
@@ -81,22 +72,9 @@ impl ServerInputSender {
 
 impl Default for ServerInputSender {
     fn default() -> Self {
-        let (apply_edits, _) = crossbeam_channel::unbounded();
-        let (logs, _) = crossbeam_channel::unbounded();
-        Self {
-            apply_edits,
-            logs,
-            server: None,
-            transport: None,
-        }
+        Self::open().0
     }
 }
-
-#[derive(Component)]
-struct ApplyEditInbox(crossbeam_channel::Receiver<ApplyEditInput>);
-
-#[derive(Component)]
-struct ServerLogInbox(crossbeam_channel::Receiver<ServerLogInput>);
 
 pub struct ApplyEditInput {
     pub reply: ReplyHandle,
@@ -174,27 +152,29 @@ pub struct ServerReply {
     pub result: Value,
 }
 
-fn spawn_apply_edit_requests(inputs: Single<&ApplyEditInbox>, mut commands: Commands) {
-    for input in inputs.0.try_iter() {
-        commands.spawn((
-            ServerRequestPending::new(input.reply, input.server, input.transport),
-            AwaitingApplyEdit {
-                root: input.root,
-                params: input.params,
-                server: input.server,
-                transport: input.transport,
-            },
-        ));
-    }
+fn on_apply_edit(mut received: On<ChannelReceived<ApplyEditInput>>, mut commands: Commands) {
+    let Some(input) = received.take() else {
+        return;
+    };
+    commands.spawn((
+        ServerRequestPending::new(input.reply, input.server, input.transport),
+        AwaitingApplyEdit {
+            root: input.root,
+            params: input.params,
+            server: input.server,
+            transport: input.transport,
+        },
+    ));
 }
 
-fn write_server_logs(inputs: Single<&ServerLogInbox>) {
-    for input in inputs.0.try_iter() {
-        match input.level {
-            lsp_types::MessageType::ERROR => tracing::error!("lsp: {}", input.text),
-            lsp_types::MessageType::WARNING => tracing::warn!("lsp: {}", input.text),
-            _ => tracing::info!("lsp: {}", input.text),
-        }
+fn on_server_log(mut received: On<ChannelReceived<ServerLogInput>>) {
+    let Some(input) = received.take() else {
+        return;
+    };
+    match input.level {
+        lsp_types::MessageType::ERROR => tracing::error!("lsp: {}", input.text),
+        lsp_types::MessageType::WARNING => tracing::warn!("lsp: {}", input.text),
+        _ => tracing::info!("lsp: {}", input.text),
     }
 }
 

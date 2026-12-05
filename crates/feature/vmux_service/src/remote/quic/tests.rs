@@ -137,15 +137,25 @@ pub(crate) mod live {
                     (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                     RemoteAuthorizationPlugin,
                 ));
-                authorization_app
+                let entity = authorization_app
                     .world_mut()
-                    .spawn((Name::new("remote authorizations"), authorization_runtime));
+                    .spawn((Name::new("remote authorizations"), authorization_runtime))
+                    .id();
                 authorization_app.update();
                 while wake_inbox.blocking_recv().is_some() {
                     authorization_app.update();
+                    if authorization_app
+                        .world()
+                        .get::<vmux_ecs::channel::SpawnReceiver<
+                            crate::driver::authorization::AuthenticateDevice,
+                        >>(entity)
+                        .is_none_or(vmux_ecs::channel::SpawnReceiver::is_disconnected)
+                    {
+                        break;
+                    }
                 }
             });
-            let (sessions, _, _) = SessionPublisher::channel();
+            let (sessions, _) = SessionPublisher::channel();
             let state = RemoteState {
                 device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
                 relay_token: Arc::from("a1.aabb.ccdd"),

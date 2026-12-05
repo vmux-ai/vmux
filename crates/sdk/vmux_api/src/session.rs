@@ -10,114 +10,32 @@ use crate::protocol::AgentRunStatus;
 
 use vmux_macro::string_id;
 
-#[derive(
-    Clone,
-    Debug,
-    Default,
-    Deserialize,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-    Serialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
+#[derive(Default)]
 #[cfg_attr(
     feature = "bevy",
     derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
 )]
 #[cfg_attr(feature = "bevy", reflect(Component, Default))]
 #[cfg_attr(feature = "bevy", type_path = "vmux_ecs")]
-#[serde(transparent)]
+#[string_id]
 pub struct SessionId(pub String);
 
-impl SessionId {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<String> for SessionId {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<&str> for SessionId {
-    fn from(value: &str) -> Self {
-        Self(value.to_string())
-    }
-}
-
-impl std::fmt::Display for SessionId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-#[derive(
-    Clone,
-    Debug,
-    Deserialize,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-    Serialize,
-    rkyv::Archive,
-    rkyv::Serialize,
-    rkyv::Deserialize,
-)]
 #[cfg_attr(
     feature = "bevy",
     derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
 )]
 #[cfg_attr(feature = "bevy", reflect(Component))]
 #[cfg_attr(feature = "bevy", type_path = "vmux_api")]
-#[serde(transparent)]
+#[string_id]
 pub struct MemberId(pub String);
 
 impl MemberId {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
     pub fn local(session_id: &SessionId) -> Self {
         Self::new(format!("session:{}:member:local", session_id.as_str()))
     }
 
     pub fn agent(session_id: &SessionId) -> Self {
         Self::new(format!("session:{}:member:agent", session_id.as_str()))
-    }
-}
-
-impl From<String> for MemberId {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<&str> for MemberId {
-    fn from(value: &str) -> Self {
-        Self(value.to_string())
-    }
-}
-
-impl std::fmt::Display for MemberId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
     }
 }
 

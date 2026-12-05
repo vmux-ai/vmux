@@ -2,33 +2,27 @@ use bevy_ecs::prelude::{Bundle, Component};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
+use vmux_ecs::channel::SpawnSender;
 use vmux_transport::service::{RemoteFuture, RemoteOperationStore};
 
+use super::ServiceWake;
 use crate::remote::client_operation::ClientOperationOrder;
 
+#[vmux_ecs::channels]
 #[derive(Clone)]
 pub(crate) struct ClientOperations {
-    claims: mpsc::UnboundedSender<ClaimClientOperation>,
-    releases: mpsc::UnboundedSender<ReleaseClientOperation>,
-    wake: mpsc::UnboundedSender<()>,
+    claims: SpawnSender<ClaimClientOperation>,
+    releases: SpawnSender<ReleaseClientOperation>,
 }
 
 impl ClientOperations {
     pub(crate) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        let (claims, claim_inbox) = mpsc::unbounded_channel();
-        let (releases, release_inbox) = mpsc::unbounded_channel();
+        let (senders, receivers) = Self::open_with_waker(ServiceWake::waker(wake));
         (
-            Self {
-                claims,
-                releases,
-                wake,
-            },
+            senders,
             (
                 SequenceCounter::<ClientOperationOrder>::default(),
-                ClientOperationInbox(ClientOperationReceivers {
-                    claims: claim_inbox,
-                    releases: release_inbox,
-                }),
+                receivers,
             ),
         )
     }
@@ -43,9 +37,6 @@ impl ClientOperations {
             })
             .is_err()
         {
-            return false;
-        }
-        if self.wake.send(()).is_err() {
             return false;
         }
         receiver.await.unwrap_or(false)
@@ -63,9 +54,6 @@ impl ClientOperations {
         {
             return;
         }
-        if self.wake.send(()).is_err() {
-            return;
-        }
         let _ = receiver.await;
     }
 }
@@ -79,14 +67,6 @@ impl RemoteOperationStore for ClientOperations {
         Box::pin(ClientOperations::release(self, id))
     }
 }
-
-pub(crate) struct ClientOperationReceivers {
-    pub(crate) claims: mpsc::UnboundedReceiver<ClaimClientOperation>,
-    pub(crate) releases: mpsc::UnboundedReceiver<ReleaseClientOperation>,
-}
-
-#[derive(Component)]
-pub(crate) struct ClientOperationInbox(pub(crate) ClientOperationReceivers);
 
 #[derive(Component)]
 pub(crate) struct ClaimClientOperation {

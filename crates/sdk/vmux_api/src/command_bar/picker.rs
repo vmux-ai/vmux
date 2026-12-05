@@ -1,12 +1,8 @@
-#[vmux_api::contract(Default, Eq, Hash)]
-#[serde(transparent)]
+#[derive(Default)]
+#[vmux_api::string_id]
 pub struct CommandBarPicker(pub String);
 
 impl CommandBarPicker {
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
-
     pub fn is(&self, id: &str) -> bool {
         self.0 == id
     }

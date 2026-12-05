@@ -196,15 +196,16 @@ mod tests {
         reader: Reader,
         diagnostics: crate::lsp::LspDiagnosticsInbox,
         sent: mpsc::Receiver<Value>,
-        apply_edits: crossbeam_channel::Receiver<ApplyEditInput>,
-        logs: crossbeam_channel::Receiver<ServerLogInput>,
+        apply_edits: vmux_ecs::channel::AsyncChannel<ApplyEditInput>,
+        logs: vmux_ecs::channel::AsyncChannel<ServerLogInput>,
     }
 
     impl Harness {
         fn start() -> Self {
             let (outgoing, sent) = mpsc::channel();
-            let (apply_edit_tx, apply_edits) = crossbeam_channel::unbounded();
-            let (log_tx, logs) = crossbeam_channel::unbounded();
+            let (apply_edit_tx, apply_edits) =
+                vmux_ecs::channel::AsyncChannel::<ApplyEditInput>::unbounded();
+            let (log_tx, logs) = vmux_ecs::channel::AsyncChannel::<ServerLogInput>::unbounded();
             let (diagnostics, inbox) = LspDiagnosticsSender::channel();
             let reader = Reader::new(
                 PendingMap::default(),
@@ -388,7 +389,7 @@ mod tests {
             h.sent.try_recv().is_err(),
             "the world answers applyEdit, not the reader"
         );
-        assert!(h.apply_edits.try_recv().is_ok());
+        assert!(h.apply_edits.try_recv().is_some());
     }
 
     #[test]
@@ -397,7 +398,7 @@ mod tests {
         let reply = h.reply_to(json!({"id": 9, "method": "workspace/applyEdit", "params": 7}));
         assert_eq!(reply["error"]["code"], -32602);
         assert!(
-            h.apply_edits.try_recv().is_err(),
+            h.apply_edits.try_recv().is_none(),
             "nothing reaches the world"
         );
     }
