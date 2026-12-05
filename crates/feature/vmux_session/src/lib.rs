@@ -65,12 +65,8 @@ impl Plugin for SessionDomainPlugin {
 }
 
 #[cfg(any(host, feature = "app"))]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-#[cfg(any(host, feature = "app"))]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[cfg(feature = "app")]
 pub mod activity;

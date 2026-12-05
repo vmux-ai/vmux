@@ -3,15 +3,12 @@ use std::io;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 
 use crate::command::CliRuntimePlugin;
 
+#[vmux_feature::manifest("feature.ron")]
 struct Feature;
-
-impl FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 pub struct CliPlugin;
 

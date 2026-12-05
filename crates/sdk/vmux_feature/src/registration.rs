@@ -26,8 +26,5 @@ impl Plugin for FeaturePagePlugin {
     }
 }
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl crate::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}

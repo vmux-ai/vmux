@@ -1859,6 +1859,7 @@ dependencies = [
  "serde_with",
  "sha2",
  "vmux_api",
+ "vmux_macro",
 ]
 
 [[package]]

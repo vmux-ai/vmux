@@ -742,6 +742,105 @@ fn manifest_sources_keep_bounded_multiline_declarations_as_immutable_metadata() 
 }
 
 #[test]
+fn feature_manifest_macro_proves_stateless_markers_and_rejects_shadowed_or_stateful_ones() {
+    let mut inventory = Inventory::default();
+    inventory.source(
+        "crates/sdk/vmux_macro/src/lib.rs",
+        "#[proc_macro_attribute] pub fn feature_manifest() {}",
+    );
+    inventory.source(
+        "crates/sdk/vmux_feature/src/lib.rs",
+        "pub use vmux_macro::feature_manifest as manifest; pub mod manifest;",
+    );
+    inventory.source(
+        "crates/sdk/vmux_feature/src/manifest.rs",
+        "pub trait FeatureManifestSource { const SOURCE: &'static str; }",
+    );
+    inventory.source(
+        "crates/feature/example/src/lib.rs",
+        r#"
+        #[vmux_feature::manifest("feature.ron")]
+        pub(crate) struct ExplicitFeature;
+
+        #[vmux_feature::manifest]
+        pub(crate) struct DefaultFeature;
+
+        #[cfg_attr(feature = "host", vmux_feature::manifest("../feature.ron"))]
+        pub struct GatedFeature;
+
+        #[vmux_feature::manifest("feature.ron")]
+        pub struct StatefulFeature {
+            state: String,
+        }
+
+        #[vmux_feature::manifest("feature.ron")]
+        pub struct GenericFeature<T>;
+
+        #[cfg_attr(test, vmux_feature::manifest("feature.ron"))]
+        pub struct TestOnlyAttrFeature;
+
+        #[vmux_feature::manifest("feature.ron")]
+        pub struct WithWorkflow;
+
+        impl WithWorkflow {
+            fn workflow(&self) {
+                loop {}
+            }
+        }
+
+        mod fake {
+            pub fn manifest() {}
+        }
+
+        #[fake::manifest("feature.ron")]
+        pub struct FakeFeature;
+
+        #[cfg(test)]
+        mod tests {
+            #[vmux_feature::manifest("feature.ron")]
+            struct FixtureFeature;
+        }
+        "#,
+    );
+    inventory.resolve_usage();
+    let policy = Policy::default();
+    for key in [
+        "crates/feature/example/src/lib.rs||struct:ExplicitFeature",
+        "crates/feature/example/src/lib.rs||struct:DefaultFeature",
+        "crates/feature/example/src/lib.rs||struct:GatedFeature",
+        "crates/feature/example/src/lib.rs||struct:WithWorkflow",
+        "crates/feature/example/src/lib.rs|tests|struct:FixtureFeature",
+    ] {
+        let entry = &inventory.entries[key];
+        assert!(
+            inventory.manifest_source(entry),
+            "expected manifest source: {key}"
+        );
+        assert!(
+            inventory.canonical(entry, &policy, &mut BTreeSet::new()),
+            "expected canonical manifest source: {key}"
+        );
+    }
+    for rejected in [
+        "crates/feature/example/src/lib.rs||struct:StatefulFeature",
+        "crates/feature/example/src/lib.rs||struct:GenericFeature",
+        "crates/feature/example/src/lib.rs||struct:TestOnlyAttrFeature",
+        "crates/feature/example/src/lib.rs||impl:WithWorkflow",
+        "crates/feature/example/src/lib.rs||struct:FakeFeature",
+    ] {
+        let entry = &inventory.entries[rejected];
+        assert!(
+            !inventory.manifest_source(entry),
+            "unexpected manifest source approval: {rejected}"
+        );
+        assert!(
+            !inventory.canonical(entry, &policy, &mut BTreeSet::new()),
+            "unexpected canonical approval: {rejected}"
+        );
+    }
+}
+
+#[test]
 fn reciprocal_relationship_targets_require_a_used_source() {
     for (parameter, inverse, expected) in [
         ("binding: Query<&Binding>", "Binding", true),

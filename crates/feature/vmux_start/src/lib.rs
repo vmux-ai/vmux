@@ -6,11 +6,8 @@ pub use host::StartPlugin;
 #[cfg(host)]
 use bevy::prelude::{Component, Entity};
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 pub mod event;
 

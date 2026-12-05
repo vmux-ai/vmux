@@ -28,12 +28,8 @@ pub use sync_runtime::{
 };
 
 #[cfg(feature = "cloud")]
+#[vmux_feature::manifest("../feature.ron")]
 pub struct Feature;
-
-#[cfg(feature = "cloud")]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("../feature.ron");
-}
 
 mod account;
 #[cfg(feature = "cloud")]

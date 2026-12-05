@@ -3,11 +3,8 @@ pub use host::{ShortcutCaptureSet, ShortcutPlugin};
 #[cfg(host)]
 pub use input::{PendingPrefix, ShortcutInputPlugin};
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[cfg(host)]
 pub struct ShortcutUrl;

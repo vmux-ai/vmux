@@ -3,11 +3,8 @@
 pub use cli::McpCliPlugin;
 pub use disclosure::ToolDisclosureMode;
 
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 mod cli;
 pub mod disclosure;

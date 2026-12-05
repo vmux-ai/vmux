@@ -10,12 +10,8 @@ pub use service::AcpServicePlugin;
 pub use session::AcpSessionId;
 
 #[cfg(all(host, feature = "app"))]
+#[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
-
-#[cfg(all(host, feature = "app"))]
-impl vmux_feature::manifest::FeatureManifestSource for Feature {
-    const SOURCE: &'static str = include_str!("feature.ron");
-}
 
 #[cfg(all(host, feature = "service"))]
 mod acp;
