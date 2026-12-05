@@ -81,7 +81,7 @@ path = "src/lib.rs"
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_ecs = { workspace = true, optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts", "product"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 bevy_app = { workspace = true, optional = true }

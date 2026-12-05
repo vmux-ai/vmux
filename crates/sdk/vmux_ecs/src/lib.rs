@@ -35,7 +35,7 @@ pub use component::{
     PagePresented, Pin, RegistrationOrder, Terminal, TransitionType, TuiWindow, Url, Uuid, Visit,
     VisitCount, VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
-#[cfg(feature = "headless-host")]
+#[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
@@ -128,7 +128,7 @@ pub mod cli;
 mod component;
 mod dirty;
 mod driver;
-#[cfg(feature = "headless-host")]
+#[cfg(feature = "product")]
 pub mod event;
 mod external_identity;
 #[cfg(all(feature = "ui", feature = "headless-host"))]
@@ -190,7 +190,7 @@ pub mod store {
         With, WorldFilter,
     };
 }
-#[cfg(feature = "headless-host")]
+#[cfg(feature = "product")]
 pub mod team;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod terminal;

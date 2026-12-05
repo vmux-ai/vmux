@@ -25,7 +25,7 @@ rkyv.workspace = true
 serde.workspace = true
 ron.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["contracts", "product"] }
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro", features = ["product"] }

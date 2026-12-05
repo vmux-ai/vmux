@@ -11,7 +11,7 @@ categories = ["gui", "internationalization"]
 exclude = ["dist/", "src/**/*.stories.ron", "assets/agent-logos/"]
 [features]
 default = []
-product = ["vmux_api/product", "vmux_ecs/headless-host"]
+product = ["vmux_api/product", "vmux_ecs/product"]
 
 [dependencies]
 base64 = "0.22"
