@@ -11,16 +11,16 @@ categories = ["gui", "asynchronous"]
 [features]
 default = ["app"]
 preferences = ["dep:vmux_job", "dep:vmux_path"]
+thumbnail = ["dep:base64", "dep:image"]
 app = [
     "vmux_feature/page-binding",
     "preferences",
-    "dep:base64",
+    "thumbnail",
     "dep:bevy",
     "dep:bevy_cef",
     "dep:chrono",
     "dep:dioxus",
     "dep:futures-lite",
-    "dep:image",
     "dep:vmux_markdown",
     "dep:rfd",
     "dep:similar",

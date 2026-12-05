@@ -16,6 +16,8 @@ pub use conversation::{
     MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, SnapshotReceived, Transcript, TranscriptReadySet, Transcripts,
 };
+#[cfg(all(host, feature = "thumbnail"))]
+pub use driver::thumbnail::MediaThumbnail;
 #[cfg(host)]
 pub use history::{MoreRequest as ConversationHistoryMoreRequest, Window as ConversationHistory};
 #[cfg(feature = "app")]
@@ -72,7 +74,10 @@ impl vmux_feature::manifest::FeatureManifestSource for Feature {
 
 #[cfg(feature = "app")]
 pub mod activity;
-#[cfg(any(feature = "preferences", all(host, feature = "app")))]
+#[cfg(any(
+    feature = "preferences",
+    all(host, any(feature = "app", feature = "thumbnail"))
+))]
 mod driver;
 #[cfg(feature = "app")]
 pub mod event;

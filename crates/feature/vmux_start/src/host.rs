@@ -4,7 +4,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy_cef::prelude::UiInput;
-use vmux_api::chat::{SlashCommand, SlashCommandEntry};
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
 use vmux_api::open_target::OpenTarget;
 use vmux_command::{
@@ -112,25 +111,9 @@ struct StartPromptContext<'w, 's> {
 }
 
 impl StartPromptContext<'_, '_> {
-    fn unrooted() -> CommandBarPromptContext {
+    fn unrooted(locale: &Locale) -> CommandBarPromptContext {
         CommandBarPromptContext {
-            slash_commands: vec![
-                SlashCommandEntry {
-                    command: SlashCommand::Upload,
-                    description: "Attach files".to_string(),
-                    delegated: false,
-                },
-                SlashCommandEntry {
-                    command: SlashCommand::Resume,
-                    description: "Resume a past session".to_string(),
-                    delegated: true,
-                },
-                SlashCommandEntry {
-                    command: SlashCommand::Mcp,
-                    description: vmux_ui::i18n::translate("mcp-command-description"),
-                    delegated: true,
-                },
-            ],
+            slash_commands: locale.slash_commands(false),
             ..Default::default()
         }
     }
@@ -193,10 +176,11 @@ impl StartPromptContext<'_, '_> {
         webview: Entity,
         tab: Option<Entity>,
         info: Option<&vmux_git::worktree::RepoInfo>,
+        locale: &Locale,
     ) -> CommandBarPromptContext {
         let cwd = self.cwd(webview, tab);
         if cwd.is_empty() {
-            return Self::unrooted();
+            return Self::unrooted(locale);
         }
         let path = Path::new(&cwd);
         let is_git_repo = info.is_some() || path.join(".git").exists();
@@ -218,7 +202,7 @@ impl StartPromptContext<'_, '_> {
             uncommitted: info.map(|info| info.uncommitted).unwrap_or(0),
             ahead: info.map(|info| info.ahead).unwrap_or(0),
             projects: Vec::new(),
-            ..Self::unrooted()
+            ..Self::unrooted(locale)
         }
     }
 
@@ -247,7 +231,7 @@ impl StartPromptContext<'_, '_> {
             tabs: tab_rows,
             target: Some(OpenTarget::InPlace),
         });
-        payload.prompt_context = self.context(webview, active_tab, git);
+        payload.prompt_context = self.context(webview, active_tab, git, locale);
         let directory = git
             .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
             .unwrap_or_else(|| payload.prompt_context.cwd.clone());

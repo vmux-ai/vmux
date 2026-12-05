@@ -304,22 +304,8 @@ impl CodexImageTag {
             .and_then(|name| name.to_str())
             .unwrap_or("image")
             .to_string();
-        let mime_type = match self
-            .0
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref()
-        {
-            Some("png") => "image/png",
-            Some("jpg" | "jpeg") => "image/jpeg",
-            Some("gif") => "image/gif",
-            Some("webp") => "image/webp",
-            Some("tif" | "tiff") => "image/tiff",
-            Some("heic") => "image/heic",
-            _ => "application/octet-stream",
-        }
-        .to_string();
+        let mime_type =
+            vmux_api::media::MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string();
         let size = crate::driver::fs::ExternalFsIo::metadata(&self.0)
             .map(|metadata| metadata.len())
             .unwrap_or_default();

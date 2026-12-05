@@ -12,7 +12,8 @@ use bevy::window::Window;
 use vmux_browser::HostFocusIntent;
 use vmux_command::CommandPlugin;
 use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
+    FocusRingSettings, LayoutSettings, PaneSettings, ResolvedLocale, SideSheetSettings,
+    WindowSettings,
 };
 use vmux_menu::{EventSender, Submenu};
 use vmux_setting::{AgentSettings, AppSettings, BrowserSettings, ShortcutSettings};
@@ -67,10 +68,8 @@ fn test_settings() -> AppSettings {
 #[test]
 fn root_menu_titles_use_requested_locale() {
     let mut app = App::new();
-    let mut settings = test_settings();
-    settings.appearance.locale = "en-US".to_string();
     app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
-        .insert_resource(settings);
+        .insert_resource(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
     for (id, group) in [
         ("layout_cmd", "Layout"),
@@ -83,10 +82,7 @@ fn root_menu_titles_use_requested_locale() {
     }
     app.world_mut().run_schedule(Startup);
 
-    app.world_mut()
-        .resource_mut::<AppSettings>()
-        .appearance
-        .locale = "ja".to_string();
+    app.world_mut().resource_mut::<ResolvedLocale>().0 = Locale::from("ja");
     app.world_mut().run_schedule(Update);
 
     let world = app.world_mut();
@@ -106,6 +102,35 @@ fn root_menu_titles_use_requested_locale() {
     ];
     expected.sort();
     assert_eq!(titles, expected);
+}
+
+#[test]
+fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("en-AU.ftl"),
+        "menu-edit = Custom Edit\nmenu-layout = Custom Layout\n",
+    )
+    .unwrap();
+    let locale = Locale::from("en-AU");
+    locale.load_overrides(dir.path());
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin))
+        .insert_resource(ResolvedLocale(locale));
+    app.world_mut().run_schedule(PreStartup);
+    app.world_mut()
+        .spawn(CommandDefinition::new("layout_cmd", "Layout Cmd", "Layout"));
+    app.world_mut().run_schedule(Startup);
+
+    let world = app.world_mut();
+    let mut titles = world
+        .query_filtered::<&Submenu, With<LocalizedSubmenu>>()
+        .iter(world)
+        .map(|submenu| submenu.title().to_string())
+        .collect::<Vec<_>>();
+    titles.sort();
+    assert_eq!(titles, vec!["Custom Edit", "Custom Layout"]);
 }
 
 #[test]

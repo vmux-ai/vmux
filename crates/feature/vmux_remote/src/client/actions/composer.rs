@@ -169,17 +169,16 @@ fn admit_submit(
         return;
     };
     for intent in intents.read() {
-        let mut attachments = Vec::new();
-        if let Ok(selected_attachments) = attachments_query.single() {
-            for attachment in &selected_attachments.0 {
-                attachments.push(AgentAttachment {
-                    path: attachment.path.clone(),
-                    name: attachment.name.clone(),
-                    mime_type: attachment.mime_type.clone(),
-                    size: attachment.size,
-                });
-            }
-        }
+        let attachments = attachments_query
+            .single()
+            .map(|selected_attachments| {
+                selected_attachments
+                    .0
+                    .iter()
+                    .map(AgentAttachment::from)
+                    .collect()
+            })
+            .unwrap_or_default();
         if let Some(effect) = revision.clear_effect(&mut draft) {
             effects.write(PublishComposerEffect(effect));
         }

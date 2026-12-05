@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
@@ -187,36 +186,12 @@ impl ChatAttachmentProjection {
 }
 
 impl ChatAttachmentTask {
-    const THUMBNAIL_SOURCE_LIMIT: u64 = 25 * 1024 * 1024;
-    pub(super) const THUMBNAIL_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
-    pub(super) const THUMBNAIL_MAX_EDGE: u32 = 512;
+    const THUMBNAIL_SOURCE_LIMIT: u64 = crate::MediaThumbnail::SOURCE_LIMIT;
+    pub(super) const THUMBNAIL_TOTAL_LIMIT: u64 = crate::MediaThumbnail::TOTAL_LIMIT;
+    pub(super) const THUMBNAIL_MAX_EDGE: u32 = crate::MediaThumbnail::MAX_EDGE;
 
     pub(super) fn mime(path: &Path) -> String {
-        let path_str = path.to_string_lossy();
-        if let Some(mime) = vmux_api::media::MediaKind::mime(&path_str) {
-            return mime.to_string();
-        }
-        let extension = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        match extension.as_str() {
-            "tif" | "tiff" => "image/tiff",
-            "heic" | "heif" => "image/heic",
-            "json" => "application/json",
-            "csv" => "text/csv",
-            "html" | "htm" => "text/html",
-            "md" | "markdown" => "text/markdown",
-            "txt" | "rs" | "toml" | "ron" | "yaml" | "yml" | "js" | "ts" | "tsx" | "jsx"
-            | "css" | "sh" | "zsh" | "bash" | "py" | "go" | "c" | "h" | "cc" | "cpp" | "hpp"
-            | "java" | "kt" | "swift" => "text/plain",
-            "zip" => "application/zip",
-            "gz" => "application/gzip",
-            "tar" => "application/x-tar",
-            _ => "application/octet-stream",
-        }
-        .to_string()
+        vmux_api::media::MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
 
     fn attachment(path: PathBuf) -> Option<ChatAttachment> {
@@ -237,30 +212,7 @@ impl ChatAttachmentTask {
         if source_size > Self::THUMBNAIL_SOURCE_LIMIT {
             return String::new();
         }
-        let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) else {
-            return String::new();
-        };
-        if mime == "image/svg+xml" || mime == "image/avif" {
-            return String::new();
-        }
-        let Some(bytes) = crate::driver::media::MediaFsIo::read_bytes(path) else {
-            return String::new();
-        };
-        let Ok(image) = image::load_from_memory(&bytes) else {
-            return String::new();
-        };
-        let thumbnail = image.thumbnail(Self::THUMBNAIL_MAX_EDGE, Self::THUMBNAIL_MAX_EDGE);
-        let mut output = std::io::Cursor::new(Vec::new());
-        if thumbnail
-            .write_to(&mut output, image::ImageFormat::Png)
-            .is_err()
-        {
-            return String::new();
-        }
-        format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(output.into_inner())
-        )
+        crate::MediaThumbnail::read(path, Self::THUMBNAIL_SOURCE_LIMIT, Self::THUMBNAIL_MAX_EDGE)
     }
 
     fn preview(path: PathBuf) -> Option<ChatAttachment> {

@@ -1,7 +1,9 @@
-use vmux_api::chat::{ChatBlock, ChatItem, ChatPlanStep, ChatSubagent, ChatTurn};
+use vmux_api::chat::{ChatBlock, ChatItem, ChatTurn};
 use vmux_api::prompt_media::ChatAttachment;
 use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope};
-use vmux_api::session::{AssistantBlock, Message, PlanStep, SubagentBlock};
+#[cfg(test)]
+use vmux_api::session::SubagentBlock;
+use vmux_api::session::{AssistantBlock, Message};
 
 pub(super) struct ChatItemPage {
     pub items: Vec<ChatItem>,
@@ -296,17 +298,7 @@ impl<'a> PageBuilder<'a> {
                 event_id: event_id.to_string(),
                 text: text.to_string(),
                 context: context.map(str::to_string),
-                attachments: attachments
-                    .iter()
-                    .map(|attachment| ChatAttachment {
-                        path: attachment.path.clone(),
-                        name: attachment.name.clone(),
-                        mime_type: attachment.mime_type.clone(),
-                        size: attachment.size,
-                        preview_data_url: String::new(),
-                        media_url: String::new(),
-                    })
-                    .collect(),
+                attachments: attachments.iter().map(ChatAttachment::from).collect(),
                 created_at_ms,
             });
         }
@@ -352,9 +344,9 @@ impl PageBuilder<'_> {
 
                     kind: *kind,
                 }),
-                AssistantBlock::Subagent(subagent) => turn
-                    .blocks
-                    .push(ChatBlock::Subagent(Box::new(Self::map_subagent(subagent)))),
+                AssistantBlock::Subagent(subagent) => {
+                    turn.blocks.push(ChatBlock::Subagent(subagent.clone()))
+                }
                 AssistantBlock::Diff {
                     call_id,
                     path,
@@ -367,7 +359,7 @@ impl PageBuilder<'_> {
                     new_text: new_text.clone(),
                 }),
                 AssistantBlock::Plan { steps } => turn.blocks.push(ChatBlock::Plan {
-                    steps: steps.iter().map(Self::map_plan_step).collect(),
+                    steps: steps.clone(),
                 }),
             }
             for part in 0..turn.blocks.len().saturating_sub(start) {
@@ -417,32 +409,6 @@ impl PageBuilder<'_> {
         let rest = rest.trim_start_matches('.').trim_start_matches('…').trim();
         let (attempt, total) = rest.split_once('/')?;
         Some((attempt.trim().parse().ok()?, total.trim().parse().ok()?))
-    }
-
-    fn map_plan_step(step: &PlanStep) -> ChatPlanStep {
-        ChatPlanStep {
-            content: step.content.clone(),
-            status: step.status.clone(),
-        }
-    }
-
-    fn map_subagent(subagent: &SubagentBlock) -> ChatSubagent {
-        ChatSubagent {
-            call_id: subagent.call_id.clone(),
-            provider: subagent.provider.clone(),
-            title: subagent.title.clone(),
-            status: subagent.status.clone(),
-            activity: subagent.activity.clone(),
-            agent_name: subagent.agent_name.clone(),
-            thread_id: subagent.thread_id.clone(),
-            parent_thread_id: subagent.parent_thread_id.clone(),
-            child_thread_ids: subagent.child_thread_ids.clone(),
-            parent_call_id: subagent.parent_call_id.clone(),
-            prompt: subagent.prompt.clone(),
-            model: subagent.model.clone(),
-            reasoning_effort: subagent.reasoning_effort.clone(),
-            raw_input: subagent.raw_input.clone(),
-        }
     }
 }
 

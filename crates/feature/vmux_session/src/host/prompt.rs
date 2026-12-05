@@ -64,17 +64,7 @@ fn project_media(mut runtimes: ChangedMediaPicker) {
     let Ok((browsed, mut media)) = runtimes.single_mut() else {
         return;
     };
-    let mut entries = Vec::with_capacity(browsed.entries.len());
-    for entry in &browsed.entries {
-        entries.push(ChatMediaEntry {
-            path: entry.path.clone(),
-            name: entry.name.clone(),
-            parent: entry.parent.clone(),
-            mime_type: entry.mime_type.clone(),
-            is_dir: entry.is_dir,
-            preview_data_url: entry.preview_data_url.clone(),
-        });
-    }
+    let entries = browsed.entries.iter().map(ChatMediaEntry::from).collect();
     media.0 = ChatMediaState {
         request_id: browsed.request_id,
         query: browsed.query.clone(),

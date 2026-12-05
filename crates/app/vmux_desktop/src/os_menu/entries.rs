@@ -2,8 +2,9 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use vmux_command::{BindCommands, CommandDefinition};
+use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
-use vmux_setting::{AppSettings, SettingsLoadSet};
+use vmux_setting::SettingsLoadSet;
 use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 
 use super::{CommandMenuEntry, HideWindowsMenuEntry, OsMenuState};
@@ -71,12 +72,12 @@ fn localized_command_leaf(definition: &CommandDefinition, locale: &Locale) -> St
 fn setup(
     mut commands: Commands,
     definitions: Query<(Entity, &CommandDefinition)>,
-    settings: Option<Res<AppSettings>>,
+    resolved_locale: Option<Res<ResolvedLocale>>,
     mut state: Single<&mut OsMenuState>,
 ) {
-    let locale = settings
+    let locale = resolved_locale
         .as_deref()
-        .map(|settings| Locale::requested(Some(&settings.appearance.locale)))
+        .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     let english = Locale::from(DEFAULT_LOCALE);
     state.locale = locale.clone();
@@ -175,20 +176,20 @@ fn spawn_standard_edit_menu(commands: &mut Commands, bar: Entity, locale: &Local
 }
 
 fn sync_locale(
-    settings: Option<Res<AppSettings>>,
+    resolved_locale: Option<Res<ResolvedLocale>>,
     mut state: Single<&mut OsMenuState>,
     mut submenus: Query<(&mut Submenu, &LocalizedSubmenu)>,
     mut close_entries: Query<&mut Entry, (With<HideWindowsMenuEntry>, Without<CommandMenuEntry>)>,
     mut command_entries: Query<(&mut Entry, &CommandMenuEntry), Without<HideWindowsMenuEntry>>,
     definitions: Query<&CommandDefinition>,
 ) {
-    let Some(settings) = settings else {
+    let Some(resolved) = resolved_locale else {
         return;
     };
-    let locale = Locale::requested(Some(&settings.appearance.locale));
-    if state.locale == locale {
+    if !resolved.is_changed() && state.locale == resolved.0 {
         return;
     }
+    let locale = resolved.0.clone();
     for (mut submenu, localized) in &mut submenus {
         submenu.set_title(locale.translate(localized.0));
     }

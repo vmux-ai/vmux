@@ -163,6 +163,8 @@ pub enum SlashCommand {
 }
 
 impl SlashCommand {
+    pub const DEFAULTS: &'static [Self] = &[Self::Upload, Self::Resume, Self::Mcp];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Upload => "upload",
@@ -170,6 +172,19 @@ impl SlashCommand {
             Self::Mcp => "mcp",
             Self::Model => "model",
         }
+    }
+
+    pub const fn description_key(self) -> &'static str {
+        match self {
+            Self::Upload => "slash-command-upload-description",
+            Self::Resume => "slash-command-resume-description",
+            Self::Mcp => "mcp-command-description",
+            Self::Model => "slash-command-model-description",
+        }
+    }
+
+    pub const fn delegated(self) -> bool {
+        matches!(self, Self::Resume | Self::Mcp)
     }
 }
 

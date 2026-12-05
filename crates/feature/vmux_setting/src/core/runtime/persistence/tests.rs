@@ -129,3 +129,34 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         "duckduckgo"
     );
 }
+
+#[test]
+fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    let locales_dir = dir.path().join("locales");
+    std::fs::create_dir_all(&locales_dir).unwrap();
+    std::fs::write(locales_dir.join("en-IE.ftl"), "menu-edit = Reloaded Edit\n").unwrap();
+    std::fs::write(&config, r#"(appearance: (locale: "en-IE"))"#).unwrap();
+
+    let mut app = App::new();
+    app.add_message::<FileWatchEvent>()
+        .insert_resource(SettingsDefaults(AppSettings::test_embedded_defaults()))
+        .insert_resource(AppSettings::test_embedded_defaults())
+        .insert_resource(LayoutSettings::default())
+        .insert_resource(ConfirmCloseSettings { enabled: true })
+        .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")))
+        .add_systems(Update, reload_settings_on_change);
+    app.world_mut()
+        .spawn((SettingsPath(config.clone()), LastSelfWriteHash::default()));
+
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![config],
+        FileWatchEventKind::Modified,
+    ));
+    app.update();
+
+    let resolved = &app.world().resource::<ResolvedLocale>().0;
+    assert_eq!(resolved.as_str(), "en-IE");
+    assert_eq!(resolved.translate("menu-edit"), "Reloaded Edit");
+}

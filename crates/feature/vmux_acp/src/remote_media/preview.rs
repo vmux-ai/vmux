@@ -5,7 +5,7 @@ use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::{CollectPhase, DetailsIo, Media, MediaPhase, PreviewIo, SubmitPhase};
-use crate::driver::remote_file::{FileFacts, Thumbnail};
+use crate::driver::remote_file::FileFacts;
 use crate::driver::remote_task::{Accepted, Joined, Loan, Output};
 use crate::driver::service::AcpService;
 use crate::remote::{Live, Response, Waiting};
@@ -148,8 +148,8 @@ fn submit_thumbnails(
                             uuid: uuid.clone(),
                         },
                         move || {
-                            Thumbnail::read(
-                                path,
+                            vmux_session::MediaThumbnail::read(
+                                &path,
                                 Media::MEDIA_THUMBNAIL_SOURCE_LIMIT,
                                 Media::MEDIA_THUMBNAIL_MAX_EDGE,
                             )

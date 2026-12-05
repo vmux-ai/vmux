@@ -1,12 +1,10 @@
-use serde::Deserialize;
 use vmux_api::protocol::{
     AgentListModels, AgentNewChat, AgentSelectModel, AgentSetEffort, SharedEvent as Shared,
     SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_api::session::{
-    ApprovalRequest, ClientOpId, ConversationEvent, NewChatRequest, PromptRequest, RemoteAgent,
-    RemoteApproval, RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession, RemoteStatus,
-    SessionId,
+    ApprovalRequest, ClientOpId, CreatedChatReceipt, NewChatRequest, PromptRequest, RemoteAgent,
+    RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession, SessionId,
 };
 use vmux_ui::i18n::translate;
 
@@ -33,30 +31,6 @@ impl std::fmt::Display for ApiError {
             Self::NotFound => f.write_str(&translate("mobile-error-not-offered")),
             Self::Message(message) => f.write_str(message),
         }
-    }
-}
-
-#[derive(Deserialize)]
-struct CreatedChatReceipt {
-    client_op_id: ClientOpId,
-    session_id: SessionId,
-}
-
-impl CreatedChatReceipt {
-    fn decode(expected_op_id: &ClientOpId, json: &str) -> Result<SessionId, ApiError> {
-        let receipt: Self = serde_json::from_str(json)
-            .map_err(|_| ApiError::Message(translate("mobile-error-unexpected-answer")))?;
-        if receipt.client_op_id != *expected_op_id {
-            return Err(ApiError::Message(translate(
-                "mobile-error-unexpected-answer",
-            )));
-        }
-        if receipt.session_id.as_str().trim().is_empty() {
-            return Err(ApiError::Message(translate(
-                "mobile-error-unexpected-answer",
-            )));
-        }
-        Ok(receipt.session_id)
     }
 }
 
@@ -231,41 +205,7 @@ impl Api {
     }
 
     pub(crate) fn event(event: Shared) -> Option<RemoteEvent> {
-        match event {
-            Shared::AgentDelta { sid, text } => Some(RemoteEvent::Delta {
-                session_id: SessionId::from(sid),
-                text,
-            }),
-            Shared::AgentRunStatusChanged { status, .. } => Some(RemoteEvent::Status {
-                status: RemoteStatus::from(&status),
-            }),
-            Shared::AgentAwaitingApproval {
-                call_id,
-                name,
-                args,
-                ..
-            } => Some(RemoteEvent::Approval {
-                approval: Some(RemoteApproval {
-                    call_id,
-                    name,
-                    args,
-                }),
-            }),
-            Shared::AgentApprovalResolved { .. } => Some(RemoteEvent::Approval { approval: None }),
-            Shared::AgentMessagesSnapshot { sid, messages } => {
-                let session_id = SessionId::from(sid);
-                let events = ConversationEvent::from_messages(&session_id, 0, &messages);
-                Some(RemoteEvent::Snapshot {
-                    session_id,
-                    through_seq: events.len() as u64,
-                    events,
-                })
-            }
-            Shared::Session { session } => Some(RemoteEvent::Session {
-                session: Box::new(session),
-            }),
-            Shared::AcpAgentInfo { .. } | Shared::AcpWorkspaceChanged { .. } => None,
-        }
+        RemoteEvent::from_shared(event)
     }
 
     fn created_chat(
@@ -274,7 +214,8 @@ impl Api {
     ) -> Result<SessionId, ApiError> {
         match outcome {
             Ok(SharedResponse::BrokerJson(json)) => {
-                CreatedChatReceipt::decode(expected_op_id, &json)
+                CreatedChatReceipt::parse(expected_op_id, &json)
+                    .ok_or_else(|| ApiError::Message(translate("mobile-error-unexpected-answer")))
             }
             Ok(SharedResponse::Ok | SharedResponse::AlreadyApplied) => Err(ApiError::NotFound),
             Ok(_) => Err(ApiError::Message(translate(
