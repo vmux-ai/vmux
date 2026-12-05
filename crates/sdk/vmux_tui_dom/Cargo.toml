@@ -13,8 +13,8 @@ categories = ["command-line-interface", "gui"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_math = { workspace = true }
-dioxus = { version = "=0.7.9", default-features = false, features = ["minimal"] }
-dioxus-core = "=0.7.9"
+dioxus = { version = "0.7.9", default-features = false, features = ["minimal"] }
+dioxus-core = "0.7.9"
 rkyv = { workspace = true }
 tracing = "0.1"
 unicode-segmentation = "1"

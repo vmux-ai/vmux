@@ -18,7 +18,7 @@ base64 = "0.22"
 sys-locale = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
-dioxus = { version = "=0.7.9", default-features = false, features = [
+dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
     "asset",
@@ -45,6 +45,6 @@ workspace = true
 
 [dev-dependencies]
 serde_json = { workspace = true }
-dioxus-html = { version = "=0.7.9", features = ["serialize"] }
-dioxus-ssr = "=0.7.9"
+dioxus-html = { version = "0.7.9", features = ["serialize"] }
+dioxus-ssr = "0.7.9"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }

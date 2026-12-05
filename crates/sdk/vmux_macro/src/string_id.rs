@@ -2,30 +2,34 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Fields, Type};
 
-pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
+pub fn expand(input: DeriveInput, paths: &crate::contract::WirePaths) -> syn::Result<TokenStream> {
     let name = &input.ident;
     let docs = input
         .attrs
         .iter()
         .filter(|attr| attr.path().is_ident("doc"));
     reject_unless_string_newtype(&input)?;
+    let serde = paths.serde_path();
+    let rkyv = paths.rkyv_path();
+    let crate_attrs = paths.crate_attrs();
 
     Ok(quote! {
         #(#docs)*
         #[derive(
             Clone,
             Debug,
-            serde::Deserialize,
+            #serde::Deserialize,
             Eq,
             Hash,
             Ord,
             PartialEq,
             PartialOrd,
-            serde::Serialize,
-            rkyv::Archive,
-            rkyv::Serialize,
-            rkyv::Deserialize,
+            #serde::Serialize,
+            #rkyv::Archive,
+            #rkyv::Serialize,
+            #rkyv::Deserialize,
         )]
+        #crate_attrs
         #[serde(transparent)]
         pub struct #name(pub String);
 

@@ -50,6 +50,7 @@ impl Consumer {
         }
         if !git {
             self.core()?;
+            PureConsumer(self).run(&self.root.join("tests/sdk/pure"))?;
             return self.workspace(&self.root.join("tests/sdk/core"), "sdk-core", None);
         }
         GitConsumer(self).run(host)
@@ -172,18 +173,42 @@ impl Consumer {
         command.current_dir(&self.root).args(args);
         command
     }
+}
 
-    fn git(&self, args: &[&str]) -> Result<String> {
-        let mut command = self.environment.command("git", &self.root);
-        command.current_dir(&self.root).args(args);
+struct PureConsumer<'a>(&'a Consumer);
+
+impl PureConsumer<'_> {
+    fn run(&self, directory: &Path) -> Result<()> {
+        let manifest = directory.join("Cargo.toml");
+        let mut command = self.0.cargo(&["test", "--locked"]);
+        command
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .arg("--target-dir")
+            .arg(self.0.target.join("sdk-pure"))
+            .env("VMUX_SKIP_DX_BUILD", "1");
+        Execution::new(command).run()?;
+        let mut command = self
+            .0
+            .cargo(&["tree", "--locked", "--prefix", "none", "--format", "{p}"]);
+        command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        Graph::pure(&String::from_utf8(output.stdout)?)?;
+        println!("Pure MIT/Apache-2.0 vmux_sdk consumer compiles without product or CEF crates");
+        Ok(())
     }
 }
 
 struct GitConsumer<'a>(&'a Consumer);
 
 impl GitConsumer<'_> {
+    fn git(&self, args: &[&str]) -> Result<String> {
+        let mut command = self.0.environment.command("git", &self.0.root);
+        command.current_dir(&self.0.root).args(args);
+        let output = Execution::new(command).output(None)?;
+        Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+    }
+
     fn run(&self, host: bool) -> Result<()> {
         let revision = self
             .0
@@ -191,15 +216,12 @@ impl GitConsumer<'_> {
             .get("VMUX_SDK_REVISION")
             .unwrap_or(std::ffi::OsStr::new("HEAD"))
             .to_string_lossy();
-        let revision = self
-            .0
-            .git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
+        let revision = self.git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
         let repository = match self.0.environment.get("VMUX_SDK_REPOSITORY") {
             Some(repository) => repository.to_string_lossy().into_owned(),
             None => format!(
                 "file://{}",
-                self.0
-                    .git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+                self.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
             ),
         };
         let temporary = Temporary::create(&std::env::temp_dir(), "vmux-git-consumer")?;

@@ -1,0 +1,16 @@
+[package]
+name = "sdk-pure"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autotests = false
+
+[workspace]
+
+[[test]]
+name = "sdk"
+path = "tests/sdk.rs"
+
+[dependencies]
+bevy_ecs = "0.20"
+vmux_sdk = { path = "../../../crates/sdk/vmux_sdk", features = ["ecs", "contracts", "store", "jobs", "menu", "window", "http-server", "runner", "artifact", "feature", "project", "tui"] }

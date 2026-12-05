@@ -58,10 +58,13 @@ pub(crate) fn expand(
     args: TokenStream,
     input: DeriveInput,
     direction: Direction,
+    api_crate: &str,
+    wire_paths: &crate::contract::WirePaths,
 ) -> syn::Result<TokenStream> {
     let Args { derives, version } = syn::parse2(args)?;
-    let implementation = implementation(&input, direction, version)?;
-    let input = crate::contract::expand_with_derives(input, derives.iter());
+    let api_path = syn::parse_str::<Path>(api_crate)?;
+    let implementation = implementation(&input, direction, version, &api_path)?;
+    let input = crate::contract::expand_with_derives(input, derives.iter(), wire_paths);
 
     Ok(quote! {
         #input
@@ -73,6 +76,7 @@ fn implementation(
     input: &DeriveInput,
     direction: Direction,
     version: Option<LitInt>,
+    api_path: &Path,
 ) -> syn::Result<TokenStream> {
     let ident = &input.ident;
     let name = inferred_event_name(ident);
@@ -90,22 +94,22 @@ fn implementation(
         .unwrap_or_default();
     let direction_impl = match direction {
         Direction::Host => quote! {
-            impl #impl_generics ::vmux_api::HostEvent for #ident #type_generics #where_clause {}
+            impl #impl_generics #api_path::HostEvent for #ident #type_generics #where_clause {}
         },
         Direction::Ui => quote! {
-            impl #impl_generics ::vmux_api::UiEvent for #ident #type_generics #where_clause {}
+            impl #impl_generics #api_path::UiEvent for #ident #type_generics #where_clause {}
         },
         Direction::Both => quote! {
-            impl #impl_generics ::vmux_api::HostEvent for #ident #type_generics #where_clause {}
-            impl #impl_generics ::vmux_api::UiEvent for #ident #type_generics #where_clause {}
+            impl #impl_generics #api_path::HostEvent for #ident #type_generics #where_clause {}
+            impl #impl_generics #api_path::UiEvent for #ident #type_generics #where_clause {}
         },
         Direction::Agent => quote! {
-            impl #impl_generics ::vmux_api::AgentRequestContract for #ident #type_generics #where_clause {}
+            impl #impl_generics #api_path::AgentRequestContract for #ident #type_generics #where_clause {}
         },
     };
 
     Ok(quote! {
-        impl #impl_generics ::vmux_api::BinEvent for #ident #type_generics #where_clause {
+        impl #impl_generics #api_path::BinEvent for #ident #type_generics #where_clause {
             const ID: &'static str = #id;
             const NAME: &'static str = #name;
             const PERMISSION: &'static str = stringify!(#ident);

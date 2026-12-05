@@ -1,8 +1,5 @@
 use proc_macro::TokenStream;
-use quote::quote;
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
-use syn::{DeriveInput, Meta, Token, Type, parse_macro_input};
+use syn::{DeriveInput, parse_macro_input};
 
 mod app_plugin;
 mod bin_event;
@@ -72,6 +69,15 @@ pub fn ecs_channels(args: TokenStream, input: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
+pub fn sdk_channels(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match channel::Declaration::parse(args.into(), item, "::vmux_sdk::channel") {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
 pub fn types(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match store::Declaration::parse_types(args.into(), item) {
@@ -99,6 +105,15 @@ pub fn ecs_store(args: TokenStream, input: TokenStream) -> TokenStream {
 }
 
 #[proc_macro_attribute]
+pub fn sdk_store(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match store::Declaration::parse(args.into(), item, "::vmux_sdk::store") {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
 pub fn app_plugin(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match app_plugin::expand(input) {
@@ -119,7 +134,16 @@ pub fn story_catalog(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn contract(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match contract::expand(args.into(), input) {
+    match contract::expand(args.into(), input, &contract::WirePaths::direct()) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_contract(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match contract::expand(args.into(), input, &contract::WirePaths::sdk()) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -137,7 +161,28 @@ pub fn command(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn host_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match bin_event::expand(args.into(), input, bin_event::Direction::Host) {
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Host,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_host_event(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Host,
+        "::vmux_sdk::api",
+        &contract::WirePaths::sdk(),
+    ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -146,7 +191,28 @@ pub fn host_event(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn ui_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match bin_event::expand(args.into(), input, bin_event::Direction::Ui) {
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Ui,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_ui_event(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Ui,
+        "::vmux_sdk::api",
+        &contract::WirePaths::sdk(),
+    ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -155,7 +221,13 @@ pub fn ui_event(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn agent(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match bin_event::expand(args.into(), input, bin_event::Direction::Agent) {
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Agent,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -173,7 +245,13 @@ pub fn ui_event_variants(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn bidirectional_event(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match bin_event::expand(args.into(), input, bin_event::Direction::Both) {
+    match bin_event::expand(
+        args.into(),
+        input,
+        bin_event::Direction::Both,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -182,38 +260,27 @@ pub fn bidirectional_event(args: TokenStream, input: TokenStream) -> TokenStream
 #[proc_macro_attribute]
 pub fn ui_state(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let args = match Punctuated::<Meta, Token![,]>::parse_terminated.parse(args) {
-        Ok(args) => args,
-        Err(error) => return error.to_compile_error().into(),
-    };
-    let mut event_args = Punctuated::<Meta, Token![,]>::new();
-    let mut patch = None::<Type>;
-    for arg in args {
-        let Meta::NameValue(value) = &arg else {
-            event_args.push(arg);
-            continue;
-        };
-        if !value.path.is_ident("patch") {
-            event_args.push(arg);
-            continue;
-        }
-        if patch.is_some() {
-            return syn::Error::new_spanned(value, "duplicate patch")
-                .to_compile_error()
-                .into();
-        }
-        let patch_value = &value.value;
-        patch = match syn::parse2(quote!(#patch_value)) {
-            Ok(patch) => Some(patch),
-            Err(error) => return error.to_compile_error().into(),
-        };
+    match ui_state::expand_state(
+        args.into(),
+        input,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
     }
-    let state = match ui_state::derive_state(&input, patch.as_ref()) {
-        Ok(tokens) => tokens,
-        Err(error) => return error.to_compile_error().into(),
-    };
-    match bin_event::expand(quote!(#event_args), input, bin_event::Direction::Host) {
-        Ok(event) => quote!(#event #state).into(),
+}
+
+#[proc_macro_attribute]
+pub fn sdk_ui_state(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match ui_state::expand_state(
+        args.into(),
+        input,
+        "::vmux_sdk::api",
+        &contract::WirePaths::sdk(),
+    ) {
+        Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -221,12 +288,27 @@ pub fn ui_state(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn ui_state_patch(args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let patch = match ui_state::derive_patch(&input) {
-        Ok(tokens) => tokens,
-        Err(error) => return error.to_compile_error().into(),
-    };
-    match contract::expand(args.into(), input) {
-        Ok(contract) => quote!(#contract #patch).into(),
+    match ui_state::expand_patch(
+        args.into(),
+        input,
+        "::vmux_api",
+        &contract::WirePaths::direct(),
+    ) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_ui_state_patch(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match ui_state::expand_patch(
+        args.into(),
+        input,
+        "::vmux_sdk::api",
+        &contract::WirePaths::sdk(),
+    ) {
+        Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
@@ -252,7 +334,16 @@ pub fn service_message(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn string_id(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    match string_id::expand(input) {
+    match string_id::expand(input, &contract::WirePaths::direct()) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_string_id(_args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match string_id::expand(input, &contract::WirePaths::sdk()) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
@@ -297,7 +388,16 @@ pub fn phantom_default(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn plugin(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match plugin::Declaration::parse(args.into(), item) {
+    match plugin::Declaration::parse(args.into(), item, plugin::PluginPaths::direct()) {
+        Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_plugin(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match plugin::Declaration::parse(args.into(), item, plugin::PluginPaths::sdk()) {
         Ok(declaration) => declaration.expand().into(),
         Err(error) => error.to_compile_error().into(),
     }

@@ -52,8 +52,20 @@ pub use vmux_job::{
 };
 #[cfg(feature = "lsp")]
 pub use vmux_lsp::LspPlugin;
+#[cfg(feature = "menu")]
+pub use vmux_macro::sdk_menu as menu;
+#[cfg(feature = "store")]
+pub use vmux_macro::sdk_store as store;
+#[cfg(feature = "ecs")]
+pub use vmux_macro::{
+    component, phantom_default, relation, sdk_channels as channels, sdk_plugin as plugin,
+    system_set,
+};
 #[cfg(feature = "contracts")]
-pub use vmux_macro::{command, contract, host_event, ui_event, ui_state, ui_state_patch};
+pub use vmux_macro::{
+    sdk_contract as contract, sdk_host_event as host_event, sdk_string_id as string_id,
+    sdk_ui_event as ui_event, sdk_ui_state as ui_state, sdk_ui_state_patch as ui_state_patch,
+};
 #[cfg(feature = "menu-native")]
 pub use vmux_menu::NativeMenuPlugin;
 #[cfg(feature = "menu")]

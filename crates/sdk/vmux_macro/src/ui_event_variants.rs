@@ -5,6 +5,8 @@ use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::{Data, DeriveInput, Field, Fields, Ident, LitInt, Path, Token, parenthesized};
 
+use crate::contract::{WirePaths, expand_with_derives};
+
 mod keyword {
     syn::custom_keyword!(shared);
     syn::custom_keyword!(version);
@@ -156,7 +158,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
         let ty = &field.ty;
         quote!(#ident: #ty)
     });
-    let operation = crate::contract::expand_with_derives(input.clone(), args.derives.iter());
+    let operation = expand_with_derives(input.clone(), args.derives.iter(), &WirePaths::direct());
 
     Ok(quote! {
         #operation

@@ -74,11 +74,11 @@ jobs:
             vmux_window
             vmux_capture
             vmux_qr
-            vmux_sdk
             vmux_feature
             vmux_project
             vmux_tui_dom
             vmux_git
+            vmux_sdk
           )
           ALL_CRATES=(
             vmux_cef_core
@@ -87,9 +87,9 @@ jobs:
             vmux_vm vmux_cef
             vmux_transport vmux_ecs
             vmux_nav vmux_job vmux_artifact vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui vmux_update
-            vmux_page vmux_window vmux_capture vmux_qr vmux_sdk
+            vmux_page vmux_window vmux_capture vmux_qr
             vmux_process vmux_feature vmux_project
-            vmux_account vmux_container vmux_tui_dom vmux_git vmux_history vmux_service vmux_tool
+            vmux_account vmux_container vmux_tui_dom vmux_git vmux_sdk vmux_history vmux_service vmux_tool
             vmux_command vmux_mcp vmux_input vmux_session vmux_layout
             vmux_gallery vmux_knowledge vmux_setting vmux_simulator vmux_vault
             vmux_shortcut vmux_space vmux_bookmark vmux_editor vmux_start vmux_team

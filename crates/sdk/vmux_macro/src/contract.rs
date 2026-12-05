@@ -4,30 +4,80 @@ use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Path, Token, parse_quote};
 
-pub(crate) fn expand(args: TokenStream, mut input: DeriveInput) -> syn::Result<TokenStream> {
+#[derive(Clone)]
+pub(crate) struct WirePaths {
+    pub(crate) serde: Option<Path>,
+    pub(crate) rkyv: Option<Path>,
+}
+
+impl WirePaths {
+    pub(crate) fn direct() -> Self {
+        Self {
+            serde: None,
+            rkyv: None,
+        }
+    }
+
+    pub(crate) fn sdk() -> Self {
+        Self {
+            serde: Some(parse_quote!(::vmux_sdk::__private::serde)),
+            rkyv: Some(parse_quote!(::vmux_sdk::__private::rkyv)),
+        }
+    }
+
+    pub(crate) fn serde_path(&self) -> Path {
+        self.serde.clone().unwrap_or_else(|| parse_quote!(::serde))
+    }
+
+    pub(crate) fn rkyv_path(&self) -> Path {
+        self.rkyv.clone().unwrap_or_else(|| parse_quote!(::rkyv))
+    }
+
+    pub(crate) fn crate_attrs(&self) -> TokenStream {
+        let serde_attr = self.serde.as_ref().map(|path| {
+            let text = quote!(#path).to_string().replace(' ', "");
+            quote!(#[serde(crate = #text)])
+        });
+        let rkyv_attr = self
+            .rkyv
+            .as_ref()
+            .map(|path| quote!(#[rkyv(crate = #path)]));
+        quote! {
+            #serde_attr
+            #rkyv_attr
+        }
+    }
+}
+
+pub(crate) fn expand(
+    args: TokenStream,
+    mut input: DeriveInput,
+    paths: &WirePaths,
+) -> syn::Result<TokenStream> {
     let args = Punctuated::<Path, Token![,]>::parse_terminated.parse2(args)?;
     let recursive = args.iter().any(|arg| arg.is_ident("recursive"));
     let derives = args.iter().filter(|arg| !arg.is_ident("recursive"));
     if recursive {
-        add_recursive_rkyv_attributes(&mut input);
+        add_recursive_rkyv_attributes(&mut input, paths);
     }
-    Ok(expand_with_derives(input, derives))
+    Ok(expand_with_derives(input, derives, paths))
 }
 
-fn add_recursive_rkyv_attributes(input: &mut DeriveInput) {
+fn add_recursive_rkyv_attributes(input: &mut DeriveInput, paths: &WirePaths) {
+    let rkyv = paths.rkyv_path();
     input.attrs.push(parse_quote!(
         #[rkyv(serialize_bounds(
-            __S: rkyv::ser::Writer + rkyv::ser::Allocator,
-            __S::Error: rkyv::rancor::Source
+            __S: #rkyv::ser::Writer + #rkyv::ser::Allocator,
+            __S::Error: #rkyv::rancor::Source
         ))]
     ));
     input.attrs.push(parse_quote!(
-        #[rkyv(deserialize_bounds(__D::Error: rkyv::rancor::Source))]
+        #[rkyv(deserialize_bounds(__D::Error: #rkyv::rancor::Source))]
     ));
     input.attrs.push(parse_quote!(
         #[rkyv(bytecheck(bounds(
-            __C: rkyv::validation::ArchiveContext,
-            __C::Error: rkyv::rancor::Source
+            __C: #rkyv::validation::ArchiveContext,
+            __C::Error: #rkyv::rancor::Source
         )))]
     ));
     match &mut input.data {
@@ -54,6 +104,7 @@ fn add_omit_bounds(fields: &mut syn::Fields) {
 pub(crate) fn expand_with_derives<'a>(
     input: DeriveInput,
     derives: impl IntoIterator<Item = &'a Path>,
+    paths: &WirePaths,
 ) -> TokenStream {
     let unit =
         matches!(&input.data, Data::Struct(item) if matches!(item.fields, syn::Fields::Unit));
@@ -82,18 +133,22 @@ pub(crate) fn expand_with_derives<'a>(
         }
         extra_derives.push(derive.clone());
     }
+    let serde = paths.serde_path();
+    let rkyv = paths.rkyv_path();
+    let crate_attrs = paths.crate_attrs();
     quote! {
         #[derive(
             Debug,
             Clone,
             PartialEq,
-            ::serde::Serialize,
-            ::serde::Deserialize,
-            ::rkyv::Archive,
-            ::rkyv::Serialize,
-            ::rkyv::Deserialize,
+            #serde::Serialize,
+            #serde::Deserialize,
+            #rkyv::Archive,
+            #rkyv::Serialize,
+            #rkyv::Deserialize,
             #(#extra_derives),*
         )]
+        #crate_attrs
         #input
     }
 }
@@ -108,6 +163,7 @@ mod tests {
         let output = expand(
             quote! { Copy, Eq },
             parse_quote! { pub struct Event { value: u32 } },
+            &WirePaths::direct(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
@@ -147,7 +203,12 @@ mod tests {
 
     #[test]
     fn unit_contract_adds_value_derives_without_duplicates() {
-        let output = expand(quote! { Copy, Eq }, parse_quote! { pub struct Event; }).unwrap();
+        let output = expand(
+            quote! { Copy, Eq },
+            parse_quote! { pub struct Event; },
+            &WirePaths::direct(),
+        )
+        .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
         let Item::Struct(item) = &file.items[0] else {
             panic!("expected struct");
@@ -194,6 +255,7 @@ mod tests {
                     Branch(Vec<Node>),
                 }
             },
+            &WirePaths::direct(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
