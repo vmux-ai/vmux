@@ -434,8 +434,8 @@ fn UseCases() -> Element {
                     }
                     Link {
                         class: "action-spring group inline-flex items-center gap-1.5 text-sm text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::DocsIndex {},
-                        "All documentation"
+                        to: Route::UseCasesPage {},
+                        "All use cases"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
@@ -488,10 +488,11 @@ fn UseCases() -> Element {
 
 #[component]
 fn UseCaseRow(category: String, title: String, summary: String, slug: String) -> Element {
+    let href = format!("/use-cases#{slug}");
     rsx! {
-        Link {
+        a {
             class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8.5rem_14.5rem_1fr_auto] sm:items-center sm:gap-6 sm:px-3 sm:hover:pl-5",
-            to: Route::DocPage { slug: slug.clone() },
+            href: "{href}",
             span { class: "inline-flex items-center gap-2 font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-link",
                 DocIcon { slug }
                 "{category}"

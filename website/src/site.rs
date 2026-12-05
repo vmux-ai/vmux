@@ -32,6 +32,7 @@ pub fn BrandMark() -> Element {
 #[component]
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
+    let use_cases_active = matches!(route, Route::UseCasesPage {});
     let framework_active = matches!(route, Route::FrameworkPage {});
     let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
     let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
@@ -56,6 +57,11 @@ pub fn SiteNav() -> Element {
                             "Framework"
                         }
                         Link {
+                            class: if use_cases_active { active_pill } else { idle_pill },
+                            to: Route::UseCasesPage {},
+                            "Use cases"
+                        }
+                        Link {
                             class: if docs_active { active_pill } else { idle_pill },
                             to: Route::DocsIndex {},
                             "Docs"
@@ -74,6 +80,11 @@ pub fn SiteNav() -> Element {
                         class: if framework_active { mobile_active } else { mobile_idle },
                         to: Route::FrameworkPage {},
                         "Framework"
+                    }
+                    Link {
+                        class: if use_cases_active { mobile_active } else { mobile_idle },
+                        to: Route::UseCasesPage {},
+                        "Use cases"
                     }
                     Link {
                         class: if docs_active { mobile_active } else { mobile_idle },

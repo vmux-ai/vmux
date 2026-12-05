@@ -16,4 +16,4 @@ Moving to another page does not recreate the process. Return to the same termina
 
 Ask the agent to explain a failure or use the output in its next step. Run builds and tests one at a time when they share the same project output directory.
 
-See [Fix a bug and make a PR](make-a-pr.md) and [DX build and test commands](../dx/validation-and-release.md).
+See [Fix a bug and make a PR](/use-cases#make-a-pr) and [DX build and test commands](../dx/validation-and-release.md).

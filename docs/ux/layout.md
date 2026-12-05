@@ -36,4 +36,4 @@ Use another Space for a different working context and return to the first when n
 
 Moving or hiding a page does not necessarily stop its conversation or process. Use the Session or Terminal controls when you want the work to end.
 
-See [Projects and Sessions](workspace.md), [Find and book a flight](book-a-flight.md), and [Fix a bug and make a PR](make-a-pr.md).
+See [Projects and Sessions](workspace.md), [Find and book a flight](/use-cases#book-a-flight), and [Fix a bug and make a PR](/use-cases#make-a-pr).

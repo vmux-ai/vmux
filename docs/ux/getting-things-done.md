@@ -6,12 +6,12 @@ Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a 
 
 ## Try a real task
 
-Choose the result you want, then follow one example:
+Choose the result you want on the [Use cases](/use-cases) page:
 
-- [Find and book a flight](book-a-flight.md): compare flights, check the booking, and keep the confirmation.
-- [Buy something](shopping.md): compare products against your needs and complete a purchase.
-- [Cook dinner](cooking.md): use what you have, choose a recipe, and make a shopping list.
-- [Fix a bug and make a PR](make-a-pr.md): reproduce a problem, review a code change, and share it.
+- [Fix a bug and make a PR](/use-cases#make-a-pr): reproduce a problem, review a code change, and share it.
+- [Find and book a flight](/use-cases#book-a-flight): compare flights, check the booking, and keep the confirmation.
+- [Buy something](/use-cases#shopping): compare products against your needs and complete a purchase.
+- [Cook dinner](/use-cases#cooking): use what you have, choose a recipe, and make a shopping list.
 
 Each example shows what to ask an agent, what to keep open, and what to check before moving on.
 

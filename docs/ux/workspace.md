@@ -36,4 +36,4 @@ When Profile sync is available, select the Profiles whose names you want to sync
 
 Turning synchronization back on refreshes the remote Profile list. Conflict resolution becomes available after the conflict is safely saved locally; a temporary storage failure keeps the pending work until a retry succeeds.
 
-Try [Find and book a flight](book-a-flight.md) or [Fix a bug and make a PR](make-a-pr.md).
+Try [Find and book a flight](/use-cases#book-a-flight) or [Fix a bug and make a PR](/use-cases#make-a-pr).

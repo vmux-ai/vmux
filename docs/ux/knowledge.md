@@ -22,4 +22,4 @@ Agents can search Knowledge, read a matching note, and use its contents in the t
 
 Bookmarks bring you back to websites. Knowledge stores your own summary, preferences, decisions, and changes. For a recipe, keep both the source bookmark and a note with the portions and substitutions that worked for you.
 
-See [Find and book a flight](book-a-flight.md), [Buy something](shopping.md), [Cook dinner](cooking.md), and [Fix a bug and make a PR](make-a-pr.md).
+See [Find and book a flight](/use-cases#book-a-flight), [Buy something](/use-cases#shopping), [Cook dinner](/use-cases#cooking), and [Fix a bug and make a PR](/use-cases#make-a-pr).
