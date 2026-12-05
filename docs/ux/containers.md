@@ -2,6 +2,8 @@
 
 Vmux can run Docker in its own Linux VM on Apple Silicon macOS. Open the VM bookmark beside Simulator. The side sheet follows **VM → Docker → Containers → group → container**; selecting a level changes the information shown in the main area.
 
+![Apple Silicon Linux VM and Docker container workspace in Vmux Desktop](/screenshots/containers-vm.png)
+
 ## Start and stop the right thing
 
 The first visit starts the VM once. Startup shows the VM illustration and progress while keeping the side sheet available. A manual stop stays respected when you change pages. Use the VM row's play control to start it again, and its pause-shaped control to stop the entire VM.
