@@ -28,14 +28,6 @@ pub(super) fn build_side_sheet(
             (*display, format!("{state} · {}", wt.folder()))
         })
         .unwrap_or(("workspace", "current checkout".into()));
-    let dots = format!(
-        "{} {} {}",
-        theme.muted("●"),
-        theme.muted("●"),
-        theme.muted("●")
-    );
-    rows.push(format!("{dots}  {}", theme.muted("vmux")));
-    rows.push(String::new());
     let card_top = format!(" {} {}", theme.primary("●"), theme.bold(space_name));
     rows.push(theme.surface_row(&card_top, inner));
     rows.push(format!("   {}", theme.muted(&space_meta)));
