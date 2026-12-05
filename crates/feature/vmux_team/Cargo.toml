@@ -46,7 +46,7 @@ vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true
 vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }

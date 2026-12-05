@@ -12,12 +12,15 @@ pub enum WorkspaceKind {
     Knowledge,
 }
 
+#[cfg(feature = "product")]
 #[crate::system_set]
 pub struct TabCommandSet;
 
+#[cfg(feature = "product")]
 #[crate::system_set]
 pub struct StackCommandSet;
 
+#[cfg(feature = "product")]
 #[crate::system_set]
 pub struct ComputeFocusSet;
 

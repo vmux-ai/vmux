@@ -12,6 +12,7 @@ categories = ["gui"]
 default = ["host"]
 host = [
     "vmux_ecs/host",
+    "vmux_ecs/product",
     "dep:async-io",
     "dep:bevy",
     "dep:bevy_cef",

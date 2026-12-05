@@ -46,7 +46,7 @@ vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["
 vmux_browser = { version = "=0.0.35", path = "../../product/vmux_browser" }
 vmux_capture = { version = "=0.0.35", path = "../../sdk/vmux_capture", optional = true }
 vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
 vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }

@@ -118,7 +118,7 @@ mod tests {
             app.world().get::<PageMetadata>(second).unwrap().url,
             "git://repository"
         );
-        #[cfg(all(host, feature = "headless-host"))]
+        #[cfg(all(host, feature = "headless-host", feature = "product"))]
         assert!(app.world().get::<crate::PageNavigation>(first).is_none());
     }
 }

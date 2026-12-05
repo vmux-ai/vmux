@@ -86,6 +86,7 @@ daemon = [
     "ecs",
     "runner",
     "vmux_ecs/headless-host",
+    "vmux_ecs/product",
     "vmux_runner/host",
     "dep:tokio",
     "dep:tracing",
@@ -117,7 +118,7 @@ watch = ["ecs", "vmux_ecs/watch"]
 flex = ["ecs", "dep:vmux_flex"]
 menu = ["ecs", "dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
-runtime = ["flex", "runner", "vmux_flex/window", "vmux_ecs/host", "vmux_runner/winit"]
+runtime = ["flex", "runner", "vmux_flex/window", "vmux_ecs/host", "vmux_ecs/product", "vmux_runner/winit"]
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
 setting-core = ["ecs", "dep:vmux_setting"]

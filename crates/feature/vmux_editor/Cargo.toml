@@ -22,7 +22,7 @@ web-time.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
 vmux_markdown = { version = "=0.0.35", path = "../../sdk/vmux_markdown" }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_artifact = { version = "=0.0.35", path = "../../sdk/vmux_artifact", features = ["jobs"] }

@@ -13,6 +13,7 @@ default = ["host"]
 host = [
     "vmux_feature/page-binding",
     "vmux_ecs/host",
+    "vmux_ecs/product",
     "dep:bevy",
     "dep:bevy_cef",
     "dep:vmux_window",

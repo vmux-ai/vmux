@@ -45,7 +45,7 @@ bevy_ecs = { workspace = true }
 ron = { workspace = true }
 tracing = "0.1"
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["headless-host"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", default-features = false, features = ["settings"] }
