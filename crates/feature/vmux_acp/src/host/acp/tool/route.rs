@@ -1,9 +1,9 @@
 use std::marker::PhantomData;
 
 use bevy::prelude::*;
+use vmux_artifact::package_path::PackageName;
+use vmux_artifact::store::PackageStore;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_editor::lsp::package_path::PackageName;
-use vmux_editor::lsp::store::PackageStore;
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
     ToolUpdateRequest,

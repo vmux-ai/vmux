@@ -13,7 +13,8 @@ use super::{
     Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, SelectedAsset,
     Source, Toolchain, Venv,
 };
-use crate::driver::lsp_install::{Download, Extract, MakeExecutable};
+use crate::host::lsp::archive::ArchiveKind;
+use crate::host::lsp::install_io::{Download, Extract, MakeExecutable};
 use crate::host::lsp::package_path::PackagePath;
 
 pub(super) struct AcquirePlugin;
@@ -197,8 +198,9 @@ fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
                     Extracting,
                     JobRequest(Extract {
                         staging: staging.clone(),
-                        file: selected.asset.file.clone(),
-                        binary: selected.binary.clone(),
+                        relative: selected.asset.file.as_path().to_path_buf(),
+                        kind: ArchiveKind::for_file(selected.asset.file.as_str()),
+                        single_name: selected.binary.as_str().to_string(),
                     }),
                 ));
             }
@@ -314,7 +316,7 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
                 OperationTarget::new(entity),
                 JobRequest(MakeExecutable {
                     staging: staging.clone(),
-                    file: file.clone(),
+                    relative: file.as_path().to_path_buf(),
                 }),
             ));
         }

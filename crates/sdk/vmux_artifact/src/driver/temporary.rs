@@ -19,7 +19,7 @@ impl Job for CreateTemporary {
         }
         std::fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
         let directory = tempfile::Builder::new()
-            .prefix("acp-install")
+            .prefix("vmux-staging")
             .tempdir_in(self.root)
             .map_err(|error| error.to_string())?;
         self.transfer.put(TemporaryDirectory::new(directory)?);

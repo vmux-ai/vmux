@@ -83,43 +83,7 @@ impl Checkout {
         if environment.get("CI") == Some(OsStr::new("true")) {
             return self.root.clone();
         }
-        let dot_git = self.root.join(".git");
-        if !crate::driver::fs::DxFsIo::is_regular_non_symlink_file(&dot_git) {
-            return self.root.clone();
-        }
-        let Ok(text) = crate::driver::fs::DxFsIo::read_to_string(&dot_git) else {
-            return self.root.clone();
-        };
-        let Some(gitdir) = text.trim().strip_prefix("gitdir:").map(str::trim) else {
-            return self.root.clone();
-        };
-        let gitdir = if Path::new(gitdir).is_absolute() {
-            PathBuf::from(gitdir)
-        } else {
-            self.root.join(gitdir)
-        };
-        let Ok(gitdir) = gitdir.canonicalize() else {
-            return self.root.clone();
-        };
-        let commondir_file = gitdir.join("commondir");
-        if !crate::driver::fs::DxFsIo::is_regular_non_symlink_file(&commondir_file) {
-            return self.root.clone();
-        }
-        let Ok(commondir) = crate::driver::fs::DxFsIo::read_to_string(&commondir_file) else {
-            return self.root.clone();
-        };
-        let commondir = commondir.trim();
-        let common = if Path::new(commondir).is_absolute() {
-            PathBuf::from(commondir)
-        } else {
-            gitdir.join(commondir)
-        };
-        let Ok(common) = common.canonicalize() else {
-            return self.root.clone();
-        };
-        let Some(primary) = Self::primary_root(&common) else {
-            return self.root.clone();
-        };
+        let primary = vmux_path::GitCheckoutRoot::primary_for_checkout(&self.root);
         if primary.join("Cargo.toml").is_file()
             || primary.join("crates/app/vmux_cli/Cargo.toml").is_file()
         {
@@ -127,51 +91,6 @@ impl Checkout {
         } else {
             self.root.clone()
         }
-    }
-
-    fn primary_root(common: &Path) -> Option<PathBuf> {
-        if common.file_name() == Some(OsStr::new(".git")) {
-            let parent = common.parent()?;
-            return crate::driver::fs::DxFsIo::canonical_non_symlink_dir(parent);
-        }
-        for name in ["config.worktree", "config"] {
-            let Ok(text) = crate::driver::fs::DxFsIo::read_to_string(&common.join(name)) else {
-                continue;
-            };
-            let mut in_core = false;
-            for line in text.lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                    let section = trimmed[1..trimmed.len() - 1].trim();
-                    in_core = section.eq_ignore_ascii_case("core");
-                    continue;
-                }
-                if !in_core {
-                    continue;
-                }
-                let Some((key, value)) = trimmed.split_once('=') else {
-                    continue;
-                };
-                if !key.trim().eq_ignore_ascii_case("worktree") {
-                    continue;
-                }
-                let value = value.trim().trim_matches('"');
-                if value.is_empty() {
-                    continue;
-                }
-                let candidate = if Path::new(value).is_absolute() {
-                    PathBuf::from(value)
-                } else {
-                    common.join(value)
-                };
-                if let Some(canonical) =
-                    crate::driver::fs::DxFsIo::canonical_non_symlink_dir(&candidate)
-                {
-                    return Some(canonical);
-                }
-            }
-        }
-        None
     }
 }
 

@@ -1,15 +1,17 @@
-use crate::host::lsp::archive::ArchiveKind;
-use crate::host::lsp::download::{self, RemoteArtifact};
-use crate::host::lsp::package_path::{PackageName, PackagePath};
-use crate::host::lsp::store::{PackageStore, Receipt};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
 use vmux_job::{BlockingCancellation, Job};
-use vmux_tool::io::TemporaryDirectory;
+
+use crate::driver::archive::ArchiveKind;
+use crate::driver::download::{self, RemoteArtifact};
+use crate::driver::store::{PackageStore, Receipt};
+use crate::driver::temporary::TemporaryDirectory;
+use crate::package_path::{PackageName, PackagePath};
 
 #[derive(Clone)]
-pub(crate) struct Prepare {
+pub struct Prepare {
     pub staging: TemporaryDirectory,
 }
 
@@ -18,7 +20,7 @@ impl Job for Prepare {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("LSP package preparation canceled".into());
+            return Err("package preparation canceled".into());
         }
         std::fs::create_dir_all(self.staging.path().join("package"))
             .map_err(|error| error.to_string())
@@ -26,15 +28,15 @@ impl Job for Prepare {
 }
 
 #[derive(Clone)]
-pub(crate) struct Download {
+pub struct Download {
     pub artifact: RemoteArtifact,
     pub staging: TemporaryDirectory,
-    pub file: PackagePath,
+    pub relative: PathBuf,
     pub progress: crossbeam_channel::Sender<Transferred>,
     pub wake: Option<std::task::Waker>,
 }
 
-pub(crate) struct Transferred {
+pub struct Transferred {
     pub bytes: u64,
     pub total: Option<u64>,
 }
@@ -49,7 +51,7 @@ impl Job for Download {
     fn run(self) -> Self::Output {
         let mut updated = std::time::Instant::now() - std::time::Duration::from_millis(150);
         self.artifact.download_to(
-            &self.staging.path().join(self.file.as_path()),
+            &self.staging.path().join(self.relative),
             download::PACKAGE_MAX_BYTES,
             |bytes, total| {
                 if updated.elapsed() >= std::time::Duration::from_millis(150)
@@ -67,10 +69,11 @@ impl Job for Download {
 }
 
 #[derive(Clone)]
-pub(crate) struct Extract {
+pub struct Extract {
     pub staging: TemporaryDirectory,
-    pub file: PackagePath,
-    pub binary: PackagePath,
+    pub relative: PathBuf,
+    pub kind: ArchiveKind,
+    pub single_name: String,
 }
 
 impl Job for Extract {
@@ -82,20 +85,20 @@ impl Job for Extract {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("LSP extraction canceled".into());
+            return Err("package archive extraction canceled".into());
         }
-        ArchiveKind::for_file(self.file.as_str()).extract(
-            &self.staging.path().join(self.file.as_path()),
+        self.kind.extract(
+            &self.staging.path().join(self.relative),
             &self.staging.path().join("package"),
-            self.binary.as_str(),
+            &self.single_name,
         )
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct MakeExecutable {
+pub struct MakeExecutable {
     pub staging: TemporaryDirectory,
-    pub file: PackagePath,
+    pub relative: PathBuf,
 }
 
 impl Job for MakeExecutable {
@@ -103,25 +106,25 @@ impl Job for MakeExecutable {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("LSP executable preparation canceled".into());
+            return Err("package executable preparation canceled".into());
         }
-        let root = self
-            .staging
-            .path()
-            .join("package")
+        let package_root = self.staging.path().join("package");
+        let scoped = vmux_path::ScopedPath::resolve(&package_root, &self.relative)
+            .map_err(|_| "package executable escapes staging".to_string())?;
+        let path = scoped
+            .as_path()
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        let path = root
-            .join(self.file.as_path())
+        let canonical_root = package_root
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        if !path.starts_with(root) {
-            return Err("LSP binary escapes staging".into());
+        if !path.starts_with(canonical_root) {
+            return Err("package executable escapes staging".into());
         }
         let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
         if !metadata.is_file() {
             return Err(format!(
-                "LSP binary is not a regular file: {}",
+                "package executable is not a regular file: {}",
                 path.display()
             ));
         }
@@ -136,9 +139,10 @@ impl Job for MakeExecutable {
 }
 
 #[derive(Clone)]
-pub(crate) struct WriteReceipt {
-    pub staging: TemporaryDirectory,
+pub struct WriteReceipt {
+    pub directory: PathBuf,
     pub receipt: Receipt,
+    pub staging: Option<TemporaryDirectory>,
 }
 
 impl Job for WriteReceipt {
@@ -146,16 +150,18 @@ impl Job for WriteReceipt {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("LSP receipt write canceled".into());
+            return Err("package receipt write canceled".into());
         }
+        let _staging = self.staging;
+        std::fs::create_dir_all(&self.directory).map_err(|error| error.to_string())?;
         self.receipt
-            .write_to(&self.staging.path().join("package"))
+            .write_to(&self.directory)
             .map_err(|error| error.to_string())
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct Link {
+pub struct Link {
     pub store: PackageStore,
     pub package: PackageName,
     pub file: PackagePath,
@@ -167,7 +173,7 @@ impl Job for Link {
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
-            return Err("LSP bin linking canceled".into());
+            return Err("package bin linking canceled".into());
         }
         self.store
             .link_bin(&self.package, &self.file, &self.name)

@@ -24,6 +24,8 @@ toml = { workspace = true }
 tempfile = "3"
 zeroize = "1"
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
+vmux_spawn = { version = "=0.0.35", path = "../../sdk/vmux_spawn" }
+vmux_artifact = { version = "=0.0.35", path = "../../sdk/vmux_artifact", features = ["jobs"] }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }

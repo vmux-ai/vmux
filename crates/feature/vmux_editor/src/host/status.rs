@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::FileUiStateWrite;
+pub use vmux_ecs::event::FileViewModeRequest;
 use vmux_ecs::event::*;
 use vmux_ecs::page::PageReady;
 use vmux_setting::{AppSettings, SettingsSaveRequest};
@@ -72,9 +73,6 @@ impl Default for FileViewModeRevision {
         Self(1)
     }
 }
-
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileViewModeRequest(pub FileViewMode);
 
 #[derive(Component)]
 pub(crate) struct FileViewModeSent;

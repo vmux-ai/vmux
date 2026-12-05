@@ -1,6 +1,4 @@
 use std::ffi::OsString;
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -62,8 +60,7 @@ impl Keychain {
             command
         });
         let certificate = decode.output(Some(certificate.as_encoded_bytes()))?.stdout;
-        fs::write(&certificate_path, certificate)?;
-        fs::set_permissions(&certificate_path, Permissions::from_mode(0o600))?;
+        vmux_path::AtomicFile::write_private(&certificate_path, &certificate)?;
         let command = environment.command("uuidgen", root);
         let password = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
         let password = password.trim();

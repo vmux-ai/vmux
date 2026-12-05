@@ -1,8 +1,8 @@
 use bevy::prelude::*;
-use vmux_ecs::{Operation, OperationState};
-use vmux_editor::lsp::activation::{
+use vmux_artifact::activation::{
     self, Completed as ActivationComplete, Request as Activation, RestoreFailed,
 };
+use vmux_ecs::{Operation, OperationState};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::WriteFile;
 

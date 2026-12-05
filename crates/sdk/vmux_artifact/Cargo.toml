@@ -1,0 +1,40 @@
+[package]
+name = "vmux_artifact"
+description = "Verified HTTPS artifact download, safe archive extraction, and managed package store for Vmux Framework"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["artifact", "archive", "download", "package", "vmux"]
+categories = ["filesystem", "network-programming"]
+
+[features]
+default = []
+jobs = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:crossbeam-channel",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+]
+
+[dependencies]
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+crossbeam-channel = { workspace = true, optional = true }
+flate2 = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+url = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

@@ -20,6 +20,4 @@ pub(crate) mod oauth;
 pub(crate) mod proxy;
 pub(crate) mod storage;
 #[cfg(host)]
-pub(crate) mod temporary;
-#[cfg(host)]
 pub(crate) mod workspace;

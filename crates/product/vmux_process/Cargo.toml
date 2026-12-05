@@ -22,6 +22,7 @@ vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
+vmux_spawn = { version = "=0.0.35", path = "../../sdk/vmux_spawn" }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport" }
 vte = "0.15"
 url = { workspace = true }

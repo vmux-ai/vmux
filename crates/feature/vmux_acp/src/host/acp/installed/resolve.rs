@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use sha2::{Digest, Sha256};
+use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
-use vmux_editor::lsp::store::{PackageStore, Receipt};
 use vmux_job::JobRequest;
 
 use super::{

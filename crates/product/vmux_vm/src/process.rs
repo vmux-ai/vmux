@@ -1,6 +1,5 @@
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -31,34 +30,17 @@ impl Executable {
         {
             return Ok(path);
         }
-        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-        temporary.write_all(&source)?;
-        temporary
-            .as_file()
-            .set_permissions(std::fs::metadata(helper)?.permissions())?;
-        temporary.persist(&path).map_err(io::Error::other)?;
+        let mode = std::fs::metadata(helper)?.permissions().mode();
+        vmux_path::AtomicFile::write_with_mode(&path, &source, mode)?;
         Ok(path)
     }
 
     pub fn find(name: &str) -> io::Result<PathBuf> {
-        if let Some(path) = std::env::var_os("PATH") {
-            for directory in std::env::split_paths(&path) {
-                let candidate = directory.join(name);
-                if candidate.is_file() {
-                    return Ok(candidate);
-                }
-            }
-        }
-        for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-            let candidate = Path::new(directory).join(name);
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("{name} is not installed"),
-        ))
+        vmux_path::Executable::find(name)
+            .map(vmux_path::Executable::into_path)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, format!("{name} is not installed"))
+            })
     }
 }
 
@@ -139,10 +121,11 @@ impl LeaseIo {
             .write(true)
             .truncate(false)
             .open(directory.join(name))?;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::last_os_error());
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Err(TryLockError::Error(error)) => Err(error),
         }
-        Ok(file)
     }
 }
 
@@ -246,7 +229,7 @@ impl ParentWatch {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        let _ = self.0.unlock();
     }
 }
 

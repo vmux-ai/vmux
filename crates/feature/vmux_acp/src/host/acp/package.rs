@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use vmux_artifact::activation;
+use vmux_artifact::archive::ArchiveKind;
+use vmux_artifact::download::RemoteArtifact;
+use vmux_artifact::package_path::{PackageName, PackagePath, Sha256Digest};
+use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_editor::lsp::activation;
-use vmux_editor::lsp::archive::ArchiveKind;
-use vmux_editor::lsp::download::RemoteArtifact;
-use vmux_editor::lsp::package_path::{PackageName, PackagePath, Sha256Digest};
-use vmux_editor::lsp::store::{PackageStore, Receipt};
 use vmux_job::JobPlugin;
 
 use super::installer::ResolvedAgent;
@@ -45,13 +45,21 @@ impl Plugin for PackagePreparationPlugin {
         if !app.is_plugin_added::<JobPlugin<Unlink>>() {
             app.add_plugins(JobPlugin::<Unlink>::default());
         }
+        if !app.is_plugin_added::<JobPlugin<Download>>() {
+            app.add_plugins(JobPlugin::<Download>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<Extract>>() {
+            app.add_plugins(JobPlugin::<Extract>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<MakeExecutable>>() {
+            app.add_plugins(JobPlugin::<MakeExecutable>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<WriteReceipt>>() {
+            app.add_plugins(JobPlugin::<WriteReceipt>::default());
+        }
         app.add_message::<InspectRequest>()
             .add_plugins((
                 JobPlugin::<Exists>::default(),
-                JobPlugin::<Download>::default(),
-                JobPlugin::<Extract>::default(),
-                JobPlugin::<MakeExecutable>::default(),
-                JobPlugin::<WriteReceipt>::default(),
                 plan::PlanPlugin,
                 removal::RemovalPlugin,
                 inspect::InspectPlugin,

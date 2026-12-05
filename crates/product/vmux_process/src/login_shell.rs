@@ -1,17 +1,17 @@
 use std::collections::HashSet;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(not(unix))]
+use std::process::Stdio;
 #[cfg(not(unix))]
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::Duration;
 
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
+#[cfg(unix)]
+use vmux_spawn::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
 
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
@@ -160,19 +160,18 @@ impl LoginShellEnvironment {
             std::thread::sleep(Duration::from_millis(5));
         }
         if !accepted {
+            drop(reader);
+            drop(pair.master);
             if let Some(id) = child.process_id() {
-                unsafe {
-                    libc::kill(-(id as libc::pid_t), libc::SIGKILL);
-                }
+                ProcessGroup::kill_pid(id);
             }
             let _ = child.kill();
+            let _ = child.wait();
+            return None;
         }
         let _ = child.wait();
         drop(reader);
         drop(pair.master);
-        if !accepted {
-            return None;
-        }
         Some(Self::extract(&bytes))
     }
 
@@ -270,76 +269,18 @@ impl LoginShellEnvironment {
 
     #[cfg(unix)]
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        if vmux_job::BlockingCancellation::canceled() {
+        let mut command = Command::new(shell);
+        command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
+        let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
+            .with_grace(Duration::ZERO)
+            .with_capture_stderr(false)
+            .with_kill_group_on_exit(false);
+        let output =
+            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled).ok()?;
+        if !output.status.success() {
             return None;
         }
-        let mut child = Command::new(shell)
-            .args(["-c", "[$nu.env-path $nu.config-path] | to text"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .ok()?;
-        let mut stdout = child.stdout.take().unwrap();
-        let descriptor = stdout.as_raw_fd();
-        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFL) };
-        if flags < 0
-            || unsafe { libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
-        {
-            unsafe {
-                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 4096];
-        let mut accepted = true;
-        loop {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            match stdout.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(count) => {
-                    if bytes.len().saturating_add(count) > 16 * 1024 {
-                        accepted = false;
-                        break;
-                    }
-                    bytes.extend_from_slice(&buffer[..count]);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(_) => {
-                    accepted = false;
-                    break;
-                }
-            }
-        }
-        while accepted && child.try_wait().ok().flatten().is_none() {
-            if vmux_job::BlockingCancellation::canceled() || std::time::Instant::now() >= deadline {
-                accepted = false;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if !accepted {
-            unsafe {
-                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
-            }
-            let _ = child.kill();
-        }
-        let status = child.wait().ok()?;
-        if !accepted || !status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&bytes);
+        let text = String::from_utf8_lossy(&output.stdout);
         let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
         Some((lines.next()?.to_string(), lines.next()?.to_string()))
     }

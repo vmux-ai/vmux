@@ -318,8 +318,9 @@ fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
             candidates.push_back(path.clone());
         } else {
             candidates.push_back(PathBuf::from(Axe::BIN));
-            candidates.push_back(PathBuf::from("/opt/homebrew/bin/axe"));
-            candidates.push_back(PathBuf::from("/usr/local/bin/axe"));
+            for directory in vmux_path::Executable::search_paths() {
+                candidates.push_back(directory.join(Axe::BIN));
+            }
             if let Some(contents) = paths
                 .executable
                 .as_ref()

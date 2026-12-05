@@ -47,7 +47,6 @@ app = [
     "dep:image",
     "dep:moonshine-save",
     "dep:rfd",
-    "dep:reqwest",
     "dep:ron",
     "dep:rusqlite",
     "dep:sha2",
@@ -56,9 +55,9 @@ app = [
     "dep:toml",
     "dep:url",
     "dep:uuid",
+    "dep:vmux_artifact",
     "dep:vmux_command",
     "dep:vmux_ecs",
-    "dep:vmux_editor",
     "dep:vmux_flex",
     "dep:vmux_git",
     "dep:vmux_layout",
@@ -101,7 +100,6 @@ bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 bevy_reflect = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "blocking"], optional = true }
 rfd = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }
@@ -117,7 +115,7 @@ toml = { workspace = true, optional = true }
 tempfile = { version = "3", optional = true }
 uuid = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
-vmux_editor = { version = "=0.0.35", path = "../vmux_editor", optional = true }
+vmux_artifact = { version = "=0.0.35", path = "../../sdk/vmux_artifact", features = ["jobs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", optional = true, features = ["host"] }
@@ -136,7 +134,6 @@ vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 dioxus = { workspace = true, optional = true }
 
 [dev-dependencies]
-mockito = "1"
 serial_test = "3"
 tokio = { workspace = true, features = ["rt", "macros"] }
 

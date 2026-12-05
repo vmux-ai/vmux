@@ -143,25 +143,10 @@ impl Context {
     }
     fn git(&self, environment: &Environment, arguments: &[&str]) -> Capture {
         let mut environment = environment.clone();
-        for key in [
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_CONFIG",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_CONFIG_COUNT",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_IMPLICIT_WORK_TREE",
-            "GIT_GRAFT_FILE",
-            "GIT_INDEX_FILE",
-            "GIT_NO_REPLACE_OBJECTS",
-            "GIT_REPLACE_REF_BASE",
-            "GIT_PREFIX",
-            "GIT_SHALLOW_FILE",
-            "GIT_COMMON_DIR",
-        ] {
+        for key in vmux_spawn::GIT_ISOLATED_ENV_VARS {
             environment.remove(key);
         }
+        environment.set("GIT_TERMINAL_PROMPT", "0");
         self.process(&environment, "git", arguments)
     }
     fn process(&self, environment: &Environment, program: &str, arguments: &[&str]) -> Capture {

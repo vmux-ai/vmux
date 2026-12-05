@@ -74,6 +74,7 @@ pub const ALL_CRATES: &[CrateSpec] = &[
     CrateSpec::sdk("vmux_ecs", "crates/sdk/vmux_ecs"),
     CrateSpec::sdk("vmux_nav", "crates/sdk/vmux_nav"),
     CrateSpec::sdk("vmux_job", "crates/sdk/vmux_job"),
+    CrateSpec::sdk("vmux_artifact", "crates/sdk/vmux_artifact"),
     CrateSpec::sdk("vmux_runner", "crates/sdk/vmux_runner"),
     CrateSpec::sdk("vmux_http", "crates/sdk/vmux_http"),
     CrateSpec::sdk("vmux_quic", "crates/sdk/vmux_quic"),

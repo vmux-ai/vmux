@@ -147,14 +147,12 @@ impl GitRepository {
 
     pub(super) fn run(&self, args: &[&str]) -> Result<String, String> {
         let mut command = Command::new("git");
-        command
-            .current_dir(&self.root)
-            .env("GIT_TERMINAL_PROMPT", "0");
+        command.current_dir(&self.root);
+        vmux_spawn::scrub_git_env(&mut command);
         if let Some(cli) = GitHubCli::find() {
             cli.configure_git(&mut command);
         }
         command.args(args);
-        Self::remove_inherited_environment(&mut command);
         let output = command
             .output()
             .map_err(|error| format!("failed to run git: {error}"))?;
@@ -194,27 +192,6 @@ impl GitRepository {
         }
         Ok(branch)
     }
-
-    fn remove_inherited_environment(command: &mut Command) {
-        for variable in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_COMMON_DIR",
-            "GIT_CONFIG",
-            "GIT_CONFIG_COUNT",
-            "GIT_CONFIG_PARAMETERS",
-            "GIT_GRAFT_FILE",
-            "GIT_NO_REPLACE_OBJECTS",
-            "GIT_PREFIX",
-            "GIT_REPLACE_REF_BASE",
-            "GIT_SHALLOW_FILE",
-        ] {
-            command.env_remove(variable);
-        }
-    }
 }
 
 impl GitHubCli {
@@ -231,18 +208,7 @@ impl GitHubCli {
     }
 
     fn find() -> Option<Self> {
-        let executable = std::env::var_os("PATH")
-            .and_then(|path| {
-                std::env::split_paths(&path)
-                    .map(|directory| directory.join("gh"))
-                    .find(|candidate| candidate.is_file())
-            })
-            .or_else(|| {
-                ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .find(|candidate| candidate.is_file())
-            })?;
+        let executable = vmux_path::Executable::find("gh")?.into_path();
         Some(Self {
             executable,
             config_dir: vmux_profile::ProfilePaths::current()

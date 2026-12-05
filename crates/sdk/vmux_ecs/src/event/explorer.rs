@@ -262,3 +262,20 @@ pub struct ExplorerSearchRequest {
     pub case_sensitive: bool,
     pub whole_word: bool,
 }
+
+pub const FILE_PAGE_URL: &str = "file://";
+
+#[derive(bevy_ecs::prelude::Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileViewModeRequest(pub super::FileViewMode);
+
+#[derive(bevy_ecs::prelude::Message, Clone, Debug, PartialEq, Eq)]
+pub struct GlobalSearchRequest {
+    pub target_path: std::path::PathBuf,
+    pub root: String,
+    pub query: String,
+    pub regex: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub files: Vec<ExplorerSearchFile>,
+    pub capped: bool,
+}

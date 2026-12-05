@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage};
+use vmux_artifact::archive::ArchiveKind;
+use vmux_artifact::package_path::PackagePath;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
-use vmux_editor::lsp::archive::ArchiveKind;
-use vmux_editor::lsp::package_path::PackagePath;
 use vmux_session::{AgentId, SessionId};
 use vmux_setting::AppSettings;
 

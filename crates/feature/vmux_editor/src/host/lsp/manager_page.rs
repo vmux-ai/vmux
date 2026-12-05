@@ -202,7 +202,7 @@ fn start_install_jobs(
         let name = request.name.clone();
         let store = match profile.paths() {
             Some(paths) => store::PackageStore::at(paths.lsp()),
-            None => store::PackageStore::lsp(),
+            None => store::lsp_store(),
         };
         let work = commands
             .spawn((
@@ -251,7 +251,7 @@ fn poll_install_jobs(
 ) {
     let store = match profile.paths() {
         Some(paths) => store::PackageStore::at(paths.lsp()),
-        None => store::PackageStore::lsp(),
+        None => store::lsp_store(),
     };
     for (entity, mut job) in &mut jobs {
         let current = views.contains(job.target) && store == job.store;

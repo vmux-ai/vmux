@@ -516,8 +516,8 @@ struct OwnedGroup(i32);
 #[cfg(all(unix, not(feature = "runtime")))]
 impl Drop for OwnedGroup {
     fn drop(&mut self) {
-        unsafe {
-            libc::kill(-self.0, libc::SIGKILL);
+        if let Ok(pid) = u32::try_from(self.0) {
+            vmux_spawn::ProcessGroup::kill_pid(pid);
         }
     }
 }

@@ -4,9 +4,9 @@ use std::net::TcpListener;
 use bevy::prelude::{
     Add, App, Commands, Entity, Name, On, Plugin, Query, Res, ResMut, Resource, With,
 };
+use vmux_artifact::activation::{Request as Activation, RestoreFailed};
+use vmux_artifact::activation_io::{Activate, Backup, Restore};
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_editor::lsp::activation::{Request as Activation, RestoreFailed};
-use vmux_editor::lsp::activation_io::{Activate, Backup, Restore};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::io::Get;
 

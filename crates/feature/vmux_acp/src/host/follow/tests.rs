@@ -5,7 +5,6 @@ use crate::host::test_support::test_settings;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
 use vmux_api::protocol::{AgentRequest, FileSearchMatch};
 use vmux_ecs::PageMetadata;
-use vmux_editor::ContractPlugin as EditorContractPlugin;
 use vmux_git::GitDiffSource;
 use vmux_layout::LayoutContractPlugin;
 use vmux_layout::pane::Pane;
@@ -53,7 +52,9 @@ fn file_touch_url_builds_goto_fragment() {
 
 pub(crate) fn file_touch_test_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, EditorContractPlugin))
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .add_message::<PageOpenRequest>()
         .insert_resource(test_settings())
@@ -211,7 +212,9 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
 #[test]
 fn file_search_forwards_results_to_editor() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, EditorContractPlugin))
+    app.add_plugins(MinimalPlugins)
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .insert_resource(test_settings())
         .add_plugins(FollowPlugin);
@@ -382,7 +385,9 @@ fn file_read_does_not_reload_matching_dirty_page() {
 #[test]
 fn skill_file_read_does_not_open_follow_pane() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, EditorContractPlugin))
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .add_message::<PageOpenRequest>()
         .insert_resource(test_settings())
@@ -428,7 +433,9 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     let mut settings = test_settings();
     settings.agent.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, EditorContractPlugin))
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .add_message::<PageOpenRequest>()
         .insert_resource(settings)
@@ -487,7 +494,9 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     let mut settings = test_settings();
     settings.agent.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, EditorContractPlugin))
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .add_message::<FileViewModeRequest>()
+        .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
         .add_message::<PageOpenRequest>()
         .insert_resource(settings)
@@ -561,8 +570,9 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         MinimalPlugins,
         vmux_layout::worktree::WorktreePlugin,
         LayoutContractPlugin,
-        EditorContractPlugin,
     ))
+    .add_message::<FileViewModeRequest>()
+    .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
     .insert_resource(settings)

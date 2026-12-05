@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::lsp::package_path::Sha256Digest;
+use crate::package_path::Sha256Digest;
 
 pub const PACKAGE_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -43,6 +43,136 @@ impl Sha256Digest {
 }
 
 impl RemoteArtifact {
+    pub fn new(url: impl Into<String>, sha256: Sha256Digest) -> Self {
+        Self {
+            url: url.into(),
+            sha256,
+        }
+    }
+
+    #[cfg(feature = "jobs")]
+    pub fn download_to(
+        &self,
+        destination: &Path,
+        max_bytes: u64,
+        progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<(), String> {
+        self.download_to_with_cancel(
+            destination,
+            max_bytes,
+            progress,
+            vmux_job::BlockingCancellation::canceled,
+        )
+    }
+
+    pub fn download_to_with_cancel(
+        &self,
+        destination: &Path,
+        max_bytes: u64,
+        progress: impl FnMut(u64, Option<u64>),
+        is_canceled: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        Self::transfer_to(
+            &self.url,
+            destination,
+            max_bytes,
+            Some(&self.sha256),
+            progress,
+            is_canceled,
+        )
+    }
+
+    pub fn fetch_unverified_to(
+        url: &str,
+        destination: &Path,
+        max_bytes: u64,
+        progress: impl FnMut(u64, Option<u64>),
+        is_canceled: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        Self::transfer_to(url, destination, max_bytes, None, progress, is_canceled)
+    }
+
+    fn transfer_to(
+        url: &str,
+        destination: &Path,
+        max_bytes: u64,
+        expected_sha256: Option<&Sha256Digest>,
+        mut progress: impl FnMut(u64, Option<u64>),
+        is_canceled: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        if is_canceled() {
+            return Err("download canceled".into());
+        }
+        let url = Self::checked_url(url)?;
+        let mut response = Self::client()?
+            .get(url)
+            .send()
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("http {}", response.status()));
+        }
+        let total = response.content_length();
+        if total.is_some_and(|total| total > max_bytes) {
+            return Err(format!("download exceeds {max_bytes} bytes"));
+        }
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let mut file =
+            tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+        let mut buffer = [0u8; 8192];
+        let mut downloaded = 0u64;
+        let mut hasher = expected_sha256.map(|_| Sha256::new());
+        loop {
+            if is_canceled() {
+                return Err("download canceled".into());
+            }
+            let count = response
+                .read(&mut buffer)
+                .map_err(|error| error.to_string())?;
+            if count == 0 {
+                break;
+            }
+            downloaded = downloaded
+                .checked_add(count as u64)
+                .ok_or_else(|| "download size overflow".to_string())?;
+            if downloaded > max_bytes {
+                return Err(format!("download exceeds {max_bytes} bytes"));
+            }
+            file.write_all(&buffer[..count])
+                .map_err(|error| error.to_string())?;
+            if let Some(hasher) = &mut hasher {
+                hasher.update(&buffer[..count]);
+            }
+            progress(downloaded, total);
+        }
+        if let (Some(expected), Some(hasher)) = (expected_sha256, hasher) {
+            let actual = hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            if actual != expected.as_str() {
+                return Err(format!(
+                    "SHA-256 mismatch: expected {}, got {actual}",
+                    expected.as_str()
+                ));
+            }
+        }
+        file.flush().map_err(|error| error.to_string())?;
+        file.as_file()
+            .sync_all()
+            .map_err(|error| error.to_string())?;
+        if is_canceled() {
+            return Err("download canceled".into());
+        }
+        file.persist(destination)
+            .map_err(|error| error.error.to_string())?;
+        Ok(())
+    }
+
     fn read_bounded(
         response: reqwest::blocking::Response,
         max_bytes: u64,
@@ -103,87 +233,6 @@ impl RemoteArtifact {
         });
         url.scheme() == "http" && loopback
     }
-
-    pub fn new(url: impl Into<String>, sha256: Sha256Digest) -> Self {
-        Self {
-            url: url.into(),
-            sha256,
-        }
-    }
-
-    pub fn download_to(
-        &self,
-        destination: &Path,
-        max_bytes: u64,
-        mut progress: impl FnMut(u64, Option<u64>),
-    ) -> Result<(), String> {
-        if vmux_job::BlockingCancellation::canceled() {
-            return Err("download canceled".into());
-        }
-        let url = Self::checked_url(&self.url)?;
-        let mut response = Self::client()?
-            .get(url)
-            .send()
-            .map_err(|error| error.to_string())?;
-        if !response.status().is_success() {
-            return Err(format!("http {}", response.status()));
-        }
-        let total = response.content_length();
-        if total.is_some_and(|total| total > max_bytes) {
-            return Err(format!("download exceeds {max_bytes} bytes"));
-        }
-        if let Some(parent) = destination.parent() {
-            crate::driver::fs::EditorFsIo::create_dir_all(parent)
-                .map_err(|error| error.to_string())?;
-        }
-        let parent = destination.parent().unwrap_or_else(|| Path::new("."));
-        let mut file =
-            tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
-        let mut buffer = [0u8; 8192];
-        let mut downloaded = 0u64;
-        let mut hasher = Sha256::new();
-        loop {
-            if vmux_job::BlockingCancellation::canceled() {
-                return Err("download canceled".into());
-            }
-            let count = response
-                .read(&mut buffer)
-                .map_err(|error| error.to_string())?;
-            if count == 0 {
-                break;
-            }
-            downloaded = downloaded
-                .checked_add(count as u64)
-                .ok_or_else(|| "download size overflow".to_string())?;
-            if downloaded > max_bytes {
-                return Err(format!("download exceeds {max_bytes} bytes"));
-            }
-            file.write_all(&buffer[..count])
-                .map_err(|error| error.to_string())?;
-            hasher.update(&buffer[..count]);
-            progress(downloaded, total);
-        }
-        let actual = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        if actual != self.sha256.as_str() {
-            return Err(format!(
-                "SHA-256 mismatch: expected {}, got {actual}",
-                self.sha256.as_str()
-            ));
-        }
-        file.flush().map_err(|error| error.to_string())?;
-        crate::driver::fs::EditorFsIo::sync_all(file.as_file())
-            .map_err(|error| error.to_string())?;
-        if vmux_job::BlockingCancellation::canceled() {
-            return Err("download canceled".into());
-        }
-        file.persist(destination)
-            .map_err(|error| error.error.to_string())?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -219,7 +268,7 @@ mod tests {
             Sha256Digest::parse("ed16a0c68a7df1e55597fcb7c884140ce292def6116cbaab1fc05045433494b9")
                 .unwrap();
         RemoteArtifact::new(url, digest)
-            .download_to(&dest, 1024, |downloaded, _| last = downloaded)
+            .download_to_with_cancel(&dest, 1024, |downloaded, _| last = downloaded, || false)
             .unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"hello vmux lsp");
         assert_eq!(last, 14);
@@ -234,13 +283,13 @@ mod tests {
                 .unwrap();
         assert!(
             RemoteArtifact::new(RemoteArtifact::serve_once(b"too large"), digest.clone())
-                .download_to(&dest, 3, |_, _| {})
+                .download_to_with_cancel(&dest, 3, |_, _| {}, || false)
                 .is_err()
         );
         assert!(!dest.exists());
         assert!(
             RemoteArtifact::new(RemoteArtifact::serve_once(b"wrong"), digest)
-                .download_to(&dest, 1024, |_, _| {})
+                .download_to_with_cancel(&dest, 1024, |_, _| {}, || false)
                 .is_err()
         );
         assert!(!dest.exists());
@@ -273,5 +322,41 @@ mod tests {
         assert!(RemoteArtifact::checked_url("http://localhost/file").is_ok());
         assert!(RemoteArtifact::checked_url("http://example.com/file").is_err());
         assert!(RemoteArtifact::checked_url("file:///tmp/file").is_err());
+    }
+
+    #[test]
+    fn unverified_fetch_enforces_https_bounds_and_cancellation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("ext.crx");
+        assert!(
+            RemoteArtifact::fetch_unverified_to(
+                "http://example.com/ext.crx",
+                &dest,
+                1024,
+                |_, _| {},
+                || false,
+            )
+            .is_err()
+        );
+        assert!(
+            RemoteArtifact::fetch_unverified_to(
+                &RemoteArtifact::serve_once(b"payload"),
+                &dest,
+                1024,
+                |_, _| {},
+                || true,
+            )
+            .is_err()
+        );
+        assert!(!dest.exists());
+        RemoteArtifact::fetch_unverified_to(
+            &RemoteArtifact::serve_once(b"payload"),
+            &dest,
+            1024,
+            |_, _| {},
+            || false,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"payload");
     }
 }

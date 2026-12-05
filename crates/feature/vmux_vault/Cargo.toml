@@ -48,6 +48,7 @@ toml = { workspace = true }
 url = { workspace = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
+vmux_spawn = { version = "=0.0.35", path = "../../sdk/vmux_spawn" }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zeroize = "1"

@@ -1,13 +1,14 @@
 use bevy::prelude::*;
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::blocking::Lane;
 use vmux_job::{Job, JobPlugin};
+use vmux_spawn::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 
 pub(crate) struct IoPlugin;
 
@@ -46,98 +47,22 @@ impl Job for References {
     }
 
     fn run(self) -> Self::Output {
-        let process = ReferenceProcess::new(&self.directory, &self.arguments)?;
-        let output = process.output();
+        let mut command = std::process::Command::new("lsof");
+        command.current_dir(&self.directory).args(&self.arguments);
+        let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
+            .with_grace(Duration::ZERO);
+        let output =
+            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled)
+                .map(BoundedOutput::into_std_output)
+                .map_err(|error| match error {
+                    ProcessError::OutputLimitExceeded(_) => {
+                        "native reference output exceeded its limit".to_string()
+                    }
+                    ProcessError::TimedOut => "native reference inspection timed out".to_string(),
+                    other => other.to_string(),
+                });
         drop(self.guard);
         output
-    }
-}
-
-struct ReferenceProcess {
-    child: std::process::Child,
-    stdout: File,
-    stderr: File,
-}
-
-impl ReferenceProcess {
-    fn new(directory: &std::path::Path, arguments: &[String]) -> Result<Self, String> {
-        let stdout = tempfile::tempfile().map_err(|error| error.to_string())?;
-        let stderr = tempfile::tempfile().map_err(|error| error.to_string())?;
-        let mut command = std::process::Command::new("lsof");
-        command
-            .current_dir(directory)
-            .args(arguments)
-            .stdin(std::process::Stdio::null())
-            .stdout(stdout.try_clone().map_err(|error| error.to_string())?)
-            .stderr(stderr.try_clone().map_err(|error| error.to_string())?)
-            .process_group(0);
-        let child = command.spawn().map_err(|error| error.to_string())?;
-        Ok(Self {
-            child,
-            stdout,
-            stderr,
-        })
-    }
-
-    fn output(mut self) -> Result<std::process::Output, String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let status = loop {
-            let stdout = self
-                .stdout
-                .metadata()
-                .map_err(|error| error.to_string())?
-                .len();
-            let stderr = self
-                .stderr
-                .metadata()
-                .map_err(|error| error.to_string())?
-                .len();
-            if stdout > 2 * 1024 * 1024 || stderr > 2 * 1024 * 1024 {
-                return Err("native reference output exceeded its limit".into());
-            }
-            if let Some(status) = self.child.try_wait().map_err(|error| error.to_string())? {
-                break status;
-            }
-            if std::time::Instant::now() >= deadline {
-                return Err("native reference inspection timed out".into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        };
-        self.stdout
-            .seek(SeekFrom::Start(0))
-            .map_err(|error| error.to_string())?;
-        self.stderr
-            .seek(SeekFrom::Start(0))
-            .map_err(|error| error.to_string())?;
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        (&mut self.stdout)
-            .take(2 * 1024 * 1024 + 1)
-            .read_to_end(&mut stdout)
-            .map_err(|error| error.to_string())?;
-        (&mut self.stderr)
-            .take(2 * 1024 * 1024 + 1)
-            .read_to_end(&mut stderr)
-            .map_err(|error| error.to_string())?;
-        if stdout.len() > 2 * 1024 * 1024 || stderr.len() > 2 * 1024 * 1024 {
-            return Err("native reference output exceeded its limit".into());
-        }
-        Ok(std::process::Output {
-            status,
-            stdout,
-            stderr,
-        })
-    }
-}
-
-impl Drop for ReferenceProcess {
-    fn drop(&mut self) {
-        if self.child.try_wait().ok().flatten().is_none() {
-            unsafe {
-                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
-            }
-            let _ = self.child.wait();
-        }
     }
 }
 

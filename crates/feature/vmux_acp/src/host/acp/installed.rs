@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_artifact::package_path::PackageName;
+use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_editor::lsp::package_path::PackageName;
-use vmux_editor::lsp::store::{PackageStore, Receipt};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::ReadFile;

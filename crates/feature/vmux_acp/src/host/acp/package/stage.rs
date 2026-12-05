@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use bevy::prelude::*;
+use vmux_artifact::activation::Request as Activation;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_editor::lsp::activation::Request as Activation;
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
@@ -75,7 +77,7 @@ fn staging(
             JobRequest(Download {
                 artifact: plan.artifact(digest.clone()),
                 staging: staging.clone(),
-                filename: plan.filename.clone(),
+                relative: PathBuf::from(&plan.filename),
                 progress: sender,
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
             }),
@@ -109,9 +111,9 @@ fn downloaded(
                     Extracting,
                     JobRequest(Extract {
                         staging: staging.clone(),
-                        filename: plan.filename.clone(),
+                        relative: PathBuf::from(&plan.filename),
                         kind: plan.kind,
-                        command: plan.command.clone(),
+                        single_name: plan.command.clone(),
                     }),
                 ));
             }

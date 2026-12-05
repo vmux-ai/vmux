@@ -11,11 +11,11 @@ use vmux_job::JobPlugin;
 use vmux_tool::io::{CloseTemporary, CreateTemporary};
 
 use super::activation;
-use super::purl::Purl;
-use super::store::{PackageStore, Receipt};
-use crate::driver::lsp_install::{
+use super::install_io::{
     Download, Extract, Link, MakeExecutable, Prepare, Transferred, WriteReceipt,
 };
+use super::purl::Purl;
+use super::store::{PackageStore, Receipt};
 
 mod acquire;
 mod finalize;
@@ -49,32 +49,42 @@ impl Plugin for InstallPlugin {
         if !app.is_plugin_added::<JobPlugin<CloseTemporary>>() {
             app.add_plugins(JobPlugin::<CloseTemporary>::default());
         }
-        app.add_plugins((
-            JobPlugin::<Prepare>::default(),
-            JobPlugin::<Download>::default(),
-            JobPlugin::<Extract>::default(),
-            JobPlugin::<MakeExecutable>::default(),
-            JobPlugin::<WriteReceipt>::default(),
-            JobPlugin::<Link>::default(),
-        ))
-        .add_message::<Retry>()
-        .configure_sets(
-            Update,
-            (
-                InstallStage::Staging,
-                InstallStage::Acquire,
-                InstallStage::Finalize,
+        if !app.is_plugin_added::<JobPlugin<Prepare>>() {
+            app.add_plugins(JobPlugin::<Prepare>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<Download>>() {
+            app.add_plugins(JobPlugin::<Download>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<Extract>>() {
+            app.add_plugins(JobPlugin::<Extract>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<MakeExecutable>>() {
+            app.add_plugins(JobPlugin::<MakeExecutable>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<WriteReceipt>>() {
+            app.add_plugins(JobPlugin::<WriteReceipt>::default());
+        }
+        if !app.is_plugin_added::<JobPlugin<Link>>() {
+            app.add_plugins(JobPlugin::<Link>::default());
+        }
+        app.add_message::<Retry>()
+            .configure_sets(
+                Update,
+                (
+                    InstallStage::Staging,
+                    InstallStage::Acquire,
+                    InstallStage::Finalize,
+                )
+                    .chain()
+                    .in_set(InstallSet)
+                    .before(activation::ActivationSet)
+                    .before(vmux_job::JobSet::Submit),
             )
-                .chain()
-                .in_set(InstallSet)
-                .before(activation::ActivationSet)
-                .before(vmux_job::JobSet::Submit),
-        )
-        .add_plugins((
-            staging::StagingPlugin,
-            acquire::AcquirePlugin,
-            finalize::FinalizePlugin,
-        ));
+            .add_plugins((
+                staging::StagingPlugin,
+                acquire::AcquirePlugin,
+                finalize::FinalizePlugin,
+            ));
     }
 }
 

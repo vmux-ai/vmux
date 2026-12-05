@@ -25,6 +25,7 @@ unicode-width = "0.2"
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_markdown = { version = "=0.0.35", path = "../../sdk/vmux_markdown" }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
+vmux_artifact = { version = "=0.0.35", path = "../../sdk/vmux_artifact", features = ["jobs"] }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page" }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
