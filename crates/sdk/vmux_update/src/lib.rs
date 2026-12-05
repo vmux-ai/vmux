@@ -4,9 +4,10 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
-use driver::UpdateChannels;
+use driver::UpdateDriver;
 
 mod driver;
 
@@ -207,9 +208,14 @@ impl UpdateStatus {
 
 struct UpdatePollDeadline;
 
+pub(crate) enum UpdateEvent {
+    Progress(UpdateStatus),
+    Done(Result<Option<String>, String>),
+}
+
 #[derive(Component)]
 struct UpdateChecker {
-    channels: UpdateChannels,
+    sender: ChannelSender<UpdateEvent>,
     next_poll_delay: Duration,
     poll_due: bool,
     done: bool,
@@ -217,32 +223,36 @@ struct UpdateChecker {
     channel: Option<String>,
 }
 
-impl UpdateChecker {
-    fn new(initial_delay: Duration) -> Self {
-        Self {
-            channels: UpdateChannels::new(),
-            next_poll_delay: initial_delay,
+pub(crate) fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
+    let marker = match downloaded.saturating_mul(100).checked_div(total) {
+        Some(pct) => pct.min(100),
+        None => downloaded / (512 * 1024),
+    };
+    (marker > last_marker).then_some(marker)
+}
+
+fn should_start_check(
+    manual_requested: bool,
+    auto_check: bool,
+    automatic_due: bool,
+    channel_changed: bool,
+) -> bool {
+    manual_requested || channel_changed || (auto_check && automatic_due)
+}
+
+fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
+    let (sender, channel) = AsyncChannel::unbounded();
+    commands.spawn((
+        Name::new("Update checker"),
+        channel,
+        UpdateChecker {
+            sender,
+            next_poll_delay: config.initial_delay,
             poll_due: false,
             done: false,
             in_flight: false,
             channel: None,
-        }
-    }
-
-    fn should_start(
-        manual_requested: bool,
-        auto_check: bool,
-        automatic_due: bool,
-        channel_changed: bool,
-    ) -> bool {
-        manual_requested || channel_changed || (auto_check && automatic_due)
-    }
-}
-
-fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
-    commands.spawn((
-        Name::new("Update checker"),
-        UpdateChecker::new(config.initial_delay),
+        },
     ));
 }
 
@@ -255,13 +265,24 @@ fn on_poll_deadline(
     }
 }
 
-fn apply_progress(mut checker: Single<&mut UpdateChecker>, mut status: ResMut<UpdateStatus>) {
-    for progress in checker.channels.drain_progress() {
+fn apply_progress(
+    checker: Single<(&mut UpdateChecker, &AsyncChannel<UpdateEvent>)>,
+    mut status: ResMut<UpdateStatus>,
+) {
+    let (mut checker, channel) = checker.into_inner();
+    let mut progress_items = Vec::new();
+    let mut completions = Vec::new();
+    for event in channel.drain() {
+        match event {
+            UpdateEvent::Progress(progress) => progress_items.push(progress),
+            UpdateEvent::Done(done) => completions.push(done),
+        }
+    }
+    for progress in progress_items {
         *status = progress;
     }
-    for completion in checker.channels.drain_done() {
+    for completion in completions {
         checker.in_flight = false;
-        checker.channels.clear_progress();
         match completion {
             Ok(None) => {
                 *status = UpdateStatus::up_to_date();
@@ -361,7 +382,7 @@ fn schedule_check(
         }
         checker.poll_due = false;
     }
-    if !UpdateChecker::should_start(
+    if !should_start_check(
         manual_requested,
         policy.auto_check,
         automatic_due,
@@ -386,10 +407,11 @@ fn schedule_check(
     checker.poll_due = false;
     checker.in_flight = true;
     *status = UpdateStatus::checking();
-    checker.channels.spawn(
+    UpdateDriver::spawn(
         config.current_version.clone(),
         endpoint.to_string(),
         config.pubkey.clone(),
+        checker.sender.clone(),
         wake.as_deref().map(|wake| wake.0.clone()),
     );
 }
@@ -431,19 +453,19 @@ mod tests {
 
     #[test]
     fn manual_update_check_bypasses_auto_check_policy() {
-        assert!(UpdateChecker::should_start(true, false, false, false));
+        assert!(should_start_check(true, false, false, false));
     }
 
     #[test]
     fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
-        assert!(UpdateChecker::should_start(false, true, true, false));
-        assert!(!UpdateChecker::should_start(false, false, true, false));
-        assert!(!UpdateChecker::should_start(false, true, false, false));
+        assert!(should_start_check(false, true, true, false));
+        assert!(!should_start_check(false, false, true, false));
+        assert!(!should_start_check(false, true, false, false));
     }
 
     #[test]
     fn changing_release_channel_checks_immediately() {
-        assert!(UpdateChecker::should_start(false, false, false, true));
+        assert!(should_start_check(false, false, false, true));
     }
 
     #[test]
@@ -473,9 +495,13 @@ mod tests {
             let mut query = app.world_mut().query::<&mut UpdateChecker>();
             let mut checker = query.single_mut(app.world_mut()).unwrap();
             checker.in_flight = true;
-            checker
-                .channels
-                .push_progress(UpdateStatus::downloading("2.0.0".into(), 50, 100));
+            let _ = checker
+                .sender
+                .send(UpdateEvent::Progress(UpdateStatus::downloading(
+                    "2.0.0".into(),
+                    50,
+                    100,
+                )));
         }
         app.update();
         assert_eq!(
@@ -486,10 +512,14 @@ mod tests {
         {
             let mut query = app.world_mut().query::<&mut UpdateChecker>();
             let checker = query.single_mut(app.world_mut()).unwrap();
-            checker
-                .channels
-                .push_progress(UpdateStatus::installing("2.0.0".into()));
-            checker.channels.push_done(Ok(Some("2.0.0".into())));
+            let _ = checker
+                .sender
+                .send(UpdateEvent::Progress(UpdateStatus::installing(
+                    "2.0.0".into(),
+                )));
+            let _ = checker
+                .sender
+                .send(UpdateEvent::Done(Ok(Some("2.0.0".into()))));
         }
         app.update();
         assert_eq!(
@@ -516,7 +546,7 @@ mod tests {
             let mut query = app.world_mut().query::<&mut UpdateChecker>();
             let mut checker = query.single_mut(app.world_mut()).unwrap();
             checker.in_flight = true;
-            checker.channels.push_done(Ok(None));
+            let _ = checker.sender.send(UpdateEvent::Done(Ok(None)));
         }
         app.update();
         assert_eq!(
@@ -528,7 +558,9 @@ mod tests {
             let mut query = app.world_mut().query::<&mut UpdateChecker>();
             let mut checker = query.single_mut(app.world_mut()).unwrap();
             checker.in_flight = true;
-            checker.channels.push_done(Err("network down".into()));
+            let _ = checker
+                .sender
+                .send(UpdateEvent::Done(Err("network down".into())));
         }
         app.update();
         assert_eq!(
@@ -618,7 +650,9 @@ mod tests {
         {
             let mut query = app.world_mut().query::<&UpdateChecker>();
             let checker = query.single(app.world()).unwrap();
-            checker.channels.push_done(Ok(Some("1.1.0".into())));
+            let _ = checker
+                .sender
+                .send(UpdateEvent::Done(Ok(Some("1.1.0".into()))));
         }
         app.update();
 

@@ -10768,6 +10768,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "bevy_window",
  "bevy_winit",
  "block2 0.6.2",
@@ -12309,6 +12310,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_math",
+ "bevy_tasks",
  "dioxus",
  "dioxus-core",
  "libc",
@@ -12353,8 +12355,8 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "cargo-packager-updater",
- "crossbeam-channel",
  "semver",
  "tracing",
  "vmux_ecs",
@@ -12460,6 +12462,7 @@ dependencies = [
  "vmux_page",
  "vmux_profile",
  "vmux_runner",
+ "vmux_task",
  "vmux_test",
 ]
 

@@ -64,9 +64,11 @@ impl NativeNotifier {
             .arg(script)
             .spawn()
         {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
+            bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+                .spawn(async move {
+                    let _ = child.wait();
+                })
+                .detach();
         }
     }
 

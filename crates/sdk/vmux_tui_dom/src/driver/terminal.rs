@@ -1,8 +1,9 @@
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Once, mpsc};
+use std::sync::{Arc, Mutex, Once};
 use std::task::Waker;
-use std::thread;
+
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 pub use crate::parser::InputParser;
 
@@ -86,9 +87,9 @@ fn restore_saved_terminal() {
 
 pub struct TerminalDriver {
     options: TerminalOptions,
-    inputs: mpsc::Receiver<TuiTerminalInput>,
+    inputs: AsyncChannel<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
-    last_size: (u16, u16),
+    initial_size: (u16, u16),
 }
 
 impl TerminalDriver {
@@ -145,39 +146,32 @@ impl TerminalDriver {
             stdout.flush()?;
 
             let size = query_terminal_size().unwrap_or((80, 24));
-            let (tx, rx) = mpsc::channel();
+            let (tx, rx) = AsyncChannel::unbounded_with_waker(wake);
             let stop = Arc::new(AtomicBool::new(false));
             let stop_reader = Arc::clone(&stop);
-            let _ = thread::Builder::new()
-                .name("vmux-tui-stdin".to_string())
-                .spawn(move || read_stdin_loop(tx, wake, stop_reader, size));
+            bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+                .spawn(async move { read_stdin_loop(tx, stop_reader, size) })
+                .detach();
 
             Ok(Self {
                 options,
                 inputs: rx,
                 stop,
-                last_size: size,
+                initial_size: size,
             })
         }
     }
 
     pub fn size(&self) -> (u16, u16) {
-        self.last_size
+        self.initial_size
     }
 
     pub fn color_profile(&self) -> ColorProfile {
         self.options.color_profile
     }
 
-    pub fn drain_inputs(&mut self) -> Vec<TuiTerminalInput> {
-        let mut events = Vec::new();
-        while let Ok(event) = self.inputs.try_recv() {
-            if let TuiTerminalInput::Resize { cols, rows } = event {
-                self.last_size = (cols, rows);
-            }
-            events.push(event);
-        }
-        events
+    pub fn drain_inputs(&self) -> Vec<TuiTerminalInput> {
+        self.inputs.drain()
     }
 
     pub fn write_frame(&self, bytes: &[u8]) -> io::Result<()> {
@@ -211,8 +205,7 @@ fn query_terminal_size() -> Option<(u16, u16)> {
 
 #[cfg(unix)]
 fn read_stdin_loop(
-    tx: mpsc::Sender<TuiTerminalInput>,
-    wake: Waker,
+    tx: ChannelSender<TuiTerminalInput>,
     stop: Arc<AtomicBool>,
     mut last_size: (u16, u16),
 ) {
@@ -228,23 +221,18 @@ fn read_stdin_loop(
                 cols: current.0,
                 rows: current.1,
             });
-            wake.wake_by_ref();
         }
         match stdin.read(&mut buffer) {
             Ok(0) => continue,
             Ok(read) => {
                 let events = parser.feed(&buffer[..read]);
-                if !events.is_empty() {
-                    for event in events {
-                        let _ = tx.send(event);
-                    }
-                    wake.wake_by_ref();
+                for event in events {
+                    let _ = tx.send(event);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => {
                 let _ = tx.send(TuiTerminalInput::Interrupt);
-                wake.wake_by_ref();
                 break;
             }
         }

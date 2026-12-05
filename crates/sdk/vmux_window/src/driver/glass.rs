@@ -49,13 +49,13 @@ impl NativeWindowGlass {
             parent_window.addChildWindow_ordered(backdrop, NSWindowOrderingMode::Below);
         }
         parent_window.setHasShadow(false);
-        let mut native = Self {
+        let observers = Self::attach_observers(&backdrop_window, &parent_window);
+        let native = Self {
             glass: Some(glass),
             backdrop_window: Some(backdrop_window),
             parent_window: Some(parent_window),
-            observers: Vec::new(),
+            observers,
         };
-        native.attach_observers();
         info!(
             ?entity,
             "glass: NSGlassEffectView installed in nonactivating child-window backdrop"
@@ -178,10 +178,11 @@ impl NativeWindowGlass {
         (backdrop_window, glass)
     }
 
-    fn attach_observers(&mut self) {
-        let (Some(backdrop), Some(parent)) = (&self.backdrop_window, &self.parent_window) else {
-            return;
-        };
+    fn attach_observers(
+        backdrop: &Retained<NSPanel>,
+        parent: &Retained<NSWindow>,
+    ) -> Vec<Retained<AnyObject>> {
+        let mut observers = Vec::new();
         let follower = backdrop.clone();
         let tracked = parent.clone();
         let block = block2::RcBlock::new(move |_n: NonNull<NSNotification>| {
@@ -201,9 +202,10 @@ impl NativeWindowGlass {
             };
             let raw = Retained::into_raw(token) as *mut AnyObject;
             if let Some(observer) = unsafe { Retained::from_raw(raw) } {
-                self.observers.push(observer);
+                observers.push(observer);
             }
         }
+        observers
     }
 
     fn content_view_ptr(entity: Entity) -> Option<*mut core::ffi::c_void> {

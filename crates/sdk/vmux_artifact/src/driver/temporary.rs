@@ -1,7 +1,6 @@
 use bevy_ecs::prelude::Component;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use vmux_job::{BlockingCancellation, Job};
 
 #[derive(Clone)]
@@ -22,7 +21,7 @@ impl Job for CreateTemporary {
             .prefix("vmux-staging")
             .tempdir_in(self.root)
             .map_err(|error| error.to_string())?;
-        self.transfer.put(TemporaryDirectory::new(directory)?);
+        self.transfer.put(TemporaryDirectory::from(directory));
         Ok(())
     }
 }
@@ -43,24 +42,17 @@ impl TemporaryTransfer {
 #[derive(Component, Clone)]
 pub struct TemporaryDirectory(Arc<Directory>);
 
-impl TemporaryDirectory {
-    fn new(directory: tempfile::TempDir) -> Result<Self, String> {
+impl From<tempfile::TempDir> for TemporaryDirectory {
+    fn from(directory: tempfile::TempDir) -> Self {
         let path = directory.path().to_path_buf();
-        let (release, wait) = mpsc::sync_channel::<()>(0);
-        let worker = std::thread::Builder::new()
-            .name("temporary-directory-owner".into())
-            .spawn(move || {
-                let _ = wait.recv();
-                directory.close().map_err(|error| error.to_string())
-            })
-            .map_err(|error| error.to_string())?;
-        Ok(Self(Arc::new(Directory {
+        Self(Arc::new(Directory {
             path,
-            release: Mutex::new(Some(release)),
-            worker: Mutex::new(Some(worker)),
-        })))
+            directory: Mutex::new(Some(directory)),
+        }))
     }
+}
 
+impl TemporaryDirectory {
     pub fn path(&self) -> &Path {
         &self.0.path
     }
@@ -72,17 +64,13 @@ impl TemporaryDirectory {
 
 struct Directory {
     path: PathBuf,
-    release: Mutex<Option<mpsc::SyncSender<()>>>,
-    worker: Mutex<Option<JoinHandle<Result<(), String>>>>,
+    directory: Mutex<Option<tempfile::TempDir>>,
 }
 
 impl Directory {
     fn close(&self) -> Result<(), String> {
-        self.release.lock().unwrap().take();
-        if let Some(worker) = self.worker.lock().unwrap().take() {
-            return worker
-                .join()
-                .map_err(|_| "temporary directory cleanup worker panicked".to_string())?;
+        if let Some(directory) = self.directory.lock().unwrap().take() {
+            return directory.close().map_err(|error| error.to_string());
         }
         match std::fs::remove_dir_all(&self.path) {
             Ok(()) => Ok(()),

@@ -30,6 +30,7 @@ screen-capture-backend = [
 screenshots = ["screen-capture-backend"]
 recording = [
     "screen-capture-backend",
+    "dep:bevy_tasks",
     "dep:color_quant",
     "dep:gif",
     "dep:objc2-av-foundation",
@@ -43,6 +44,7 @@ recording = [
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
 chrono = { workspace = true }
 crossbeam-channel = { workspace = true }

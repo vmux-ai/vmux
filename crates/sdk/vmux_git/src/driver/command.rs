@@ -4,9 +4,10 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use bevy_tasks::{IoTaskPool, TaskPool, futures_lite::future};
 use vmux_spawn::{BoundedProcess, BoundedProcessOptions, OwnedProcessGroup, ProcessError};
 
 use crate::core::repository::GitError;
@@ -160,16 +161,9 @@ impl GitCommand {
             .ok_or_else(|| GitError("git stderr unavailable".to_string()))?;
         let used = Arc::new(AtomicUsize::new(0));
         let overflow = Arc::new(AtomicBool::new(false));
-        let (stderr_tx, stderr_rx) = mpsc::sync_channel(1);
         let stderr_overflow = Arc::clone(&overflow);
-        if let Err(error) = std::thread::Builder::new()
-            .name("vmux-git-stderr".to_string())
-            .spawn(move || {
-                let _ = stderr_tx.send(GitOutputCapture::read(stderr, used, stderr_overflow));
-            })
-        {
-            return Err(GitError(format!("failed to read git stderr: {error}")));
-        }
+        let mut stderr_task = IoTaskPool::get_or_init(TaskPool::new)
+            .spawn(async move { GitOutputCapture::read(stderr, used, stderr_overflow) });
         let deadline = Instant::now() + GitCommand::TIMEOUT;
         let mut poll_delay = Duration::from_millis(2);
         let mut interrupted = None;
@@ -199,8 +193,8 @@ impl GitCommand {
             std::thread::sleep(remaining.min(poll_delay));
             poll_delay = poll_delay.saturating_mul(2).min(GitCommand::POLL);
         };
-        let stderr = Self::receive(
-            stderr_rx,
+        let stderr = Self::receive_task(
+            &mut stderr_task,
             Instant::now() + GitCommand::IO_DRAIN_TIMEOUT,
             "git stderr",
         )?
@@ -267,15 +261,20 @@ impl GitCommand {
         })
     }
 
-    fn receive<T>(
-        receiver: mpsc::Receiver<T>,
+    fn receive_task<T>(
+        task: &mut bevy_tasks::Task<T>,
         deadline: Instant,
         stream: &str,
     ) -> Result<T, GitError> {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        receiver
-            .recv_timeout(remaining)
-            .map_err(|_| GitError(format!("{stream} did not close")))
+        loop {
+            if let Some(value) = future::block_on(future::poll_once(&mut *task)) {
+                return Ok(value);
+            }
+            if Instant::now() >= deadline {
+                return Err(GitError(format!("{stream} did not close")));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     pub(crate) fn error(stdout: &str, stderr: &str) -> GitError {

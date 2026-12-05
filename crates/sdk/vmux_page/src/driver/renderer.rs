@@ -73,111 +73,7 @@ impl NativeRenderer {
         self.pages.get(&entity).map(|mounted| mounted.window)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn mount(
-        &mut self,
-        entity: Entity,
-        window_entity: Entity,
-        page: &'static Page,
-        bounds: PageBounds,
-        appearance: PageAppearance,
-        interactive: bool,
-        generation: u64,
-        stylesheet: Option<String>,
-        asset_directory: Option<PathBuf>,
-        proxy: Option<EventLoopProxy<WinitUserEvent>>,
-    ) -> Result<(u64, u64), String> {
-        let page_url = Arc::new(Mutex::new(page.url.to_string()));
-        let navigation_revision = Rc::new(Cell::new(1));
-        let ipc_epoch = Rc::new(Cell::new(1));
-        let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy });
-        let embed = Embedding {
-            outbox: Rc::new(ChannelOutbox {
-                page: entity,
-                generation,
-                page_url,
-                sender: self.sender.clone(),
-                waker: Rc::clone(&waker),
-            }),
-            assets: Rc::new(StaticAssets {
-                default_css: stylesheet,
-                directory: asset_directory,
-            }),
-            waker: Rc::clone(&waker),
-            lifecycle: Rc::new(ChannelLifecycle {
-                page: entity,
-                sender: self.sender.clone(),
-                waker,
-            }),
-            navigation_revision,
-            ipc_epoch,
-        };
-        let rect = to_wry_rect(bounds);
-        let native_appearance = to_webview_appearance(appearance);
-        let webview = WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(window_entity) else {
-                return Err("target winit window is not ready".to_string());
-            };
-            WebView::build(
-                page,
-                &**window,
-                rect,
-                embed,
-                Instance::default(),
-                native_appearance,
-                interactive,
-            )
-            .map_err(|error| error.to_string())
-        })?;
-        webview.set_visible(true);
-        let revision = webview.navigation_revision().max(1);
-        let epoch = webview.ipc_epoch().max(1);
-        self.pages.insert(
-            entity,
-            MountedWebView {
-                webview,
-                window: window_entity,
-                bounds,
-                appearance,
-                generation,
-            },
-        );
-        Ok((revision, epoch))
-    }
-
-    pub(crate) fn unmount(&mut self, entity: Entity) -> bool {
-        if let Some(mounted) = self.pages.remove(&entity) {
-            mounted.webview.set_visible(false);
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn set_bounds(&mut self, entity: Entity, bounds: PageBounds) {
-        let Some(mounted) = self.pages.get_mut(&entity) else {
-            return;
-        };
-        if mounted.bounds == bounds {
-            return;
-        }
-        mounted.bounds = bounds;
-        mounted.webview.set_bounds(to_wry_rect(bounds));
-    }
-
-    pub(crate) fn set_appearance(&mut self, entity: Entity, appearance: PageAppearance) {
-        let Some(mounted) = self.pages.get_mut(&entity) else {
-            return;
-        };
-        if mounted.appearance == appearance {
-            return;
-        }
-        mounted.appearance = appearance;
-        mounted
-            .webview
-            .set_appearance(to_webview_appearance(appearance));
-    }
-
-    pub(crate) fn set_interactive(&mut self, entity: Entity, interactive: bool) -> Option<u64> {
+    pub(crate) fn set_interactive(&self, entity: Entity, interactive: bool) -> Option<u64> {
         let mounted = self.pages.get(&entity)?;
         Some(mounted.webview.set_interactive(interactive))
     }
@@ -219,6 +115,114 @@ impl NativeRenderer {
     pub(crate) fn generation_of(&self, entity: Entity) -> Option<u64> {
         self.pages.get(&entity).map(|mounted| mounted.generation)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mount_page(
+    renderer: &mut NativeRenderer,
+    entity: Entity,
+    window_entity: Entity,
+    page: &'static Page,
+    bounds: PageBounds,
+    appearance: PageAppearance,
+    interactive: bool,
+    generation: u64,
+    stylesheet: Option<String>,
+    asset_directory: Option<PathBuf>,
+    proxy: Option<EventLoopProxy<WinitUserEvent>>,
+) -> Result<(u64, u64), String> {
+    let page_url = Arc::new(Mutex::new(page.url.to_string()));
+    let navigation_revision = Rc::new(Cell::new(1));
+    let ipc_epoch = Rc::new(Cell::new(1));
+    let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy });
+    let embed = Embedding {
+        outbox: Rc::new(ChannelOutbox {
+            page: entity,
+            generation,
+            page_url,
+            sender: renderer.sender.clone(),
+            waker: Rc::clone(&waker),
+        }),
+        assets: Rc::new(StaticAssets {
+            default_css: stylesheet,
+            directory: asset_directory,
+        }),
+        waker: Rc::clone(&waker),
+        lifecycle: Rc::new(ChannelLifecycle {
+            page: entity,
+            sender: renderer.sender.clone(),
+            waker,
+        }),
+        navigation_revision,
+        ipc_epoch,
+    };
+    let rect = to_wry_rect(bounds);
+    let native_appearance = to_webview_appearance(appearance);
+    let webview = WINIT_WINDOWS.with_borrow(|windows| {
+        let Some(window) = windows.get_window(window_entity) else {
+            return Err("target winit window is not ready".to_string());
+        };
+        WebView::build(
+            page,
+            &**window,
+            rect,
+            embed,
+            Instance::default(),
+            native_appearance,
+            interactive,
+        )
+        .map_err(|error| error.to_string())
+    })?;
+    webview.set_visible(true);
+    let revision = webview.navigation_revision().max(1);
+    let epoch = webview.ipc_epoch().max(1);
+    renderer.pages.insert(
+        entity,
+        MountedWebView {
+            webview,
+            window: window_entity,
+            bounds,
+            appearance,
+            generation,
+        },
+    );
+    Ok((revision, epoch))
+}
+
+pub(crate) fn unmount_page(renderer: &mut NativeRenderer, entity: Entity) -> bool {
+    if let Some(mounted) = renderer.pages.remove(&entity) {
+        mounted.webview.set_visible(false);
+        return true;
+    }
+    false
+}
+
+pub(crate) fn set_page_bounds(renderer: &mut NativeRenderer, entity: Entity, bounds: PageBounds) {
+    let Some(mounted) = renderer.pages.get_mut(&entity) else {
+        return;
+    };
+    if mounted.bounds == bounds {
+        return;
+    }
+    mounted.bounds = bounds;
+    mounted.webview.set_bounds(to_wry_rect(bounds));
+}
+
+pub(crate) fn set_page_appearance(
+    renderer: &mut NativeRenderer,
+    entity: Entity,
+    appearance: PageAppearance,
+) {
+    let Some(mounted) = renderer.pages.get_mut(&entity) else {
+        return;
+    };
+    if mounted.appearance == appearance {
+        return;
+    }
+    mounted.appearance = appearance;
+    mounted
+        .webview
+        .set_appearance(to_webview_appearance(appearance));
 }
 
 fn to_wry_rect(bounds: PageBounds) -> wry::Rect {

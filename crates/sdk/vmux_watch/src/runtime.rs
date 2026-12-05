@@ -10,13 +10,14 @@ use super::{
     FileWatch, FileWatchEvent, FileWatchReconciled, FileWatchSet, WatchError, WatchMode,
     WatchReset, Watching,
 };
-use crate::driver::WatchDriver;
+use crate::driver::{self, WatchDriver};
 
 pub(crate) struct WatchRuntimePlugin;
 
 impl Plugin for WatchRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(AsyncChannelPlugin::message::<FileWatchEvent>())
+            .init_resource::<WatchedPaths>()
             .add_message::<FileWatchReconciled>()
             .configure_sets(
                 Update,
@@ -33,6 +34,9 @@ impl Plugin for WatchRuntimePlugin {
     }
 }
 
+#[derive(Resource, Default)]
+pub(crate) struct WatchedPaths(pub(crate) HashMap<PathBuf, WatchMode>);
+
 fn start(world: &mut World) {
     if world.contains_non_send::<WatchDriver>() {
         return;
@@ -43,7 +47,7 @@ fn start(world: &mut World) {
     else {
         return;
     };
-    match WatchDriver::new(sender) {
+    match driver::open(sender) {
         Ok(driver) => {
             world.insert_non_send(driver);
         }
@@ -91,6 +95,7 @@ type WatchEntries<'w, 's> = Query<
 fn reconcile(
     watches: WatchEntries,
     driver: Option<NonSendMut<WatchDriver>>,
+    mut registered: ResMut<WatchedPaths>,
     mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,
 ) {
@@ -108,10 +113,22 @@ fn reconcile(
         entry.1 |= reset;
         groups.entry(path).or_default().push(entity);
     }
-    driver.unwatch_stale(&desired);
+    let stale: Vec<PathBuf> = registered
+        .0
+        .keys()
+        .filter(|path| !desired.contains_key(*path))
+        .cloned()
+        .collect();
+    for path in stale {
+        if let Err(error) = driver::unwatch(&mut driver, &path) {
+            tracing::warn!(path = %path.display(), "file unwatch failed: {error}");
+        }
+        registered.0.remove(&path);
+    }
     for (path, (mode, reset)) in desired {
         let entities = &groups[&path];
-        match driver.sync_path(&path, mode, reset) {
+        let sync = sync_watch(&mut driver, &mut registered.0, &path, mode, reset);
+        match sync {
             Ok(synced) => {
                 let mut became_watching = synced;
                 for &entity in entities {
@@ -133,7 +150,7 @@ fn reconcile(
                 }
             }
             Err(message) => {
-                let still_watching = driver.is_watching(&path);
+                let still_watching = registered.0.contains_key(&path);
                 for &entity in entities {
                     let Ok((_, _, _, _, error)) = watches.get(entity) else {
                         continue;
@@ -149,4 +166,23 @@ fn reconcile(
             }
         }
     }
+}
+
+fn sync_watch(
+    driver: &mut WatchDriver,
+    registered: &mut HashMap<PathBuf, WatchMode>,
+    path: &std::path::Path,
+    mode: WatchMode,
+    reset: bool,
+) -> Result<bool, String> {
+    if let Some(&current) = registered.get(path) {
+        if current == mode && !reset {
+            return Ok(false);
+        }
+        driver::unwatch(driver, path)?;
+        registered.remove(path);
+    }
+    driver::watch(driver, path, mode)?;
+    registered.insert(path.to_path_buf(), mode);
+    Ok(true)
 }

@@ -115,14 +115,6 @@ impl NativeSplashPanel {
         }
     }
 
-    pub fn close(&mut self) {
-        if let Some(panel) = self.window.take() {
-            let window: &NSWindow = panel.as_super();
-            window.close();
-        }
-        self.status_label = None;
-    }
-
     fn build_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSPanel> {
         let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
@@ -170,6 +162,10 @@ impl NativeSplashPanel {
 
 impl Drop for NativeSplashPanel {
     fn drop(&mut self) {
-        self.close();
+        if let Some(panel) = self.window.take() {
+            let window: &NSWindow = panel.as_super();
+            window.close();
+        }
+        self.status_label = None;
     }
 }

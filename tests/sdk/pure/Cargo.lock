@@ -6005,6 +6005,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_math",
+ "bevy_tasks",
  "dioxus",
  "dioxus-core",
  "libc",

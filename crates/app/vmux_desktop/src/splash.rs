@@ -89,9 +89,7 @@ fn drain(
     {
         return;
     }
-    if let Some(mut panel) = state.panel.take() {
-        panel.close();
-    }
+    drop(state.panel.take());
     state.fade_started = None;
     let owner = state.owner.take();
     if let Some(owner) = owner

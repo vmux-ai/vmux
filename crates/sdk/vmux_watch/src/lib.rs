@@ -5,9 +5,9 @@ use bevy_app::App;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-#[cfg(test)]
-use driver::WatchDriver;
 use runtime::WatchRuntimePlugin;
+#[cfg(test)]
+use runtime::WatchedPaths;
 use vmux_path::PathIdentity;
 
 mod driver;
@@ -253,8 +253,8 @@ mod tests {
             let mut entries: Vec<_> = self
                 .app
                 .world()
-                .non_send::<WatchDriver>()
-                .registered
+                .resource::<WatchedPaths>()
+                .0
                 .iter()
                 .map(|(path, mode)| (path.clone(), *mode))
                 .collect();
