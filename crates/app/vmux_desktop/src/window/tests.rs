@@ -400,3 +400,65 @@ fn window_mode_restore_marks_geometry_capture_ready() {
             .contains::<PendingFullscreenRestore>()
     );
 }
+
+#[test]
+fn default_window_fits_14_inch_macbook_pro_usable_bounds() {
+    assert_eq!(DEFAULT_WINDOW_WIDTH, 1400);
+    assert_eq!(DEFAULT_WINDOW_HEIGHT, 860);
+    let mut app = relocate_app();
+    let window = app.world_mut().spawn((config(false), PrimaryWindow)).id();
+    app.world_mut().spawn((
+        Monitor {
+            scale_factor: 2.0,
+            ..test_monitor(0, 0, 3024, 1964)
+        },
+        PrimaryMonitor,
+    ));
+
+    app.update();
+
+    let resolved = app.world().get::<Window>(window).unwrap().resolution.size();
+    assert_eq!(resolved, Vec2::new(1400.0, 860.0));
+}
+
+#[test]
+fn default_window_clamps_to_smaller_primary_monitor() {
+    let mut app = relocate_app();
+    let window = app.world_mut().spawn((config(false), PrimaryWindow)).id();
+    app.world_mut()
+        .spawn((test_monitor(0, 0, 1280, 800), PrimaryMonitor));
+
+    app.update();
+
+    let resolved = app.world().get::<Window>(window).unwrap().resolution.size();
+    assert_eq!(resolved, Vec2::new(1280.0, 720.0));
+}
+
+#[test]
+fn restored_oversized_geometry_clamps_to_live_monitor() {
+    let mut app = geometry_app();
+    app.add_systems(Update, restore_geometry);
+    app.world_mut().spawn((
+        Monitor {
+            scale_factor: 2.0,
+            ..test_monitor(0, 0, 3024, 1964)
+        },
+        PrimaryMonitor,
+    ));
+    app.world_mut().spawn(WindowGeometry {
+        fullscreen: false,
+        position: Some(IVec2::new(40, 40)),
+        size: Some(Vec2::new(2200.0, 1200.0)),
+    });
+
+    app.update();
+
+    let resolved = app
+        .world_mut()
+        .query_filtered::<&Window, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap()
+        .resolution
+        .size();
+    assert_eq!(resolved, Vec2::new(1512.0, 902.0));
+}

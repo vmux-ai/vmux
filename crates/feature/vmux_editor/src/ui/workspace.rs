@@ -138,7 +138,7 @@ fn EditorWorkspace() -> Element {
                 div {
                     id: EditorFocus::CONTAINER_ID,
                     tabindex: "0",
-                    class: "relative flex h-full min-w-[320px] flex-1 flex-col overflow-hidden bg-background text-foreground font-mono text-sm leading-normal outline-none",
+                    class: "relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground font-mono text-sm leading-normal outline-none",
                     style: "--iw:{(ws.doc.indent)().width};{(ws.vp.cell_dims)().vars()}{ws.doc.theme_style}",
 
                     onmousedown: move |e: Event<MouseData>| {

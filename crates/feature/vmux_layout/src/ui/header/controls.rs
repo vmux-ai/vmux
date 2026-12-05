@@ -108,7 +108,7 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
     }
     rsx! {
         div {
-            class: "flex shrink-0 items-center pl-3 pr-3",
+            class: "flex shrink-0 items-center pl-1.5 pr-1 sm:pl-3 sm:pr-3",
             if let Some(user) = user {
                 LayoutDropdown {
                     id: "profiles",
@@ -119,7 +119,7 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                 button {
                     r#type: "button",
                     "data-vmux-dropdown-trigger": "true",
-                    class: "flex items-center gap-1.5 rounded-full bg-foreground/10 py-0.5 pl-0.5 pr-2.5 cursor-pointer transition-opacity hover:opacity-80",
+                    class: "flex items-center gap-1.5 rounded-full bg-foreground/10 p-0.5 cursor-pointer transition-opacity hover:opacity-80 sm:pl-0.5 sm:pr-2.5",
                     title: translate("team-profiles"),
                     onclick: move |_| {
                         open.set(!open());
@@ -131,10 +131,10 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                         alt: user.name.clone(),
                         class: "size-5 text-[9px]",
                     }
-                    span { class: "whitespace-nowrap text-xs font-medium text-foreground", "{user.name}" }
+                    span { class: "hidden whitespace-nowrap text-xs font-medium text-foreground sm:inline", "{user.name}" }
                 }
                 if open() {
-                    DropdownPopup { align: DropdownAlign::End, class: "w-64 p-1.5",
+                    DropdownPopup { align: DropdownAlign::End, class: "w-64 max-w-[calc(100vw-1rem)] p-1.5",
                         for profile in profiles {
                             DropdownOption {
                                 key: "{profile.id}",

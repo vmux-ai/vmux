@@ -146,10 +146,10 @@ pub fn ManagerCollection(
 ) -> Element {
     let class = match (view, grid_size) {
         (ManagerView::Grid, ManagerGridSize::Compact) => {
-            "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2"
+            "grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-2"
         }
         (ManagerView::Grid, ManagerGridSize::Comfortable) => {
-            "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-2"
+            "grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-2"
         }
         (ManagerView::List, _) => "flex flex-col gap-2",
     };
@@ -180,13 +180,13 @@ pub fn ManagerRow(
     let interactive = onselect.is_some();
     let class = match (interactive, selected) {
         (_, true) => {
-            "group flex items-center gap-4 rounded-lg bg-primary/[0.09] px-4 py-3 shadow-[inset_2px_0_0_var(--primary)] transition-colors"
+            "group flex items-center gap-2.5 rounded-lg bg-primary/[0.09] px-3 py-2.5 shadow-[inset_2px_0_0_var(--primary)] transition-colors sm:gap-4 sm:px-4 sm:py-3"
         }
         (true, false) => {
-            "group flex cursor-pointer items-center gap-4 rounded-lg bg-foreground/[0.03] px-4 py-3 transition-colors hover:bg-foreground/[0.065]"
+            "group flex cursor-pointer items-center gap-2.5 rounded-lg bg-foreground/[0.03] px-3 py-2.5 transition-colors hover:bg-foreground/[0.065] sm:gap-4 sm:px-4 sm:py-3"
         }
         (false, false) => {
-            "group flex items-center gap-4 rounded-lg bg-foreground/[0.03] px-4 py-3 transition-colors hover:bg-foreground/[0.065]"
+            "group flex items-center gap-2.5 rounded-lg bg-foreground/[0.03] px-3 py-2.5 transition-colors hover:bg-foreground/[0.065] sm:gap-4 sm:px-4 sm:py-3"
         }
     };
     rsx! {
@@ -221,7 +221,7 @@ pub fn ManagerRow(
                 }
             }
             div { class: "flex min-w-0 flex-1 flex-col gap-1",
-                div { class: "flex min-w-0 items-center gap-2",
+                div { class: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5",
                     span { class: "truncate font-medium text-foreground/95", "{title}" }
                     {meta}
                 }
@@ -303,7 +303,7 @@ pub fn ManagerDetails(
     onclose: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        aside { class: "flex min-h-0 w-[21rem] shrink-0 flex-col bg-foreground/[0.018]",
+        aside { class: "flex min-h-0 w-full shrink-0 flex-col bg-background max-md:absolute max-md:inset-0 max-md:z-20 md:w-[min(21rem,45%)] md:bg-foreground/[0.018]",
             header { class: "flex shrink-0 items-start gap-3 p-4",
                 if show_icon {
                     div { class: "flex size-9 shrink-0 items-center justify-center", {icon} }

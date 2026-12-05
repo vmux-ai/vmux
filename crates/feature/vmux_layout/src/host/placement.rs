@@ -9,6 +9,7 @@ use crate::stack::Stack;
 pub(crate) use query::PlacementQuery;
 
 mod commit;
+mod fit;
 mod query;
 
 pub struct PlacementPlugin;

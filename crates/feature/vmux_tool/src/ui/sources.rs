@@ -17,8 +17,8 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
     let is_stdio = transport() == "stdio";
     let can_submit = !id().trim().is_empty() && !target().trim().is_empty();
     rsx! {
-        div { class: "flex flex-col gap-3 rounded-2xl bg-foreground/[0.035] p-4 ring-1 ring-inset ring-foreground/10",
-            div { class: "flex items-center gap-3",
+        div { class: "flex flex-col gap-3 rounded-2xl bg-foreground/[0.035] p-3 ring-1 ring-inset ring-foreground/10 sm:p-4",
+            div { class: "flex flex-wrap items-center gap-3",
                 div { class: "min-w-0 flex-1",
                     div { class: "font-medium text-foreground/95", {translate("tools-provider-mcp-servers")} }
                     div { class: "truncate font-mono text-xs text-muted-foreground/70", "{config_path}" }
@@ -30,15 +30,15 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                     {translate("common-open")}
                 }
             }
-            div { class: "grid grid-cols-1 gap-2 sm:grid-cols-12",
+            div { class: "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12",
                 input {
-                    class: "sm:col-span-3 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
+                    class: "min-w-0 lg:col-span-3 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
                     placeholder: "server-id",
                     value: "{id}",
                     oninput: move |event| id.set(event.value()),
                 }
                 select {
-                    class: "sm:col-span-2 rounded-lg bg-background px-2 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
+                    class: "min-w-0 lg:col-span-2 rounded-lg bg-background px-2 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
                     value: "{transport}",
                     onchange: move |event| transport.set(event.value()),
                     option { value: "http", "http" }
@@ -46,20 +46,20 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                     option { value: "sse", "sse" }
                 }
                 input {
-                    class: "sm:col-span-4 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
+                    class: "min-w-0 sm:col-span-2 lg:col-span-4 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
                     placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
                     value: "{target}",
                     oninput: move |event| target.set(event.value()),
                 }
                 if is_stdio {
                     input {
-                        class: "sm:col-span-2 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
+                        class: "min-w-0 lg:col-span-2 rounded-lg bg-background px-2.5 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50",
                         placeholder: "-y @scope/mcp",
                         value: "{args}",
                         oninput: move |event| args.set(event.value()),
                     }
                 } else {
-                    div { class: "sm:col-span-2 flex items-center gap-1.5",
+                    div { class: "min-w-0 lg:col-span-2 flex items-center gap-1.5",
                         input {
                             class: "min-w-0 flex-1 rounded-lg bg-background px-2 py-1.5 text-xs text-foreground ring-1 ring-inset ring-foreground/12 focus:outline-none focus:ring-primary/50 disabled:opacity-40",
                             placeholder: "TOKEN_ENV",
@@ -77,7 +77,7 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                         }
                     }
                 }
-                div { class: "sm:col-span-1 flex justify-end",
+                div { class: "flex justify-end lg:col-span-1",
                     ManagerButton {
                         variant: ManagerButtonVariant::Primary,
                         disabled: !can_submit,
@@ -109,7 +109,7 @@ pub(super) fn HomebrewSourceCard(root: String) -> Element {
     let brewfile = format!("{root}/Brewfile");
     let open_brewfile = brewfile.clone();
     rsx! {
-        div { class: "flex items-center gap-3 rounded-2xl bg-foreground/[0.035] p-4 ring-1 ring-inset ring-foreground/10",
+        div { class: "flex flex-wrap items-center gap-3 rounded-2xl bg-foreground/[0.035] p-3 ring-1 ring-inset ring-foreground/10 sm:flex-nowrap sm:p-4",
             div { class: "grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:text-amber-300",
                 svg { class: "h-5 w-5", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
                     path { d: "M17 11h1a4 4 0 0 1 0 8h-1" }

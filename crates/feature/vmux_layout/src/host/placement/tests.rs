@@ -90,6 +90,28 @@ impl Fixture {
         self.app.world_mut().flush();
         (operation, stack)
     }
+
+    fn register_page(&mut self, route: &'static str, group: &'static str) {
+        self.app.world_mut().spawn(vmux_ecs::page::PageManifest {
+            route,
+            url: route,
+            asset_host: group,
+            owns_subtree: false,
+            title: group,
+            title_message_id: None,
+            replaces_command: None,
+            keywords: &[],
+            icon: None,
+            command_bar: false,
+            startup: false,
+            reports_title: false,
+            placement: vmux_ecs::page::PagePlacement {
+                group,
+                refresh: true,
+                ..vmux_ecs::page::PagePlacement::DEFAULT
+            },
+        });
+    }
 }
 
 #[test]
@@ -291,4 +313,159 @@ fn a_focused_new_split_activates_the_owning_tab_in_the_input_frame() {
                 .is_some_and(|activated| activated.0 > 0)
         );
     }
+}
+
+#[test]
+fn open_beside_stacks_in_active_pane_when_container_is_narrow() {
+    for direction in [None, Some(PaneDirection::Right)] {
+        let mut fixture = Fixture::new();
+        fixture.register_page("file://", "files");
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.pane)
+            .insert(ComputedNode {
+                size: Vec2::new(840.0, 760.0),
+                ..Default::default()
+            });
+        fixture
+            .app
+            .world_mut()
+            .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+            .insert(PageMetadata {
+                url: "https://original.example".into(),
+                ..Default::default()
+            });
+        fixture.app.world_mut().write_message(OpenBesideRequest {
+            pane: fixture.pane,
+            direction,
+            url: "file:///repo/main.rs".into(),
+            request_id: [0; 16],
+            focus: true,
+        });
+
+        fixture.app.update();
+
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<crate::pane::PaneSplit>(fixture.pane)
+                .is_none(),
+            "narrow container must stack instead of forcing a 2-pane split (direction={direction:?})"
+        );
+        let stacks: Vec<Entity> = fixture
+            .app
+            .world()
+            .get::<Children>(fixture.pane)
+            .unwrap()
+            .iter()
+            .filter(|child| fixture.app.world().get::<Stack>(*child).is_some())
+            .collect();
+        assert_eq!(stacks.len(), 2);
+    }
+}
+
+#[test]
+fn open_beside_splits_when_container_fits_two_panes() {
+    let mut fixture = Fixture::new();
+    fixture.register_page("file://", "files");
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.pane)
+        .insert(ComputedNode {
+            size: Vec2::new(1140.0, 800.0),
+            ..Default::default()
+        });
+    fixture
+        .app
+        .world_mut()
+        .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+        .insert(PageMetadata {
+            url: "https://original.example".into(),
+            ..Default::default()
+        });
+    fixture.app.world_mut().write_message(OpenBesideRequest {
+        pane: fixture.pane,
+        direction: None,
+        url: "file:///repo/main.rs".into(),
+        request_id: [0; 16],
+        focus: true,
+    });
+
+    fixture.app.update();
+
+    let split = fixture
+        .app
+        .world()
+        .get::<crate::pane::PaneSplit>(fixture.pane)
+        .expect("wide container should split beside");
+    assert_eq!(split.direction, crate::pane::PaneSplitDirection::Row);
+}
+
+#[test]
+fn automatic_stack_placement_avoids_splitting_narrow_tab() {
+    let mut fixture = Fixture::new();
+    fixture.register_page("vmux://terminal/", "terminal");
+    let tab = fixture
+        .app
+        .world()
+        .get::<ChildOf>(fixture.pane)
+        .unwrap()
+        .parent();
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(tab)
+        .insert(ComputedNode {
+            size: Vec2::new(900.0, 800.0),
+            ..Default::default()
+        });
+    fixture
+        .app
+        .world_mut()
+        .spawn((Stack::bundle(), ChildOf(fixture.pane)))
+        .insert(PageMetadata {
+            url: "https://original.example".into(),
+            ..Default::default()
+        });
+    let stack = fixture
+        .app
+        .world_mut()
+        .spawn((Stack::bundle(),))
+        .insert(PageMetadata {
+            url: "vmux://terminal/".into(),
+            ..Default::default()
+        })
+        .id();
+    let operation = fixture
+        .app
+        .world_mut()
+        .spawn(Operation::bundle("test.place-narrow").unwrap())
+        .id();
+    fixture.app.world_mut().trigger(PlaceStackRequest {
+        operation,
+        stack,
+        anchor: fixture.pane,
+        url: "vmux://terminal/".into(),
+        direction: None,
+        automatic: true,
+        primary_anchor: false,
+        focus: true,
+    });
+
+    fixture.app.update();
+
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<crate::pane::PaneSplit>(fixture.pane)
+            .is_none()
+    );
+    assert_eq!(
+        fixture.app.world().get::<ChildOf>(stack).unwrap().parent(),
+        fixture.pane
+    );
 }

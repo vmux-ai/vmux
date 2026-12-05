@@ -75,14 +75,14 @@ pub fn DirectoryNavigator(
             id: DirectoryKeys::ELEMENT_ID,
             tabindex: "-1",
             autofocus: true,
-            class: "grid min-h-0 flex-1 grid-cols-[minmax(8rem,14rem)_minmax(10rem,18rem)_minmax(12rem,1fr)] gap-4 px-3 py-3 font-sans outline-none",
+            class: "grid min-h-0 flex-1 grid-cols-1 gap-3 px-2.5 py-2.5 font-sans outline-none sm:grid-cols-[minmax(10rem,16rem)_minmax(0,1fr)] sm:gap-4 sm:px-3 sm:py-3 md:grid-cols-[minmax(8rem,13rem)_minmax(10rem,16rem)_minmax(0,1fr)] lg:grid-cols-[minmax(8rem,14rem)_minmax(10rem,18rem)_minmax(12rem,1fr)]",
             onmousedown: move |_| DirectoryKeys::focus(),
             onclick: move |event: Event<MouseData>| clicks.pane(event.client_coordinates()),
             onkeydown: move |event: KeyboardEvent| {
                 keys.offer(&event);
             },
 
-            DirectoryColumn { identity: parent_identity,
+            DirectoryColumn { identity: parent_identity, visibility: "hidden md:block".to_string(),
                 for entry in parent_entries {
                     {
                         let row = entry.clone();
@@ -129,7 +129,7 @@ pub fn DirectoryNavigator(
             }
 
             if let Some(children) = children {
-                DirectoryColumn { identity: child_identity.clone(),
+                DirectoryColumn { identity: child_identity.clone(), visibility: "hidden sm:block".to_string(),
                     for entry in children {
                         {
                             let row = entry.clone();
@@ -151,7 +151,7 @@ pub fn DirectoryNavigator(
                     }
                 }
             } else {
-                DirectoryColumn { identity: child_identity, preview: true,
+                DirectoryColumn { identity: child_identity, preview: true, visibility: "hidden sm:flex".to_string(),
                     {preview}
                 }
             }
@@ -163,14 +163,24 @@ pub fn DirectoryNavigator(
 fn DirectoryColumn(
     identity: String,
     #[props(default)] preview: bool,
+    #[props(default)] visibility: String,
     children: Element,
 ) -> Element {
-    let class = if preview {
-        "animate-[dx-fade-in_140ms_ease-out_both] motion-reduce:animate-none flex min-h-0 items-center justify-center overflow-auto px-3 py-2"
+    let base = if preview {
+        "animate-[dx-fade-in_140ms_ease-out_both] motion-reduce:animate-none min-h-0 items-center justify-center overflow-auto px-3 py-2"
     } else {
         "animate-[dx-fade-in_140ms_ease-out_both] motion-reduce:animate-none min-h-0 overflow-y-auto py-1"
     };
-    rsx! { for identity in [identity] { div { key: "{identity}", "data-vmux-directory-column": identity.clone(), class, {children.clone()} } } }
+    let class = if visibility.is_empty() {
+        if preview {
+            cn(["flex", base])
+        } else {
+            base.to_string()
+        }
+    } else {
+        cn([visibility.as_str(), base])
+    };
+    rsx! { for identity in [identity] { div { key: "{identity}", "data-vmux-directory-column": identity.clone(), class: class.clone(), {children.clone()} } } }
 }
 
 #[derive(Clone, Copy)]

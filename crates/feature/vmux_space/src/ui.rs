@@ -84,7 +84,7 @@ pub fn Page() -> Element {
                     }
                 }
             }
-            div { class: "min-h-0 flex-1 overflow-y-auto px-4 py-4",
+            div { class: "min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4",
                 div { class: "mx-auto w-full max-w-5xl rounded-lg bg-foreground/[0.025] p-1",
                     if spaces.is_empty() && !creating {
                         div { class: "flex min-h-56 items-center justify-center text-sm text-muted-foreground", {translate("spaces-empty")} }
@@ -159,7 +159,7 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                     let _ = send(&SpaceAttachRequest { space_id: nav_id.clone() });
                 },
             }
-            div { class: "pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-3",
+            div { class: "pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
                 IdentityOrb {
                     seed: space.identity_seed().to_string(),
                     alt: space.display_name(),
@@ -191,7 +191,7 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                     }
                 }
                 span { class: "hidden shrink-0 rounded-full bg-foreground/[0.045] px-2 py-0.5 text-[10px] text-muted-foreground sm:inline-flex", "{profile}" }
-                span { class: "w-14 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground", "{tab_label}" }
+                span { class: "shrink-0 text-right text-[10px] tabular-nums text-muted-foreground sm:w-14", "{tab_label}" }
                 div { class: "pointer-events-auto",
                     SpaceActions {
                         space_id: action_id,

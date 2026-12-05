@@ -7,6 +7,7 @@ use vmux_history::LastActivatedAt;
 use crate::pane::{Pane, PaneSplitDirection, PaneTree, SpawnCounter, SpawnSeq};
 use crate::stack::Stack;
 
+use super::fit::SplitFit;
 use super::query::Scope;
 use super::{
     CreatedStack, OpenIntent, Pending, PlacementAdmissionSet, PlacementCommitSet, PlacementQuery,
@@ -135,6 +136,7 @@ fn open(
     operations: Query<(&EntityTarget<Pane>, &Scope, &OpenIntent, &OperationState)>,
     routed: Query<(Entity, &EntityTarget<Stack>), With<Routed>>,
     layout: PlacementQuery,
+    fit: SplitFit,
     mut writer: Writer,
 ) {
     let operation = event.operation;
@@ -171,10 +173,16 @@ fn open(
         let (mut pane, split) = if let Some(direction) = intent.direction {
             match layout.sibling(anchor, direction) {
                 Some(sibling) => (sibling, None),
-                None => (anchor, Some(PaneSplitDirection::from(direction))),
+                None => fit.constrain(
+                    anchor,
+                    anchor,
+                    Some(PaneSplitDirection::from(direction)),
+                    true,
+                ),
             }
         } else {
-            layout.destination(anchor, &intent.url)
+            let (target, split) = layout.destination(anchor, &intent.url);
+            fit.constrain(anchor, target, split, false)
         };
         if let Some(direction) = split {
             pane = writer.split(
@@ -239,6 +247,7 @@ fn place(
         &OperationState,
     )>,
     layout: PlacementQuery,
+    fit: SplitFit,
     mut writer: Writer,
 ) {
     let operation = event.operation;
@@ -269,7 +278,8 @@ fn place(
     let (mut pane, split) = if let Some(direction) = intent.direction {
         (anchor, Some(PaneSplitDirection::from(direction)))
     } else if intent.automatic {
-        layout.destination(anchor, &intent.url)
+        let (target, split) = layout.destination(anchor, &intent.url);
+        fit.constrain(anchor, target, split, false)
     } else {
         (anchor, None)
     };

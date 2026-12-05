@@ -36,6 +36,7 @@ pub(super) fn EditorHeader(
 ) -> Element {
     rsx! {
         PageToolbarRow {
+            class: "min-h-8 h-auto flex-wrap gap-1.5 px-2 py-0.5 sm:h-8 sm:flex-nowrap sm:gap-2 sm:px-3 sm:py-0".to_string(),
             if mode() != Mode::Dir {
                 ExplorerToggleButton { pane, mode }
             }
@@ -292,7 +293,7 @@ pub(super) fn WorkspaceNotices() -> Element {
                     .map_or_else(|| message.clone(), |percent| format!("{message} {percent}%"));
                 rsx! {
                     div {
-                        class: "pointer-events-none fixed right-4 bottom-14 z-[60] flex min-w-64 max-w-sm items-center gap-3 rounded-xl bg-background/95 px-3 py-2.5 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-foreground/10 backdrop-blur-xl",
+                        class: "pointer-events-none fixed right-4 bottom-14 z-[60] flex w-[min(20rem,calc(100vw-2rem))] items-center gap-3 rounded-xl bg-background/95 px-3 py-2.5 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-foreground/10 backdrop-blur-xl",
                         if spinning {
                             span { class: "h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary" }
                         } else {
@@ -312,7 +313,7 @@ pub(super) fn WorkspaceNotices() -> Element {
                 .map(|reason| {
                 rsx! {
                     div {
-                        class: "pointer-events-none fixed right-4 bottom-14 z-[60] flex min-w-64 max-w-sm items-center gap-3 rounded-xl bg-background/95 px-3 py-2.5 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-foreground/10 backdrop-blur-xl",
+                        class: "pointer-events-none fixed right-4 bottom-14 z-[60] flex w-[min(20rem,calc(100vw-2rem))] items-center gap-3 rounded-xl bg-background/95 px-3 py-2.5 text-xs text-foreground shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-foreground/10 backdrop-blur-xl",
                         span { class: "grid h-4 w-4 shrink-0 place-items-center text-base font-semibold text-ansi-1", "×" }
                         div { class: "min-w-0",
                             div { class: "truncate font-medium", {translate("editor-edit-failed")} }
@@ -325,7 +326,7 @@ pub(super) fn WorkspaceNotices() -> Element {
         {
             (ws.lg.hover_diag)().map(|d| rsx! {
                 div {
-                    class: "pointer-events-none absolute right-4 bottom-5 z-50 max-w-md rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
+                    class: "pointer-events-none absolute right-4 bottom-5 z-50 max-w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
                     div { class: "flex items-center gap-2",
                         span { class: "{DiagnosticPresentation::color_class(d.severity)}", "●" }
                         span { class: "whitespace-pre-wrap", "{d.message}" }

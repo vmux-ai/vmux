@@ -164,7 +164,7 @@ pub fn Page() -> Element {
                     onmounted: move |_| navigation.measure(),
                     onscroll: move |_| navigation.measure(),
                     onresize: move |_| navigation.measure(),
-                    div { class: "mx-auto max-w-3xl px-6 py-6 lg:px-10",
+                    div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
                         if sections.is_empty() {
                             if query.is_empty() {
                                 ManagerSkeleton {}

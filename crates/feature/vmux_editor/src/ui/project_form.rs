@@ -17,7 +17,7 @@ pub(super) fn ProjectEditor(entry: Option<ProjectEntry>, onclose: EventHandler<(
             open: true,
             on_open_change: move |open: bool| { if !open { onclose.call(()); } },
             attributes: vec![],
-            DialogContent { class: "max-w-[460px] p-4", attributes: vec![],
+            DialogContent { class: "max-w-[min(460px,calc(100vw-2rem))] p-4", attributes: vec![],
                 DialogTitle { attributes: vec![], {translate(if editing { "project-edit" } else { "project-new" })} }
                 ProjectForm { entry, onclose }
             }
@@ -129,7 +129,7 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                         }
                     }
                     if source() == Source::Local {
-                        div { class: "flex min-w-0 items-center gap-2",
+                        div { class: "flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap",
                             span { class: "min-w-0 flex-1 truncate rounded-md bg-foreground/[0.045] px-3 py-2 text-xs text-muted-foreground", title: directory(), "{directory}" }
                             Button {
                                 size: ButtonSize::Sm,

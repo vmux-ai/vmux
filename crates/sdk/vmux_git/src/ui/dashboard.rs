@@ -94,7 +94,7 @@ pub(super) fn Split(
     rsx! {
         div {
             id: "git-dashboard-split",
-            class: "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(12rem,0.7fr)_minmax(18rem,1.3fr)] sm:grid-cols-[minmax(10rem,var(--git-list-width))_0.75rem_minmax(0,1fr)] sm:grid-rows-1",
+            class: "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,0.65fr)_minmax(0,1fr)] sm:grid-cols-[minmax(10rem,min(var(--git-list-width),42%))_0.75rem_minmax(0,1fr)] sm:grid-rows-1",
             style: "--git-list-width:{width}px;",
             {sidebar}
             {separator}
@@ -373,7 +373,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         return rsx! {};
     };
     rsx! {
-        section { class: "min-h-0 min-w-0 overflow-hidden bg-transparent pb-2.5 pr-2.5",
+        section { class: "min-h-0 min-w-0 overflow-hidden bg-transparent px-2.5 pb-2.5 sm:pl-0 sm:pr-2.5",
             if selected_state.panel == GitPanel::Branches {
                 BranchDiffCard {
                     base_ref: selected_state.selected_branch_base,

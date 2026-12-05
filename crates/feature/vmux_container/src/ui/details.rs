@@ -109,10 +109,10 @@ pub(super) fn Details(
                 if panel == "logs" { p { class: "mb-3 text-xs text-muted-foreground/65", {translate("container-group-logs")} } }
                 div { class: "space-y-1 rounded-lg bg-foreground/[0.025] p-2",
                     for member in members {
-                        button { key: "{member.id}", r#type: "button", class: "flex w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-foreground/[0.04]", onclick: move |_| onselect.call(member.id.clone()),
+                        button { key: "{member.id}", r#type: "button", class: "flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-foreground/[0.04]", onclick: move |_| onselect.call(member.id.clone()),
                             StateDot { state: member.state.clone() }
                             span { class: "min-w-0 flex-1 truncate text-xs", "{member.service}" }
-                            span { class: "truncate text-[10px] text-muted-foreground/60", "{member.image}" }
+                            span { class: "max-w-[45%] shrink-0 truncate text-[10px] text-muted-foreground/60", "{member.image}" }
                         }
                     }
                 }
@@ -121,8 +121,10 @@ pub(super) fn Details(
             div { class: "min-h-0 flex-1 overflow-auto px-4 py-3",
                 dl { class: "space-y-5",
                     Info { label: translate("container-status"),
-                        StateLabel { state: members[0].state.clone() }
-                        span { class: "ml-2 text-[11px] text-muted-foreground/55", "{members[0].status}" }
+                        div { class: "flex flex-wrap items-center gap-x-2 gap-y-1",
+                            StateLabel { state: members[0].state.clone() }
+                            span { class: "text-[11px] text-muted-foreground/55", "{members[0].status}" }
+                        }
                     }
                     Info { label: translate("container-image"), code { class: "break-all text-xs", "{members[0].image}" } }
                     if !members[0].project.is_empty() {

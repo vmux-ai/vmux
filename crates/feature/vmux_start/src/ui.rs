@@ -24,7 +24,7 @@ pub fn Page() -> Element {
         document::Meta { name: "description", content: "Any prompt. Anything, done." }
         ManagerPage {
             div {
-                class: "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-background px-5 py-8 text-foreground sm:px-8",
+                class: "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-background px-4 py-6 text-foreground sm:px-8 sm:py-8",
                 div { class: "m-auto flex w-full max-w-2xl flex-col gap-3",
                     div { class: "flex flex-col items-start gap-1 px-1 text-left",
                         h1 { class: "text-2xl font-semibold tracking-tight text-foreground", "vmux" }
