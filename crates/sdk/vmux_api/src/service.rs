@@ -1,7 +1,7 @@
 pub const RUN_OSC: &str = "6973";
 
 #[cfg(feature = "bevy")]
-#[derive(bevy_ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub struct ServiceMessageSet;
 
 #[cfg(feature = "bevy")]

@@ -7,13 +7,8 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
+#[vmux_ecs::phantom_default]
 pub struct NavigationPlugin<R: Route>(PhantomData<fn() -> R>);
-
-impl<R: Route> Default for NavigationPlugin<R> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<R: Route> Plugin for NavigationPlugin<R> {
     fn build(&self, app: &mut App) {
@@ -47,7 +42,7 @@ impl<R: Route> Plugin for NavigationPlugin<R> {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum NavigationSet {
     Apply,
     Project,

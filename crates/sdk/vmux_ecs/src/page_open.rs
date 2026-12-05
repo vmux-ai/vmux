@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::{Component, Entity, Message, SystemSet};
+use bevy_ecs::prelude::{Component, Entity, Message};
 
 pub use crate::component::{PendingPrompt, PendingPromptAttachments};
 
@@ -81,7 +81,7 @@ pub struct CefPageAttachRequest {
     pub bg_color: Option<String>,
 }
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum PageOpenSet {
     ResolveTarget,
     HandleKnownPages,

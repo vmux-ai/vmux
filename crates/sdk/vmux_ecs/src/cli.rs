@@ -4,7 +4,7 @@ use std::thread;
 
 use bevy_ecs::prelude::*;
 
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum CliSet {
     Parse,
 }

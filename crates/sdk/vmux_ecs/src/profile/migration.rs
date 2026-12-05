@@ -46,13 +46,13 @@ impl Plugin for MigrationPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub(super) struct MigrationBarrierSet;
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ProfileMigrationStep;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 enum MigrationStepSet {
     Admit,
     Relocate,

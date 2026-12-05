@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{
-    Component, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource, SystemSet,
+    Component, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource,
 };
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
@@ -14,7 +14,7 @@ use vmux_transport::service::{RemoteDriver, RemoteOperationStore, ServiceProtoco
 
 pub use crate::shutdown::{Shutdown, ShutdownComplete, ShutdownPending};
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct ShutdownSet;
 
 #[derive(Resource)]
@@ -38,7 +38,7 @@ pub struct Protocols(pub Vec<Arc<dyn ServiceProtocolDriver>>);
 #[allow(unknown_lints, vmux_ecs_ownership)]
 pub struct Remote(pub Option<Arc<dyn RemoteDriver>>);
 
-#[derive(SystemSet, Clone, Debug, Hash, PartialEq, Eq)]
+#[crate::system_set]
 pub struct Register;
 
 #[derive(Clone, Message)]
@@ -73,10 +73,10 @@ impl ServiceMessageAppExt for App {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct ServiceMessageIngressSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 struct ServiceMessageDecodeSet;
 
 fn route_message<M: ServiceMessageVariant>(

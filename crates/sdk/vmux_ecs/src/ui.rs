@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
-use bevy_ecs::prelude::{In, IntoScheduleConfigs, Resource, SystemSet, World};
+use bevy_ecs::prelude::{In, IntoScheduleConfigs, Resource, World};
 use bevy_ecs::system::SystemId;
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
@@ -15,7 +15,7 @@ pub use surface::{
 mod registry;
 mod surface;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum UiIpcSet {
     Sync,
     Dispatch,

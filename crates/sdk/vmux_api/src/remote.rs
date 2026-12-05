@@ -3,11 +3,11 @@
 pub struct Live;
 
 #[cfg(feature = "bevy")]
-#[derive(bevy_ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub struct LiveDecisionSet;
 
 #[cfg(feature = "bevy")]
-#[derive(bevy_ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_macro::system_set]
 pub struct RemoteProjectionSet;
 
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::prelude::Component))]

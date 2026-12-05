@@ -6,18 +6,10 @@ use vmux_api::{UiEventSet, UiStateSet};
 use super::UiStatePlugin;
 use crate::ui::{UiIpcEventPlugin, UiIpcPlugin};
 
+#[crate::phantom_default]
 pub struct UiPlugin<S = (), E = ()> {
     post_update: bool,
     marker: PhantomData<fn() -> (S, E)>,
-}
-
-impl<S, E> Default for UiPlugin<S, E> {
-    fn default() -> Self {
-        Self {
-            post_update: false,
-            marker: PhantomData,
-        }
-    }
 }
 
 impl UiPlugin<(), ()> {

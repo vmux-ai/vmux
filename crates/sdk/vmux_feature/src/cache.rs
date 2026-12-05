@@ -30,10 +30,10 @@ mod tests;
 
 pub struct CachePlugin;
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct Bind;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum StagePhase {
     Observe,
     Detect,
@@ -48,7 +48,7 @@ enum StagePhase {
     Send,
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum ApplyPhase {
     Io,
     Disable,

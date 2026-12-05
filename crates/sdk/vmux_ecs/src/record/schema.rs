@@ -167,7 +167,7 @@ pub struct Captured(pub Result<Vec<super::Record>, String>);
 #[derive(Component)]
 pub struct Confirmed(pub Vec<(Entity, Receipt)>);
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub enum Set {
     Restore,
     Detect,

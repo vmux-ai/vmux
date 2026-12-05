@@ -40,7 +40,7 @@ impl Plugin for ControllerPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub(super) enum ControllerSet {
     Reconcile,
     Operations,

@@ -15,13 +15,8 @@ mod queue;
 mod tests;
 mod types;
 
+#[vmux_macro::phantom_default]
 pub struct FileStorePlugin<S: FileStoreCodec>(PhantomData<fn() -> S>);
-
-impl<S: FileStoreCodec> Default for FileStorePlugin<S> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
     fn build(&self, app: &mut App) {

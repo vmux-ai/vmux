@@ -79,13 +79,13 @@ impl Plugin for QuicServerPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub(crate) struct HandshakeSet;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ServerInstalled;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum QuicServerSet {
     Accept,
     Receive,

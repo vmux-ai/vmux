@@ -73,7 +73,7 @@ impl Plugin for FeatureHostPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum HostPhase {
     Receive,
     Adopt,

@@ -37,7 +37,7 @@ impl Plugin for FilesystemPlugin {
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 struct FileSet;
 
 #[derive(Resource, Clone)]

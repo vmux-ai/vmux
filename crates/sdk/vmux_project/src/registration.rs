@@ -31,7 +31,7 @@ mod write;
 
 pub struct ProjectPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum WritePhase {
     Aliases,
     Finish,

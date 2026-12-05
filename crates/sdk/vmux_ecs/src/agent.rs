@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Name,
-    Query, ResMut, Resource, SystemSet, With,
+    Query, ResMut, Resource, With,
 };
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
 
@@ -135,10 +135,10 @@ fn receive_requests(
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AgentRequestReleaseSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AgentRequestDispatchSet;
 
 #[derive(serde::Deserialize)]

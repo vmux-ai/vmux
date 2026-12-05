@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter, SystemSet};
+use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter};
 use vmux_api::protocol::AgentCommandResult;
 
 use super::{
@@ -14,13 +14,13 @@ pub struct AgentRequestMessage<T> {
     pub payload: T,
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AgentRequestRouteSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AgentRequestPrerequisiteSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct AgentRequestApplySet;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]

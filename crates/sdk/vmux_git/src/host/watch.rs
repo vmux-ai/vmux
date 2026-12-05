@@ -28,7 +28,7 @@ mod info_maintenance;
 mod pipeline;
 mod targets;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum WatchPhaseSet {
     Events,
     RepoInfo,

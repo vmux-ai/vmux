@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
     Add, Commands, DetectChangesMut, Entity, EntityEvent, IntoScheduleConfigs, Mut, On, Query,
-    Remove, ResMut, Resource, SystemSet, With, World,
+    Remove, ResMut, Resource, With, World,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
@@ -28,30 +28,22 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+#[crate::phantom_default]
 pub struct UiStatePlugin<S> {
     post_update: bool,
     state: PhantomData<fn() -> S>,
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct UiStateEmitSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[crate::system_set]
 pub struct UiStateFlushSet;
 
 impl<S> UiStatePlugin<S> {
     pub fn with_post_update_flush() -> Self {
         Self {
             post_update: true,
-            state: PhantomData,
-        }
-    }
-}
-
-impl<S> Default for UiStatePlugin<S> {
-    fn default() -> Self {
-        Self {
-            post_update: false,
             state: PhantomData,
         }
     }

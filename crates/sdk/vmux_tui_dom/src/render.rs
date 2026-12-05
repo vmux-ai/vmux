@@ -19,7 +19,7 @@ use crate::terminal_plugin::{TuiAnimationActive, TuiSession};
 mod effects;
 mod paint;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub enum TuiRenderSet {
     Reconcile,
     ApplyEffects,

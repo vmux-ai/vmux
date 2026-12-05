@@ -20,7 +20,7 @@ mod branch_files;
 mod requests;
 mod sync;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum DiffPhaseSet {
     BranchFiles,
     Sync,

@@ -26,10 +26,10 @@ mod tests;
 
 pub struct RecordingPlugin;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 pub struct RecordingSet;
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set]
 enum RecordingPhase {
     Wake,
     Capture,
