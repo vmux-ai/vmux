@@ -50,13 +50,8 @@ fn render_cockpit(
         let height = usize::from(viewport.rows).max(16);
         let body_h = height.saturating_sub(1);
         let usable = width.saturating_sub(2);
-        let show_sidebar = layout.sidebar_open && usable >= 78;
-        let (side_w, main_w) = if show_sidebar {
-            let sw = ((usable * 22) / 100).clamp(24, 34);
-            (sw, usable.saturating_sub(sw + 1))
-        } else {
-            (0, usable)
-        };
+        let (side_w, main_w) = Theme::desktop_split_widths(usable, layout.sidebar_open, 22, 24, 34);
+        let show_sidebar = side_w > 0;
         let main_lines = build_main_area(
             render_mode,
             main_w,
