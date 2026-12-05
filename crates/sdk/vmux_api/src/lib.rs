@@ -1,12 +1,14 @@
 pub use bin_event::{
     AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent, UiEventRegistrar, UiEventSet,
 };
+pub use fs::FileDirEntry;
 pub use icon::{BuiltinIcon, PageIcon};
 pub use json_schema::{JsonSchema, JsonSchemaType};
 #[cfg(feature = "bevy")]
 pub use page::UiEventPermissions;
 pub use page_metadata::{PageIdentity, PageMetadata};
 pub use process_id::ProcessId;
+pub use project::{ProjectBranch, ProjectRow, ProjectRowKind};
 pub use route::{InvalidVmuxRoute, RoutePattern, VmuxRoute};
 pub use terminal::{
     AnsiPalette, CursorShape, CursorStyle, FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC,
@@ -43,6 +45,7 @@ pub mod editor;
 pub mod error;
 #[cfg(feature = "product")]
 pub mod extension;
+pub mod fs;
 pub mod git;
 #[cfg(feature = "product")]
 pub mod history;
@@ -64,6 +67,7 @@ pub mod page;
 pub mod page_location;
 pub mod page_metadata;
 pub mod process_id;
+pub mod project;
 #[cfg(feature = "product")]
 pub mod prompt_media;
 #[cfg(feature = "product")]

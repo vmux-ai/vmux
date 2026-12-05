@@ -1,5 +1,5 @@
 use super::*;
-use vmux_api::space::ProjectRow;
+use vmux_api::ProjectRow;
 
 #[test]
 fn repository_selection_replaces_stale_content_immediately() {

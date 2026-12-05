@@ -1,5 +1,6 @@
 use super::CommandBarPicker;
 
+pub use vmux_api::FileDirEntry;
 pub use vmux_api::space::{
     ProjectBranch, ProjectPickerRequest, ProjectRow, ProjectRowKind, ProjectTreeToggle,
 };
@@ -215,13 +216,6 @@ pub struct FileScrollByEvent {
 #[vmux_api::ui_event(Copy, Eq, Default)]
 pub struct FileFoldToggle {
     pub line: u32,
-}
-
-#[vmux_api::contract(Eq)]
-pub struct FileDirEntry {
-    pub name: String,
-    pub path: String,
-    pub is_dir: bool,
 }
 
 #[vmux_api::ui_event(Eq)]

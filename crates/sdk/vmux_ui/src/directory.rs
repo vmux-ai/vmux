@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
-use vmux_ecs::event::FileDirEntry;
+use vmux_api::FileDirEntry;
 
 use crate::cn::cn;
 use crate::file_icon::TypeIcon;

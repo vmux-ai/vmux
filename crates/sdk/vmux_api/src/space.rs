@@ -1,3 +1,5 @@
+pub use crate::project::{ProjectBranch, ProjectRow, ProjectRowKind};
+
 #[vmux_api::contract(Default, Eq)]
 pub struct SpacesListEvent {
     pub spaces: Vec<SpaceRow>,
@@ -168,76 +170,11 @@ pub struct ProjectRemoveRequest {
     pub id: String,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ProjectRow {
-    pub path: String,
-    #[serde(default)]
-    pub identity: String,
-    pub label: String,
-    pub display_path: String,
-    pub depth: u32,
-    pub is_active: bool,
-    pub is_worktree: bool,
-    pub missing: bool,
-    pub branch: String,
-    #[serde(default)]
-    pub kind: ProjectRowKind,
-    #[serde(default)]
-    pub expanded: bool,
-}
-
-impl ProjectRow {
-    pub fn for_directory<'a>(projects: &'a [Self], directory: &str) -> Option<&'a Self> {
-        if directory.is_empty() {
-            return None;
-        }
-        let directory = std::path::Path::new(directory);
-        let mut selected: Option<&Self> = None;
-        for project in projects {
-            if project.depth != 0
-                || project.path.is_empty()
-                || !directory.starts_with(&project.path)
-            {
-                continue;
-            }
-            if selected.is_none_or(|current| project.path.len() > current.path.len()) {
-                selected = Some(project);
-            }
-        }
-        selected
-    }
-
-    pub fn identity_seed(&self) -> &str {
-        if self.identity.is_empty() {
-            &self.path
-        } else {
-            &self.identity
-        }
-    }
-}
-
-#[vmux_api::contract(Copy, Default, Eq)]
-pub enum ProjectRowKind {
-    #[default]
-    Project,
-    Directory,
-    File,
-}
-
 #[vmux_api::ui_event(Default, Eq)]
 pub struct ProjectTreeToggle {
     pub path: String,
     #[serde(default)]
     pub pane_id: String,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub struct ProjectBranch {
-    pub branch: String,
-    pub checkout: String,
-    pub label: String,
-    pub insertions: u32,
-    pub deletions: u32,
 }
 
 #[cfg(test)]

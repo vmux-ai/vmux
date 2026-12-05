@@ -191,7 +191,7 @@ pub(super) fn EmptyRepository() -> Element {
                             class: "text-left outline-none".to_string(),
                             add_label: Some(translate("agent-project-choose-another")),
                             empty_label: Some(translate("agent-project-none")),
-                            on_pick: move |project: vmux_api::space::ProjectRow| {
+                            on_pick: move |project: vmux_api::ProjectRow| {
                                 open.set(false);
                                 let request = GitRepositoryRequest::project(
                                     project.path.clone(),
