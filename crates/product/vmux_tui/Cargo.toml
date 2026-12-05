@@ -102,7 +102,7 @@ vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space", optional 
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
 vmux_tui_dom = { version = "=0.0.35", path = "../../sdk/vmux_tui_dom", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }

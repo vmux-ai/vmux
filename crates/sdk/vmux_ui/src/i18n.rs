@@ -86,6 +86,7 @@ impl Locale {
         LocaleCatalog::translate_with(self, id, args)
     }
 
+    #[cfg(feature = "product")]
     pub fn slash_commands(&self, include_model: bool) -> Vec<vmux_api::chat::SlashCommandEntry> {
         let commands = vmux_api::chat::SlashCommand::DEFAULTS
             .iter()
@@ -138,8 +139,25 @@ pub enum TranslationValue<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "product")]
     use std::collections::BTreeSet;
 
+    fn seed_defaults() {
+        if cfg!(not(feature = "product")) {
+            Locale::from(DEFAULT_LOCALE)
+                .register_catalog(
+                    "locale-name = English (US)\ncommon-open = Open\ncommon-close = Close\ncommon-items = { $count } items\nsession-stage-in-progress = In progress\n",
+                )
+                .unwrap();
+            Locale::from("ja")
+                .register_catalog(
+                    "locale-name = 日本語\ncommon-open = 開く\ncommon-items = { $count } 件\n",
+                )
+                .unwrap();
+        }
+    }
+
+    #[cfg(feature = "product")]
     #[test]
     fn bundled_catalogs_parse_and_have_identical_message_ids() {
         let message_ids = |source: &'static str| -> BTreeSet<&'static str> {
@@ -175,6 +193,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "product")]
     #[test]
     fn bundled_locales_expose_native_names() {
         for locale in Locale::available() {
@@ -192,12 +211,14 @@ mod tests {
 
     #[test]
     fn resolves_region_variants_to_language_catalog() {
+        seed_defaults();
         assert_eq!(Locale::from("ja-JP").translate("common-open"), "開く");
         assert_eq!(Locale::from("en-GB").translate("common-open"), "Open");
     }
 
     #[test]
     fn missing_dynamic_labels_are_humanized() {
+        seed_defaults();
         let english = Locale::from("en-US");
 
         assert_eq!(
@@ -210,6 +231,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_english_for_unknown_locale_and_missing_message() {
+        seed_defaults();
         assert_eq!(Locale::from("zz-ZZ").translate("common-open"), "Open");
         Locale::from("de")
             .register_catalog("common-open = Öffnen")
@@ -219,6 +241,7 @@ mod tests {
 
     #[test]
     fn formats_variables_and_plurals() {
+        seed_defaults();
         let visible = |value: String| value.replace(['\u{2068}', '\u{2069}'], "");
         assert_eq!(
             visible(
@@ -244,6 +267,7 @@ mod tests {
 
     #[test]
     fn registered_catalog_overrides_english_and_keeps_fallback() {
+        seed_defaults();
         Locale::from("fr")
             .register_catalog("common-open = Ouvrir")
             .unwrap();
@@ -253,6 +277,7 @@ mod tests {
 
     #[test]
     fn current_locale_translation_invalidates_cache_on_switch_and_registration() {
+        seed_defaults();
         let previous = Locale::current();
         Locale::from("sv-SE").make_current();
         assert_eq!(translate("common-open"), "Open");
@@ -286,6 +311,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "product")]
     #[test]
     fn slash_commands_localize_descriptions_and_toggle_model() {
         let english = Locale::from("en-US");
