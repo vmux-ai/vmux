@@ -31,7 +31,8 @@ pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
     LeasePlugin, Operation, OperationCompleted, OperationPlugin, OperationPolicy, OperationState,
-    Revision, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
+    Revision, ScheduleExecutorPlugin, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin,
+    ShutdownRequest,
 };
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{

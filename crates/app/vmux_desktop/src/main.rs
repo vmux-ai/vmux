@@ -3,8 +3,6 @@ use bevy::prelude::*;
 use bevy_cef::prelude::early_exit_if_subprocess;
 use vmux_desktop::VmuxPlugin;
 
-use bevy::ecs::schedule::ScheduleLabel;
-
 fn main() {
     #[cfg(target_os = "macos")]
     vmux_simulator::SimulatorPlugin::exit_helper_if_requested();
@@ -43,18 +41,5 @@ fn main() {
         }
     };
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin);
-    for label in [
-        First.intern(),
-        PreUpdate.intern(),
-        Update.intern(),
-        PostUpdate.intern(),
-        Last.intern(),
-    ] {
-        app.edit_schedule(label, |schedule| {
-            schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
-        });
-    }
-
-    app.run();
+    app.add_plugins(VmuxPlugin).run();
 }

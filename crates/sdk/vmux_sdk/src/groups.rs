@@ -13,6 +13,7 @@ pub struct MinimalPlugins;
 impl PluginGroup for MinimalPlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
+            .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
@@ -27,6 +28,7 @@ pub struct DefaultPlugins;
 impl PluginGroup for DefaultPlugins {
     fn build(self) -> PluginGroupBuilder {
         let builder = PluginGroupBuilder::start::<Self>()
+            .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
@@ -45,6 +47,7 @@ pub struct ServerPlugins;
 impl PluginGroup for ServerPlugins {
     fn build(self) -> PluginGroupBuilder {
         let builder = PluginGroupBuilder::start::<Self>()
+            .add(vmux_ecs::ScheduleExecutorPlugin::default())
             .add(vmux_ecs::time::TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
@@ -66,9 +69,7 @@ impl PluginGroup for ServerPlugins {
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "ecs")]
-    use bevy_app::App;
-    #[cfg(feature = "window")]
-    use bevy_app::PluginGroup;
+    use bevy_app::{App, PluginGroup};
     #[cfg(feature = "window")]
     use vmux_window::{WindowHostConfig, WindowHostPlugin};
 
@@ -85,10 +86,30 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::time::TimePlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::OperationPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ShutdownPlugin>());
+    }
+
+    #[cfg(feature = "ecs")]
+    #[test]
+    fn minimal_plugins_support_opting_out_of_single_threaded_executor() {
+        let mut disabled = App::new();
+        disabled.add_plugins(
+            MinimalPlugins
+                .build()
+                .disable::<vmux_ecs::ScheduleExecutorPlugin>(),
+        );
+        disabled.update();
+        assert!(!disabled.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
+
+        let mut overridden = App::new();
+        overridden
+            .add_plugins(MinimalPlugins.set(vmux_ecs::ScheduleExecutorPlugin::multi_threaded()));
+        overridden.update();
+        assert!(overridden.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
     }
 
     #[cfg(feature = "window")]
