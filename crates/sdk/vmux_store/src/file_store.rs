@@ -31,7 +31,10 @@ impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
             .add_message::<FileLoadResult<S>>()
             .add_message::<FileSaveRequest<S>>()
             .add_message::<FileSaveResult<S>>()
-            .add_plugins(IoTaskPlugin::<(LoadedSnapshot<S>, SavedSnapshot<S>)>::default())
+            .add_plugins((
+                IoTaskPlugin::<(LoadedSnapshot<S>, SavedSnapshot<S>)>::default(),
+                queue::FileStoreQueuePlugin::<S>::default(),
+            ))
             .configure_sets(
                 Update,
                 (
@@ -41,20 +44,7 @@ impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
                 )
                     .chain(),
             )
-            .configure_sets(Update, FileStoreSet::Collect.after(IoTaskSet::all()))
-            .add_observer(queue::release_scope::<S>)
-            .add_systems(
-                Update,
-                (queue::collect_loads::<S>, queue::collect_saves::<S>)
-                    .in_set(FileStoreSet::Collect),
-            )
-            .add_systems(
-                Update,
-                (queue::admit_loads::<S>, queue::admit_saves::<S>)
-                    .chain()
-                    .in_set(FileStoreSet::Admit),
-            )
-            .add_systems(Update, queue::dispatch::<S>.in_set(FileStoreSet::Dispatch));
+            .configure_sets(Update, FileStoreSet::Collect.after(IoTaskSet::all()));
     }
 
     fn is_unique(&self) -> bool {

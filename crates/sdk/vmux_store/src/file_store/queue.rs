@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 use vmux_task::{IoTask, TaskError, TaskWake};
@@ -10,8 +11,38 @@ use crate::autosave::StorePath;
 
 use super::types::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-    FileStoreError, LoadedSnapshot, QueueOrder, SavedSnapshot, StoreScope, StoreTicket,
+    FileStoreError, FileStoreSet, LoadedSnapshot, QueueOrder, SavedSnapshot, StoreScope,
+    StoreTicket,
 };
+
+pub(super) struct FileStoreQueuePlugin<S: FileStoreCodec>(PhantomData<fn() -> S>);
+
+impl<S: FileStoreCodec> Default for FileStoreQueuePlugin<S> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<S: FileStoreCodec> Plugin for FileStoreQueuePlugin<S> {
+    fn build(&self, app: &mut App) {
+        app.add_observer(release_scope::<S>)
+            .add_systems(
+                Update,
+                (collect_loads::<S>, collect_saves::<S>).in_set(FileStoreSet::Collect),
+            )
+            .add_systems(
+                Update,
+                (admit_loads::<S>, admit_saves::<S>)
+                    .chain()
+                    .in_set(FileStoreSet::Admit),
+            )
+            .add_systems(Update, dispatch::<S>.in_set(FileStoreSet::Dispatch));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
 
 #[derive(Component, Clone)]
 pub(super) struct CanonicalStorePath(PathBuf);
@@ -104,7 +135,7 @@ type CompletedSaves<'w, 's, S> = Query<
     Or<(Added<SavedSnapshot<S>>, Added<TaskError<SavedSnapshot<S>>>)>,
 >;
 
-pub(super) fn release_scope<S: FileStoreCodec>(
+fn release_scope<S: FileStoreCodec>(
     trigger: On<Remove<StoreScope>>,
     scopes: Query<&StoreScope>,
     loads: Query<(Entity, &QueuedLoad<S>)>,
@@ -131,7 +162,7 @@ pub(super) fn release_scope<S: FileStoreCodec>(
     }
 }
 
-pub(super) fn admit_loads<S: FileStoreCodec>(
+fn admit_loads<S: FileStoreCodec>(
     mut requests: MessageReader<FileLoadRequest<S>>,
     roots: Query<(Entity, &StorePath, &StoreScope)>,
     mut order: ResMut<QueueOrder<S>>,
@@ -171,7 +202,7 @@ pub(super) fn admit_loads<S: FileStoreCodec>(
     }
 }
 
-pub(super) fn admit_saves<S: FileStoreCodec>(
+fn admit_saves<S: FileStoreCodec>(
     mut requests: MessageReader<FileSaveRequest<S>>,
     roots: Query<(&StorePath, &StoreScope)>,
     mut order: ResMut<QueueOrder<S>>,
@@ -208,7 +239,7 @@ pub(super) fn admit_saves<S: FileStoreCodec>(
     }
 }
 
-pub(super) fn dispatch<S: FileStoreCodec>(
+fn dispatch<S: FileStoreCodec>(
     loads: QueuedLoads<S>,
     saves: QueuedSaves<S>,
     active: ActivePaths<S>,
@@ -296,7 +327,7 @@ pub(super) fn dispatch<S: FileStoreCodec>(
     }
 }
 
-pub(super) fn collect_loads<S: FileStoreCodec>(
+fn collect_loads<S: FileStoreCodec>(
     completed: CompletedLoads<S>,
     mut results: MessageWriter<FileLoadResult<S>>,
     mut commands: Commands,
@@ -315,7 +346,7 @@ pub(super) fn collect_loads<S: FileStoreCodec>(
     }
 }
 
-pub(super) fn collect_saves<S: FileStoreCodec>(
+fn collect_saves<S: FileStoreCodec>(
     completed: CompletedSaves<S>,
     mut results: MessageWriter<FileSaveResult<S>>,
     mut commands: Commands,

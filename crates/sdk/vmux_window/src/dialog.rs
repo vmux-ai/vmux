@@ -202,6 +202,9 @@ type CanceledDialogs<'w, 's> = Query<
     )>,
 >;
 
+type FailedDialogs<'w, 's, T> =
+    Query<'w, 's, (Entity, &'static OperationState, &'static TaskError<T>), Added<TaskError<T>>>;
+
 fn dispatch_folders(
     mut pending: PendingDialog<FolderPickRequest, FolderPickResult>,
     active: ActiveTargets<FolderPickResult>,
@@ -292,10 +295,7 @@ fn cancel_tasks(tasks: CanceledDialogs, mut commands: Commands) {
 
 fn collect_folders(
     succeeded: Query<(Entity, &OperationState), Added<FolderPickResult>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<FolderPickResult>),
-        Added<TaskError<FolderPickResult>>,
-    >,
+    failed: FailedDialogs<FolderPickResult>,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
@@ -314,10 +314,7 @@ fn collect_folders(
 
 fn collect_files(
     succeeded: Query<(Entity, &OperationState), Added<FilePickResult>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<FilePickResult>),
-        Added<TaskError<FilePickResult>>,
-    >,
+    failed: FailedDialogs<FilePickResult>,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
@@ -336,10 +333,7 @@ fn collect_files(
 
 fn collect_messages(
     succeeded: Query<(Entity, &OperationState), Added<MessageDialogResult>>,
-    failed: Query<
-        (Entity, &OperationState, &TaskError<MessageDialogResult>),
-        Added<TaskError<MessageDialogResult>>,
-    >,
+    failed: FailedDialogs<MessageDialogResult>,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {

@@ -86,10 +86,10 @@ pub enum JobSet {
 }
 
 #[derive(Component)]
-#[component(immutable, on_insert = wake_request::<J>)]
+#[component(immutable, on_insert = wake_request)]
 pub struct JobRequest<J: Job>(pub J);
 
-fn wake_request<J: Job>(world: DeferredWorld, _context: HookContext) {
+fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
         wake.wake();
     }
