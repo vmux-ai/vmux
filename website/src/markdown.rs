@@ -198,8 +198,46 @@ fn CodeBlockView(language: String, code: String) -> Element {
     }
     let html = highlight_code(&language, &code);
     rsx! {
-        pre { class: "bg-code-bg border border-border rounded-lg p-4 my-5 overflow-x-auto",
-            code { class: "font-mono text-sm leading-relaxed", dangerous_inner_html: "{html}" }
+        div { class: "group relative my-5",
+            CodeCopyButton { text: code }
+            pre { class: "bg-code-bg border border-border rounded-lg p-4 overflow-x-auto transition-colors duration-200 hover:border-border-strong",
+                code { class: "font-mono text-sm leading-relaxed", dangerous_inner_html: "{html}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn CodeCopyButton(text: String) -> Element {
+    let copy = crate::hooks::use_clipboard_copy();
+    let mut copied = use_signal(|| false);
+    let mut epoch = use_signal(|| 0u64);
+    let is_copied = copied();
+    let class = if is_copied {
+        "action-spring animate-pill-pop absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-link/60 bg-bg/90 px-2.5 py-1 font-sans text-xs font-medium text-link shadow-md backdrop-blur-md opacity-100 pointer-events-auto active:scale-[0.95]"
+    } else {
+        "action-spring absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-bg/85 px-2.5 py-1 font-sans text-xs font-medium text-text-muted shadow-md backdrop-blur-md opacity-0 translate-y-0.5 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
+    };
+    rsx! {
+        button {
+            r#type: "button",
+            class: "{class}",
+            onclick: move |_| {
+                copy(text.clone());
+                let next_epoch = epoch() + 1;
+                epoch.set(next_epoch);
+                copied.set(true);
+                crate::hooks::schedule_after_ms(1800, move || {
+                    if *epoch.peek() == next_epoch {
+                        copied.set(false);
+                    }
+                });
+            },
+            if is_copied {
+                "Copied"
+            } else {
+                "Copy"
+            }
         }
     }
 }

@@ -88,16 +88,36 @@ pub fn SiteNav() -> Element {
 }
 
 #[component]
-pub fn CopyButton(text: String, toast_message: String) -> Element {
+pub fn CopyButton(
+    text: String,
+    toast_message: String,
+    #[props(default = false)] overlay: bool,
+) -> Element {
     let toast = use_toast();
     let copy = use_clipboard_copy();
     let mut copied = use_signal(|| false);
     let mut epoch = use_signal(|| 0u64);
     let is_copied = copied();
-    let class = if is_copied {
-        "action-spring animate-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full border border-link/60 bg-link/15 px-2.5 py-0.5 font-sans text-xs font-medium text-link active:scale-[0.95]"
+    let base = if is_copied {
+        "action-spring animate-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full border border-link/60 bg-bg/90 px-2.5 py-1 font-sans text-xs font-medium text-link shadow-md backdrop-blur-md active:scale-[0.95]"
+    } else if overlay {
+        "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-bg/85 px-2.5 py-1 font-sans text-xs font-medium text-text-muted shadow-md backdrop-blur-md hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
     } else {
         "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface-hover/50 px-2.5 py-0.5 font-sans text-xs font-medium text-text-muted hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
+    };
+    let visibility = if overlay {
+        if is_copied {
+            "absolute right-3 top-3 z-10 opacity-100 translate-y-0 pointer-events-auto"
+        } else {
+            "absolute right-3 top-3 z-10 opacity-0 translate-y-0.5 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto focus:opacity-100 focus:pointer-events-auto"
+        }
+    } else {
+        ""
+    };
+    let class = if visibility.is_empty() {
+        base.to_string()
+    } else {
+        format!("{visibility} {base}")
     };
 
     rsx! {

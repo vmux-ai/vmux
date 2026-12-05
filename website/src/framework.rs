@@ -78,20 +78,21 @@ fn CodeShowcase() -> Element {
         section { class: "border-b border-border",
             div { class: "mx-auto grid max-w-6xl divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0",
                 div { class: "p-6 sm:p-8",
-                    div { class: "mb-3 flex items-center justify-between gap-2 font-mono text-xs text-text-faint",
-                        div { class: "flex items-center gap-2",
-                            span { "01 / CLI" }
-                            span { class: "hidden sm:inline", "· desktop · web · tui · mobile · service" }
-                        }
+                    div { class: "mb-3 flex items-center gap-2 font-mono text-xs text-text-faint",
+                        span { "01 / CLI" }
+                        span { class: "hidden sm:inline", "· desktop · web · tui · mobile · service" }
+                    }
+                    div { class: "group relative",
                         CopyButton {
                             text: CLI_EXAMPLE.to_string(),
                             toast_message: "CLI commands copied".to_string(),
+                            overlay: true,
                         }
-                    }
-                    pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
-                        code {
-                            class: "font-mono text-xs leading-relaxed sm:text-sm",
-                            dangerous_inner_html: "{cli_html}",
+                        pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
+                            code {
+                                class: "font-mono text-xs leading-relaxed sm:text-sm",
+                                dangerous_inner_html: "{cli_html}",
+                            }
                         }
                     }
                     p { class: "mt-4 text-sm text-text-muted",
@@ -99,20 +100,21 @@ fn CodeShowcase() -> Element {
                     }
                 }
                 div { class: "p-6 sm:p-8",
-                    div { class: "mb-3 flex items-center justify-between gap-2 font-mono text-xs text-text-faint",
-                        div { class: "flex items-center gap-2",
-                            span { "02 / src/main.rs" }
-                            span { class: "hidden sm:inline", "· vmux_sdk (MIT OR Apache-2.0)" }
-                        }
+                    div { class: "mb-3 flex items-center gap-2 font-mono text-xs text-text-faint",
+                        span { "02 / src/main.rs" }
+                        span { class: "hidden sm:inline", "· vmux_sdk (MIT OR Apache-2.0)" }
+                    }
+                    div { class: "group relative",
                         CopyButton {
                             text: RUST_EXAMPLE.to_string(),
                             toast_message: "Rust example copied".to_string(),
+                            overlay: true,
                         }
-                    }
-                    pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
-                        code {
-                            class: "font-mono text-xs leading-relaxed sm:text-sm",
-                            dangerous_inner_html: "{rust_html}",
+                        pre { class: "action-spring overflow-x-auto rounded-xl border border-border bg-code-bg p-4 hover:border-border-strong",
+                            code {
+                                class: "font-mono text-xs leading-relaxed sm:text-sm",
+                                dangerous_inner_html: "{rust_html}",
+                            }
                         }
                     }
                 }

@@ -189,6 +189,34 @@
         will-change: transform;
     }
 
+    .scroll-tilt-frame {
+        transform:
+            perspective(1200px)
+            rotateX(calc((1 - var(--stage-p, 1)) * 8deg))
+            translate3d(0, calc((1 - var(--stage-p, 1)) * 24px), 0)
+            scale(calc(0.95 + var(--stage-p, 1) * 0.05));
+        transform-origin: center top;
+        will-change: transform;
+    }
+
+    .scroll-scale-card {
+        transform:
+            translate3d(0, var(--parallax-y, 0px), 0)
+            scale(var(--card-scale, 1));
+        will-change: transform;
+    }
+
+    .story-rail-fill {
+        transform: scaleY(var(--story-progress, 0.33));
+        transform-origin: top center;
+        will-change: transform;
+    }
+
+    .story-stage-drift {
+        transform: translate3d(0, var(--stage-drift, 0px), 0);
+        will-change: transform;
+    }
+
     .scroll-reveal {
         opacity: 1;
         transform: translate3d(0, 0, 0);
@@ -256,7 +284,10 @@
         transform: none !important;
     }
 
-    .parallax-layer {
+    .parallax-layer,
+    .scroll-tilt-frame,
+    .scroll-scale-card,
+    .story-stage-drift {
         transform: none !important;
         will-change: auto;
     }
