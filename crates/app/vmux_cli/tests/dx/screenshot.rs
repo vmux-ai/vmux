@@ -11,10 +11,23 @@ impl ScreenshotWorkspace {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("workspace");
         std::fs::create_dir_all(root.join("crates/app/vmux_cli")).unwrap();
+        std::fs::create_dir_all(root.join("website")).unwrap();
         let root = root.canonicalize().unwrap();
         std::fs::write(
             root.join("crates/app/vmux_cli/Cargo.toml"),
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("website/screenshots.ron"),
+            r#"(
+    presets: [
+        (name: "hero", output: "website/public/vmux-demo.jpg", theme: Dark, pages: [], batch: false, layout: Row),
+        (name: "hero-light", output: "website/public/vmux-demo-light.png", theme: Light, pages: [], batch: false, layout: Row),
+        (name: "overview", output: "website/public/screenshots/overview.png", theme: Dark, pages: [(url: "https://example.com/"), (url: "vmux://a/")], batch: true, layout: Row),
+    ],
+)
+"#,
         )
         .unwrap();
         Self { directory, root }
@@ -43,6 +56,7 @@ fn dx_screenshot_help_describes_studio_options() {
     for expected in [
         "--out",
         "--preset",
+        "--presets",
         "--all",
         "--page",
         "--no-stage",
@@ -94,62 +108,14 @@ fn dx_screenshot_list_presets_prints_catalog_without_capturing() {
             "theme=dark",
         ),
         (
-            "hero-png",
-            "website/public/vmux-demo.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
             "hero-light",
             "website/public/vmux-demo-light.png",
             "backdrop=os",
             "theme=light",
         ),
         (
-            "workspace-overview",
-            "website/public/screenshots/workspace-overview.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "browser-shared",
-            "website/public/screenshots/browser-shared.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "agents-approval",
-            "website/public/screenshots/agents-approval.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "code-and-git",
-            "website/public/screenshots/code-and-git.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "containers-vm",
-            "website/public/screenshots/containers-vm.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "layout-panes",
-            "website/public/screenshots/layout-panes.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "projects-sessions",
-            "website/public/screenshots/projects-sessions.png",
-            "backdrop=os",
-            "theme=dark",
-        ),
-        (
-            "remote-iphone",
-            "website/public/screenshots/remote-iphone.png",
+            "overview",
+            "website/public/screenshots/overview.png",
             "backdrop=os",
             "theme=dark",
         ),

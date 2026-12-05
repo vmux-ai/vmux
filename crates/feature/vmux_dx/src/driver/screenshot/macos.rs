@@ -8,10 +8,10 @@ use crate::temporary::Temporary;
 
 const CAPTURE_SCRIPT: &str = include_str!("capture.swift");
 
-pub(super) struct MacosCapture;
+pub(crate) struct MacosCapture;
 
 impl MacosCapture {
-    pub(super) fn run(request: &ScreenshotRequest) -> Result<CaptureFrame> {
+    pub(crate) fn run(request: &ScreenshotRequest) -> Result<CaptureFrame> {
         if request.backdrop == BackdropKind::Custom
             && let Some(wallpaper) = &request.wallpaper
             && !wallpaper.is_file()
@@ -31,7 +31,7 @@ impl MacosCapture {
             .as_ref()
             .map(|path| path.as_os_str().to_os_string())
             .unwrap_or_default();
-        let backdrop_settle_ms = if request.stage_urls.is_empty() {
+        let backdrop_settle_ms = if request.stage_pages.is_empty() {
             request.settle_ms
         } else {
             DEFAULT_SETTLE_MS

@@ -1,5 +1,8 @@
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
 
 use crate::Result;
 
@@ -9,9 +12,11 @@ pub const DEFAULT_SETTLE_MS: u64 = 300;
 pub const DEFAULT_STAGED_SETTLE_MS: u64 = 1_200;
 pub const MAX_SETTLE_MS: u64 = 10_000;
 pub const DEFAULT_APP: &str = "Vmux";
+pub const DEFAULT_PRESETS_PATH: &str = "website/screenshots.ron";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 pub enum BackdropTheme {
+    #[default]
     Dark,
     Light,
 }
@@ -77,136 +82,131 @@ impl fmt::Display for BackdropKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScreenshotPreset {
-    Hero,
-    HeroPng,
-    HeroLight,
-    WorkspaceOverview,
-    BrowserShared,
-    AgentsApproval,
-    CodeAndGit,
-    ContainersVm,
-    LayoutPanes,
-    ProjectsSessions,
-    RemoteIphone,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum StageArrangement {
+    #[default]
+    Row,
+    PrimaryWithColumn,
 }
 
-impl ScreenshotPreset {
-    pub const ALL: [Self; 11] = [
-        Self::Hero,
-        Self::HeroPng,
-        Self::HeroLight,
-        Self::WorkspaceOverview,
-        Self::BrowserShared,
-        Self::AgentsApproval,
-        Self::CodeAndGit,
-        Self::ContainersVm,
-        Self::LayoutPanes,
-        Self::ProjectsSessions,
-        Self::RemoteIphone,
-    ];
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StagePage {
+    pub url: String,
+    #[serde(default = "StagePage::default_kind")]
+    pub kind: String,
+}
 
-    pub const PAGES: [Self; 8] = [
-        Self::WorkspaceOverview,
-        Self::BrowserShared,
-        Self::AgentsApproval,
-        Self::CodeAndGit,
-        Self::ContainersVm,
-        Self::LayoutPanes,
-        Self::ProjectsSessions,
-        Self::RemoteIphone,
-    ];
+impl StagePage {
+    pub fn browser(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            kind: Self::default_kind(),
+        }
+    }
 
-    pub fn parse(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "hero" => Ok(Self::Hero),
-            "hero-png" => Ok(Self::HeroPng),
-            "hero-light" => Ok(Self::HeroLight),
-            "workspace-overview" => Ok(Self::WorkspaceOverview),
-            "browser-shared" => Ok(Self::BrowserShared),
-            "agents-approval" => Ok(Self::AgentsApproval),
-            "code-and-git" => Ok(Self::CodeAndGit),
-            "containers-vm" => Ok(Self::ContainersVm),
-            "layout-panes" => Ok(Self::LayoutPanes),
-            "projects-sessions" => Ok(Self::ProjectsSessions),
-            "remote-iphone" => Ok(Self::RemoteIphone),
-            other => Err(format!(
-                "Unknown screenshot preset '{other}'; run --list-presets to see valid names"
+    pub fn parse_spec(raw: &str) -> Result<Self> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("Page entry must not be empty".into());
+        }
+        if let Some((kind, url)) = trimmed.split_once('=')
+            && !kind.is_empty()
+            && kind
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '_')
+            && !url.trim().is_empty()
+        {
+            return Ok(Self {
+                url: url.trim().to_owned(),
+                kind: kind.to_ascii_lowercase(),
+            });
+        }
+        Ok(Self::browser(trimmed))
+    }
+
+    fn default_kind() -> String {
+        "browser".to_owned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ScreenshotPreset {
+    pub name: String,
+    pub output: PathBuf,
+    #[serde(default)]
+    pub theme: BackdropTheme,
+    #[serde(default)]
+    pub pages: Vec<StagePage>,
+    #[serde(default)]
+    pub batch: bool,
+    #[serde(default)]
+    pub layout: StageArrangement,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ScreenshotCatalog {
+    pub presets: Vec<ScreenshotPreset>,
+}
+
+impl ScreenshotCatalog {
+    pub fn load(path: &Path) -> Result<Self> {
+        let content = fs::read_to_string(path).map_err(|error| {
+            format!(
+                "Failed to read screenshot preset catalog {}: {error}",
+                path.display()
             )
-            .into()),
-        }
+        })?;
+        Self::parse(&content)
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Hero => "hero",
-            Self::HeroPng => "hero-png",
-            Self::HeroLight => "hero-light",
-            Self::WorkspaceOverview => "workspace-overview",
-            Self::BrowserShared => "browser-shared",
-            Self::AgentsApproval => "agents-approval",
-            Self::CodeAndGit => "code-and-git",
-            Self::ContainersVm => "containers-vm",
-            Self::LayoutPanes => "layout-panes",
-            Self::ProjectsSessions => "projects-sessions",
-            Self::RemoteIphone => "remote-iphone",
+    pub fn parse(source: &str) -> Result<Self> {
+        let catalog: Self = ron::from_str(source)
+            .map_err(|error| format!("Invalid screenshot preset catalog: {error}"))?;
+        if catalog.presets.is_empty() {
+            return Err("Screenshot preset catalog contains no presets".into());
         }
+        Ok(catalog)
     }
 
-    pub fn default_output(self) -> &'static str {
-        match self {
-            Self::Hero => "website/public/vmux-demo.jpg",
-            Self::HeroPng => "website/public/vmux-demo.png",
-            Self::HeroLight => "website/public/vmux-demo-light.png",
-            Self::WorkspaceOverview => "website/public/screenshots/workspace-overview.png",
-            Self::BrowserShared => "website/public/screenshots/browser-shared.png",
-            Self::AgentsApproval => "website/public/screenshots/agents-approval.png",
-            Self::CodeAndGit => "website/public/screenshots/code-and-git.png",
-            Self::ContainersVm => "website/public/screenshots/containers-vm.png",
-            Self::LayoutPanes => "website/public/screenshots/layout-panes.png",
-            Self::ProjectsSessions => "website/public/screenshots/projects-sessions.png",
-            Self::RemoteIphone => "website/public/screenshots/remote-iphone.png",
-        }
+    pub fn find(&self, name: &str) -> Result<&ScreenshotPreset> {
+        let needle = name.trim().to_ascii_lowercase();
+        self.presets
+            .iter()
+            .find(|preset| preset.name.to_ascii_lowercase() == needle)
+            .ok_or_else(|| {
+                format!("Unknown screenshot preset '{name}'; run --list-presets to see valid names")
+                    .into()
+            })
     }
 
-    pub fn default_theme(self) -> BackdropTheme {
-        match self {
-            Self::HeroLight => BackdropTheme::Light,
-            _ => BackdropTheme::Dark,
-        }
+    pub fn first(&self) -> Result<&ScreenshotPreset> {
+        self.presets
+            .first()
+            .ok_or_else(|| "Screenshot preset catalog contains no presets".into())
     }
 
-    pub fn default_stage_urls(self) -> &'static [&'static str] {
-        match self {
-            Self::Hero | Self::HeroPng | Self::HeroLight => &[],
-            Self::WorkspaceOverview => {
-                &["https://vmux.ai/", "vmux://sessions/", "vmux://knowledge/"]
-            }
-            Self::BrowserShared => &["https://vmux.ai/", "vmux://sessions/"],
-            Self::AgentsApproval => &["vmux://sessions/", "vmux://projects/"],
-            Self::CodeAndGit => &["vmux://projects/", "vmux://terminal/"],
-            Self::ContainersVm => &["vmux://vm/docker/containers"],
-            Self::LayoutPanes => &["https://vmux.ai/", "vmux://projects/", "vmux://terminal/"],
-            Self::ProjectsSessions => &["vmux://projects/", "vmux://sessions/"],
-            Self::RemoteIphone => &["vmux://settings/"],
-        }
+    pub fn batch_presets(&self) -> Vec<&ScreenshotPreset> {
+        self.presets.iter().filter(|preset| preset.batch).collect()
     }
 
-    pub fn format_catalog() -> String {
+    pub fn format_catalog(&self) -> String {
         let mut output = String::new();
-        for preset in Self::ALL {
-            let pages = preset.default_stage_urls();
-            let pages_desc = if pages.is_empty() {
+        for preset in &self.presets {
+            let pages_desc = if preset.pages.is_empty() {
                 "current-window".to_owned()
             } else {
-                pages.join(", ")
+                preset
+                    .pages
+                    .iter()
+                    .map(|page| page.url.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             };
             output.push_str(&format!(
                 "{:<20} {:<52} backdrop=os theme={} pages=[{}]\n",
-                preset.name(),
-                preset.default_output(),
-                preset.default_theme(),
+                preset.name,
+                preset.output.display(),
+                preset.theme,
                 pages_desc
             ));
         }

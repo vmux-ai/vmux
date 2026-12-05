@@ -16,6 +16,8 @@ use vmux_feature::manifest::FeatureManifest;
 mod compiler_inputs;
 #[path = "conventions/driver_purity.rs"]
 mod driver_purity;
+#[path = "conventions/dx_isolation.rs"]
+mod dx_isolation;
 #[path = "conventions/file_size.rs"]
 mod file_size;
 #[path = "conventions/non_driver_impl.rs"]
