@@ -63,17 +63,15 @@ impl Declaration {
         let app_crate = &self.paths.app;
         let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
         let statements = self.paths.build_statements(&self.args);
-        let unique = self
-            .args
-            .non_unique
-            .then(|| {
-                quote!(
-                    fn is_unique(&self) -> bool {
-                        false
-                    }
-                )
-            })
-            .unwrap_or_default();
+        let unique = if self.args.non_unique {
+            quote!(
+                fn is_unique(&self) -> bool {
+                    false
+                }
+            )
+        } else {
+            TokenStream::new()
+        };
         quote! {
             #item
             impl #impl_generics #app_crate::Plugin for #name #ty_generics #where_clause {
