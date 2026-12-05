@@ -1,19 +1,16 @@
 use bevy::prelude::{
-    Add, App, Changed, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On, Plugin,
-    Query, Remove, ResMut, Update, World,
+    Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
+    Plugin, Query, Remove, ResMut, Update,
 };
 use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
     EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView,
     PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary,
-    WorldPage,
+    WorldInspectQuery, WorldPage,
 };
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite, UnixMillis};
-use vmux_inspect::{
-    InspectProbeSet, InspectWatchers, RedactionRegistry, RuntimeIdentity, WorldInspectQuery,
-    detail, graph, has_active_watchers, snapshot, world as inspect_world,
-};
+use vmux_inspect::{InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers};
 
 use crate::{
     DebugRoute, InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
@@ -39,18 +36,18 @@ impl Plugin for SessionPlugin {
                 Update,
                 sync_url.after(bevy_cef::prelude::UiEventSystems::Flush),
             )
+            .add_systems(Last, sync_subscriptions.before(InspectProbeSet::Collect))
             .add_systems(
                 Last,
-                project_sessions
-                    .in_set(InspectProbeSet)
-                    .before(UiStateEmitSet)
-                    .run_if(has_active_watchers),
+                publish_projections
+                    .after(InspectProbeSet::Finish)
+                    .before(UiStateEmitSet),
             );
     }
 }
 
 #[derive(Component, Default)]
-#[require(UiState<InspectorUiState>)]
+#[require(UiState<InspectorUiState>, InspectSubscription, InspectProjection)]
 pub(crate) struct InspectorSession {
     pub(crate) view: InspectorView,
     pub(crate) section: EcsSection,
@@ -75,6 +72,7 @@ pub(crate) struct InspectorSession {
     pub(crate) last_updated_ms: i64,
     pub(crate) effect: InspectorEffect,
     pub(crate) dirty: bool,
+    pub(crate) last_projected_revision: u64,
 }
 
 impl InspectorSession {
@@ -268,79 +266,51 @@ fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<
     }
 }
 
-fn project_sessions(world: &mut World) {
-    let dirty_pages: Vec<Entity> = {
-        let mut query = world.query::<(Entity, &InspectorSession)>();
-        query
-            .iter(world)
-            .filter(|(_, session)| session.dirty)
-            .map(|(entity, _)| entity)
-            .collect()
-    };
-    if dirty_pages.is_empty() {
-        return;
-    }
-    let redaction = world
-        .get_resource::<RedactionRegistry>()
-        .cloned()
-        .unwrap_or_default();
-    let runtimes: Vec<RuntimeTargetRow> = {
-        let mut query = world.query::<&RuntimeIdentity>();
-        query.iter(world).map(RuntimeIdentity::row).collect()
-    };
-    let graph_snapshot = graph::read(world);
-    let snapshots = snapshot::list(world);
-    let now_ms = UnixMillis::now().0;
-
-    for page in dirty_pages {
-        let Some((query, selected_entity, selected_resource, url)) =
-            world.get::<InspectorSession>(page).map(|session| {
-                let query = WorldInspectQuery {
-                    search: session.search.clone(),
-                    component_filter: (!session.component_filter.is_empty())
-                        .then(|| session.component_filter.clone()),
-                    plugin_owner: (!session.plugin_owner.is_empty())
-                        .then(|| session.plugin_owner.clone()),
-                    offset: session.offset,
-                    limit: 100,
-                };
-                let url = world
-                    .get::<PageMetadata>(page)
-                    .map(|meta| meta.url.clone())
-                    .unwrap_or_else(|| DebugRoute { view: session.view }.url().to_string());
-                (
-                    query,
-                    session.selected_entity,
-                    session.selected_resource.clone(),
-                    url,
-                )
-            })
-        else {
+fn sync_subscriptions(mut query: Query<(&InspectorSession, &mut InspectSubscription)>) {
+    for (session, mut sub) in &mut query {
+        if !session.dirty {
             continue;
-        };
-
-        let world_page = inspect_world::read_page(world, &query, &redaction);
-        let entity_detail = selected_entity
-            .and_then(Entity::try_from_bits)
-            .and_then(|entity| detail::read_entity(world, entity, &redaction));
-        let resource_detail = selected_resource
-            .as_deref()
-            .and_then(|name| detail::read_resource(world, name, &redaction));
-
-        let ui_state = if let Some(mut session) = world.get_mut::<InspectorSession>(page) {
-            session.graph = graph_snapshot.clone();
-            session.world = world_page;
-            session.entity_detail = entity_detail;
-            session.resource_detail = resource_detail;
-            session.snapshots = snapshots.clone();
-            session.last_updated_ms = now_ms;
-            session.dirty = false;
-            Some(session.to_ui_state(&url, runtimes.clone()))
-        } else {
-            None
-        };
-        if let Some(state) = ui_state {
-            world.trigger(UiStateWrite::<InspectorUiState>::from_event(page, &state));
         }
+        sub.query = WorldInspectQuery {
+            search: session.search.clone(),
+            component_filter: (!session.component_filter.is_empty())
+                .then(|| session.component_filter.clone()),
+            plugin_owner: (!session.plugin_owner.is_empty()).then(|| session.plugin_owner.clone()),
+            offset: session.offset,
+            limit: 100,
+        };
+        sub.selected_entity = session.selected_entity;
+        sub.selected_resource = session.selected_resource.clone();
+        sub.dirty = true;
+    }
+}
+
+fn publish_projections(
+    mut sessions: Query<(
+        Entity,
+        &mut InspectorSession,
+        &InspectProjection,
+        Option<&PageMetadata>,
+    )>,
+    mut commands: Commands,
+) {
+    let now_ms = UnixMillis::now().0;
+    for (page, mut session, projection, metadata) in &mut sessions {
+        if !session.dirty && session.last_projected_revision == projection.revision {
+            continue;
+        }
+        session.graph = projection.graph.clone();
+        session.world = projection.world.clone();
+        session.entity_detail = projection.entity_detail.clone();
+        session.resource_detail = projection.resource_detail.clone();
+        session.snapshots = projection.snapshots.clone();
+        session.last_updated_ms = now_ms;
+        session.last_projected_revision = projection.revision;
+        session.dirty = false;
+        let url = metadata
+            .map(|meta| meta.url.clone())
+            .unwrap_or_else(|| DebugRoute { view: session.view }.url().to_string());
+        let state = session.to_ui_state(&url, projection.runtimes.clone());
+        commands.trigger(UiStateWrite::<InspectorUiState>::from_event(page, &state));
     }
 }

@@ -271,3 +271,48 @@ pub struct SnapshotDiff {
     pub modified_resources: Vec<ResourceDiffRow>,
     pub truncated: bool,
 }
+
+#[vmux_api::contract(Default, Eq)]
+pub struct WorldInspectQuery {
+    pub search: String,
+    pub component_filter: Option<String>,
+    pub plugin_owner: Option<String>,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+impl WorldInspectQuery {
+    pub fn effective_limit(&self) -> usize {
+        let requested = if self.limit == 0 { 100 } else { self.limit };
+        requested.clamp(1, 250) as usize
+    }
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct SnapshotComponentEntry {
+    pub name: String,
+    pub value_json: String,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct SnapshotEntityEntry {
+    pub key: String,
+    pub entity: u64,
+    pub name: String,
+    pub components: Vec<SnapshotComponentEntry>,
+    pub summary: EntitySummaryRow,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct SnapshotResourceEntry {
+    pub name: String,
+    pub value_json: String,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct SnapshotData {
+    pub id: String,
+    pub entities: Vec<SnapshotEntityEntry>,
+    pub resources: Vec<SnapshotResourceEntry>,
+    pub byte_size: u64,
+}

@@ -1,15 +1,144 @@
 use std::collections::BTreeMap;
 
+use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
-    AdapterRole, CompositionProfileView, PluginDescriptorRow, PluginGraphSnapshot,
+    AdapterRole, CompositionProfileView, PluginDescriptorRow, PluginGraphSnapshot, RuntimeTargetRow,
 };
 use vmux_feature::manifest::{FeatureManifest, Profile};
 
-use crate::{DeclaredPlugin, PluginGraphCatalog, RuntimeIdentity};
+use crate::{
+    DeclaredPlugin, InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription,
+    InspectWatchers, PluginGraphCatalog, RuntimeIdentity,
+};
 
-pub fn read(world: &World) -> PluginGraphSnapshot {
-    let runtime_id = find_runtime_id(world);
+pub(crate) struct GraphProbePlugin;
+
+impl Plugin for GraphProbePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<InspectRuntimesRequest>()
+            .add_message::<InspectRuntimesResponse>()
+            .add_message::<InspectGraphRequest>()
+            .add_message::<InspectGraphResponse>()
+            .add_systems(Update, process_graph.in_set(InspectProbeUpdateSet))
+            .add_systems(Last, process_graph.in_set(InspectProbeSet::Collect));
+    }
+}
+
+#[derive(Message, Clone)]
+pub struct InspectRuntimesRequest {
+    pub correlation_id: u64,
+}
+
+#[derive(Message, Clone)]
+pub struct InspectRuntimesResponse {
+    pub correlation_id: u64,
+    pub runtimes: Vec<RuntimeTargetRow>,
+}
+
+#[derive(Message, Clone)]
+pub struct InspectGraphRequest {
+    pub correlation_id: u64,
+}
+
+#[derive(Message, Clone)]
+pub struct InspectGraphResponse {
+    pub correlation_id: u64,
+    pub graph: PluginGraphSnapshot,
+}
+
+pub fn source_for_type_name(type_name: &str) -> Option<String> {
+    let crate_name = crate_from_type_name(type_name);
+    source_for_crate(&crate_name)
+}
+
+pub fn source_for_crate(crate_name: &str) -> Option<String> {
+    if !crate_name.starts_with("vmux_") {
+        return None;
+    }
+    let bucket = match crate_name {
+        "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/app",
+        "vmux_app" | "vmux_browser" | "vmux_mcp" | "vmux_process" | "vmux_tui"
+        | "vmux_tui_core" | "vmux_vm" => "crates/product",
+        "vmux_api" | "vmux_capture" | "vmux_channel" | "vmux_clipboard" | "vmux_ecs"
+        | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect" | "vmux_job"
+        | "vmux_lsp" | "vmux_macro" | "vmux_markdown" | "vmux_menu" | "vmux_nav" | "vmux_page"
+        | "vmux_path" | "vmux_profile" | "vmux_project" | "vmux_qr" | "vmux_quic"
+        | "vmux_runner" | "vmux_sdk" | "vmux_spawn" | "vmux_store" | "vmux_syntax"
+        | "vmux_task" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_tray"
+        | "vmux_tui_dom" | "vmux_ui" | "vmux_update" | "vmux_watch" | "vmux_window" => "crates/sdk",
+        _ => "crates/feature",
+    };
+    let dir = if crate_name == "vmux_tui_core" {
+        "vmux_tui"
+    } else {
+        crate_name
+    };
+    Some(format!("{bucket}/{dir}/src/lib.rs"))
+}
+
+fn process_graph(world: &mut World) {
+    let runtime_reqs: Vec<InspectRuntimesRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<InspectRuntimesRequest>>()
+        .drain()
+        .collect();
+    let graph_reqs: Vec<InspectGraphRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<InspectGraphRequest>>()
+        .drain()
+        .collect();
+    let active_watchers = world
+        .get_resource::<InspectWatchers>()
+        .is_some_and(InspectWatchers::is_active);
+    let dirty_subs: Vec<Entity> = if active_watchers {
+        let mut query = world.query::<(Entity, &InspectSubscription)>();
+        query
+            .iter(world)
+            .filter(|(_, sub)| sub.dirty)
+            .map(|(entity, _)| entity)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    if runtime_reqs.is_empty() && graph_reqs.is_empty() && dirty_subs.is_empty() {
+        return;
+    }
+
+    let runtimes = read_runtimes(world);
+    for req in runtime_reqs {
+        world.write_message(InspectRuntimesResponse {
+            correlation_id: req.correlation_id,
+            runtimes: runtimes.clone(),
+        });
+    }
+
+    if !graph_reqs.is_empty() || !dirty_subs.is_empty() {
+        let graph = read_graph(world, &runtimes);
+        for req in graph_reqs {
+            world.write_message(InspectGraphResponse {
+                correlation_id: req.correlation_id,
+                graph: graph.clone(),
+            });
+        }
+        for entity in dirty_subs {
+            if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
+                proj.runtimes = runtimes.clone();
+                proj.graph = graph.clone();
+            }
+        }
+    }
+}
+
+fn read_runtimes(world: &mut World) -> Vec<RuntimeTargetRow> {
+    let mut query = world.query::<&RuntimeIdentity>();
+    query.iter(world).map(RuntimeIdentity::row).collect()
+}
+
+fn read_graph(world: &World, runtimes: &[RuntimeTargetRow]) -> PluginGraphSnapshot {
+    let runtime_id = runtimes
+        .first()
+        .map(|row| row.id.clone())
+        .unwrap_or_else(|| format!("desktop-{}", std::process::id()));
     let profile = find_profile(world);
     let manifests = collect_manifests(world);
     let catalog = world
@@ -49,47 +178,6 @@ pub fn read(world: &World) -> PluginGraphSnapshot {
         installed_count,
         declared_count,
     }
-}
-
-pub fn source_for_type_name(type_name: &str) -> Option<String> {
-    let crate_name = crate_from_type_name(type_name);
-    source_for_crate(&crate_name)
-}
-
-pub fn source_for_crate(crate_name: &str) -> Option<String> {
-    if !crate_name.starts_with("vmux_") {
-        return None;
-    }
-    let bucket = match crate_name {
-        "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/app",
-        "vmux_app" | "vmux_browser" | "vmux_mcp" | "vmux_process" | "vmux_tui"
-        | "vmux_tui_core" | "vmux_vm" => "crates/product",
-        "vmux_api" | "vmux_capture" | "vmux_channel" | "vmux_clipboard" | "vmux_ecs"
-        | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect" | "vmux_job"
-        | "vmux_lsp" | "vmux_macro" | "vmux_markdown" | "vmux_menu" | "vmux_nav" | "vmux_page"
-        | "vmux_path" | "vmux_profile" | "vmux_project" | "vmux_qr" | "vmux_quic"
-        | "vmux_runner" | "vmux_sdk" | "vmux_spawn" | "vmux_store" | "vmux_syntax"
-        | "vmux_task" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_tray"
-        | "vmux_tui_dom" | "vmux_ui" | "vmux_update" | "vmux_watch" | "vmux_window" => "crates/sdk",
-        _ => "crates/feature",
-    };
-    let dir = if crate_name == "vmux_tui_core" {
-        "vmux_tui"
-    } else {
-        crate_name
-    };
-    Some(format!("{bucket}/{dir}/src/lib.rs"))
-}
-
-fn find_runtime_id(world: &World) -> String {
-    for archetype in world.archetypes().iter() {
-        for entry in archetype.entities() {
-            if let Some(identity) = world.get::<RuntimeIdentity>(entry.id()) {
-                return identity.id.clone();
-            }
-        }
-    }
-    format!("desktop-{}", std::process::id())
 }
 
 fn find_profile(world: &World) -> CompositionProfileView {

@@ -1,30 +1,33 @@
 use std::sync::Arc;
 
 use bevy::prelude::{
-    App, Entity, EntityEvent, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On,
-    Plugin, Query, Update, World,
+    App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
+    MessageWriter, On, Plugin, Query, ResMut, Resource, Update,
 };
 use bevy_cef::prelude::UiInput;
-use vmux_api::inspect::{InspectorEffectKind, SnapshotDiff};
+use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
 use vmux_ecs::{Operation, OperationTarget};
-use vmux_inspect::{RedactionRegistry, SnapshotData, diff, snapshot};
+use vmux_inspect::{
+    InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
+    InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
+    InspectSnapshotDeleted, InspectSnapshotPinRequest, InspectSnapshotPinned, diff,
+};
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 
 use super::InspectorSession;
 use crate::{
-    InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest,
-    InspectorSnapshotPinRequest,
+    InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
+    InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
+    InspectorSnapshotDiffRequest as UiSnapshotDiffRequest,
+    InspectorSnapshotPinRequest as UiSnapshotPinRequest,
 };
 
 pub(super) struct SnapshotPlugin;
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<SnapshotDiffJob>::default())
-            .add_message::<CaptureSnapshotCommand>()
-            .add_message::<DeleteSnapshotCommand>()
-            .add_message::<PinSnapshotCommand>()
-            .add_message::<DiffSnapshotCommand>()
+        app.init_resource::<SnapshotCorrelationSeq>()
+            .add_plugins(JobPlugin::<SnapshotDiffJob>::default())
             .add_observer(on_snapshot_capture)
             .add_observer(on_snapshot_delete)
             .add_observer(on_snapshot_pin)
@@ -32,16 +35,40 @@ impl Plugin for SnapshotPlugin {
             .add_systems(
                 Update,
                 (
-                    apply_capture_commands,
-                    apply_delete_commands,
-                    apply_pin_commands,
-                    apply_diff_commands,
+                    collect_captures,
+                    collect_deletes,
+                    collect_pins,
+                    collect_prepared_diffs,
                 )
-                    .chain()
-                    .after(bevy_cef::prelude::UiEventSystems::Flush),
+                    .after(InspectProbeUpdateSet),
             )
             .add_systems(Update, collect_diff_jobs.in_set(JobSet::Apply));
     }
+}
+
+#[derive(Resource, Default)]
+struct SnapshotCorrelationSeq(u64);
+
+impl SnapshotCorrelationSeq {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(1);
+        self.0
+    }
+}
+
+#[derive(Component)]
+struct PendingPageSnapshot {
+    correlation_id: u64,
+    page: Entity,
+}
+
+#[derive(Component)]
+struct PendingPageDiff {
+    correlation_id: u64,
+    page: Entity,
+    before_id: String,
+    after_id: Option<String>,
+    live: bool,
 }
 
 #[derive(Clone)]
@@ -58,192 +85,217 @@ impl Job for SnapshotDiffJob {
     }
 }
 
-#[derive(Message, Clone)]
-struct CaptureSnapshotCommand {
-    page: Entity,
-    label: String,
-}
-
-#[derive(Message, Clone)]
-struct DeleteSnapshotCommand {
-    page: Entity,
-    id: String,
-}
-
-#[derive(Message, Clone)]
-struct PinSnapshotCommand {
-    page: Entity,
-    id: String,
-    pinned: bool,
-}
-
-#[derive(Message, Clone)]
-struct DiffSnapshotCommand {
-    page: Entity,
-    before_id: String,
-    after_id: Option<String>,
-    live: bool,
-}
-
 fn on_snapshot_capture(
-    event: On<UiInput<InspectorSnapshotCaptureRequest>>,
-    mut writer: MessageWriter<CaptureSnapshotCommand>,
+    event: On<UiInput<UiSnapshotCaptureRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
 ) {
-    writer.write(CaptureSnapshotCommand {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
         page: event.event_target(),
-        label: event.payload.label.clone(),
+    });
+    writer.write(InspectSnapshotCaptureRequest {
+        correlation_id,
+        label: Some(event.payload.label.clone()),
     });
 }
 
 fn on_snapshot_delete(
-    event: On<UiInput<InspectorSnapshotDeleteRequest>>,
-    mut writer: MessageWriter<DeleteSnapshotCommand>,
+    event: On<UiInput<UiSnapshotDeleteRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
 ) {
-    writer.write(DeleteSnapshotCommand {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
         page: event.event_target(),
+    });
+    writer.write(InspectSnapshotDeleteRequest {
+        correlation_id,
         id: event.payload.id.clone(),
     });
 }
 
 fn on_snapshot_pin(
-    event: On<UiInput<InspectorSnapshotPinRequest>>,
-    mut writer: MessageWriter<PinSnapshotCommand>,
+    event: On<UiInput<UiSnapshotPinRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectSnapshotPinRequest>,
 ) {
-    writer.write(PinSnapshotCommand {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageSnapshot {
+        correlation_id,
         page: event.event_target(),
+    });
+    writer.write(InspectSnapshotPinRequest {
+        correlation_id,
         id: event.payload.id.clone(),
         pinned: event.payload.pinned,
     });
 }
 
 fn on_snapshot_diff(
-    event: On<UiInput<InspectorSnapshotDiffRequest>>,
-    mut writer: MessageWriter<DiffSnapshotCommand>,
+    event: On<UiInput<UiSnapshotDiffRequest>>,
+    mut seq: ResMut<SnapshotCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<InspectDiffPrepareRequest>,
 ) {
-    writer.write(DiffSnapshotCommand {
+    let correlation_id = seq.next();
+    commands.spawn(PendingPageDiff {
+        correlation_id,
         page: event.event_target(),
+        before_id: event.payload.before_id.clone(),
+        after_id: event.payload.after_id.clone(),
+        live: event.payload.live,
+    });
+    writer.write(InspectDiffPrepareRequest {
+        correlation_id,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,
     });
 }
 
-fn apply_capture_commands(world: &mut World) {
-    let pending: Vec<CaptureSnapshotCommand> = world
-        .resource_mut::<bevy::ecs::message::Messages<CaptureSnapshotCommand>>()
-        .drain()
-        .collect();
-    for command in pending {
-        let result = snapshot::capture_into_world(world, Some(command.label));
-        if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-            match result {
-                Ok(summary) => {
-                    if session.compare_before.is_none() {
-                        session.compare_before = Some(summary.id.clone());
-                    } else {
-                        session.compare_after = Some(summary.id.clone());
-                        session.compare_live = false;
-                    }
-                    session.status_error = None;
-                    session.set_effect(InspectorEffectKind::CapturedSnapshot, summary.id);
+fn collect_captures(
+    mut captured: MessageReader<InspectSnapshotCaptured>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in captured.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
+            continue;
+        };
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        match &event.result {
+            Ok(summary) => {
+                if session.compare_before.is_none() {
+                    session.compare_before = Some(summary.id.clone());
+                } else {
+                    session.compare_after = Some(summary.id.clone());
+                    session.compare_live = false;
                 }
-                Err(error) => {
-                    session.status_error = Some(error.clone());
-                    session.set_effect(InspectorEffectKind::Error, error);
-                }
-            }
-        }
-    }
-}
-
-fn apply_delete_commands(world: &mut World) {
-    let pending: Vec<DeleteSnapshotCommand> = world
-        .resource_mut::<bevy::ecs::message::Messages<DeleteSnapshotCommand>>()
-        .drain()
-        .collect();
-    for command in pending {
-        snapshot::delete(world, &command.id);
-        if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-            if session.compare_before.as_deref() == Some(&command.id) {
-                session.compare_before = None;
-            }
-            if session.compare_after.as_deref() == Some(&command.id) {
-                session.compare_after = None;
-            }
-            session.dirty = true;
-        }
-    }
-}
-
-fn apply_pin_commands(world: &mut World) {
-    let pending: Vec<PinSnapshotCommand> = world
-        .resource_mut::<bevy::ecs::message::Messages<PinSnapshotCommand>>()
-        .drain()
-        .collect();
-    for command in pending {
-        let result = snapshot::set_pinned(world, &command.id, command.pinned);
-        if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-            if let Err(error) = result {
-                session.status_error = Some(error.clone());
-                session.set_effect(InspectorEffectKind::Error, error);
-            } else {
                 session.status_error = None;
-                session.dirty = true;
+                session.set_effect(InspectorEffectKind::CapturedSnapshot, summary.id.clone());
+            }
+            Err(error) => {
+                session.status_error = Some(error.clone());
+                session.set_effect(InspectorEffectKind::Error, error.clone());
             }
         }
     }
 }
 
-fn apply_diff_commands(world: &mut World) {
-    let pending: Vec<DiffSnapshotCommand> = world
-        .resource_mut::<bevy::ecs::message::Messages<DiffSnapshotCommand>>()
-        .drain()
-        .collect();
-    for command in pending {
-        let Some(before) = snapshot::find_payload(world, &command.before_id) else {
-            if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-                session.status_error = Some(format!("snapshot not found: {}", command.before_id));
-                session.dirty = true;
-            }
+fn collect_deletes(
+    mut deleted: MessageReader<InspectSnapshotDeleted>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in deleted.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
             continue;
         };
-        let after = if command.live {
-            let redaction = world
-                .get_resource::<RedactionRegistry>()
-                .cloned()
-                .unwrap_or_default();
-            Some(Arc::new(snapshot::capture_data(
-                world,
-                "live".to_string(),
-                &redaction,
-            )))
-        } else if let Some(ref id) = command.after_id {
-            snapshot::find_payload(world, id)
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        if session.compare_before.as_deref() == Some(event.id.as_str()) {
+            session.compare_before = None;
+        }
+        if session.compare_after.as_deref() == Some(event.id.as_str()) {
+            session.compare_after = None;
+        }
+        session.dirty = true;
+    }
+}
+
+fn collect_pins(
+    mut pinned: MessageReader<InspectSnapshotPinned>,
+    pending: Query<(Entity, &PendingPageSnapshot)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in pinned.read() {
+        let Some((pending_entity, page)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+            .map(|(entity, item)| (entity, item.page))
+        else {
+            continue;
+        };
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        if let Err(error) = &event.result {
+            session.status_error = Some(error.clone());
+            session.set_effect(InspectorEffectKind::Error, error.clone());
         } else {
-            None
-        };
-        let Some(after) = after else {
-            if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-                session.status_error =
-                    Some("select a target snapshot or live world to diff".into());
-                session.dirty = true;
-            }
-            continue;
-        };
-        if let Some(mut session) = world.get_mut::<InspectorSession>(command.page) {
-            session.compare_before = Some(command.before_id);
-            session.compare_after = command.after_id;
-            session.compare_live = command.live;
-            session.diff_pending = true;
             session.status_error = None;
             session.dirty = true;
         }
-        if let Ok(bundle) = Operation::bundle("inspector.diff") {
-            world.spawn((
-                bundle,
-                OperationTarget::new(command.page),
-                JobRequest(SnapshotDiffJob { before, after }),
-            ));
+    }
+}
+
+fn collect_prepared_diffs(
+    mut prepared: MessageReader<InspectDiffPrepared>,
+    pending: Query<(Entity, &PendingPageDiff)>,
+    mut sessions: Query<&mut InspectorSession>,
+    mut commands: Commands,
+) {
+    for event in prepared.read() {
+        let Some((pending_entity, item)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == event.correlation_id)
+        else {
+            continue;
+        };
+        let page = item.page;
+        let before_id = item.before_id.clone();
+        let after_id = item.after_id.clone();
+        let live = item.live;
+        commands.entity(pending_entity).try_despawn();
+        let Ok(mut session) = sessions.get_mut(page) else {
+            continue;
+        };
+        match &event.result {
+            Ok((before, after)) => {
+                session.compare_before = Some(before_id);
+                session.compare_after = after_id;
+                session.compare_live = live;
+                session.diff_pending = true;
+                session.status_error = None;
+                session.dirty = true;
+                if let Ok(bundle) = Operation::bundle("inspector.diff") {
+                    commands.spawn((
+                        bundle,
+                        OperationTarget::new(page),
+                        JobRequest(SnapshotDiffJob {
+                            before: Arc::clone(before),
+                            after: Arc::clone(after),
+                        }),
+                    ));
+                }
+            }
+            Err(error) => {
+                session.status_error = Some(error.clone());
+                session.dirty = true;
+            }
         }
     }
 }

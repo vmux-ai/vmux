@@ -1,15 +1,18 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::Deserialize;
 use vmux_api::BinEvent;
+use vmux_api::inspect::WorldInspectQuery;
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
-use vmux_inspect::WorldInspectQuery;
+use vmux_inspect::{
+    InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
+    InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
+    InspectWorldRequest,
+};
 use vmux_tool::{AddedTool, ToolQuery, ToolQueryHandled, ToolQueryRequest};
 
-use super::{
-    InspectDiffQuery, InspectEntityQuery, InspectGraphQuery, InspectRuntimesQuery,
-    InspectSnapshotQuery, InspectWorldQuery,
-};
+use super::{PendingToolReply, ToolCorrelationSeq};
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
@@ -87,6 +90,40 @@ struct AgentInspectSnapshot {
 struct AgentInspectDiff {
     before: String,
     after: Option<String>,
+}
+
+#[derive(SystemParam)]
+pub(super) struct ProbeRouter<'w, 's> {
+    handled: MessageWriter<'w, ToolQueryHandled>,
+    seq: ResMut<'w, ToolCorrelationSeq>,
+    commands: Commands<'w, 's>,
+    service_requests: MessageWriter<'w, ServiceRequest>,
+    runtimes: MessageWriter<'w, InspectRuntimesRequest>,
+    graphs: MessageWriter<'w, InspectGraphRequest>,
+    worlds: MessageWriter<'w, InspectWorldRequest>,
+    entities: MessageWriter<'w, InspectEntityRequest>,
+    resources: MessageWriter<'w, InspectResourceRequest>,
+    captures: MessageWriter<'w, InspectSnapshotCaptureRequest>,
+    lists: MessageWriter<'w, InspectSnapshotsListRequest>,
+    diffs: MessageWriter<'w, InspectDiffPrepareRequest>,
+}
+
+impl ProbeRouter<'_, '_> {
+    fn claim(&mut self, request_id: AgentRequestId) -> u64 {
+        let correlation_id = self.seq.next();
+        self.commands.spawn(PendingToolReply {
+            correlation_id,
+            request_id,
+        });
+        correlation_id
+    }
+
+    fn fail(&mut self, request_id: AgentRequestId, error: String) {
+        self.service_requests
+            .write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(request_id, Err(error)),
+            )));
+    }
 }
 
 pub(super) fn runtimes(
@@ -167,48 +204,41 @@ pub(super) fn diff(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn route_queries(
+pub(super) fn route_world_queries(
     mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
-    mut runtimes: MessageWriter<InspectRuntimesQuery>,
-    mut graphs: MessageWriter<InspectGraphQuery>,
-    mut worlds: MessageWriter<InspectWorldQuery>,
-    mut entities: MessageWriter<InspectEntityQuery>,
-    mut snapshots: MessageWriter<InspectSnapshotQuery>,
-    mut diffs: MessageWriter<InspectDiffQuery>,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    mut router: ProbeRouter,
 ) {
     for request in queries.read() {
         let id = request.query.id.as_str();
         if id == AgentInspectRuntimes::id() {
-            handled.write(ToolQueryHandled(request.request_id));
+            router.handled.write(ToolQueryHandled(request.request_id));
             match request.query.decode::<AgentInspectRuntimes>() {
                 Ok(Some(_)) => {
-                    runtimes.write(InspectRuntimesQuery {
-                        request_id: request.request_id,
-                    });
+                    let correlation_id = router.claim(request.request_id);
+                    router
+                        .runtimes
+                        .write(InspectRuntimesRequest { correlation_id });
                 }
                 Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
+                Err(error) => router.fail(request.request_id, error),
             }
         } else if id == AgentInspectGraph::id() {
-            handled.write(ToolQueryHandled(request.request_id));
+            router.handled.write(ToolQueryHandled(request.request_id));
             match request.query.decode::<AgentInspectGraph>() {
                 Ok(Some(_)) => {
-                    graphs.write(InspectGraphQuery {
-                        request_id: request.request_id,
-                    });
+                    let correlation_id = router.claim(request.request_id);
+                    router.graphs.write(InspectGraphRequest { correlation_id });
                 }
                 Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
+                Err(error) => router.fail(request.request_id, error),
             }
         } else if id == AgentInspectWorld::id() {
-            handled.write(ToolQueryHandled(request.request_id));
+            router.handled.write(ToolQueryHandled(request.request_id));
             match request.query.decode::<AgentInspectWorld>() {
                 Ok(Some(args)) => {
-                    worlds.write(InspectWorldQuery {
-                        request_id: request.request_id,
+                    let correlation_id = router.claim(request.request_id);
+                    router.worlds.write(InspectWorldRequest {
+                        correlation_id,
                         query: WorldInspectQuery {
                             search: args.search,
                             component_filter: args.component,
@@ -219,57 +249,78 @@ pub(super) fn route_queries(
                     });
                 }
                 Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
+                Err(error) => router.fail(request.request_id, error),
             }
         } else if id == AgentInspectEntity::id() {
-            handled.write(ToolQueryHandled(request.request_id));
+            router.handled.write(ToolQueryHandled(request.request_id));
             match request.query.decode::<AgentInspectEntity>() {
                 Ok(Some(args)) => {
-                    entities.write(InspectEntityQuery {
-                        request_id: request.request_id,
-                        entity: args.entity,
-                        resource: args.resource,
-                    });
+                    if let Some(entity) = args.entity {
+                        let correlation_id = router.claim(request.request_id);
+                        router.entities.write(InspectEntityRequest {
+                            correlation_id,
+                            entity,
+                        });
+                    } else if let Some(name) = args.resource {
+                        let correlation_id = router.claim(request.request_id);
+                        router.resources.write(InspectResourceRequest {
+                            correlation_id,
+                            name,
+                        });
+                    } else {
+                        router.fail(
+                            request.request_id,
+                            "inspect_entity requires either entity or resource".to_string(),
+                        );
+                    }
                 }
                 Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
-            }
-        } else if id == AgentInspectSnapshot::id() {
-            handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectSnapshot>() {
-                Ok(Some(args)) => {
-                    snapshots.write(InspectSnapshotQuery {
-                        request_id: request.request_id,
-                        capture: args.capture,
-                        label: args.label,
-                    });
-                }
-                Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
-            }
-        } else if id == AgentInspectDiff::id() {
-            handled.write(ToolQueryHandled(request.request_id));
-            match request.query.decode::<AgentInspectDiff>() {
-                Ok(Some(args)) => {
-                    diffs.write(InspectDiffQuery {
-                        request_id: request.request_id,
-                        before: args.before,
-                        after: args.after,
-                    });
-                }
-                Ok(None) => {}
-                Err(error) => send_error(&mut service_requests, request.request_id, error),
+                Err(error) => router.fail(request.request_id, error),
             }
         }
     }
 }
 
-fn send_error(
-    service_requests: &mut MessageWriter<ServiceRequest>,
-    request_id: AgentRequestId,
-    error: String,
+pub(super) fn route_snapshot_queries(
+    mut queries: MessageReader<ToolQueryRequest>,
+    mut router: ProbeRouter,
 ) {
-    service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-        AgentQueryResult::text(request_id, Err(error)),
-    )));
+    for request in queries.read() {
+        let id = request.query.id.as_str();
+        if id == AgentInspectSnapshot::id() {
+            router.handled.write(ToolQueryHandled(request.request_id));
+            match request.query.decode::<AgentInspectSnapshot>() {
+                Ok(Some(args)) => {
+                    let correlation_id = router.claim(request.request_id);
+                    if args.capture {
+                        router.captures.write(InspectSnapshotCaptureRequest {
+                            correlation_id,
+                            label: args.label,
+                        });
+                    } else {
+                        router
+                            .lists
+                            .write(InspectSnapshotsListRequest { correlation_id });
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => router.fail(request.request_id, error),
+            }
+        } else if id == AgentInspectDiff::id() {
+            router.handled.write(ToolQueryHandled(request.request_id));
+            match request.query.decode::<AgentInspectDiff>() {
+                Ok(Some(args)) => {
+                    let correlation_id = router.claim(request.request_id);
+                    router.diffs.write(InspectDiffPrepareRequest {
+                        correlation_id,
+                        before_id: args.before,
+                        live: args.after.is_none(),
+                        after_id: args.after,
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => router.fail(request.request_id, error),
+            }
+        }
+    }
 }
