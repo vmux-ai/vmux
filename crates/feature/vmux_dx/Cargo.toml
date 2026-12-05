@@ -40,7 +40,7 @@ semver = "1"
 tar = "0.4"
 libc = "0.2"
 globset = "0.4"
-yaml-rust = "0.4"
+yaml-rust2 = { version = "0.13", default-features = false }
 filetime = "0.2"
 
 [[bin]]

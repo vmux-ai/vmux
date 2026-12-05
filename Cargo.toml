@@ -75,7 +75,7 @@ crossbeam-channel = "0.5"
 polling = "3.11"
 tungstenite = "0.28"
 url = "2"
-notify = "6"
+notify = "9"
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
@@ -91,7 +91,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
-rfd = "0.15"
+rfd = "0.17"
 rkyv = { version = "0.8", features = ["alloc"] }
 uuid = { version = "1", features = ["v4", "serde", "js"] }
 
@@ -100,7 +100,6 @@ quinn = { version = "0.11", default-features = false, features = [
     "rustls-ring",
 ] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-rustls-pemfile = "2"
 rcgen = "0.14"
 ring = "0.17"
 syntect = { version = "5", default-features = false, features = ["parsing", "dump-load", "regex-fancy"] }

@@ -35,7 +35,6 @@ async-io = "2"
 socket2 = "0.6"
 tokio = { workspace = true, features = ["process", "io-util"] }
 quinn = { workspace = true }
-rustls-pemfile = { workspace = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"

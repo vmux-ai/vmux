@@ -88,7 +88,7 @@ impl Fixture {
             .unwrap();
         let source =
             std::fs::read_to_string(root.join(".github/actions/setup-ci/action.yml")).unwrap();
-        let documents = yaml_rust::YamlLoader::load_from_str(&source).unwrap();
+        let documents = yaml_rust2::YamlLoader::load_from_str(&source).unwrap();
         let steps = documents[0]["runs"]["steps"].as_vec().unwrap();
         let script = steps
             .iter()

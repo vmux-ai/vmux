@@ -18,7 +18,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_math = { workspace = true }
 bevy_window = { workspace = true, optional = true }
-taffy = { version = "0.10", default-features = false, features = [
+taffy = { version = "0.14", default-features = false, features = [
     "std",
     "block_layout",
     "flexbox",

@@ -362,7 +362,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "agent_client_protocol",
         "lsp_types",
         "pulldown_cmark",
-        "yaml_rust",
+        "yaml_rust2",
         "syntect",
         "image ::",
         "security_framework",

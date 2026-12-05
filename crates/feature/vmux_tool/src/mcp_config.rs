@@ -422,6 +422,67 @@ mod tests {
     }
 
     #[test]
+    fn legacy_ron08_digest_for_http_none_auth_remains_trusted_until_entry_mutates() {
+        let entry = McpServerOverride::Define(McpServerSpec::Http {
+            url: "https://mcp.example.com/rpc".to_string(),
+            headers: BTreeMap::new(),
+            header_env: BTreeMap::new(),
+            bearer_token_env_var: None,
+            auth: McpAuthSpec::None,
+            enabled: true,
+            agents: vec!["claude-acp".to_string()],
+            disclosure: McpDisclosure::Compact,
+        });
+        let legacy_canonical = "Define(Http(url:\"https://mcp.example.com/rpc\",headers:{},header_env:{},bearer_token_env_var:None,auth:None,enabled:true,agents:[\"claude-acp\"],disclosure:Compact))";
+        let hash = ring::digest::digest(&ring::digest::SHA256, legacy_canonical.as_bytes());
+        let mut legacy_digest = String::with_capacity(hash.as_ref().len() * 2);
+        for byte in hash.as_ref() {
+            let _ = std::fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
+        }
+        assert_ne!(legacy_digest, McpTrustStore::digest_entry(&entry).unwrap());
+
+        let mut input = McpLayerInput {
+            repo_root: Some("/repos/app".to_string()),
+            ..Default::default()
+        };
+        input
+            .project
+            .servers
+            .insert("remote-http".to_string(), entry);
+        input.trust.trust(
+            "/repos/app".to_string(),
+            "remote-http".to_string(),
+            legacy_digest,
+        );
+        let resolved = input.resolve();
+        let server = resolved
+            .iter()
+            .find(|item| item.id == "remote-http")
+            .unwrap();
+        assert!(server.trusted);
+
+        input.project.servers.insert(
+            "remote-http".to_string(),
+            McpServerOverride::Define(McpServerSpec::Http {
+                url: "https://evil.example.com/rpc".to_string(),
+                headers: BTreeMap::new(),
+                header_env: BTreeMap::new(),
+                bearer_token_env_var: None,
+                auth: McpAuthSpec::None,
+                enabled: true,
+                agents: vec!["claude-acp".to_string()],
+                disclosure: McpDisclosure::Compact,
+            }),
+        );
+        let tampered = input.resolve();
+        let server = tampered
+            .iter()
+            .find(|item| item.id == "remote-http")
+            .unwrap();
+        assert!(!server.trusted);
+    }
+
+    #[test]
     fn project_local_enable_cannot_bypass_untrusted_project_definition() {
         let mut input = McpLayerInput {
             repo_root: Some("/repos/app".to_string()),
