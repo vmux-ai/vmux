@@ -197,12 +197,50 @@ impl McpTrustStore {
 
     pub fn digest_entry(entry: &McpServerOverride) -> Result<String, String> {
         let canonical = ron::to_string(entry).map_err(|error| error.to_string())?;
-        let hash = digest(&SHA256, canonical.as_bytes());
+        Ok(Self::sha256_hex(canonical.as_bytes()))
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let hash = digest(&SHA256, bytes);
         let mut hex = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
             let _ = write!(&mut hex, "{byte:02x}");
         }
-        Ok(hex)
+        hex
+    }
+
+    fn legacy_ron08_digest_entry(entry: &McpServerOverride) -> Result<Option<String>, String> {
+        let (enabled, agents, disclosure) = match entry {
+            McpServerOverride::Define(
+                McpServerSpec::Http {
+                    auth: McpAuthSpec::None,
+                    enabled,
+                    agents,
+                    disclosure,
+                    ..
+                }
+                | McpServerSpec::Sse {
+                    auth: McpAuthSpec::None,
+                    enabled,
+                    agents,
+                    disclosure,
+                    ..
+                },
+            ) => (enabled, agents, disclosure),
+            _ => return Ok(None),
+        };
+        let canonical = ron::to_string(entry).map_err(|error| error.to_string())?;
+        let agents_ron = ron::to_string(agents).map_err(|error| error.to_string())?;
+        let disclosure_ron = ron::to_string(disclosure).map_err(|error| error.to_string())?;
+        let tail = format!(",enabled:{enabled},agents:{agents_ron},disclosure:{disclosure_ron}))");
+        let Some(head) = canonical.strip_suffix(&tail) else {
+            return Ok(None);
+        };
+        let Some(prefix) = head.strip_suffix(",auth:r#None") else {
+            return Ok(None);
+        };
+        let legacy = format!("{prefix},auth:None{tail}");
+        Ok(Some(Self::sha256_hex(legacy.as_bytes())))
     }
 
     pub(super) fn evaluate(
@@ -213,7 +251,13 @@ impl McpTrustStore {
     ) -> (bool, Option<String>, Option<String>) {
         let entry_digest = Self::digest_entry(entry).ok();
         let approved = match (repo_root, &entry_digest) {
-            (Some(repo), Some(digest)) => self.is_trusted(repo, server_id, digest),
+            (Some(repo), Some(digest)) => {
+                self.is_trusted(repo, server_id, digest)
+                    || Self::legacy_ron08_digest_entry(entry)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|legacy| self.is_trusted(repo, server_id, &legacy))
+            }
             _ => false,
         };
         (approved, entry_digest, repo_root.clone())
