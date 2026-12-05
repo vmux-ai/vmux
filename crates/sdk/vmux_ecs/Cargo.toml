@@ -14,12 +14,14 @@ records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register"]
 cli = []
 watch = ["dep:vmux_watch"]
 contracts = ["dep:rkyv", "dep:vmux_api"]
+product = ["contracts", "vmux_api/product"]
 ui = ["contracts"]
 store = ["dep:vmux_store"]
 headless-host = [
     "cli",
     "watch",
     "contracts",
+    "product",
     "store",
     "dep:tokio",
     "vmux_task/tokio",

@@ -11,7 +11,7 @@ pub mod cn;
 
 pub mod clipboard;
 
-#[cfg(ui)]
+#[cfg(all(ui, feature = "product"))]
 pub mod directory;
 
 pub mod diff;

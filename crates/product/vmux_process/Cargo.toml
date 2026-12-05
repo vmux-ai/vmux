@@ -21,7 +21,7 @@ rkyv = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 tracing = "0.1"
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["headless-host"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }

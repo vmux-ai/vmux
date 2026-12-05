@@ -27,7 +27,7 @@ vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-f
 base64 = { version = "0.22", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["store"] }

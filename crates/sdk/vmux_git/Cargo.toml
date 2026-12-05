@@ -11,6 +11,7 @@ categories = ["development-tools", "gui"]
 [features]
 default = ["host", "desktop"]
 host = [
+    "vmux_api/product",
     "vmux_ecs/headless-host",
     "vmux_ecs/ui",
     "dep:bevy_app",
@@ -21,6 +22,7 @@ tui = [
     "dep:dioxus",
     "dep:vmux_tui_dom",
     "dep:vmux_ui",
+    "vmux_ui/product",
 ]
 desktop = [
     "host",
@@ -30,6 +32,7 @@ desktop = [
     "dep:dioxus",
     "dep:vmux_page",
     "dep:vmux_ui",
+    "vmux_ui/product",
     "dep:vmux_window",
 ]
 
@@ -47,7 +50,7 @@ bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 dioxus = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts", "product"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_spawn = { version = "=0.0.35", path = "../vmux_spawn" }

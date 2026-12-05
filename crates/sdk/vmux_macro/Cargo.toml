@@ -11,9 +11,13 @@ categories = ["development-tools::procedural-macro-helpers"]
 [lib]
 proc-macro = true
 
+[features]
+default = []
+product = ["dep:ron", "dep:serde"]
+
 [dependencies]
-ron = { workspace = true }
-serde = { version = "1", features = ["derive"] }
+ron = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 heck = "0.5"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"

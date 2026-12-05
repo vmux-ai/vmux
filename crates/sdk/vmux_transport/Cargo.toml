@@ -10,7 +10,7 @@ keywords = ["quic", "transport", "networking", "rustls"]
 categories = ["network-programming", "asynchronous"]
 [features]
 default = ["service"]
-service = ["dep:vmux_api", "dep:vmux_profile", "dep:libc", "dep:zeroize"]
+service = ["dep:vmux_api", "vmux_api/product", "dep:vmux_profile", "dep:libc", "dep:zeroize"]
 
 [dependencies]
 bytes = { workspace = true }

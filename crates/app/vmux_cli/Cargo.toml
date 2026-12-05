@@ -41,7 +41,7 @@ bevy_ecs = { workspace = true }
 clap = { version = "4", features = ["string"] }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../../product/vmux_app", features = ["cli"], optional = true }
 vmux_dx = { version = "=0.0.35", path = "../../feature/vmux_dx", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli"] }

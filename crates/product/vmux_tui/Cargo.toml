@@ -72,7 +72,7 @@ rkyv = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp", default-features = false, features = ["service"], optional = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
     "ecs",
     "jobs",

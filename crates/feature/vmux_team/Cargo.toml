@@ -39,7 +39,7 @@ bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"] }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"] }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]

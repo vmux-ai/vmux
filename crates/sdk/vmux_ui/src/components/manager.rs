@@ -49,7 +49,7 @@ pub fn WorkspaceLayout(
     #[props(default)] resizable: bool,
     children: Element,
 ) -> Element {
-    let mut sidebar_width = use_signal(|| vmux_api::editor::TreeWidth::DEFAULT);
+    let mut sidebar_width = use_signal(|| 240u32);
     let mut sidebar_open = use_signal(|| !cfg!(any(target_os = "ios", target_os = "android")));
     use_context_provider(move || SidebarState { open: sidebar_open });
     let mut resizing = use_signal(|| false);
@@ -128,8 +128,8 @@ pub fn WorkspaceLayout(
                 ResizeDragOverlay {
                     origin_x,
                     origin_width: f64::from(origin_width),
-                    min_width: f64::from(vmux_api::editor::TreeWidth::MIN),
-                    max_width: f64::from(vmux_api::editor::TreeWidth::MAX),
+                    min_width: 160.0,
+                    max_width: 600.0,
                     on_resize: move |width| sidebar_width.set(width as u32),
                     on_commit: move |width| {
                         sidebar_width.set(width as u32);
