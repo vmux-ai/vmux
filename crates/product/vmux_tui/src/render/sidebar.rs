@@ -17,7 +17,7 @@ impl RenderedFrame {
         hits: &mut HitMap,
     ) {
         hits.sidebar_x_end = rect.x + rect.w.saturating_sub(1);
-        let inner = usize::from(rect.w);
+        let inner = usize::from(rect.w.saturating_sub(1));
         let active_space = ui
             .side_sheet
             .as_ref()
@@ -27,15 +27,7 @@ impl RenderedFrame {
             .unwrap_or("vmux");
         let mut rows = Vec::new();
         hits.sidebar_space_header_row = Some(rect.y);
-        rows.push(theme.surface_row(
-            &format!(
-                " {} {} {}",
-                theme.primary("●"),
-                theme.bold(active_space),
-                theme.muted("▾")
-            ),
-            inner,
-        ));
+        rows.push(theme.space_header_row(active_space, true, inner));
         Self::push_active_session(&mut rows, rect.y, ui, inner, theme, hits);
         Self::push_sidebar_panes(&mut rows, rect.y, ui, inner, theme, hits);
         let settings_row = rect.h.saturating_sub(1);
@@ -46,13 +38,7 @@ impl RenderedFrame {
         }
         let files_label = format!(" ⌕ Files     {}", theme.muted("^be"));
         let settings_label = format!(" ⚙ Settings  {}", theme.muted("^b,"));
-        let p = theme.palette();
-        let edge_color = if dragging {
-            p.gold
-        } else {
-            p.bg.lift(p.fg, 20)
-        };
-        let drag_edge = Some(theme.fg_bg(edge_color, p.header, "│"));
+        let edge = theme.sidebar_edge(dragging);
         for row_idx in 0..rect.h {
             let y = rect.y + row_idx;
             let raw = if row_idx == settings_row {
@@ -64,11 +50,9 @@ impl RenderedFrame {
                     .map(String::as_str)
                     .unwrap_or("")
             };
-            let line = theme.panel_row(raw, inner);
+            let line = theme.panel_row(raw, usize::from(rect.w));
             let _ = write!(out, "\x1b[{y};{}H{line}", rect.x);
-            if let Some(edge) = &drag_edge {
-                let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
-            }
+            let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
     }
 

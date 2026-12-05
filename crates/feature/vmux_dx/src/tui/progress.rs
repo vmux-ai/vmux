@@ -9,13 +9,13 @@ use vmux_job::JobWake;
 
 use crate::driver::debug::{AcquireTarget, AcquiredLock};
 use crate::driver::tooling::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
-use crate::driver::tui::LiveProgress;
+use crate::driver::tui::{LiveProgress, TerminalSession};
 use crate::tui_render::TerminalMode;
-use crate::{Artifact, Completed, Running, Step};
+use crate::{Completed, Step};
 
 use super::{
-    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
-    ResultOperations, ResultPresented, RunningSteps, SessionCandidates, StepTiming,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PresentSet, RunningSteps,
+    SessionCandidates, StepTiming,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -27,25 +27,14 @@ impl bevy_app::Plugin for HudProgressPlugin {
         app.add_systems(Update, track_sessions.in_set(PresentSet::Session))
             .add_systems(
                 Update,
-                (
-                    track_locks,
-                    track_bootstrap,
-                    track_steps,
-                    animate,
-                    present_results,
-                )
+                (track_locks, track_bootstrap, track_steps)
                     .chain()
                     .in_set(PresentSet::Steps),
             );
     }
 }
 
-fn track_sessions(
-    mut candidates: SessionCandidates,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut commands: Commands,
-) {
+fn track_sessions(mut candidates: SessionCandidates, mut commands: Commands) {
     for (entity, invocation, dispatch, checkout, settings, accepted, session) in &mut candidates {
         match session {
             None => {
@@ -71,7 +60,8 @@ fn track_sessions(
                 {
                     session.profile = Some(profile.to_owned());
                 }
-                if accepted && session.ensure_header(*mode, &mut hud) {
+                if accepted && !session.header_shown {
+                    session.header_shown = true;
                     commands.entity(entity).insert(HeaderShown);
                 }
             }
@@ -153,24 +143,20 @@ fn track_locks(
     }
     if let Some((entity, target, started)) = current {
         for (root, mut session) in &mut sessions {
-            if session.ensure_header(*mode, &mut hud) {
+            if !session.header_shown {
+                session.header_shown = true;
                 commands.entity(root).insert(HeaderShown);
             }
         }
         hud.active_lock = Some((entity, target, started));
         return;
     }
-    if let Some((prev_entity, target, started)) = hud.active_lock.take()
+    if let Some((prev_entity, target, _started)) = hud.active_lock.take()
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
     {
         let compact = TerminalMode::compact_path(&target, 32);
-        let line = mode.step_done_line(
-            "Target cache lock acquired",
-            Some(&compact),
-            started.elapsed(),
-        );
-        hud.writer.write_block(&line);
+        LiveProgress::push_recent_log(&format!("Lock acquired ({compact})"));
     }
 }
 
@@ -194,7 +180,8 @@ fn track_bootstrap(
     }
     if let Some((entity, state)) = compiling.iter().next() {
         for (root, mut session) in &mut sessions {
-            if session.ensure_header(*mode, &mut hud) {
+            if !session.header_shown {
+                session.header_shown = true;
                 commands.entity(root).insert(HeaderShown);
             }
         }
@@ -206,23 +193,22 @@ fn track_bootstrap(
         hud.writer.start_ticker(wake.0.clone());
         return;
     }
-    if let Some((_, started)) = hud.bootstrap_compile.take() {
+    if let Some((_, _started)) = hud.bootstrap_compile.take() {
         LiveProgress::clear();
         if failed.is_empty() {
-            let line = mode.step_done_line("Updated development CLI", None, started.elapsed());
-            hud.writer.write_block(&line);
+            LiveProgress::push_recent_log("Updated development CLI");
         }
     }
 }
 
 #[derive(SystemParam)]
-struct StepCounter<'w, 's> {
+pub(super) struct StepCounter<'w, 's> {
     all: Query<'w, 's, &'static ChildOf, With<Step>>,
     done: Query<'w, 's, &'static ChildOf, (With<Step>, With<Completed>)>,
 }
 
 impl StepCounter<'_, '_> {
-    fn counts(&self, root: Entity) -> (usize, usize) {
+    pub(super) fn counts(&self, root: Entity) -> (usize, usize) {
         let mut total = 0usize;
         for parent in &self.all {
             if parent.parent() == root {
@@ -239,12 +225,14 @@ impl StepCounter<'_, '_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn track_steps(
     mut steps: RunningSteps,
     counter: StepCounter,
     mut sessions: Query<&mut HudSession>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
+    mut terminal: ResMut<TerminalSession>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -260,9 +248,15 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
-            LiveProgress::clear();
+            LiveProgress::clear_step();
+            LiveProgress::push_recent_log(&format!("▸ {}", name.as_str()));
             if passthrough {
                 LiveProgress::set_quiet(false);
+                if hud.live_session_active {
+                    terminal.deactivate();
+                    hud.live_session_active = false;
+                    hud.expanded = false;
+                }
                 hud.writer.stop_ticker();
                 hud.writer.clear_transient();
                 let (done, total) = counter.counts(parent.parent());
@@ -278,6 +272,7 @@ fn track_steps(
             }
             commands.entity(entity).insert(StepTiming {
                 started,
+                finished: None,
                 announced: true,
                 reported_done: false,
             });
@@ -290,189 +285,21 @@ fn track_steps(
         {
             timing.reported_done = true;
             let elapsed = timing.started.elapsed();
+            timing.finished = Some(elapsed);
             if hud.active_step == Some(entity) {
                 hud.active_step = None;
                 hud.active_passthrough = false;
                 hud.writer.stop_ticker();
-                LiveProgress::clear();
             }
-            let detail = session.last_step_detail.take();
-            let line = if *state == OperationState::Failed {
-                mode.step_fail_line(name.as_str(), elapsed)
-            } else {
-                mode.step_done_line(name.as_str(), detail.as_deref(), elapsed)
-            };
-            hud.writer.write_block(&line);
-        }
-    }
-}
-
-type ActiveSteps<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Name, &'static ChildOf, &'static StepTiming),
-    (With<Step>, With<Running>, Without<PassthroughStep>),
->;
-
-fn animate(
-    steps: ActiveSteps,
-    counter: StepCounter,
-    pending_locks: Query<(), With<LockWaitTiming>>,
-    sessions: Query<&HudSession>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    wake: Res<JobWake>,
-) {
-    if !mode.interactive || hud.active_passthrough {
-        return;
-    }
-    if hud.last_tick.elapsed() >= Duration::from_millis(80) {
-        hud.frame = hud.frame.wrapping_add(1);
-        hud.last_tick = Instant::now();
-    }
-    if let Some((compact, elapsed)) = hud
-        .active_lock
-        .as_ref()
-        .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()))
-    {
-        hud.writer.start_ticker(wake.0.clone());
-        let line = mode.active_line(
-            hud.frame,
-            0,
-            0,
-            "Waiting for target cache lock",
-            elapsed,
-            Some(&compact),
-        );
-        hud.writer.draw_transient(&line);
-        return;
-    }
-    if let Some((_, started)) = hud.bootstrap_compile {
-        hud.writer.start_ticker(wake.0.clone());
-        let detail = LiveProgress::current();
-        let line = mode.active_line(
-            hud.frame,
-            0,
-            0,
-            "Updating development CLI",
-            started.elapsed(),
-            detail.as_deref(),
-        );
-        hud.writer.draw_transient(&line);
-        return;
-    }
-    let Some((_, name, parent, timing)) = steps.iter().next() else {
-        if pending_locks.is_empty() {
-            hud.writer.stop_ticker();
-        }
-        hud.writer.clear_transient();
-        return;
-    };
-    let Ok(session) = sessions.get(parent.parent()) else {
-        return;
-    };
-    if session.silent {
-        return;
-    }
-    let (done, total) = counter.counts(parent.parent());
-    let live_detail = LiveProgress::current();
-    let detail = live_detail
-        .as_deref()
-        .or(session.last_step_detail.as_deref());
-    let line = mode.active_line(
-        hud.frame,
-        done,
-        total,
-        name.as_str(),
-        timing.started.elapsed(),
-        detail,
-    );
-    hud.writer.draw_transient(&line);
-}
-
-fn present_results(
-    mut results: ResultOperations,
-    artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
-    mode: Res<TerminalMode>,
-    mut hud: ResMut<Hud>,
-    mut commands: Commands,
-) {
-    for (entity, mut result, session, diagnostic, children) in &mut results {
-        LiveProgress::set_quiet(false);
-        LiveProgress::clear();
-        hud.writer.stop_ticker();
-        hud.writer.clear_transient();
-        commands.entity(entity).insert(ResultPresented);
-        let silent = session.is_some_and(|session| session.silent);
-        let mut ready_artifacts = Vec::new();
-        if let Some(children) = children {
-            for child in children.iter() {
-                if let Ok(artifact) = artifacts.get(child) {
-                    ready_artifacts.push(artifact.0.clone());
+            let _ = session.last_step_detail.take();
+            if *state == OperationState::Failed {
+                if hud.live_session_active {
+                    terminal.deactivate();
+                    hud.live_session_active = false;
+                    hud.expanded = false;
                 }
-            }
-        }
-        if !mode.interactive || silent {
-            if let Some(session) = session
-                && let Some(line) = &session.pending_check_storage
-            {
-                hud.writer.write_stdout(line);
-            }
-            match &result.0 {
-                Ok(0) => {
-                    for path in &ready_artifacts {
-                        hud.writer
-                            .write_stdout(&format!("Ready artifact: {}\n", path.display()));
-                    }
-                }
-                Ok(_) => {
-                    if let Some(diagnostic) = diagnostic {
-                        hud.writer
-                            .write_stderr(&format!("vmux: {}\n", diagnostic.0));
-                    }
-                }
-                Err(_) => {}
-            }
-            continue;
-        }
-        match &result.0 {
-            Ok(0) => {
-                if let Some(session) = session
-                    && session.header_shown
-                {
-                    let artifact = ready_artifacts
-                        .last()
-                        .or(session.artifact.as_ref())
-                        .map(PathBuf::as_path);
-                    let summary_command =
-                        if session.command == "cache clean" && !session.clean_applied {
-                            "cache clean preview"
-                        } else {
-                            session.command.as_str()
-                        };
-                    let card = mode.summary_card(
-                        summary_command,
-                        (session.branch.as_deref(), session.commit.as_deref()),
-                        session.profile.as_deref(),
-                        artifact,
-                        session.free_bytes,
-                        session.started.elapsed(),
-                    );
-                    hud.writer.write_block(&card);
-                }
-            }
-            Ok(_) => {
-                if let Some(diagnostic) = diagnostic {
-                    let hint = TerminalMode::recovery_hint(&diagnostic.0);
-                    let card = mode.error_card(&diagnostic.0, hint);
-                    hud.writer.write_block(&card);
-                }
-            }
-            Err(error) => {
-                let hint = TerminalMode::recovery_hint(error);
-                let card = mode.error_card(error, hint);
-                hud.writer.write_block(&card);
-                result.0 = Ok(1);
+                let line = mode.step_fail_line(name.as_str(), elapsed);
+                hud.writer.write_block(&line);
             }
         }
     }

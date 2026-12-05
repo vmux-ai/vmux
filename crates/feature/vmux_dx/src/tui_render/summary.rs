@@ -6,32 +6,6 @@ use vmux_tui::Theme;
 use super::{Mascot, TerminalMode};
 
 impl TerminalMode {
-    pub(crate) fn header_card(
-        self,
-        command: &str,
-        branch: Option<&str>,
-        profile: Option<&str>,
-    ) -> String {
-        let theme = self.theme();
-        let mut meta = Vec::new();
-        if let Some(branch) = branch {
-            meta.push(theme.text(branch));
-        }
-        if let Some(profile) = profile {
-            meta.push(theme.muted(profile));
-        }
-        let suffix = if meta.is_empty() {
-            String::new()
-        } else {
-            format!("  {}", meta.join(&theme.muted(" · ")))
-        };
-        format!(
-            "{}  {}{suffix}\n",
-            theme.primary("┌"),
-            theme.bold(&format!("vmux {command}"))
-        )
-    }
-
     pub(crate) fn summary_card(
         self,
         command: &str,
