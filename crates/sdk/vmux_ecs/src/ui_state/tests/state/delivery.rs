@@ -37,7 +37,7 @@ fn reopened_patch_state_seeds_from_the_cached_snapshot() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<PatchState>::default())
         .init_resource::<PatchEmitted>()
-        .add_observer(record_patch_state);
+        .add_observer(record_patch);
     let first = app
         .world_mut()
         .spawn(crate::PageMetadata {
@@ -76,8 +76,8 @@ fn direct_writer_keeps_same_frame_updates_when_state_is_missing() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<PatchState>::default())
         .init_resource::<PatchEmitted>()
-        .add_observer(record_patch_state)
-        .add_systems(Update, push_patch_state);
+        .add_observer(record_patch)
+        .add_systems(Update, push_patch);
     let entity = app.world_mut().spawn_empty().id();
     app.insert_resource(PatchTarget(entity));
     ReadyPage::authorize::<PatchState>(&mut app, entity, "vmux://patch/");
@@ -136,7 +136,7 @@ fn route_change_never_emits_the_previous_route_updates() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<PatchState>::default())
         .init_resource::<PatchEmitted>()
-        .add_observer(record_patch_state);
+        .add_observer(record_patch);
     let entity = app
         .world_mut()
         .spawn((
@@ -273,7 +273,7 @@ fn blocked_delivery_keeps_transient_updates_until_unblocked() {
 fn restore_discards_the_interrupted_route_state() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<PatchState>::default())
-        .add_systems(Update, restore_patch_state);
+        .add_systems(Update, restore_patch);
     let entity = app
         .world_mut()
         .spawn((

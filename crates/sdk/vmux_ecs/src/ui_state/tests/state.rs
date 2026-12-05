@@ -145,7 +145,7 @@ struct PatchTarget(Entity);
 #[derive(Resource)]
 struct RestoreTarget(Entity);
 
-fn record_file_state(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
+fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
     if trigger.event().id != FileUiState::id() {
         return;
     }
@@ -190,7 +190,7 @@ fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted
     emitted.frames.push(frame);
 }
 
-fn record_patch_state(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
+fn record_patch(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
     if trigger.event().id != PatchState::id() {
         return;
     }
@@ -228,12 +228,12 @@ fn record_transient(trigger: On<UiEmitEvent>, mut delivery: ResMut<TransientDeli
     delivery.frames.push(frame);
 }
 
-fn push_patch_state(target: Res<PatchTarget>, mut writer: UiStateWriter<PatchState>) {
+fn push_patch(target: Res<PatchTarget>, mut writer: UiStateWriter<PatchState>) {
     writer.push(target.0, 7u32);
     writer.push(target.0, String::from("ready"));
 }
 
-fn restore_patch_state(target: Res<RestoreTarget>, mut writer: UiStateWriter<PatchState>) {
+fn restore_patch(target: Res<RestoreTarget>, mut writer: UiStateWriter<PatchState>) {
     writer.restore(
         target.0,
         Some(&crate::PageMetadata {

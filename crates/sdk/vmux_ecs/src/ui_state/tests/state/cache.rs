@@ -22,7 +22,7 @@ fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_e
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<FileUiState>::default())
         .init_resource::<Emitted>()
-        .add_observer(record_file_state);
+        .add_observer(record_file);
     let entity = app
         .world_mut()
         .spawn((
@@ -144,7 +144,7 @@ fn same_frame_updates_emit_one_snapshot() {
     let mut app = App::new();
     app.add_plugins(UiStatePlugin::<FileUiState>::default())
         .init_resource::<Emitted>()
-        .add_observer(record_file_state);
+        .add_observer(record_file);
     let entity = app
         .world_mut()
         .spawn(UiState::<FileUiState>::default())
