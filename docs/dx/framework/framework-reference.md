@@ -6,7 +6,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 | Crate | Cargo feature | Available behavior |
 |---|---|---|
-| `vmux_sdk` / `vmux_app` | `ecs` (default on `vmux_sdk`) | Re-exported Bevy `0.20`, core entity vocabulary, scoped identity, `OperationPlugin`, leases, generations, dirty/selection, `ShutdownPlugin`, `TaskPlugin`/`IoTaskPlugin`, `channel`, `time`, and `MinimalPlugins`. |
+| `vmux_sdk` / `vmux_app` | `ecs` (default on `vmux_sdk`) | Re-exported Bevy `0.20`, core entity vocabulary, scoped identity, `ScheduleExecutorPlugin` (single-threaded main schedules by default; opt out via `.set(ScheduleExecutorPlugin::multi_threaded())` or `.build().disable::<ScheduleExecutorPlugin>()`), `OperationPlugin`, leases, generations, dirty/selection, `ShutdownPlugin`, `TaskPlugin`/`IoTaskPlugin`, `channel`, `time`, and `MinimalPlugins`. |
 | `vmux_sdk` / `vmux_app` | `contracts` | Shared typed contracts (`UiState`, `UiEvent`, `HostEvent`, `UiEventPermissions`, `UiStateFrame`, `PageReady`). |
 | `vmux_sdk` / `vmux_app` | `ui` | Lean `vmux_ui` component kit (`default-features = false`), theme, Fluent i18n, `use_ui_state`, and `send`. |
 | `vmux_sdk` / `vmux_app` | `page`, `page-host`, `page-host-native`, `page-hot-reload` | `Page`, `PagePlugin`, `#[page]`, plus CEF-free Wry + Dioxus `PageHostPlugin`, `HostedPage`, `PageRoot`, `PageStylesheet`, `PageBounds`, `PageAppearance`, and `PageScriptRequest`. |
