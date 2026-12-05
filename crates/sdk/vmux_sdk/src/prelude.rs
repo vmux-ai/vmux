@@ -111,8 +111,11 @@ pub use vmux_update::{
     CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePlugin, UpdatePolicy, UpdateSet,
     UpdateStatus,
 };
+#[cfg(all(feature = "window-native", not(target_os = "ios")))]
+pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,
-    OpenWindowRequest, WindowHostConfig, WindowHostPlugin,
+    OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowHostConfig,
+    WindowHostPlugin,
 };
