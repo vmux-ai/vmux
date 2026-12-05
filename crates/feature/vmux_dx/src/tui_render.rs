@@ -11,6 +11,7 @@ mod bars;
 mod cards;
 mod input;
 mod layout;
+pub(crate) mod live_expanded;
 mod panes;
 pub(crate) mod progress;
 mod prompt;
@@ -361,6 +362,9 @@ pub(crate) enum CockpitInput {
     Enter,
     Escape,
     Quit,
+    Interrupt,
+    ToggleExpand,
+    ToggleFollow,
     ConfirmYes,
     ConfirmNo,
 }
