@@ -270,3 +270,114 @@ fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
     assert!(error.contains("try"));
     assert!(error.contains("vmux cache clean --apply"));
 }
+
+#[test]
+fn builder_tui_renders_wide_and_narrow_views_with_lock_and_diagnostics() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 110,
+        theme: ThemePreset::TokyoNight,
+    };
+    let steps = vec![
+        (
+            "Check build storage".to_string(),
+            builder::BuilderStepState::Done,
+            Some(Duration::from_millis(300)),
+        ),
+        (
+            "Build desktop app".to_string(),
+            builder::BuilderStepState::Running,
+            Some(Duration::from_secs(12)),
+        ),
+    ];
+    let feed = builder_feed::BuildFeedSnapshot {
+        compiled_crates: 42,
+        current_crate: Some("vmux_desktop".into()),
+        recent_crates: vec!["vmux_ecs".into(), "vmux_desktop".into()],
+        lock_holder: Some("PID 83765: cargo build -p vmux_cli".into()),
+        diagnostics: vec![
+            builder_feed::BuildDiagnostic {
+                level: builder_feed::DiagnosticLevel::Error,
+                crate_name: "vmux_dx".into(),
+                location: Some("src/lib.rs:10".into()),
+                message: "type mismatch".into(),
+                rendered: "error[E0308]: type mismatch".into(),
+            },
+            builder_feed::BuildDiagnostic {
+                level: builder_feed::DiagnosticLevel::Warning,
+                crate_name: "vmux_dx".into(),
+                location: None,
+                message: "unused var".into(),
+                rendered: "warning: unused var".into(),
+            },
+        ],
+        error_count: 1,
+        warning_count: 1,
+        logs: vec!["Compiling vmux_desktop v0.0.35".into()],
+        revision: 3,
+    };
+
+    let mut view = builder::BuilderView::default();
+    let overview = builder::render_frame(
+        mode,
+        110,
+        26,
+        2,
+        &view,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        Some("57124d7"),
+        Duration::from_secs(15),
+        Some(240 * GIB),
+        Some(("…/vmx-363/target", Duration::from_secs(4))),
+        &steps,
+        &feed,
+    );
+    assert!(overview.contains("LOCK HELD"));
+    assert!(overview.contains("PID 83765"));
+    assert!(overview.contains("42 crates"));
+    assert!(overview.contains("Build desktop app"));
+
+    view.tab = builder::BuilderTab::Diagnostics;
+    view.errors_only = true;
+    let diags = builder::render_frame(
+        mode,
+        110,
+        26,
+        3,
+        &view,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        None,
+        Duration::from_secs(16),
+        None,
+        None,
+        &steps,
+        &feed,
+    );
+    assert!(diags.contains("type mismatch"));
+    assert!(!diags.contains("unused var"));
+
+    view.tab = builder::BuilderTab::Logs;
+    let narrow = builder::render_frame(
+        mode,
+        72,
+        24,
+        4,
+        &view,
+        "build",
+        Some("vmx-363"),
+        Some("local"),
+        None,
+        Duration::from_secs(17),
+        None,
+        None,
+        &steps,
+        &feed,
+    );
+    assert!(narrow.contains("FOLLOW"));
+    assert!(narrow.contains("Compiling vmux_desktop"));
+}

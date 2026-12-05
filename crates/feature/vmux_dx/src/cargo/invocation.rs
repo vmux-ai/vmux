@@ -217,16 +217,31 @@ fn execute(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<Job
             .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
+        let mut arguments = request.arguments.clone();
+        if crate::driver::tui::LiveProgress::is_builder_tui()
+            && matches!(
+                arguments.first().and_then(|arg| arg.to_str()),
+                Some("build" | "check" | "clippy")
+            )
+            && !arguments.iter().any(|arg| {
+                arg.to_str()
+                    .is_some_and(|s| s == "--message-format" || s.starts_with("--message-format="))
+            })
+        {
+            let insert_at = arguments
+                .iter()
+                .position(|arg| arg == "--")
+                .unwrap_or(arguments.len());
+            arguments.insert(
+                insert_at,
+                OsString::from("--message-format=json-render-diagnostics"),
+            );
+        }
         io.request(
             &mut sequence,
             entity,
             &mut None,
-            RunProcess::new(
-                &settings.0,
-                &checkout.root,
-                program,
-                request.arguments.clone(),
-            ),
+            RunProcess::new(&settings.0, &checkout.root, program, arguments),
             (),
             false,
         );

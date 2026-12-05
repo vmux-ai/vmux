@@ -16,7 +16,7 @@ use crate::tui_render::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitLayout,
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
     CockpitWorktree, NoticeStyle, PromptDecided, PromptFrame, PromptSelection, RenderedFrame,
-    TerminalKey, TerminalMode,
+    TerminalMode,
 };
 use crate::{Predecessor, Step, Tail};
 
@@ -37,10 +37,9 @@ impl bevy_app::Plugin for CockpitSessionPlugin {
             Update,
             (prompt_clean, cancel_prompt).chain().in_set(TuiSet::Prompt),
         )
-        .add_systems(Update, drive_terminal.in_set(TuiSet::Interactive))
         .add_systems(
             Update,
-            (persist_theme, flush_interactive, finish, finish_prompt)
+            (persist_theme, finish, finish_prompt)
                 .chain()
                 .in_set(TuiSet::Flush),
         );
@@ -289,84 +288,6 @@ fn cancel_prompt(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn drive_terminal(
-    mut cockpits: Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
-    mut prompts: Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
-    mut mode: ResMut<TerminalMode>,
-    mut session: ResMut<TerminalSession>,
-    wake: Res<JobWake>,
-    mut keys: MessageWriter<TerminalKey>,
-    mut commands: Commands,
-) {
-    let has_cockpit = !cockpits.is_empty();
-    let has_prompt = !prompts.is_empty();
-    if !has_cockpit && !has_prompt {
-        session.deactivate();
-        return;
-    }
-    if let Err(error) = session.ensure_active(has_cockpit, wake.0.clone()) {
-        fail_interactive(
-            &cockpits,
-            &prompts,
-            format!("Failed to initialize TUI: {error}"),
-            &mut session,
-            &mut commands,
-        );
-        return;
-    }
-    let (cols, rows) = Terminal::size();
-    mode.width = cols;
-    for (_, _, mut viewport, mut frame) in &mut cockpits {
-        viewport.cols = cols;
-        viewport.rows = rows;
-        frame.0 = frame.0.wrapping_add(1);
-    }
-    for (_, _, mut frame) in &mut prompts {
-        frame.0 = frame.0.wrapping_add(1);
-    }
-    match session.poll_keys() {
-        Ok(polled) => {
-            for input in polled {
-                keys.write(TerminalKey(input));
-            }
-        }
-        Err(error) => {
-            fail_interactive(
-                &cockpits,
-                &prompts,
-                error.to_string(),
-                &mut session,
-                &mut commands,
-            );
-        }
-    }
-}
-
-fn fail_interactive(
-    cockpits: &Query<(Entity, &ChildOf, &mut CockpitViewport, &mut CockpitFrame), With<Cockpit>>,
-    prompts: &Query<(Entity, &ChildOf, &mut PromptFrame), With<CleanPrompt>>,
-    message: String,
-    session: &mut TerminalSession,
-    commands: &mut Commands,
-) {
-    session.deactivate();
-    for (entity, parent, _, _) in cockpits {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<CockpitActive>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
-    }
-    for (entity, parent, _) in prompts {
-        commands.entity(entity).despawn();
-        commands
-            .entity(parent.parent())
-            .remove::<(CleanConfirming, PromptActive)>()
-            .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
-    }
-}
-
 fn persist_theme(
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
@@ -382,18 +303,6 @@ fn persist_theme(
     };
     for mut status in &mut statuses {
         status.0 = notice.clone();
-    }
-}
-
-fn flush_interactive(
-    cockpits: Query<&RenderedFrame, With<Cockpit>>,
-    prompts: Query<&RenderedFrame, With<CleanPrompt>>,
-    mut session: ResMut<TerminalSession>,
-) {
-    if let Some(frame) = cockpits.iter().next() {
-        session.flush_screen(&frame.0);
-    } else if let Some(frame) = prompts.iter().next() {
-        session.flush_inline(&frame.0);
     }
 }
 

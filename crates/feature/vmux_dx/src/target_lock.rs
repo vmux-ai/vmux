@@ -47,6 +47,7 @@ impl TargetLock {
                 if crate::driver::fs::DxFsIo::shlock(&path)? {
                     break;
                 }
+                report_holder(&path);
                 if !waiting {
                     on_wait();
                     waiting = true;
@@ -61,6 +62,7 @@ impl TargetLock {
                 if crate::driver::fs::DxFsIo::try_lock_file(&file)? {
                     break;
                 }
+                report_holder(&path);
                 if !waiting {
                     on_wait();
                     waiting = true;
@@ -69,6 +71,7 @@ impl TargetLock {
             }
             Some(file)
         };
+        crate::driver::tui::LiveProgress::set_lock_holder(None);
         let lease = Self { path, file };
         Self::check()?;
         Ok(lease)
@@ -84,7 +87,14 @@ impl TargetLock {
 
     fn waiting(target: &Path) {
         if !crate::driver::tui::Terminal::probe().0 {
-            eprintln!("waiting for target cache lock: {}", target.display());
+            if let Some(holder) = crate::driver::tui::LiveProgress::lock_holder() {
+                eprintln!(
+                    "waiting for target cache lock: {} (held by {holder})",
+                    target.display()
+                );
+            } else {
+                eprintln!("waiting for target cache lock: {}", target.display());
+            }
         }
     }
 
@@ -118,6 +128,12 @@ impl Drop for TargetLock {
             let _ = fs::remove_file(&self.path);
         }
     }
+}
+
+fn report_holder(path: &Path) {
+    let holder =
+        crate::driver::fs::DxFsIo::lock_holder(path).map(|(pid, cmd)| format!("PID {pid}: {cmd}"));
+    crate::driver::tui::LiveProgress::set_lock_holder(holder);
 }
 
 #[cfg(test)]

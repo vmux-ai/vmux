@@ -229,7 +229,11 @@ fn apply_direct_input(
             });
             return true;
         }
-        CockpitInput::FocusSpaces | CockpitInput::ConfirmYes | CockpitInput::ConfirmNo => {}
+        CockpitInput::FocusSpaces
+        | CockpitInput::ConfirmYes
+        | CockpitInput::ConfirmNo
+        | CockpitInput::FilterErrors
+        | CockpitInput::ToggleFollow => {}
     }
     false
 }
