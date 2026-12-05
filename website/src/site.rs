@@ -17,12 +17,12 @@ pub fn BrandMark() -> Element {
             fill: "none",
             "aria-hidden": "true",
             path {
-                d: "M84 21 C76 35 64 58 52 81 C49 85 44 84 44 79 C52 60 63 38 72 23 C75 19 81 18 84 21 Z",
+                d: "M94 14 C84 34 69 61 55 86 C51 92 43 90 43 82 C52 59 64 35 73 17 C78 9 89 8 94 14 Z",
                 fill: "currentColor",
-                opacity: "0.5",
+                opacity: "0.65",
             }
             path {
-                d: "M16 25 C23 18 34 19 38 28 L54 74 C55 79 49 85 43 81 C35 65 26 42 20 30 C18 27 15 26 16 25 Z",
+                d: "M6 17 C16 6 33 8 39 21 L57 81 C58 89 49 95 41 89 C29 67 18 40 11 26 C9 21 4 19 6 17 Z",
                 fill: "currentColor",
             }
         }
