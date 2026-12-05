@@ -10,14 +10,7 @@ For shopping, include the budget and delivery country. For cooking, include ingr
 
 ## Let tools support the task
 
-```mermaid
-flowchart LR
-    prompt["User Prompt"] --> agent["ACP Agent"]
-    agent --> tool["Tool Call"]
-    tool --> approval["Explicit Approval"]
-    approval --> result["Visible Result (Browser, Editor, Terminal, Git)"]
-    result --> prompt
-```
+![Agent Session with explicit tool approval and live result pane](/illustrations/agents-approval.svg)
 
 Connected agents can use the available tools alongside you: project management to choose the working context, Browser for sources, Knowledge for saved notes, Editor for local files, Git for changes, and Terminal for commands.
 

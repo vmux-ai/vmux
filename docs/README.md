@@ -1,6 +1,6 @@
 # Vmux docs
 
-**Vmux = Browser + Agent + Harness.** Start with a Chromium browser, bring any ACP agent into the same window, and use the built-in harness—knowledge, code editor, Git, terminal, Linux VMs, and remote access—to finish the task. You can also build and change Vmux itself.
+**Vmux = Browser + Agent + Harness.** Start with a Chromium browser, bring any ACP agent into the same window, and use a harness built around your task—starting with programming (editor, Git, terminal, Linux VMs) and expanding to travel, cooking, creative, and office work. You can also build and change Vmux itself.
 
 ## UX: use Vmux
 

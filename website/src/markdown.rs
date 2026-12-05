@@ -88,6 +88,9 @@ fn BlockView(block: Block) -> Element {
     match block {
         Block::Heading { level, inlines } => rsx! { HeadingBlock { level, inlines } },
         Block::Paragraph { inlines } => {
+            if let [Inline::Image { src, alt }] = inlines.as_slice() {
+                return rsx! { ImageFigure { src: src.clone(), alt: alt.clone() } };
+            }
             rsx! { p { class: "my-4 leading-relaxed", Inlines { inlines } } }
         }
         Block::BlockQuote { blocks } => rsx! {
@@ -147,7 +150,14 @@ fn InlineView(inline: Inline) -> Element {
         }
         Inline::WikiLink { inlines, .. } => rsx! { Inlines { inlines } },
         Inline::Image { src, alt } => rsx! {
-            img { src: "{src}", alt: "{alt}", class: "my-4 max-w-full rounded-lg" }
+            span { class: "my-6 block overflow-hidden rounded-xl border border-border bg-surface/50 p-2 sm:p-3",
+                img {
+                    src: "{src}",
+                    alt: "{alt}",
+                    loading: "lazy",
+                    class: "block h-auto w-full rounded-lg",
+                }
+            }
         },
         Inline::SoftBreak => rsx! { " " },
         Inline::HardBreak => rsx! { br {} },
@@ -267,6 +277,25 @@ fn CopyLink(id: String) -> Element {
 }
 
 #[component]
+fn ImageFigure(src: String, alt: String) -> Element {
+    rsx! {
+        figure { class: "my-6 overflow-hidden rounded-xl border border-border bg-surface/50 p-2 sm:p-3",
+            img {
+                src: "{src}",
+                alt: "{alt}",
+                loading: "lazy",
+                class: "block h-auto w-full rounded-lg",
+            }
+            if !alt.is_empty() {
+                figcaption { class: "mt-2.5 px-1 text-center text-xs text-text-faint",
+                    "{alt}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
 fn DiagramFigure(svg: String) -> Element {
     let mut zoomed = use_signal(|| false);
     rsx! {
@@ -326,7 +355,7 @@ mod tests {
 
     #[test]
     fn mounted_markdown_preserves_anchors_structure_links_and_escaped_code() {
-        let content = "## **Nested** `heading`\n\n[Guide](dx/getting-started.md) and [Outside](https://example.com)\n\n- One\n- *Two*\n\n1. Ordered\n2. Next\n\n| Name | Value |\n| --- | --- |\n| Row | **Cell** |\n\n```unknown\n<tag>\n```\n".to_string();
+        let content = "## **Nested** `heading`\n\n[Guide](dx/getting-started.md) and [Outside](https://example.com)\n\n![Overview](/illustrations/workspace-overview.svg)\n\n- One\n- *Two*\n\n1. Ordered\n2. Next\n\n| Name | Value |\n| --- | --- |\n| Row | **Cell** |\n\n```unknown\n<tag>\n```\n".to_string();
         let sections = headings(&content);
         assert_eq!(sections[0].id, "nested-heading");
         assert_eq!(sections[0].text, "Nested heading");
@@ -337,6 +366,10 @@ mod tests {
             "id=\"nested-heading\"",
             "<strong",
             "<code",
+            "<figure",
+            "src=\"/illustrations/workspace-overview.svg\"",
+            "alt=\"Overview\"",
+            "<figcaption",
             "<ul",
             "<ol",
             "<li",

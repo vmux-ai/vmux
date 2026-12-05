@@ -10,13 +10,7 @@ Save pages you want to revisit as bookmarks. Use folders for a trip, purchase, o
 
 ## Research with an agent
 
-```mermaid
-flowchart LR
-    human["You"] --> page["Live Chromium Page"]
-    agent["ACP Agent"] --> page
-    page --> session["Session Beside Page"]
-    session --> notes["Knowledge and Bookmarks"]
-```
+![Chromium browser pane sharing live page context with an Agent Session](/illustrations/browser-shared.svg)
 
 Open the relevant site and describe the task in a Session. Browser tools let a connected agent open sites, read what is on the page, and scroll while you follow its work.
 

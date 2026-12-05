@@ -73,20 +73,20 @@ const PILLARS: &[Pillar] = &[
     Pillar {
         index: "03",
         label: "Harness",
-        title: "The execution layer—IDE, terminal, Git, and VMs",
-        body: "Everything humans and agents need to turn context into finished work: native code editor, Git diffs, local terminals, Docker Linux VMs, and encrypted iPhone access.",
+        title: "Tools built around your work—starting with code",
+        body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
         steps: [
             (
-                "Edit & review Git",
-                "Native Code editor paired with branch diffs, commits, and PRs.",
+                "Programming first",
+                "Native Code editor, Git diffs, local terminals, and built-in Docker VMs ready today.",
             ),
             (
-                "Run Terminal & VM",
-                "Local shells plus a built-in Apple Silicon Docker Linux VM.",
+                "Everyday & creative tasks",
+                "Notes, bookmarks, trip & hotel planning, shopping comparisons, and recipes right beside the live web.",
             ),
             (
-                "Continue remotely",
-                "Encrypted QUIC iPhone companion to follow and steer live Sessions.",
+                "Built to expand",
+                "An open plugin harness designed to grow for video editors, photographers, office workflows, and custom tools.",
             ),
         ],
         links: &[
@@ -96,6 +96,32 @@ const PILLARS: &[Pillar] = &[
             ("Remote access", "remote"),
         ],
     },
+];
+
+const HARNESS_DOMAINS: &[(&str, bool)] = &[
+    ("Programming", true),
+    ("Travel & Hotels", true),
+    ("Home Cooking", true),
+    ("Shopping & Research", true),
+    ("Video Creators", false),
+    ("Photographers", false),
+    ("Office Work", false),
+    ("+ Whatever you need", false),
+];
+
+const ACP_AGENTS: &[(&str, &str)] = &[
+    ("Claude", "claude-color.svg"),
+    ("Codex", "codex-color.svg"),
+    ("Gemini", "gemini-color.svg"),
+    ("Mistral", "mistral-color.svg"),
+    ("GitHub Copilot", "githubcopilot.svg"),
+    ("OpenCode", "opencode.svg"),
+    ("Goose", "goose.svg"),
+    ("Cline", "cline.svg"),
+    ("Cursor", "cursor.svg"),
+    ("Amp", "amp-color.svg"),
+    ("Kiro", "kiro-color.svg"),
+    ("Ollama", "ollama.svg"),
 ];
 
 #[component]
@@ -135,7 +161,7 @@ fn Hero() -> Element {
                     "Browser + Agent + Harness."
                 }
                 p { class: "animate-fade-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a native execution harness—editor, terminal, Git, knowledge, Docker VMs, and remote iPhone control."
+                    "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a harness built around your task—starting with programming today, and growing to video creators, photographers, office work, home cooking, travel & hotel planning, and whatever people need."
                 }
                 div { class: "animate-fade-up stagger-3 mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
@@ -258,6 +284,9 @@ fn PillarBand(
                 p { class: "mt-4 text-base leading-relaxed text-text-muted",
                     "{body}"
                 }
+                if label == "Agent" {
+                    AcpAgentLogos {}
+                }
                 div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
                     for (text, slug) in links {
                         Link {
@@ -291,6 +320,29 @@ fn PillarBand(
 }
 
 #[component]
+fn AcpAgentLogos() -> Element {
+    rsx! {
+        div { class: "mt-6 flex flex-wrap items-center gap-2",
+            for (name, icon) in ACP_AGENTS {
+                span { class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
+                    img {
+                        src: "/agents/{icon}",
+                        alt: "{name} logo",
+                        width: "16",
+                        height: "16",
+                        class: "h-4 w-4 shrink-0 rounded-[3px] object-contain",
+                    }
+                    "{name}"
+                }
+            }
+            span { class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted",
+                "+ any ACP agent"
+            }
+        }
+    }
+}
+
+#[component]
 fn UseCases() -> Element {
     rsx! {
         section { class: "border-b border-border",
@@ -303,7 +355,7 @@ fn UseCases() -> Element {
                             "Use cases"
                         }
                         h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                            "From personal tasks to shipping code"
+                            "Built for real tasks—from everyday life to shipping code"
                         }
                     }
                     Link {
@@ -311,6 +363,24 @@ fn UseCases() -> Element {
                         to: Route::DocsIndex {},
                         "All documentation"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                    }
+                }
+                div { class: "mt-6 flex flex-wrap items-center gap-2",
+                    span { class: "mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
+                        span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                        "Available today"
+                    }
+                    for (domain, available) in HARNESS_DOMAINS {
+                        if *available {
+                            span { class: "inline-flex items-center gap-1.5 rounded-full border border-border-strong/80 bg-surface/80 px-3 py-1 text-xs font-medium text-text",
+                                span { class: "h-1.5 w-1.5 rounded-full bg-link" }
+                                "{domain}"
+                            }
+                        } else {
+                            span { class: "inline-flex items-center rounded-full border border-border/80 bg-surface/35 px-3 py-1 text-xs text-text-muted",
+                                "{domain}"
+                            }
+                        }
                     }
                 }
                 div { class: "mt-8 divide-y divide-border border-y border-border",

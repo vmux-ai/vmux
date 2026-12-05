@@ -2,15 +2,7 @@
 
 Vmux can run Docker in its own Linux VM on Apple Silicon macOS. Open the VM bookmark beside Simulator. The side sheet follows **VM → Docker → Containers → group → container**; selecting a level changes the information shown in the main area.
 
-```mermaid
-flowchart LR
-    host["macOS Host"] --> vm["Linux VM"]
-    vm --> docker["Docker Engine"]
-    docker --> group["Compose Group"]
-    group --> app["App Container"]
-    group --> db["Database Container"]
-    app --> port["Localhost Port Forward"]
-```
+![Apple Silicon Linux VM side sheet and Docker container status view](/illustrations/containers-vm.svg)
 
 ## Start and stop the right thing
 

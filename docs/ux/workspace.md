@@ -2,16 +2,7 @@
 
 A Project keeps related work together. A Session is an agent conversation about a task. A Space is the workspace of pages you have on screen.
 
-```mermaid
-flowchart TD
-    project["Project (Goal and Folder)"] --> sessionA["Session: Research"]
-    project --> sessionB["Session: Review"]
-    project --> space["Space (On-Screen Workspace)"]
-    space --> stack["Tab Stack"]
-    stack --> paneA["Pane: Browser"]
-    stack --> paneB["Pane: Session"]
-    stack --> paneC["Pane: Notes or Code"]
-```
+![Two Vmux Projects organizing separate Sessions and workspace tools](/illustrations/projects-sessions.svg)
 
 ## Give a goal a home
 
