@@ -188,9 +188,9 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
     let is_mac = use_is_mac();
     let download = use_dmg_download();
     let class = if compact {
-        "action-spring group inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.96] sm:text-sm"
+        "vmux-primary-action action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.96] sm:text-sm"
     } else {
-        "action-spring group inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:-translate-y-0.5 hover:bg-accent-hover active:translate-y-0 active:scale-[0.97]"
+        "vmux-primary-action action-spring group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]"
     };
     let label = if compact {
         "Download"
