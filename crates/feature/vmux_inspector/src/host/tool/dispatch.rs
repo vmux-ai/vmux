@@ -10,9 +10,26 @@ use vmux_inspect::{
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectWorldRequest,
 };
-use vmux_tool::{AddedTool, ToolQuery, ToolQueryHandled, ToolQueryRequest};
+use vmux_tool::{
+    AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
+};
 
 use super::{PendingToolReply, ToolCorrelationSeq};
+
+pub(super) struct ToolDispatchPlugin;
+
+impl Plugin for ToolDispatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (runtimes, graph, world, entity, snapshot, diff).in_set(ToolDispatchSet),
+        )
+        .add_systems(
+            Update,
+            (route_world_queries, route_snapshot_queries).in_set(ToolQueryRouteSet),
+        );
+    }
+}
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
@@ -126,10 +143,7 @@ impl ProbeRouter<'_, '_> {
     }
 }
 
-pub(super) fn runtimes(
-    mut commands: Commands,
-    calls: Query<Entity, AddedTool<InspectRuntimesTool>>,
-) {
+fn runtimes(mut commands: Commands, calls: Query<Entity, AddedTool<InspectRuntimesTool>>) {
     for entity in &calls {
         commands
             .entity(entity)
@@ -137,7 +151,7 @@ pub(super) fn runtimes(
     }
 }
 
-pub(super) fn graph(mut commands: Commands, calls: Query<Entity, AddedTool<InspectGraphTool>>) {
+fn graph(mut commands: Commands, calls: Query<Entity, AddedTool<InspectGraphTool>>) {
     for entity in &calls {
         commands
             .entity(entity)
@@ -145,7 +159,7 @@ pub(super) fn graph(mut commands: Commands, calls: Query<Entity, AddedTool<Inspe
     }
 }
 
-pub(super) fn world(
+fn world(
     mut commands: Commands,
     calls: Query<(Entity, &InspectWorldTool), AddedTool<InspectWorldTool>>,
 ) {
@@ -162,7 +176,7 @@ pub(super) fn world(
     }
 }
 
-pub(super) fn entity(
+fn entity(
     mut commands: Commands,
     calls: Query<(Entity, &InspectEntityTool), AddedTool<InspectEntityTool>>,
 ) {
@@ -176,7 +190,7 @@ pub(super) fn entity(
     }
 }
 
-pub(super) fn snapshot(
+fn snapshot(
     mut commands: Commands,
     calls: Query<(Entity, &InspectSnapshotTool), AddedTool<InspectSnapshotTool>>,
 ) {
@@ -190,7 +204,7 @@ pub(super) fn snapshot(
     }
 }
 
-pub(super) fn diff(
+fn diff(
     mut commands: Commands,
     calls: Query<(Entity, &InspectDiffTool), AddedTool<InspectDiffTool>>,
 ) {
@@ -204,10 +218,7 @@ pub(super) fn diff(
     }
 }
 
-pub(super) fn route_world_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut router: ProbeRouter,
-) {
+fn route_world_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
     for request in queries.read() {
         let id = request.query.id.as_str();
         if id == AgentInspectRuntimes::id() {
@@ -281,10 +292,7 @@ pub(super) fn route_world_queries(
     }
 }
 
-pub(super) fn route_snapshot_queries(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut router: ProbeRouter,
-) {
+fn route_snapshot_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
     for request in queries.read() {
         let id = request.query.id.as_str();
         if id == AgentInspectSnapshot::id() {
