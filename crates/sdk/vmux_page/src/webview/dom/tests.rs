@@ -701,7 +701,7 @@ fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
     dom.host.listen("state", Box::new(|_| false)).unwrap();
 
     assert!(dom.deliver("state", &[]));
-    assert!(!dom.listeners.borrow().contains_key("state"));
+    assert!(!dom.host.listeners.borrow().contains_key("state"));
     assert!(!dom.deliver("state", &[]));
 }
 
@@ -749,6 +749,7 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
     let host = SurfaceHost {
         outbox: Rc::new(TestOutbox),
         listeners: Rc::new(RefCell::new(HashMap::new())),
+        typed_listeners: Rc::new(RefCell::new(HashMap::new())),
         requests: RequestQueue::default(),
         reads: PendingReads::new(lifecycle.clone()),
         selection: Rc::default(),

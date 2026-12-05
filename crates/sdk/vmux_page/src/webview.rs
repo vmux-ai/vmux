@@ -249,11 +249,10 @@ impl WebView {
     }
 
     pub fn focus(&self) -> bool {
-        if let Err(error) = self.webview.focus() {
-            error!("vmux_page: focus failed: {error}");
-            return false;
-        }
-        true
+        self.webview
+            .focus()
+            .map_err(|error| error!("vmux_page: focus failed: {error}"))
+            .is_ok()
     }
 
     pub fn render(&self) {
@@ -264,11 +263,10 @@ impl WebView {
     }
 
     pub fn evaluate_script(&self, script: &str) -> bool {
-        if let Err(error) = self.webview.evaluate_script(script) {
-            error!("vmux_page: script evaluation failed: {error}");
-            return false;
-        }
-        true
+        self.webview
+            .evaluate_script(script)
+            .map_err(|error| error!("vmux_page: script evaluation failed: {error}"))
+            .is_ok()
     }
 
     pub fn set_interactive(&self, interactive: bool) -> u64 {
@@ -289,10 +287,7 @@ impl WebView {
     }
 
     pub fn sync_interactive_state(&self) {
-        if !self.interactive_sync_pending.get() {
-            return;
-        }
-        if self.interactive_sync_attempted.replace(true) {
+        if !self.interactive_sync_pending.get() || self.interactive_sync_attempted.replace(true) {
             return;
         }
         let inert = if self.blocked.get() { "true" } else { "false" };
@@ -314,6 +309,10 @@ impl WebView {
 
     pub fn deliver(&self, id: &str, payload: &[u8]) -> bool {
         self.dom.deliver(id, payload)
+    }
+
+    pub fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
+        self.dom.deliver_typed(id, value)
     }
 }
 

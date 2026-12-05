@@ -182,11 +182,14 @@ impl NativeRenderer {
         Some(mounted.webview.set_interactive(interactive))
     }
 
-    pub(crate) fn deliver(&self, entity: Entity, id: &'static str, payload: &[u8]) -> bool {
+    pub(crate) fn deliver_event(&self, entity: Entity, event: &vmux_ecs::UiEmitEvent) -> bool {
         let Some(mounted) = self.pages.get(&entity) else {
             return false;
         };
-        let delivered = mounted.webview.deliver(id, payload);
+        let delivered = match event.typed_payload() {
+            Some(typed) if mounted.webview.deliver_typed(event.id, typed.as_ref()) => true,
+            _ => mounted.webview.deliver(event.id, event.payload()),
+        };
         if delivered {
             mounted.webview.render();
         }

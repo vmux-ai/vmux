@@ -81,7 +81,7 @@ impl Host {
             + for<'a> rkyv::bytecheck::CheckBytes<
                 rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
             >,
-        UiStateFrame<T, T::Update>: rkyv::Archive,
+        UiStateFrame<T, T::Update>: rkyv::Archive + Clone + 'static,
         <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived:
             rkyv::Deserialize<
                     UiStateFrame<T, T::Update>,
@@ -91,12 +91,24 @@ impl Host {
                 >,
         F: FnMut(UiStateFrame<T, T::Update>) -> bool + 'static,
     {
-        let mut on_event = on_event;
+        let on_event = std::rc::Rc::new(std::cell::RefCell::new(on_event));
+        let typed_handler = std::rc::Rc::clone(&on_event);
+        let _ = Self::with_installed(|host| {
+            host.listen_typed(
+                T::id(),
+                Box::new(move |value| {
+                    if let Some(msg) = value.downcast_ref::<UiStateFrame<T, T::Update>>() {
+                        return (typed_handler.borrow_mut())(msg.clone());
+                    }
+                    true
+                }),
+            )
+        })??;
         Self::listen(
             T::id(),
             Box::new(move |bytes| {
                 if let Some(msg) = HostPayload::new(bytes).decode::<UiStateFrame<T, T::Update>>() {
-                    return on_event(msg);
+                    return (on_event.borrow_mut())(msg);
                 }
                 true
             }),

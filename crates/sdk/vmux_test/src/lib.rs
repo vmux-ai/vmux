@@ -90,7 +90,7 @@ fn capture_emit(
         RecordedEmit {
             sequence: seq.0,
             id: event.id,
-            payload: event.payload.to_vec(),
+            payload: event.payload().to_vec(),
         },
         ChildOf(entity),
     ));

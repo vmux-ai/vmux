@@ -220,7 +220,7 @@ mod tests {
         }
         event.receipt.mark_delivered();
         let mut aligned = rkyv::util::AlignedVec::<16>::new();
-        aligned.extend_from_slice(&event.payload);
+        aligned.extend_from_slice(event.payload());
         let frame = rkyv::from_bytes::<
             UiStateFrame<GitUiState, <GitUiState as vmux_api::UiState>::Update>,
             rkyv::rancor::Error,

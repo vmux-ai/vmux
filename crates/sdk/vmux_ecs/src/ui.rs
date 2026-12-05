@@ -156,7 +156,25 @@ mod tests {
         event.receipt.mark_delivered();
         assert!(receipt.delivered());
         let decoded =
-            rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(&event.payload).expect("decode");
+            rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload()).expect("decode");
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn ui_emit_event_owned_exposes_typed_payload_and_lazily_serializes_bytes() {
+        let original = HostSample { value: 99 };
+        let event = UiEmitEvent::encode_owned::<HostSample, _>(
+            Entity::PLACEHOLDER,
+            (1, 2, 3),
+            original.clone(),
+        );
+        let typed = event
+            .typed_payload()
+            .and_then(|value| value.downcast_ref::<HostSample>())
+            .expect("typed payload");
+        assert_eq!(*typed, original);
+        let decoded =
+            rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload()).expect("decode");
         assert_eq!(decoded, original);
     }
 

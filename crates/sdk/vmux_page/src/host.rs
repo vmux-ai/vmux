@@ -416,7 +416,7 @@ mod tests {
     fn capture_emit(trigger: On<UiEmitEvent>, mut captured: ResMut<CapturedEmits>) {
         captured
             .0
-            .push((trigger.event().id, trigger.event().payload.to_vec()));
+            .push((trigger.event().id, trigger.event().payload().to_vec()));
     }
 
     #[component]
