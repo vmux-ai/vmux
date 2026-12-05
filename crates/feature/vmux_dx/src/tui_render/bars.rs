@@ -71,6 +71,16 @@ impl TerminalMode {
         format!("{mins}m {rem:02}s")
     }
 
+    pub(super) fn format_elapsed(duration: Duration) -> String {
+        let secs = duration.as_secs();
+        if secs < 60 {
+            return format!("{secs}s");
+        }
+        let mins = secs / 60;
+        let rem = secs % 60;
+        format!("{mins}m {rem:02}s")
+    }
+
     pub(crate) fn gib(bytes: u64) -> f64 {
         bytes as f64 / GIB as f64
     }
