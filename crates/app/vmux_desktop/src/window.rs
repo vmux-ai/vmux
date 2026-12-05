@@ -18,7 +18,7 @@ use bevy::window::WindowMode;
 
 pub(crate) const DEFAULT_WINDOW_WIDTH: u32 = 1400;
 pub(crate) const DEFAULT_WINDOW_HEIGHT: u32 = 860;
-const MONITOR_CHROME_HEIGHT_PX: f32 = 80.0;
+const MONITOR_INSET_HEIGHT_PX: f32 = 80.0;
 const MIN_FITTED_HEIGHT_PX: f32 = 480.0;
 
 pub(crate) fn primary_plugin() -> BevyWindowPlugin {
@@ -132,7 +132,7 @@ fn monitor_logical_bounds(monitor: &Monitor) -> (Vec2, Vec2) {
         (monitor.physical_width as f32 / scale).max(1.0),
         (monitor.physical_height as f32 / scale).max(1.0),
     );
-    let usable_height = (full.y - MONITOR_CHROME_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
+    let usable_height = (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
     (full, Vec2::new(full.x, usable_height))
 }
 
