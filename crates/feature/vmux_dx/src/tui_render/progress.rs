@@ -75,7 +75,7 @@ pub(crate) fn render_live_box(
     let title_styled = theme.bold(&format!(" vmux {command} "));
     let right_styled = theme.muted(&format!(
         " Ctrl+O expand · {} ",
-        TerminalMode::format_duration(session_elapsed)
+        TerminalMode::format_elapsed(session_elapsed)
     ));
     let used = 4 + Theme::display_width(&title_styled) + Theme::display_width(&right_styled);
     let fill = width.saturating_sub(used).max(1);

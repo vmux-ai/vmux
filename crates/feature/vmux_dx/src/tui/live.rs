@@ -101,6 +101,7 @@ fn poll_input(
         hud.expanded = false;
         return;
     }
+    hud.writer.stop_ticker();
     hud.live_session_active = true;
     let Ok(polled) = session.poll_keys() else {
         return;
@@ -175,7 +176,7 @@ fn render(
     if !mode.interactive || hud.active_passthrough || !cockpits.is_empty() || !prompts.is_empty() {
         return;
     }
-    if hud.last_tick.elapsed() >= Duration::from_millis(80) {
+    if hud.last_tick.elapsed() >= Duration::from_millis(150) {
         hud.frame = hud.frame.wrapping_add(1);
         hud.last_tick = Instant::now();
     }
@@ -184,14 +185,18 @@ fn render(
         .as_ref()
         .map(|(_, target, started)| (TerminalMode::compact_path(target, 32), started.elapsed()));
     let (root_opt, active_banner) = if let Some((compact, elapsed)) = lock_info {
-        hud.writer.start_ticker(wake.0.clone());
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
         let detail = LiveProgress::lock_holder().unwrap_or(compact);
         (
             sessions.iter().next().map(|(e, _)| e),
             Some(("Waiting for target lock", Some(detail), elapsed)),
         )
     } else if let Some((_, started)) = hud.bootstrap_compile {
-        hud.writer.start_ticker(wake.0.clone());
+        if !hud.live_session_active {
+            hud.writer.start_ticker(wake.0.clone());
+        }
         (
             sessions.iter().next().map(|(e, _)| e),
             Some((

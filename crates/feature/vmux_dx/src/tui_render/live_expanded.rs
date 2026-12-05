@@ -138,7 +138,7 @@ fn build_sidebar(
     }
     stats.push_str(&format!(
         " · {}",
-        TerminalMode::format_duration(session_elapsed)
+        TerminalMode::format_elapsed(session_elapsed)
     ));
     rows.push(theme.muted(&stats));
     rows.push(String::new());
@@ -264,7 +264,7 @@ fn build_main_pane(
     let right = format!(
         "{} {}",
         theme.swatches(mode.theme),
-        theme.muted(&TerminalMode::format_duration(session_elapsed))
+        theme.muted(&TerminalMode::format_elapsed(session_elapsed))
     );
     let addr_w = width
         .saturating_sub(Theme::display_width(&right) + 3)
