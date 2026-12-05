@@ -2,7 +2,7 @@ use std::result::Result;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use vmux_ecs::JobWake;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_path::PathIdentity;
 
@@ -100,7 +100,7 @@ fn start(
     indexes: DirtyIndexes,
     vault: Single<&KnowledgeVault>,
     pending: Query<(), With<KnowledgeIndexTask>>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     if !pending.is_empty() {
@@ -111,11 +111,11 @@ fn start(
     };
     let generation = generation.0;
     let root = vault.root().to_path_buf();
-    let wake = wake.map(|wrapper| (**wrapper).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         result
     });

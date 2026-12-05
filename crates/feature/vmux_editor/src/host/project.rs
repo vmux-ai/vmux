@@ -1,5 +1,4 @@
 use super::project_store::Snapshot;
-use bevy::winit::EventLoopProxyWrapper;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vmux_api::avatar::IdenticonSpec;
@@ -9,7 +8,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::OperationPlugin;
+use vmux_ecs::{JobWake, OperationPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{FolderPickRequest, NativeDialogPlugin};
 
@@ -322,7 +321,7 @@ impl ProjectPageQueries<'_, '_> {
         collection_view: vmux_ecs::CollectionView,
         settings: &vmux_setting::AppSettings,
         registrations: &Registrations,
-        proxy: Option<&EventLoopProxyWrapper>,
+        wake: Option<&JobWake>,
         commands: &mut Commands,
     ) {
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
@@ -411,11 +410,10 @@ impl ProjectPageQueries<'_, '_> {
             entity, &state,
         ));
         if matches!(state.view, ProjectView::Detail(_)) {
-            let wake = proxy.map(|proxy| (**proxy).clone());
             commands.entity(entity).insert(ProjectCatalogTask::spawn(
                 root.to_path_buf(),
                 revision,
-                wake,
+                JobWake::optional_waker(wake),
                 registrations.snapshot(root),
             ));
         }
@@ -429,7 +427,7 @@ impl ProjectPageQueries<'_, '_> {
         revision: u64,
         collection_view: vmux_ecs::CollectionView,
         registrations: &Registrations,
-        proxy: Option<&EventLoopProxyWrapper>,
+        wake: Option<&JobWake>,
         commands: &mut Commands,
     ) {
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
@@ -441,8 +439,7 @@ impl ProjectPageQueries<'_, '_> {
             webview: entity,
             cwd: None,
         });
-        let has_catalog = self.catalogs.contains(entity);
-        if !has_catalog {
+        if !self.catalogs.contains(entity) {
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 entity,
                 &ProjectUiState {
@@ -451,11 +448,10 @@ impl ProjectPageQueries<'_, '_> {
                 },
             ));
         }
-        let wake = proxy.map(|proxy| (**proxy).clone());
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision,
-            wake,
+            JobWake::optional_waker(wake),
             registrations.snapshot(root),
         ));
     }

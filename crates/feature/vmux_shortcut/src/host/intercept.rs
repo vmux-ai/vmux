@@ -2,12 +2,11 @@ use crate::ShortcutProbePress;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
+use vmux_ecs::JobWake;
 use vmux_ecs::workspace::ComputeFocusSet;
 use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
-use vmux_runner::WinitWake;
 
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
 use super::{CanonicalBindings, Shortcuts};
@@ -128,7 +127,7 @@ fn capture_native_keys(
     mut inputs: MessageReader<NativeKeyInput>,
     mut captures: NativeCaptures,
     mut close_requests: MessageWriter<CloseStackRequest>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Some((target, mut close_arm, mut sequence, mut phase, mut pending_at, parent)) =
@@ -150,10 +149,8 @@ fn capture_native_keys(
             sequence.0.clear();
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
-            {
-                let _wake = WinitWake::beside(proxy.as_deref());
-                close_requests.write(CloseStackRequest::by_user(parent.parent()));
-            }
+            close_requests.write(CloseStackRequest::by_user(parent.parent()));
+            JobWake::wake_if(wake.as_deref());
             continue;
         }
         commands.trigger(ShortcutProbePress::new(

@@ -1,4 +1,5 @@
 use std::sync::mpsc;
+use std::task::Waker;
 use std::thread::JoinHandle;
 
 use bevy::prelude::*;
@@ -11,12 +12,12 @@ pub(crate) struct NativeCall<T: Send + 'static> {
     receiver: Mutex<mpsc::Receiver<Result<T, String>>>,
     worker: Option<JoinHandle<()>>,
     result: Option<Result<T, String>>,
-    wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+    wake: Option<Waker>,
 }
 
 impl<T: Send + 'static> NativeCall<T> {
     pub(crate) fn spawn(
-        wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+        wake: Option<Waker>,
         call: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Self {
         let (sender, receiver) = mpsc::channel();
@@ -29,7 +30,7 @@ impl<T: Send + 'static> NativeCall<T> {
             let _ = sender.send(result);
             drop(sender);
             if let Some(wake) = worker_wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
         });
         Self {
@@ -56,7 +57,7 @@ impl<T: Send + 'static> NativeCall<T> {
             .is_some_and(|worker| !worker.is_finished())
         {
             if let Some(wake) = &self.wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake_by_ref();
             }
             return None;
         }

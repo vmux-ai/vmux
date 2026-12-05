@@ -1,9 +1,8 @@
 use std::collections::HashSet;
 
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
 use vmux_job::BlockingRuntime;
 use vmux_session::history::{
     Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
@@ -174,7 +173,7 @@ fn start_reads(
     >,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut visible = HashSet::new();
@@ -204,12 +203,9 @@ fn start_reads(
             continue;
         };
         let path = file.0.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-        let Some(task) = workers
-            .spawn_long(vmux_runner::WinitWake::optional_waker(wake), move || {
-                source.before(&path, page.before, &known)
-            })
-        else {
+        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+            source.before(&path, page.before, &known)
+        }) else {
             window.finish(page);
             continue;
         };

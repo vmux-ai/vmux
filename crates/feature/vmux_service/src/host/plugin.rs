@@ -1,18 +1,16 @@
 use std::collections::VecDeque;
-#[cfg(feature = "winit")]
 use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::{Time, Timer, TimerMode};
-#[cfg(feature = "winit")]
-use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 
 use crate::DaemonBinary;
 #[cfg(target_os = "macos")]
 use crate::registry::RegistrationStep;
 use crate::registry::{Backend, RegistrationError};
 use vmux_api::protocol::ClientMessage;
+use vmux_ecs::JobWake;
 use vmux_ecs::service::{
     Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServiceRequest,
     ServiceUnavailable, ShutdownSet,
@@ -233,19 +231,13 @@ fn shutdown(
     }
 }
 
-fn start(
-    mut commands: Commands,
-    #[cfg(feature = "winit")] proxy: Option<Res<EventLoopProxyWrapper>>,
-) {
-    #[cfg(feature = "winit")]
-    let wake = proxy.map(|wrapper| {
-        let proxy = (**wrapper).clone();
+fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
+    let wake = wake.map(|wake| {
+        let waker = wake.waker();
         Arc::new(move || {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            waker.wake_by_ref();
         }) as ServiceWake
     });
-    #[cfg(not(feature = "winit"))]
-    let wake: Option<ServiceWake> = None;
     let mut service = commands.spawn((
         Name::new("vmux service"),
         ServiceConnectRetry::default(),

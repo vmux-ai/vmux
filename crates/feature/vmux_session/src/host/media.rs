@@ -264,7 +264,7 @@ fn query(
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
     views: SessionViews,
     sessions: Query<&Cwd>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event_target();
@@ -296,10 +296,13 @@ fn query(
         );
         return;
     };
-    let wake = vmux_runner::WinitWake::beside(proxy.as_deref());
+    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
-        let _wake = wake;
-        ComposerFileQuery::new(root, query).search(request_id)
+        let result = ComposerFileQuery::new(root, query).search(request_id);
+        if let Some(wake) = wake {
+            wake.wake();
+        }
+        result
     });
     commands.spawn(ChatMediaListTask { webview, task });
 }
@@ -373,7 +376,7 @@ fn paste(trigger: On<UiInput<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
 fn drain_list_tasks(
     mut tasks: Query<(Entity, &mut ChatMediaListTask)>,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut tasks {
@@ -401,10 +404,13 @@ fn drain_list_tasks(
             .iter()
             .any(|entry| !entry.is_dir && entry.mime_type.starts_with("image/"))
         {
-            let wake = vmux_runner::WinitWake::beside(proxy.as_deref());
+            let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
             let task = IoTaskPool::get().spawn(async move {
-                let _wake = wake;
-                chat_media_previews(entries)
+                let result = chat_media_previews(entries);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                result
             });
             commands.spawn(ChatMediaPreviewTask {
                 webview: pending.webview,

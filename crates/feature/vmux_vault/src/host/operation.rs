@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision};
 
 use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
@@ -147,7 +147,7 @@ fn start(
     active: Query<(), With<ActiveVaultOperation>>,
     ready: Query<(), With<ReadyVaultOperation>>,
     scans: Query<(), With<VaultScanTask>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     if !tasks.is_empty() || !active.is_empty() || !ready.is_empty() || !scans.is_empty() {
@@ -167,9 +167,7 @@ fn start(
         .entity(entity)
         .remove::<PendingVaultOperation>()
         .insert(ReadyVaultOperation);
-    if let Some(proxy) = proxy {
-        let _ = proxy.send_event(bevy::winit::WinitUserEvent::WakeUp);
-    }
+    JobWake::wake_if(wake.as_deref());
 }
 
 fn drain(

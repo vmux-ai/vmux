@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, Name, Plugin, Query, Res};
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::Cwd;
 use vmux_ecs::profile::ProjectsRoot;
+use vmux_ecs::{Cwd, JobWake};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{ProjectPlugin, Root};
 
@@ -31,7 +30,7 @@ impl Plugin for ProjectStorePlugin {
 
 fn bind(
     profiles: Query<(Entity, &ProjectsRoot, Option<&Root>)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    job_wake: Option<Res<JobWake>>,
     wake: Option<Res<FileWake>>,
     mut commands: Commands,
 ) {
@@ -43,9 +42,9 @@ fn bind(
         }
     }
     if wake.is_none()
-        && let Some(proxy) = proxy
+        && let Some(job_wake) = job_wake
     {
-        commands.insert_resource(FileWake(vmux_runner::WinitWake::waker(Some(&proxy))));
+        commands.insert_resource(FileWake(job_wake.waker()));
     }
 }
 

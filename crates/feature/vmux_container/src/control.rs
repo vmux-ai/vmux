@@ -1,15 +1,16 @@
 use std::io;
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 
-use bevy::winit::EventLoopProxyWrapper;
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use vmux_ecs::service::{Restarting, ShutdownSet};
-use vmux_ecs::{Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget};
-use vmux_runner::WinitWake;
+use vmux_ecs::{
+    JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
+};
 use vmux_vm::{EngineClient, Owner, Settings, Status};
 
 use self::containers::ContainerOperationsPlugin;
@@ -231,7 +232,7 @@ struct RequestOwner(Owner);
 struct Admission<'w, 's> {
     busy: Query<'w, 's, &'static Busy>,
     owners: Query<'w, 's, &'static RequestOwner>,
-    proxy: Option<Res<'w, EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, JobWake>>,
     lifetime: Res<'w, Lifetime>,
     commands: Commands<'w, 's>,
 }
@@ -243,7 +244,7 @@ impl Admission<'_, '_> {
         target: &Target,
         name: &'static str,
         mutation: Option<Mutation>,
-    ) -> Option<(Entity, PathBuf, Owner, WinitWake)> {
+    ) -> Option<(Entity, PathBuf, Owner, Option<Waker>)> {
         if let Some(mutation) = mutation
             && let Ok(busy) = self.busy.get(entity)
         {
@@ -309,7 +310,7 @@ impl Admission<'_, '_> {
             operation,
             helper,
             owner,
-            WinitWake::beside(self.proxy.as_deref()),
+            JobWake::optional_waker(self.wake.as_deref()),
         ))
     }
 }
@@ -329,12 +330,10 @@ type RunningOperations<'w, 's, R> = Query<
 fn poll<R: Component + Clone>(
     mut operations: RunningOperations<R>,
     busy: Query<&Busy>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake
-        .as_ref()
-        .map_or(std::task::Waker::noop(), |wake| &wake.0);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
     let mut context = std::task::Context::from_waker(waker);
     for (entity, operation_target, target, mutation, mut task) in &mut operations {
         let std::task::Poll::Ready(result) =

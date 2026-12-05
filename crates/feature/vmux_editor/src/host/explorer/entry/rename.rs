@@ -4,9 +4,9 @@ use vmux_knowledge::RawSnapshot;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationRetained, OperationState, OperationTarget, Order,
+    JobWake, Operation, OperationCompleted, OperationRetained, OperationState, OperationTarget,
+    Order,
 };
 use vmux_knowledge::{
     ApplyKnowledgeRename, KnowledgeIndex, KnowledgeReady, KnowledgeRenameComplete,
@@ -53,7 +53,7 @@ fn rename(
     trigger: On<RenameEntry>,
     views: Query<&UsesExplorerTree>,
     trees: Query<&ExplorerTree>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut sequence: ResMut<RenameSequence>,
     mut commands: Commands,
 ) {
@@ -88,14 +88,14 @@ fn rename(
         parent,
         name: trigger.event().name.clone(),
     });
-    let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let facts = RenameRootFacts {
             project: root.canonicalize().ok(),
             vault: vault.canonicalize().ok(),
         };
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         facts
     });
@@ -157,7 +157,7 @@ type WaitingCaptures<'w, 's> = Query<
 fn start_snapshots(
     pending: WaitingCaptures,
     active: Query<&VaultRenameRoot, With<VaultRenameActive>>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut held = std::collections::HashSet::new();
@@ -180,11 +180,11 @@ fn start_snapshots(
             continue;
         }
         let root = root.0.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });
@@ -268,7 +268,7 @@ fn begin_prepared(trigger: On<KnowledgeRenamePrepared>, mut commands: Commands) 
 fn begin(
     trigger: On<BeginRename>,
     pending: ReadyRenames,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((pending, state)) = pending.get(trigger.entity) else {
@@ -290,12 +290,12 @@ fn begin(
     let old_path = pending.old.clone();
     let parent = pending.parent.clone();
     let name = pending.name.clone();
-    let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result =
             ExplorerFs::new(&root).and_then(|filesystem| filesystem.rename(&old_path, &name));
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         let (new_path, was_dir) = result?;
         Ok(ExplorerRenameOutcome {

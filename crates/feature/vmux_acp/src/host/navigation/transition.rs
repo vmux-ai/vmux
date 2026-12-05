@@ -95,7 +95,7 @@ impl TransitionProjection<'_, '_> {
         route: &Route,
         task: &PageOpenTask,
         view: Entity,
-        wake: Option<&bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+        wake: Option<&vmux_ecs::JobWake>,
         commands: &mut Commands,
     ) {
         self.capture(view, commands);
@@ -114,9 +114,7 @@ impl TransitionProjection<'_, '_> {
             webview: view,
             navigation: Some(task.id),
         });
-        if let Some(wake) = wake {
-            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
-        }
+        vmux_ecs::JobWake::wake_if(wake);
     }
 
     pub(super) fn target_metadata(route: &Route, url: &str) -> PageMetadata {

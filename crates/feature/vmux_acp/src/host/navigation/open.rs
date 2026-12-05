@@ -79,10 +79,9 @@ fn prepare(
     manager_views: Query<(Entity, &ChildOf), With<SessionManagerView>>,
     projection: TransitionProjection,
     mut workspaces: TabWorkspacePrep,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
     let mut preparing_by_stack: std::collections::HashMap<Entity, Entity> = preparing_views
         .iter()
         .map(|(entity, child_of)| (child_of.parent(), entity))
@@ -108,7 +107,7 @@ fn prepare(
         if (!preparing_by_stack.contains_key(&task.stack) || transition_is_stale)
             && let Some(view) = transition_view
         {
-            projection.start_transition(&route, task, view, wake.as_ref(), &mut commands);
+            projection.start_transition(&route, task, view, wake.as_deref(), &mut commands);
             preparing_by_stack.insert(task.stack, view);
             opened_stacks.insert(task.stack);
         }

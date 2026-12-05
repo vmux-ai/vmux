@@ -1,4 +1,5 @@
 use std::sync::mpsc;
+use std::task::Waker;
 
 use bevy::prelude::*;
 use parking_lot::Mutex;
@@ -11,14 +12,11 @@ pub(crate) struct KeyPort {
     pub(crate) origin: KeyOrigin,
     load: mpsc::Sender<LoadKeyRequest>,
     observe: mpsc::Sender<ObserveKeyRequest>,
-    pub(crate) wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+    pub(crate) wake: Option<Waker>,
 }
 
 impl KeyPort {
-    pub(crate) fn new(
-        origin: KeyOrigin,
-        wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
-    ) -> (Self, KeyIngress) {
+    pub(crate) fn new(origin: KeyOrigin, wake: Option<Waker>) -> (Self, KeyIngress) {
         let (load, load_rx) = mpsc::channel();
         let (observe, observe_rx) = mpsc::channel();
         (
@@ -37,7 +35,7 @@ impl KeyPort {
 
     fn notify(&self) {
         if let Some(wake) = &self.wake {
-            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+            wake.wake_by_ref();
         }
     }
 

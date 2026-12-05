@@ -2,8 +2,7 @@ use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::SequenceCounter;
+use vmux_ecs::{JobWake, SequenceCounter};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -338,14 +337,14 @@ fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut command
 
 fn arm_bridge_wake(
     servers: Query<(Entity, &ExtensionBridgeServer), Without<BridgeWakeArmed>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Some(proxy) = proxy else {
+    let Some(wake) = wake else {
         return;
     };
     for (entity, server) in &servers {
-        server.arm_wake(&proxy);
+        server.arm_wake(&wake);
         commands.entity(entity).insert(BridgeWakeArmed);
     }
 }

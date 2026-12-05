@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    OperationTargetRevision,
 };
 use vmux_window::dialog::FolderPickRequest;
 
@@ -59,14 +60,14 @@ fn admit_create(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(
@@ -134,14 +135,14 @@ fn admit_remote(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(
@@ -198,14 +199,14 @@ fn admit_folder(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(
@@ -276,14 +277,14 @@ fn admit_create_cloud_folder(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(
@@ -344,14 +345,14 @@ fn admit_choose_cloud_folder(
         ),
         With<VaultRegistry>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
     else {
         return;
     };
-    let wake = VaultWake::from_proxy(proxy.as_deref());
+    let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let (keys, ingress) = access.port(

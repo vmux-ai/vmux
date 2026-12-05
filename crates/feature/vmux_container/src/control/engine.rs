@@ -45,7 +45,9 @@ fn start(trigger: On<Start>, mut admission: Admission) {
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
             let result = request.execute(&helper, &owner);
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }
@@ -70,7 +72,9 @@ fn stop(trigger: On<Stop>, mut admission: Admission) {
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
             let client = EngineClient::new(settings);
             let result = client.stop().map(|()| Stopped(client.status()));
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }
@@ -88,7 +92,9 @@ fn inspect(trigger: On<Inspect>, mut admission: Admission) {
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
             let result = Ok(StatusRead(EngineClient::new(settings).status()));
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }
@@ -106,7 +112,9 @@ fn logs(trigger: On<ReadLogs>, mut admission: Admission) {
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
             let result = EngineLogsIo::read(&settings).map(LogText);
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }
@@ -130,7 +138,9 @@ fn configure(trigger: On<Configure>, mut admission: Admission) {
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
             let result = EngineClient::new(settings).configure().map(Configured);
-            drop(wake);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
             result
         })));
 }

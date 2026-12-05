@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
 use vmux_job::BlockingRuntime;
 use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_session::provider::Entries as ProviderEntries;
@@ -55,7 +54,7 @@ fn initial(
     files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, _sid, kind, provider_sid, created_at, requested, cursor) in &sessions {
@@ -93,12 +92,9 @@ fn initial(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-        let Some(task) = workers
-            .spawn_long(vmux_runner::WinitWake::optional_waker(wake), move || {
-                source.read(&paths, cursor, native, hint, known)
-            })
-        else {
+        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+            source.read(&paths, cursor, native, hint, known)
+        }) else {
             continue;
         };
         commands
@@ -140,7 +136,7 @@ fn failed(
     files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     if sessions.is_empty() {
@@ -176,12 +172,9 @@ fn failed(
         let Some(read) = versions.capture(session, true) else {
             continue;
         };
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-        let Some(task) = workers
-            .spawn_long(vmux_runner::WinitWake::optional_waker(wake), move || {
-                source.read(&paths, cursor, native, hint, known)
-            })
-        else {
+        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+            source.read(&paths, cursor, native, hint, known)
+        }) else {
             commands
                 .entity(session)
                 .insert(FailedConversationReadRequested);
@@ -230,7 +223,7 @@ fn refreshes(
     files: Query<&ConversationFile>,
     versions: HistoryVersions,
     workers: Res<BlockingRuntime>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (session, _sid, kind, provider_sid, created_at, requested, cursor) in &sessions {
@@ -252,12 +245,9 @@ fn refreshes(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
-        let Some(task) = workers
-            .spawn_long(vmux_runner::WinitWake::optional_waker(wake), move || {
-                source.read(&paths, cursor, native, hint, known)
-            })
-        else {
+        let Some(task) = workers.spawn_long(JobWake::optional_waker(wake.as_deref()), move || {
+            source.read(&paths, cursor, native, hint, known)
+        }) else {
             continue;
         };
         commands

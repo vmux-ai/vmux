@@ -5,12 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiEventPlugin;
 use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
-use vmux_ecs::{Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget};
+use vmux_ecs::{
+    JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
+};
 
 use super::explorer::{
     ExplorerSearchCancelRequest, ExplorerSearchCompleted, ExplorerSearchQuery,
@@ -79,7 +80,7 @@ fn start_project(
     trigger: On<ExplorerSearchRunRequest>,
     views: Query<&FileView>,
     runs: Query<(Entity, &SearchRun, &OperationState)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let view = trigger.entity;
@@ -112,11 +113,11 @@ fn start_project(
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let output = scanner.run(&worker_cancel);
         if let Some(wake) = wake {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
+            wake.wake();
         }
         output
     });

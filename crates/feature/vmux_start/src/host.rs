@@ -472,7 +472,7 @@ fn mark_launcher(
 
 fn begin_inline(
     mut requests: MessageReader<InlineTransitionRequested>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let mut changed = false;
@@ -488,8 +488,8 @@ fn begin_inline(
             .entity(request.webview)
             .try_insert(crate::StartInlineTransitionView);
     }
-    if changed && let Some(proxy) = proxy {
-        let _ = (**proxy).send_event(bevy::winit::WinitUserEvent::WakeUp);
+    if changed {
+        vmux_ecs::JobWake::wake_if(wake.as_deref());
     }
 }
 

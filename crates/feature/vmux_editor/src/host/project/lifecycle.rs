@@ -2,8 +2,9 @@ use super::{ProjectCatalogTask, ProjectCollectionViews, ProjectPageCatalog, Proj
 use crate::project::{ProjectCatalogView, ProjectUiState, ProjectView};
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::{OperationCompleted, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{
+    JobWake, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
+};
 use vmux_git::RepositoryProvisionCompleted;
 
 use super::{
@@ -135,7 +136,7 @@ type Deletions<'w, 's> = Query<
 fn finish_deletes(
     pending: Deletions,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     registrations: Registrations,
     mut commands: Commands,
 ) {
@@ -160,7 +161,7 @@ fn finish_deletes(
                 RemoveProjectRequest,
             )>();
             if let Some(webview) = current {
-                let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                let wake = JobWake::optional_waker(wake.as_deref());
                 commands.entity(webview).insert(ProjectCatalogTask::spawn(
                     operation.root.clone(),
                     captured.0,
@@ -177,7 +178,7 @@ fn finish_deletes(
         if let Some(webview) = current {
             match &result.0 {
                 Ok(()) => {
-                    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                    let wake = JobWake::optional_waker(wake.as_deref());
                     commands.entity(webview).insert(ProjectCatalogTask::spawn(
                         operation.root.clone(),
                         captured.0,
@@ -215,7 +216,7 @@ fn finish_imports(
         &OperationState,
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     registrations: Registrations,
     mut commands: Commands,
 ) {
@@ -227,7 +228,7 @@ fn finish_imports(
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
             }) {
-                let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                let wake = JobWake::optional_waker(wake.as_deref());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::spawn(
@@ -264,7 +265,7 @@ fn finish_imports(
         if current {
             match result {
                 Ok(()) => {
-                    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                    let wake = JobWake::optional_waker(wake.as_deref());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::spawn(
@@ -301,7 +302,7 @@ fn finish_repository_operations(
         Option<&PendingSource>,
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     registrations: Registrations,
     mut commands: Commands,
 ) {
@@ -317,7 +318,7 @@ fn finish_repository_operations(
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute::is_root(&page.url) && captured.accepts(Some(revision.value))
             }) {
-                let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                let wake = JobWake::optional_waker(wake.as_deref());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::spawn(
@@ -355,7 +356,7 @@ fn finish_repository_operations(
         if current {
             match &completed.result {
                 Ok(()) => {
-                    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+                    let wake = JobWake::optional_waker(wake.as_deref());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::spawn(

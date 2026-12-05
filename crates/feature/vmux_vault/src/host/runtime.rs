@@ -1,11 +1,12 @@
 use std::sync::mpsc;
+use std::task::Waker;
 use std::time::Duration;
 
 use crate::storage::VaultStorage;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
-use vmux_ecs::{Generation, SequenceCounter};
+use vmux_ecs::{Generation, JobWake, SequenceCounter};
 use vmux_path::PathIdentity;
 
 use crate::driver::vault::ActiveVaultOperation;
@@ -20,8 +21,7 @@ use super::{
 impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FileWatchPlugin)
-            .add_systems(PreStartup, start_watch)
-            .add_systems(Startup, spawn)
+            .add_systems(Startup, (start_watch, spawn).chain())
             .add_systems(
                 Update,
                 (
@@ -41,9 +41,7 @@ fn start_watch(world: &mut World) {
     if world.contains_non_send::<VaultWatch>() {
         return;
     }
-    let wake = world
-        .get_resource::<bevy::winit::EventLoopProxyWrapper>()
-        .map(|wrapper| (**wrapper).clone());
+    let wake = JobWake::optional_waker(world.get_resource::<JobWake>());
     world.insert_non_send(VaultWatch::new(wake));
 }
 
@@ -57,7 +55,7 @@ impl VaultWatch {
     const AUTO_SYNC_DELAY: Duration = Duration::from_secs(2);
     const REMOTE_SYNC_INTERVAL: Duration = Duration::from_secs(30);
 
-    fn new(watch_wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>) -> Self {
+    fn new(watch_wake: Option<Waker>) -> Self {
         let debounce_wake = watch_wake.clone();
         let remote_wake = watch_wake;
         let (debounce_tx, debounce_rx) = mpsc::channel();
@@ -77,7 +75,7 @@ impl VaultWatch {
                                 if ready_tx.send(()).is_ok()
                                     && let Some(wake) = &debounce_wake
                                 {
-                                    let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                                    wake.wake_by_ref();
                                 }
                                 break;
                             }
@@ -98,7 +96,7 @@ impl VaultWatch {
                         return;
                     }
                     if let Some(wake) = &remote_wake {
-                        let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                        wake.wake_by_ref();
                     }
                 }
             })
@@ -161,7 +159,7 @@ fn start_scan(
     active: Query<(), With<ActiveVaultOperation>>,
     ready: Query<(), With<ReadyVaultOperation>>,
     pending: Query<(), With<PendingVaultOperation>>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, mut state, access, namespace_generation, mut admission, storage)) =
@@ -187,7 +185,7 @@ fn start_scan(
             vmux_ecs::OperationTargetRevision(namespace_generation.value()),
         ))
         .id();
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     let (keys, ingress) = access.port(
         namespace,
         namespace_generation.value(),
@@ -239,7 +237,7 @@ fn launch_scan(
         ),
         Added<VaultScanRequest>,
     >,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, keys, storage) in &requests {
@@ -248,11 +246,11 @@ fn launch_scan(
         let generation = request.generation;
         let load_repositories = request.load_repositories;
         let previous = request.previous.clone();
-        let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = VaultSnapshot::scan(&storage, &keys, load_repositories, previous);
             if let Some(wake) = wake {
-                let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });

@@ -6,8 +6,7 @@ use std::result::Result;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::{OperationState, Order};
+use vmux_ecs::{JobWake, OperationState, Order};
 use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
@@ -257,7 +256,7 @@ fn start(
     scopes: WritableScopes,
     tasks: Query<&ChildOf, With<RewriteTask>>,
     patches: PendingPatches,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (scope, state) in &scopes {
@@ -284,11 +283,11 @@ fn start(
         };
         let patch = patch.clone();
         let source = source.0.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = patch.apply(&source).map_err(|error| error.to_string());
             if let Some(wake) = wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
+                wake.wake();
             }
             result
         });

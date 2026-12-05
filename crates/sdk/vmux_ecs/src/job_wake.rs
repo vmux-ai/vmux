@@ -18,6 +18,24 @@ impl JobWake {
         self.0.wake_by_ref();
     }
 
+    pub fn waker(&self) -> Waker {
+        self.0.clone()
+    }
+
+    pub fn wake_if(wake: Option<&Self>) {
+        if let Some(wake) = wake {
+            wake.0.wake_by_ref();
+        }
+    }
+
+    pub fn optional_waker(wake: Option<&Self>) -> Option<Waker> {
+        wake.map(Self::waker)
+    }
+
+    pub fn waker_or_noop(wake: Option<&Self>) -> Waker {
+        wake.map_or_else(|| Waker::noop().clone(), Self::waker)
+    }
+
     pub fn poll_once<F: Future + Unpin>(&self, future: &mut F) -> Poll<F::Output> {
         let mut context = Context::from_waker(&self.0);
         Pin::new(future).poll(&mut context)
@@ -98,5 +116,37 @@ mod tests {
 
         app.world_mut().remove_resource::<JobWake>();
         assert!(app.world().get_resource::<TaskWake>().is_none());
+    }
+
+    #[test]
+    fn job_wake_helpers_forward_wakes_and_handle_absence() {
+        let (wake_tx, wake_rx) = mpsc::sync_channel(4);
+        let wake = JobWake(Waker::from(Arc::new(ChannelWakeProbe {
+            output: wake_tx,
+            source: JobWake(Waker::noop().clone()),
+        })));
+
+        JobWake::wake_if(None);
+        assert!(wake_rx.try_recv().is_err());
+
+        JobWake::wake_if(Some(&wake));
+        assert!(wake_rx.try_recv().is_ok());
+
+        let cloned = wake.waker();
+        cloned.wake_by_ref();
+        assert!(wake_rx.try_recv().is_ok());
+
+        assert!(JobWake::optional_waker(None).is_none());
+        let optional = JobWake::optional_waker(Some(&wake)).expect("waker present");
+        optional.wake();
+        assert!(wake_rx.try_recv().is_ok());
+
+        let fallback = JobWake::waker_or_noop(None);
+        fallback.wake_by_ref();
+        assert!(wake_rx.try_recv().is_err());
+
+        let forwarded = JobWake::waker_or_noop(Some(&wake));
+        forwarded.wake();
+        assert!(wake_rx.try_recv().is_ok());
     }
 }

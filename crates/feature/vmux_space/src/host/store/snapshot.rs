@@ -7,14 +7,13 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
 use bevy::window::PrimaryWindow;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use moonshine_save::prelude::*;
 use moonshine_save::save::{EntityFilter, SaveCommand, SaveEvent};
 #[cfg(test)]
 use vmux_ecs::store::WorkspaceStored;
 use vmux_ecs::store::{AutoSave, WorkspaceSaveRequest, WorkspaceStore};
-use vmux_ecs::{EntityTarget, Uuid};
+use vmux_ecs::{EntityTarget, JobWake, Uuid};
 use vmux_layout::window::WindowHierarchy;
 use vmux_path::AtomicFile;
 
@@ -262,15 +261,13 @@ impl Command for SubmitSnapshot {
     fn apply(self, world: &mut World) {
         let path = self.writer.path.clone();
         let writer = self.writer;
-        let proxy = world
-            .get_resource::<EventLoopProxyWrapper>()
-            .map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(world.get_resource::<JobWake>());
         let (send, result) = mpsc::channel();
         IoTaskPool::get()
             .spawn(async move {
                 let _ = send.send(writer.write());
-                if let Some(proxy) = proxy {
-                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
+                if let Some(wake) = wake {
+                    wake.wake();
                 }
             })
             .detach();

@@ -8,9 +8,10 @@ use super::{
 use crate::driver::hid::HidBroker;
 use crate::url::SimulatorRoute;
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{EntityTarget, OperationCompleted, OperationState, OperationTarget, PageMetadata};
+use vmux_ecs::{
+    EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
+};
 
 pub(super) struct AttachmentSessionPlugin;
 
@@ -47,11 +48,7 @@ type PointRequests<'w, 's> = Query<
     Attaching,
 >;
 
-fn read_points(
-    requests: PointRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Points
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -64,7 +61,7 @@ fn read_points(
         }
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(async move { Ok(Points(device.point_size(&axe))) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
@@ -84,11 +81,7 @@ type PixelRequests<'w, 's> = Query<
     Attaching,
 >;
 
-fn read_pixels(
-    requests: PixelRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Pixels
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -101,7 +94,7 @@ fn read_pixels(
         }
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(async move { Ok(Pixels(device.pixel_size(&axe))) }, wake);
         commands.entity(entity).insert((Busy, task));
     }
@@ -121,11 +114,7 @@ type HidRequests<'w, 's> = Query<
     Attaching,
 >;
 
-fn connect_hid(
-    requests: HidRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn connect_hid(requests: HidRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Hid
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -138,7 +127,7 @@ fn connect_hid(
         }
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 HidBroker::start(&axe, &device)
@@ -166,7 +155,7 @@ type ClipboardRequests<'w, 's> = Query<
 
 fn connect_clipboard(
     requests: ClipboardRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, phase, state, axe, device, result) in &requests {
@@ -181,7 +170,7 @@ fn connect_clipboard(
         }
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 SimulatorClipboard::start(&axe, &device)
@@ -209,7 +198,7 @@ type KeyboardRequests<'w, 's> = Query<
 
 fn connect_keyboard(
     requests: KeyboardRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, phase, state, axe, device, result) in &requests {
@@ -224,7 +213,7 @@ fn connect_keyboard(
         }
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 SimulatorKeyboard::start(&axe, &device)
@@ -251,11 +240,7 @@ type StreamRequests<'w, 's> = Query<
     Attaching,
 >;
 
-fn start_stream(
-    requests: StreamRequests,
-    wake: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, phase, state, axe, device, pixels, result) in &requests {
         if *phase != Phase::Stream
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -269,7 +254,7 @@ fn start_stream(
         let axe = Axe::at(axe.path().to_path_buf());
         let device = device.clone();
         let pixels = pixels.0;
-        let wake = wake.as_deref().map(|proxy| (**proxy).clone());
+        let wake = JobWake::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
                 StreamServer::start(&axe, device, pixels)
@@ -305,7 +290,7 @@ type Finished<'w, 's> = Query<
 fn finish(
     requests: Finished,
     views: Query<(&PageMetadata, &EntityTarget<Attempt>), With<PageReady>>,
-    wake: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (
@@ -370,8 +355,6 @@ fn finish(
             entity,
             result: Ok(()),
         });
-        if let Some(wake) = wake.as_deref() {
-            let _ = wake.send_event(WinitUserEvent::WakeUp);
-        }
+        JobWake::wake_if(wake.as_deref());
     }
 }

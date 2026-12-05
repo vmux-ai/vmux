@@ -1,16 +1,12 @@
 use std::time::{Duration, Instant};
 
-use bevy::{
-    input::keyboard::Key,
-    prelude::*,
-    winit::{EventLoopProxyWrapper, WinitUserEvent},
-};
+use bevy::{input::keyboard::Key, prelude::*};
 use bevy_cef::prelude::UiInput;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::{CommandInvocation, Keymap};
-use vmux_ecs::PageMetadata;
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{JobWake, PageMetadata};
 
 use super::{TerminalInput, TerminalPlugin};
 use crate::Terminal;
@@ -176,7 +172,7 @@ fn term_key(
     keymap: Single<&Keymap>,
     mut command_invocations: MessageWriter<CommandInvocation>,
     user_q: Query<Entity, With<vmux_ecs::team::User>>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let entity = trigger.event_target();
@@ -188,9 +184,7 @@ fn term_key(
     if let Some(id) = command {
         let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
-        if let Some(proxy) = proxy.as_ref() {
-            let _ = (**proxy).send_event(WinitUserEvent::WakeUp);
-        }
+        JobWake::wake_if(wake.as_deref());
         return;
     }
     if consumed {

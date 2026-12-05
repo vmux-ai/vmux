@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::task::Waker;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -60,7 +61,7 @@ impl KeyNamespace {
         generation: u64,
         admission: &mut KeyAdmission,
         operation: Entity,
-        wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+        wake: Option<Waker>,
     ) -> (KeyPort, KeyIngress) {
         admission.0 = admission.0.wrapping_add(1).max(1);
         KeyPort::new(
@@ -174,13 +175,13 @@ struct KeyIo {
     vault_id: String,
     access: NativeKeyAccess,
     path: PathBuf,
-    wake: Option<bevy::winit::EventLoopProxy<bevy::winit::WinitUserEvent>>,
+    wake: Option<Waker>,
 }
 
 impl KeyIo {
     fn notify(&self) {
         if let Some(wake) = &self.wake {
-            let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
+            wake.wake_by_ref();
         }
     }
 }

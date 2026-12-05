@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::task::Waker;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
+use vmux_ecs::{EntityTarget, JobWake};
 use vmux_session::host::{SessionManagerView, SessionView, SessionViews};
 use vmux_session::provider::Entries as ProviderEntries;
 use vmux_session::{
@@ -55,7 +55,7 @@ impl RuntimeActivation<'_, '_> {
         watch_codex_activity: bool,
         manager: bool,
         conversation_paths: HashSet<ConversationTarget>,
-        wake: Option<bevy::winit::EventLoopProxy<WinitUserEvent>>,
+        wake: Option<Waker>,
     ) {
         if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
             for (entity, _, _) in &mut self.runtime {
@@ -128,7 +128,7 @@ fn activate(
     >,
     mut dirty: ResMut<ActivationDirty>,
     mut activation: RuntimeActivation,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
 ) {
     if !dirty.0 {
         return;
@@ -183,7 +183,7 @@ fn activate(
             }
         }
     }
-    let wake = proxy.as_deref().map(|proxy| (**proxy).clone());
+    let wake = JobWake::optional_waker(wake.as_deref());
     activation.apply(
         sources,
         watch_codex_activity,

@@ -127,7 +127,7 @@ fn publish(
 fn breadcrumb(
     trigger: On<UiInput<FileBreadcrumbRequest>>,
     views: Query<&FileView>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().webview;
@@ -157,7 +157,7 @@ fn breadcrumb(
     });
     commands.entity(entity).insert((
         AsyncTask::new(task),
-        TaskWaker::new(vmux_runner::WinitWake::waker(proxy.as_deref())),
+        TaskWaker::new(vmux_ecs::JobWake::waker_or_noop(wake.as_deref())),
         BreadcrumbPath(request_path),
     ));
 }

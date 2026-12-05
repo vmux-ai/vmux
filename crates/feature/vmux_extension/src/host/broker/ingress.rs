@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
 use bevy::prelude::*;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::SequenceCounter;
+use vmux_ecs::{JobWake, SequenceCounter};
 
 use crate::protocol::BridgeClientMessage;
 
@@ -89,7 +88,7 @@ fn drain_bridge_requests(
         Option<&mut ConformanceWakeScheduler>,
     )>,
     model: Single<&ExtensionModel>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut virtual_windows: VirtualWindows,
     mut records: BrokerRecords,
 ) {
@@ -149,7 +148,7 @@ fn drain_bridge_requests(
                     subscription,
                     &model,
                     wake_timer.as_deref_mut(),
-                    proxy.as_deref(),
+                    wake.as_deref(),
                 );
             }
             BridgeClientMessage::Unsubscribe {
@@ -177,9 +176,7 @@ fn drain_bridge_requests(
                 "unexpected bridge message",
             ),
         }
-        if let Some(proxy) = proxy.as_deref() {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        }
+        JobWake::wake_if(wake.as_deref());
         break;
     }
 }

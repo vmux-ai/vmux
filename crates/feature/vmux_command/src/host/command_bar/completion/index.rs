@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future};
-use bevy::winit::EventLoopProxyWrapper;
 use std::time::Instant;
+use vmux_ecs::JobWake;
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootSnapshotQuery,
@@ -30,7 +30,7 @@ fn sync_roots(
     pending: Query<&PendingProjectCompletion>,
     existing_roots: RootSnapshotQuery,
     mut index: Single<&mut CompletionIndex>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let mut wanted = sources.all();
@@ -46,7 +46,7 @@ fn sync_roots(
         if !walking && built_at.is_some_and(RootWalkBuiltAt::expired) {
             commands
                 .entity(entity)
-                .insert(RootWalkTask::spawn(&root.0, proxy.as_deref()));
+                .insert(RootWalkTask::spawn(&root.0, wake.as_deref()));
         }
     }
     for root in &wanted {
@@ -58,7 +58,7 @@ fn sync_roots(
         }
         commands.spawn((
             CompletionRoot(root.clone()),
-            RootWalkTask::spawn(root, proxy.as_deref()),
+            RootWalkTask::spawn(root, wake.as_deref()),
         ));
     }
 }

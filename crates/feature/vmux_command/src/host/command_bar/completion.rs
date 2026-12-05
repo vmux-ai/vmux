@@ -5,12 +5,11 @@ use crate::host::snapshot::{
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy::winit::EventLoopProxyWrapper;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntry};
-use vmux_runner::WinitWake;
+use vmux_ecs::JobWake;
 
 mod index;
 mod queries;
@@ -180,12 +179,15 @@ impl RootWalkBuiltAt {
 struct RootWalkTask(Task<RootWalkResult>);
 
 impl RootWalkTask {
-    fn spawn(root: &Path, proxy: Option<&EventLoopProxyWrapper>) -> Self {
+    fn spawn(root: &Path, wake: Option<&JobWake>) -> Self {
         let walked = root.to_path_buf();
-        let wake = WinitWake::beside(proxy);
+        let wake = JobWake::optional_waker(wake);
         Self(IoTaskPool::get().spawn(async move {
-            let _wake = wake;
-            RootWalkResult::scan(&walked)
+            let result = RootWalkResult::scan(&walked);
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            result
         }))
     }
 }

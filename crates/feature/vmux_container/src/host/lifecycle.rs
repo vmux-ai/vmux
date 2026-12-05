@@ -2,9 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, futures_lite::future};
-use bevy::winit::EventLoopProxyWrapper;
-use vmux_ecs::{KeyboardOwner, Revision};
-use vmux_runner::WinitWake;
+use vmux_ecs::{JobWake, KeyboardOwner, Revision};
 use vmux_vm::{EngineClient, Settings};
 
 use crate::control::{Busy, Ownership, Start, Target};
@@ -38,11 +36,7 @@ type InspectedEngines<'w, 's> = Query<
     With<EngineView>,
 >;
 
-fn inspect(
-    mut engines: InspectedEngines,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut commands: Commands,
-) {
+fn inspect(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {
             let Some(status) = future::block_on(future::poll_once(&mut task.task)) else {
@@ -61,13 +55,15 @@ fn inspect(
         }
         let settings = settings.clone();
         let requested = settings.clone();
-        let wake = WinitWake::beside(proxy.as_deref());
+        let wake = JobWake::optional_waker(wake.as_deref());
         commands.entity(entity).insert(InspectTask {
             settings: requested,
             revision: *revision,
             task: IoTaskPool::get().spawn(async move {
                 let status = EngineClient::new(settings).status();
-                drop(wake);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
                 status
             }),
         });

@@ -5,8 +5,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use bevy::prelude::Component;
-use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use polling::{Event, Poller};
+use vmux_ecs::JobWake;
 
 use crate::driver::bridge::BridgeSocketDriver;
 
@@ -48,10 +48,10 @@ pub struct BridgeRegistration {
 struct BridgeWake(Arc<dyn Fn() + Send + Sync>);
 
 impl BridgeWake {
-    fn event_loop(proxy: &EventLoopProxyWrapper) -> Self {
-        let proxy = (**proxy).clone();
+    fn job_wake(wake: &JobWake) -> Self {
+        let wake = wake.waker();
         Self(Arc::new(move || {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            wake.wake_by_ref();
         }))
     }
 
@@ -112,6 +112,31 @@ struct BridgeSession {
     queued_bytes: Arc<AtomicUsize>,
     poller: Arc<Poller>,
     cancelled: Arc<AtomicBool>,
+}
+
+impl BridgeSession {
+    fn queue_message(&self, message: BridgeServerMessage) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&message)
+            .map_err(|e| e.to_string())?
+            .len();
+        if bytes > BRIDGE_MAX_FRAME_SIZE {
+            return Err("extension bridge outbound frame exceeds size limit".into());
+        }
+        self.queued_bytes
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
+                q.checked_add(bytes)
+                    .filter(|&t| t <= ExtensionBridgeServer::MAX_OUTBOUND_BYTES)
+            })
+            .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
+        if let Err(error) = self
+            .outbound_tx
+            .try_send(QueuedServerMessage { message, bytes })
+        {
+            self.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            return Err(error.to_string());
+        }
+        self.poller.notify().map_err(|error| error.to_string())
+    }
 }
 
 struct QueuedServerMessage {
@@ -328,8 +353,8 @@ impl ExtensionBridgeServer {
         changed
     }
 
-    pub(crate) fn arm_wake(&self, proxy: &EventLoopProxyWrapper) {
-        self.inbound_queue.arm(BridgeWake::event_loop(proxy));
+    pub(crate) fn arm_wake(&self, wake: &JobWake) {
+        self.inbound_queue.arm(BridgeWake::job_wake(wake));
     }
 
     pub fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {
@@ -344,7 +369,7 @@ impl ExtensionBridgeServer {
         let sender = sessions
             .get(extension_id)
             .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
-        ExtensionBridgeServer::queue_session_message(sender, message)
+        sender.queue_message(message)
     }
 
     pub fn send_to_session(
@@ -361,7 +386,7 @@ impl ExtensionBridgeServer {
             .get(extension_id)
             .filter(|session| session.session_id == session_id)
             .ok_or_else(|| format!("extension {extension_id} session is no longer active"))?;
-        ExtensionBridgeServer::queue_session_message(session, message)
+        session.queue_message(message)
     }
 
     pub fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
@@ -372,37 +397,11 @@ impl ExtensionBridgeServer {
             .is_some_and(|session| session.session_id == session_id)
     }
 
-    fn queue_session_message(
-        session: &BridgeSession,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let bytes = serde_json::to_vec(&message)
-            .map_err(|e| e.to_string())?
-            .len();
-        if bytes > BRIDGE_MAX_FRAME_SIZE {
-            return Err("extension bridge outbound frame exceeds size limit".into());
-        }
-        let cap = Self::MAX_OUTBOUND_BYTES;
-        let queued = &session.queued_bytes;
-        queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
-                q.checked_add(bytes).filter(|&t| t <= cap)
-            })
-            .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
-        if let Err(error) = session
-            .outbound_tx
-            .try_send(QueuedServerMessage { message, bytes })
-        {
-            queued.fetch_sub(bytes, Ordering::AcqRel);
-            return Err(error.to_string());
-        }
-        session.poller.notify().map_err(|error| error.to_string())
-    }
-
     fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<CounterGuard> {
-        let next = |c| (c < limit).then_some(c + 1);
         counter
-            .try_update(Ordering::AcqRel, Ordering::Acquire, next)
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |c| {
+                (c < limit).then_some(c + 1)
+            })
             .ok()?;
         Some(CounterGuard {
             counter: Arc::clone(counter),

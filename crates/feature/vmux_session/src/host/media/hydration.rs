@@ -28,7 +28,7 @@ pub(super) enum ChatAttachmentDelivery {
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct AttachmentTasks<'w, 's> {
-    proxy: Option<Res<'w, bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
     pub(super) commands: Commands<'w, 's>,
 }
 
@@ -46,9 +46,8 @@ impl AttachmentTasks<'_, '_> {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect();
-        let wake = vmux_runner::WinitWake::beside(self.proxy.as_deref());
+        let wake = vmux_ecs::JobWake::optional_waker(self.wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let _wake = wake;
             let mut result = AttachmentResult::default();
             for path in paths {
                 if matches!(delivery, ChatAttachmentDelivery::Hydrated)
@@ -75,6 +74,9 @@ impl AttachmentTasks<'_, '_> {
                 if let Some(attachment) = attachment {
                     result.attachments.push(attachment);
                 }
+            }
+            if let Some(wake) = wake {
+                wake.wake();
             }
             result
         });

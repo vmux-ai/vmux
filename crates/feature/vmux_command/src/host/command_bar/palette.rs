@@ -287,13 +287,10 @@ fn settle_results(mut palettes: Query<&mut PaletteDraftInput>) {
 fn wake(
     pending: Query<(), With<PendingPaletteRequest>>,
     inputs: Query<&PaletteDraftInput>,
-    proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
     if pending.is_empty() && !inputs.iter().any(|input| input.result_due.is_some()) {
         return;
     }
-    let Some(proxy) = proxy else {
-        return;
-    };
-    let _ = (**proxy).send_event(bevy::winit::WinitUserEvent::WakeUp);
+    vmux_ecs::JobWake::wake_if(wake.as_deref());
 }
