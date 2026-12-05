@@ -460,6 +460,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 MinimalPlugins,
+                vmux_cef_bridge::CefUiBridgePlugin,
                 SpaceComposerPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_session::state::ChatUiState>::default(),
             ))

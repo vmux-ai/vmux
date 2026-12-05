@@ -72,6 +72,7 @@ pub const ALL_CRATES: &[CrateSpec] = &[
     CrateSpec::cef("vmux_cef", "patches/bevy_cef-0.5.2"),
     CrateSpec::sdk("vmux_transport", "crates/sdk/vmux_transport"),
     CrateSpec::sdk("vmux_ecs", "crates/sdk/vmux_ecs"),
+    CrateSpec::product("vmux_cef_bridge", "crates/product/vmux_cef_bridge"),
     CrateSpec::sdk("vmux_nav", "crates/sdk/vmux_nav"),
     CrateSpec::sdk("vmux_job", "crates/sdk/vmux_job"),
     CrateSpec::sdk("vmux_artifact", "crates/sdk/vmux_artifact"),

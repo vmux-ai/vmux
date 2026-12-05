@@ -146,10 +146,13 @@ impl SentReveals {
     fn watch(app: &mut App, webview: Entity) {
         let mut browsers = Browsers::default();
         browsers.set_externally_hosted(webview);
-        app.add_plugins(vmux_ecs::UiStatePlugin::<FileUiState>::default())
-            .insert_non_send(browsers)
-            .init_resource::<Self>()
-            .add_observer(Self::record);
+        app.add_plugins((
+            vmux_cef_bridge::CefUiBridgePlugin,
+            vmux_ecs::UiStatePlugin::<FileUiState>::default(),
+        ))
+        .insert_non_send(browsers)
+        .init_resource::<Self>()
+        .add_observer(Self::record);
         app.world_mut().entity_mut(webview).insert((
             bevy_cef::prelude::BinIpcSurfaceGeneration(1),
             bevy_cef::prelude::BinIpcNavigationRevision(1),

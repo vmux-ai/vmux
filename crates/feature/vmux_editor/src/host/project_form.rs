@@ -276,6 +276,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 MinimalPlugins,
+                vmux_cef_bridge::CefUiBridgePlugin,
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))

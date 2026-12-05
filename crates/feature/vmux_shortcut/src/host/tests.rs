@@ -67,6 +67,7 @@ impl LayoutCommandFixture {
     fn probe_app(keymap: Keymap, definitions: Vec<CommandDefinition>) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .add_plugins(vmux_cef_bridge::CefUiBridgePlugin)
             .add_message::<vmux_command::CommandInvocation>()
             .init_resource::<BinIpcEventRawBuffer>()
             .init_resource::<PublishedStates>()

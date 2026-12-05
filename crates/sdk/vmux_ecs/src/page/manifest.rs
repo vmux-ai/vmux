@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin};
-use bevy_cef_core::prelude::CefEmbeddedHost;
 use bevy_ecs::prelude::{Component, Query, With};
 use bevy_ecs::system::SystemParam;
 
@@ -58,11 +57,8 @@ impl PageManifest {
         }
     }
 
-    pub fn embedded_host(&self) -> CefEmbeddedHost {
-        CefEmbeddedHost {
-            host: self.asset_host.to_string(),
-            default_document: PageAssets::default_document(self.asset_host, "index.html"),
-        }
+    pub fn default_document(&self) -> String {
+        PageAssets::default_document(self.asset_host, "index.html")
     }
 
     pub fn url(&self) -> String {

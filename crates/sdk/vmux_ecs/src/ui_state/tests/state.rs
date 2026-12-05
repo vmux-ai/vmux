@@ -1,8 +1,4 @@
 pub use bevy_app::Update;
-pub use bevy_cef::prelude::{
-    BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiInput,
-};
 pub use bevy_ecs::prelude::Res;
 
 pub use crate::event::{
@@ -24,9 +20,10 @@ struct ReadyPage;
 impl ReadyPage {
     fn identify(app: &mut App, entity: Entity, url: &'static str) {
         app.world_mut().entity_mut(entity).insert((
-            BinIpcSurfaceGeneration(1),
-            BinIpcNavigationRevision(1),
-            BinIpcEpoch(1),
+            UiIpcGeneration(1),
+            UiIpcNavigationRevision(1),
+            UiIpcEpoch(1),
+            UiIpcReady,
         ));
         if app.world().get::<crate::PageMetadata>(entity).is_none() {
             app.world_mut()
@@ -148,11 +145,11 @@ struct PatchTarget(Entity);
 #[derive(Resource)]
 struct RestoreTarget(Entity);
 
-fn record_file_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Emitted>) {
-    if trigger.event().id() != FileUiState::id() {
+fn record_file_state(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
+    if trigger.event().id != FileUiState::id() {
         return;
     }
-    trigger.event().mark_delivered();
+    trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<FileFrame, rkyv::rancor::Error>(trigger.event().payload()).unwrap();
     match &frame {
@@ -171,11 +168,11 @@ fn record_write(trigger: On<UiStateWrite<FileUiState>>, mut delivered: ResMut<De
     delivered.writes.push(trigger.event().webview());
 }
 
-fn record_snapshot(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<SnapshotEmitted>) {
-    if trigger.event().id() != SnapshotState::id() {
+fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted>) {
+    if trigger.event().id != SnapshotState::id() {
         return;
     }
-    trigger.event().mark_delivered();
+    trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, rkyv::rancor::Error>(
             trigger.event().payload(),
@@ -193,11 +190,11 @@ fn record_snapshot(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<SnapshotEm
     emitted.frames.push(frame);
 }
 
-fn record_patch_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
-    if trigger.event().id() != PatchState::id() {
+fn record_patch_state(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
+    if trigger.event().id != PatchState::id() {
         return;
     }
-    trigger.event().mark_delivered();
+    trigger.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, rkyv::rancor::Error>(
         trigger.event().payload(),
     )
@@ -210,14 +207,14 @@ fn record_patch_state(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<PatchEm
     emitted.0.push(state);
 }
 
-fn reject_snapshot(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<RejectedEmitted>) {
-    if trigger.event().id() == SnapshotState::id() {
+fn reject_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<RejectedEmitted>) {
+    if trigger.event().id == SnapshotState::id() {
         emitted.0 += 1;
     }
 }
 
-fn record_transient(trigger: On<BinHostEmitEvent>, mut delivery: ResMut<TransientDelivery>) {
-    if trigger.event().id() != TransientState::id() {
+fn record_transient(trigger: On<UiEmitEvent>, mut delivery: ResMut<TransientDelivery>) {
+    if trigger.event().id != TransientState::id() {
         return;
     }
     let frame = rkyv::from_bytes::<
@@ -226,7 +223,7 @@ fn record_transient(trigger: On<BinHostEmitEvent>, mut delivery: ResMut<Transien
     >(trigger.event().payload())
     .unwrap();
     if delivery.accept {
-        trigger.event().mark_delivered();
+        trigger.event().receipt.mark_delivered();
     }
     delivery.frames.push(frame);
 }

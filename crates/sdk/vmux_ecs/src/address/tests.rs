@@ -59,8 +59,8 @@ impl Trail {
     }
 
     fn publish(&mut self, url: &str, label: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.page,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.page,
             payload: PageAddressPublish {
                 address: PageAddress {
                     owner: self.stack.to_bits(),
@@ -219,8 +219,8 @@ fn navigation_uses_the_known_breadcrumb_choice_before_the_page_publishes() {
         }),
         ..Default::default()
     };
-    trail.app.world_mut().trigger(UiInput {
-        webview: trail.page,
+    trail.app.world_mut().trigger(UiEvent {
+        page: trail.page,
         payload: PageAddressPublish {
             address: PageAddress {
                 url: "vmux://tools/acp".into(),

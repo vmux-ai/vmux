@@ -1,11 +1,11 @@
 use bevy_ecs::prelude::{Component, Entity, Message, ReflectComponent};
 use bevy_reflect::Reflect;
 
-#[cfg(feature = "cef")]
+#[cfg(feature = "ui")]
 pub type TerminalUiStateUpdates = super::UiState<crate::event::TerminalUiState>;
 
 #[derive(Component)]
-#[cfg_attr(feature = "cef", require(TerminalUiStateUpdates))]
+#[cfg_attr(feature = "ui", require(TerminalUiStateUpdates))]
 pub struct Terminal;
 
 #[derive(Component)]

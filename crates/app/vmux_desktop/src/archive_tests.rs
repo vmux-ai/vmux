@@ -32,6 +32,7 @@ impl ArchiveEditorFixture {
         settings.editor.keymap = vmux_api::editor::KeymapKind::Vim;
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .add_plugins(vmux_cef_bridge::CefUiBridgePlugin)
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_setting::ColorSchemeChanged>()
             .insert_resource(settings)

@@ -1,36 +1,54 @@
 use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiEventSystems, UiInput,
+    BinIpcSurfaceGeneration, Browsers, UiEventPlugin, UiEventSystems, UiInput,
 };
+use bevy_cef_core::prelude::CefEmbeddedHost;
 use bevy_ecs::prelude::{
     Add, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, NonSend, On,
-    Query, Remove, Res, SystemSet, With, World,
+    Query, Remove, Res, With, World,
 };
 use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::address::{PageAddressPublish, PageAddressRequest};
+use vmux_api::space::ProjectActivateRequest;
 use vmux_api::{BinEvent, PageReady};
-
-use crate::page::PageActivated;
-use crate::ui::{
-    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
-    UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw,
+use vmux_ecs::page::{PageActivated, PageManifest};
+use vmux_ecs::{
+    UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw, UiStateEmitSet,
+    UiStateFlushSet,
 };
-use crate::ui_state::{UiStateEmitSet, UiStateFlushSet};
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct CefUiSyncSet;
+#[vmux_ecs::system_set]
+pub struct CefUiSyncSet;
 
-pub(crate) struct CefUiBridgePlugin;
+pub struct CefUiBridgePlugin;
+
+impl CefUiBridgePlugin {
+    pub fn embedded_host(manifest: &PageManifest) -> CefEmbeddedHost {
+        CefEmbeddedHost {
+            host: manifest.asset_host.to_string(),
+            default_document: manifest.default_document(),
+        }
+    }
+}
 
 impl Plugin for CefUiBridgePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
-        app.add_observer(mirror_blocked_added)
+        app.add_plugins(UiEventPlugin::<(
+            PageReady,
+            PageAddressRequest,
+            PageAddressPublish,
+        )>::default())
+            .add_observer(mirror_blocked_added)
             .add_observer(mirror_blocked_removed)
             .add_observer(forward_page_ready)
             .add_observer(forward_page_activated)
+            .add_observer(forward_page_address_publish)
+            .add_observer(forward_project_activate)
             .add_observer(forward_emit)
             .add_systems(
                 Update,
@@ -107,6 +125,20 @@ fn forward_page_ready(trigger: On<UiInput<PageReady>>, mut commands: Commands) {
 fn forward_page_activated(trigger: On<PageActivated>, mut commands: Commands) {
     commands.trigger(UiPageActivated {
         page: trigger.event().webview(),
+    });
+}
+
+fn forward_page_address_publish(trigger: On<UiInput<PageAddressPublish>>, mut commands: Commands) {
+    commands.trigger(UiEvent {
+        page: trigger.event().webview,
+        payload: trigger.event().payload.clone(),
+    });
+}
+
+fn forward_project_activate(trigger: On<UiEvent<ProjectActivateRequest>>, mut commands: Commands) {
+    commands.trigger(UiInput {
+        webview: trigger.event().page,
+        payload: trigger.event().payload.clone(),
     });
 }
 
@@ -223,28 +255,50 @@ fn sync_authority(
 mod tests {
     use bevy_cef_core::prelude::BinIpcEventRaw;
     use bevy_ecs::prelude::{ResMut, Resource};
-    use vmux_api::UiEventPermissions;
+    use vmux_api::{UiEventPermissions, UiStateFrame};
+    use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};
 
     use super::*;
-    use crate::UiPlugin;
-    use crate::ui::UiEvent;
 
     #[vmux_api::ui_event(Eq)]
     struct SampleRequest {
         value: u32,
     }
 
+    #[vmux_api::ui_state(Default, Eq)]
+    struct SampleState {
+        value: u32,
+    }
+
     #[derive(Resource, Default)]
     struct Received(Vec<u32>);
+
+    #[derive(Resource, Default)]
+    struct Emitted(Vec<u32>);
 
     fn capture(trigger: On<UiEvent<SampleRequest>>, mut received: ResMut<Received>) {
         received.0.push(trigger.event().value);
     }
 
+    fn capture_emit(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Emitted>) {
+        if trigger.event().id() != SampleState::id() {
+            return;
+        }
+        trigger.event().mark_delivered();
+        let frame =
+            rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rkyv::rancor::Error>(
+                trigger.event().payload(),
+            )
+            .unwrap();
+        if let UiStateFrame::Snapshot(state) = frame {
+            emitted.0.push(state.value);
+        }
+    }
+
     #[test]
     fn cef_inbound_events_bridge_to_ui_ipc_input_with_authority_and_permissions() {
         let mut app = App::new();
-        app.add_plugins(UiPlugin::events::<SampleRequest>())
+        app.add_plugins((CefUiBridgePlugin, UiPlugin::events::<SampleRequest>()))
             .init_resource::<Received>()
             .add_observer(capture);
         let page = app
@@ -309,5 +363,40 @@ mod tests {
         }];
         app.update();
         assert_eq!(app.world().resource::<Received>().0, vec![11]);
+    }
+
+    #[test]
+    fn cef_outbound_ui_state_bridges_to_bin_host_emit_event() {
+        let mut app = App::new();
+        app.add_plugins((CefUiBridgePlugin, UiPlugin::<SampleState>::default()))
+            .init_resource::<Emitted>()
+            .add_observer(capture_emit);
+        let page = app
+            .world_mut()
+            .spawn((
+                BinIpcSurfaceGeneration(1),
+                BinIpcNavigationRevision(1),
+                BinIpcEpoch(1),
+                PageMetadata {
+                    url: "vmux://sample/".into(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        let mut browsers = Browsers::default();
+        browsers.set_externally_hosted(page);
+        app.world_mut().insert_non_send(browsers);
+        app.world_mut().spawn(UiEventPermissions {
+            url: "vmux://sample/",
+            owns_subtree: false,
+            permissions: &[SampleState::PERMISSION],
+        });
+        app.world_mut()
+            .trigger(UiStateWrite::<SampleState>::from_event(
+                page,
+                &SampleState { value: 42 },
+            ));
+        app.update();
+        assert_eq!(app.world().resource::<Emitted>().0, vec![42]);
     }
 }

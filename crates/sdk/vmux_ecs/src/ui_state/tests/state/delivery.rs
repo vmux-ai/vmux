@@ -7,9 +7,6 @@ fn denied_page_retries_its_latest_snapshot_after_permission_arrives() {
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn_empty().id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::identify(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -48,9 +45,6 @@ fn reopened_patch_state_seeds_from_the_cached_snapshot() {
             ..Default::default()
         })
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(first);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<PatchState>(&mut app, first, "vmux://cached-patch/");
     app.world_mut()
         .trigger(UiStateWrite::<PatchState>::from_event(first, &7u32));
@@ -64,9 +58,6 @@ fn reopened_patch_state_seeds_from_the_cached_snapshot() {
             ..Default::default()
         })
         .id();
-    app.world_mut()
-        .non_send_mut::<Browsers>()
-        .set_externally_hosted(reopened);
     ReadyPage::authorize::<PatchState>(&mut app, reopened, "vmux://cached-patch/");
     app.world_mut()
         .trigger(UiStateWrite::<PatchState>::from_event(
@@ -89,9 +80,6 @@ fn direct_writer_keeps_same_frame_updates_when_state_is_missing() {
         .add_systems(Update, push_patch_state);
     let entity = app.world_mut().spawn_empty().id();
     app.insert_resource(PatchTarget(entity));
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<PatchState>(&mut app, entity, "vmux://patch/");
 
     app.update();
@@ -159,9 +147,6 @@ fn route_change_never_emits_the_previous_route_updates() {
             UiState::<PatchState>::default(),
         ))
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<PatchState>(&mut app, entity, "vmux://previous/");
     ReadyPage::allow::<PatchState>(&mut app, "vmux://next/");
 
@@ -189,9 +174,6 @@ fn rejected_delivery_retries_with_a_bounded_snapshot_replay() {
         .init_resource::<RejectedEmitted>()
         .add_observer(reject_snapshot);
     let entity = app.world_mut().spawn_empty().id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<SnapshotState>(&mut app, entity, "vmux://snapshot/");
     app.world_mut()
         .trigger(UiStateWrite::<SnapshotState>::from_event(
@@ -223,9 +205,6 @@ fn rejected_delivery_retries_the_same_transient_snapshot() {
         .init_resource::<TransientDelivery>()
         .add_observer(record_transient);
     let entity = app.world_mut().spawn_empty().id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
     ReadyPage::authorize::<TransientState>(&mut app, entity, "vmux://transient/");
     app.world_mut()
         .trigger(UiStateWrite::<TransientState>::from_event(
@@ -260,10 +239,7 @@ fn blocked_delivery_keeps_transient_updates_until_unblocked() {
         .init_resource::<TransientDelivery>()
         .add_observer(record_transient);
     app.world_mut().resource_mut::<TransientDelivery>().accept = true;
-    let entity = app.world_mut().spawn(BinIpcBlocked).id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
-    app.world_mut().insert_non_send(browsers);
+    let entity = app.world_mut().spawn(UiIpcBlocked).id();
     ReadyPage::authorize::<TransientState>(&mut app, entity, "vmux://transient/");
     app.world_mut()
         .trigger(UiStateWrite::<TransientState>::from_event(
@@ -282,7 +258,7 @@ fn blocked_delivery_keeps_transient_updates_until_unblocked() {
             .is_empty()
     );
 
-    app.world_mut().entity_mut(entity).remove::<BinIpcBlocked>();
+    app.world_mut().entity_mut(entity).remove::<UiIpcBlocked>();
     app.update();
 
     let delivery = app.world().resource::<TransientDelivery>();

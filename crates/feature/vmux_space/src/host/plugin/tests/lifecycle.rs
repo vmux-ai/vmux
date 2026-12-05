@@ -47,7 +47,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let hosts = CefEmbeddedHosts(
         query
             .iter(app.world())
-            .map(PageManifest::embedded_host)
+            .map(vmux_cef_bridge::CefUiBridgePlugin::embedded_host)
             .collect(),
     );
 

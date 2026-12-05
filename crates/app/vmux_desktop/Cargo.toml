@@ -100,6 +100,7 @@ bevy_utils = { workspace = true, features = ["debug"] }
 tempfile = "3"
 url = { workspace = true }
 vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
+vmux_cef_bridge = { version = "=0.0.35", path = "../../product/vmux_cef_bridge" }
 vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }

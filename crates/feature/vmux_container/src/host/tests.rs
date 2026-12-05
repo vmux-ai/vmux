@@ -23,7 +23,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     let bytes = b"invalid persisted settings";
     std::fs::write(&config, bytes).unwrap();
     let mut app = App::new();
-    app.add_plugins(ContainerPlugin)
+    app.add_plugins((vmux_cef_bridge::CefUiBridgePlugin, ContainerPlugin))
         .insert_resource(Source(config.clone()));
     app.world_mut().run_schedule(Startup);
     let page = app
@@ -243,7 +243,7 @@ fn record_frame(event: On<BinHostEmitEvent>, mut delivery: ResMut<Delivery>) {
 #[test]
 fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
     let mut app = App::new();
-    app.add_plugins(ContainerPlugin)
+    app.add_plugins((vmux_cef_bridge::CefUiBridgePlugin, ContainerPlugin))
         .add_message::<AppExit>()
         .init_resource::<Delivery>()
         .add_observer(record_write)

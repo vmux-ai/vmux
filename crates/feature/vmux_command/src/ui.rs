@@ -616,6 +616,7 @@ mod tests {
                 let mut app = App::new();
                 app.add_plugins((
                     MinimalPlugins,
+                    vmux_cef_bridge::CefUiBridgePlugin,
                     UiStatePlugin::<CommandBarUiState>::default(),
                 ))
                 .insert_non_send(Browsers::default())

@@ -223,6 +223,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 MinimalPlugins,
+                vmux_cef_bridge::CefUiBridgePlugin,
                 DirectoryPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
             ))

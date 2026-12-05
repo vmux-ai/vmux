@@ -268,6 +268,7 @@ mod tests {
             app.add_plugins(MinimalPlugins)
                 .add_message::<crate::lsp::manager::LspGoto>()
                 .add_plugins((
+                    vmux_cef_bridge::CefUiBridgePlugin,
                     NavigationPlugin,
                     vmux_ecs::UiStatePlugin::<FileUiState>::default(),
                 ))

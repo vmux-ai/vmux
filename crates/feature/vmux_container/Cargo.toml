@@ -42,3 +42,6 @@ workspace = true
 serde_json = { workspace = true }
 tempfile = "3"
 dioxus-ssr = "=0.7.9"
+
+[target.'cfg(not(target_os = "ios"))'.dev-dependencies]
+vmux_cef_bridge = { version = "=0.0.35", path = "../../product/vmux_cef_bridge" }

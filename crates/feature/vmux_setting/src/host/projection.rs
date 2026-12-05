@@ -507,10 +507,14 @@ mod projection_tests {
     #[test]
     fn initial_settings_state_projects_typed_fields() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ProjectionPlugin))
-            .insert_resource(AppSettings::default())
-            .init_resource::<Emitted>()
-            .add_observer(record_settings_state);
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_cef_bridge::CefUiBridgePlugin,
+            ProjectionPlugin,
+        ))
+        .insert_resource(AppSettings::default())
+        .init_resource::<Emitted>()
+        .add_observer(record_settings_state);
         let feature =
             vmux_feature::manifest::FeatureManifest::parse(include_str!("../feature.ron"));
         let settings = feature

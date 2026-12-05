@@ -1,3 +1,3 @@
-#[cfg(all(host, feature = "cef"))]
-mod cef;
 mod ipc;
+#[cfg(all(host, feature = "host"))]
+mod state;

@@ -143,16 +143,15 @@ impl BrowserPlugin {
             {
                 continue;
             }
-            let host = manifest.embedded_host();
             let file_scheme = scheme == "file";
             routes.push(CefSchemeRoute {
                 scheme: scheme.to_string(),
-                host: host.host.clone(),
-                default_document: host.default_document,
+                host: manifest.asset_host.to_string(),
+                default_document: manifest.default_document(),
                 trusted_ipc: file_scheme,
                 extension_free: file_scheme,
                 register_handler: file_scheme,
-                strip_self_host: scheme == host.host,
+                strip_self_host: scheme == manifest.asset_host,
             });
         }
         routes
@@ -189,6 +188,7 @@ impl Plugin for BrowserPlugin {
         let startup_locale = appearance::BrowserLocale::requested(&startup_appearance.locale);
         let startup_accept_language_list = startup_locale.accept_language_list();
         app.add_plugins((
+            vmux_cef_bridge::CefUiBridgePlugin,
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,
             BrowserToolPlugin,
@@ -203,7 +203,7 @@ impl Plugin for BrowserPlugin {
         let embedded_hosts = CefEmbeddedHosts(
             page_manifests
                 .iter()
-                .map(PageManifest::embedded_host)
+                .map(vmux_cef_bridge::CefUiBridgePlugin::embedded_host)
                 .collect(),
         );
         let scheme_routes = Self::scheme_routes(&embedded_scheme, &page_manifests);
@@ -284,7 +284,7 @@ fn sync_embedded_page_config(
     let embedded_hosts = CefEmbeddedHosts(
         page_manifests
             .iter()
-            .map(PageManifest::embedded_host)
+            .map(vmux_cef_bridge::CefUiBridgePlugin::embedded_host)
             .collect(),
     );
     let scheme_routes = BrowserPlugin::scheme_routes(&embedded_scheme, &page_manifests);

@@ -160,6 +160,7 @@ mod tests {
 
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
+                .add_plugins(vmux_cef_bridge::CefUiBridgePlugin)
                 .add_plugins(ClaimPlugin)
                 .init_resource::<Pushed>()
                 .init_resource::<Rejected>()
