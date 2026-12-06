@@ -1,13 +1,26 @@
+#[cfg(unix)]
+use std::io::{BufRead, BufReader, Write};
+
 use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
 use vmux_api::BinEvent;
-use vmux_api::inspect::{AgentPromptKind, InspectorView};
+use vmux_api::inspect::{
+    AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, PluginGraphSnapshot,
+    PostMortemSnapshot, RuntimeKind, RuntimeTargetRow, SnapshotComponentEntry, SnapshotData,
+    SnapshotDiff, SnapshotEntityEntry, SnapshotResourceEntry, TracePage,
+};
+#[cfg(unix)]
+use vmux_api::inspect::{
+    EntityDetail, InspectRemoteRequest, InspectRemoteResponse, WorldPage, WorldSummary,
+};
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
     PageMetadata, PageOpenRequest, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiState,
 };
-use vmux_inspect::{InspectProbePlugin, InspectWatchers};
+use vmux_inspect::{
+    InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
+};
 use vmux_job::JobsPlugin;
 use vmux_layout::NewTabRequest;
 use vmux_tool::ToolQueryRequest;
@@ -283,13 +296,6 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
 
 #[test]
 fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes() {
-    use vmux_api::inspect::{
-        ConnectionStatus, EntitySummaryRow, PluginGraphSnapshot, PostMortemSnapshot, RuntimeKind,
-        RuntimeTargetRow, SnapshotComponentEntry, SnapshotData, SnapshotDiff, SnapshotEntityEntry,
-        SnapshotResourceEntry, TracePage,
-    };
-    use vmux_inspect::{PostMortemArchive, SnapshotRecord, TraceSession};
-
     let mut app = build_inspector_app();
     let page = app
         .world_mut()
@@ -469,12 +475,6 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
 #[cfg(unix)]
 #[test]
 fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
-    use std::io::{BufRead, BufReader, Write};
-    use vmux_api::inspect::{
-        ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
-        PluginGraphSnapshot, RuntimeKind, RuntimeTargetRow, TracePage, WorldPage, WorldSummary,
-    };
-
     let dir = tempfile::tempdir().unwrap();
     let sock_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
     let listener = crate::driver::InspectSocketIo::bind_private(&sock_path).unwrap();
@@ -526,10 +526,9 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
                 }
                 _ => InspectRemoteResponse::Runtimes(Vec::new()),
             };
-            let mut out = serde_json::to_vec(&resp).unwrap();
-            out.push(b'\n');
+            let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
             let mut writer = stream;
-            let _ = writer.write_all(&out);
+            let _ = writer.write_all(out.as_bytes());
         }
     });
 

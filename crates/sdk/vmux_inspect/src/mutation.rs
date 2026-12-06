@@ -1,9 +1,10 @@
 use std::any::TypeId;
-use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
+use bevy_reflect::serde::{TypedReflectDeserializer, TypedReflectSerializer};
+use serde::de::DeserializeSeed;
 use serde_json::Value;
 use uuid::Uuid as RawUuid;
 use vmux_api::inspect::MutationRecord;
@@ -26,6 +27,7 @@ impl Plugin for MutationProbePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MutationPolicy>()
             .init_resource::<StagedMutationSeq>()
+            .init_resource::<SnapshotCursor>()
             .add_message::<InspectMutationUnlockRequest>()
             .add_message::<InspectMutationUnlockResponse>()
             .add_message::<InspectMutateComponentRequest>()
@@ -51,6 +53,9 @@ impl Plugin for MutationProbePlugin {
 struct StagedMutationSeq {
     next_snapshot_corr: u64,
 }
+
+#[derive(Resource, Default)]
+struct SnapshotCursor(bevy_ecs::message::MessageCursor<InspectSnapshotCaptured>);
 
 #[derive(Component)]
 struct StagedMutation {
@@ -163,10 +168,7 @@ fn stage_mutate(world: &mut World, req: InspectMutateComponentRequest) {
     });
 }
 
-fn finalize_mutations(
-    world: &mut World,
-    mut cursor: Local<bevy_ecs::message::MessageCursor<InspectSnapshotCaptured>>,
-) {
+fn finalize_mutations(world: &mut World) {
     let staged_entities: Vec<(Entity, u64)> = {
         let mut query = world.query::<(Entity, &StagedMutation)>();
         query
@@ -174,22 +176,27 @@ fn finalize_mutations(
             .map(|(entity, staged)| (entity, staged.snapshot_corr))
             .collect()
     };
-    let captured: Vec<InspectSnapshotCaptured> = {
-        let messages = world.resource::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>();
-        if staged_entities.is_empty() {
-            cursor.clear(messages);
-            return;
-        }
-        cursor
-            .read(messages)
-            .filter(|item| {
-                staged_entities
-                    .iter()
-                    .any(|(_, corr)| *corr == item.correlation_id)
-            })
-            .cloned()
-            .collect()
-    };
+    let captured: Vec<InspectSnapshotCaptured> =
+        world.resource_scope::<SnapshotCursor, _>(|world, mut cursor| {
+            let messages = world.resource::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>();
+            if staged_entities.is_empty() {
+                cursor.0.clear(messages);
+                return Vec::new();
+            }
+            cursor
+                .0
+                .read(messages)
+                .filter(|item| {
+                    staged_entities
+                        .iter()
+                        .any(|(_, corr)| *corr == item.correlation_id)
+                })
+                .cloned()
+                .collect()
+        });
+    if captured.is_empty() {
+        return;
+    }
     for snap in captured {
         let Some((staged_entity, _)) = staged_entities
             .iter()
@@ -263,7 +270,7 @@ fn apply_reflected_mutation(
         ));
     }
 
-    let (before_json, after_json, previous_value) = {
+    let (before_json, after_json, previous_reflect_json) = {
         let guard = registry.read();
         let reflect_comp = guard
             .get(type_id)
@@ -272,7 +279,7 @@ fn apply_reflected_mutation(
         let mut entity_mut = world
             .get_entity_mut(entity)
             .map_err(|_| format!("entity {} no longer exists", req.entity))?;
-        let (before_json, previous_value) = {
+        let (before_json, previous_value, previous_reflect_json) = {
             let reflected = reflect_comp
                 .reflect(entity_mut.as_readonly())
                 .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
@@ -286,7 +293,14 @@ fn apply_reflected_mutation(
             let previous = reflected.to_dynamic().map_err(|error| {
                 format!("failed to snapshot previous value for {short_name}: {error}")
             })?;
-            (before, previous)
+            let reflect_json = serde_json::to_string(&TypedReflectSerializer::new(
+                reflected.as_partial_reflect(),
+                &guard,
+            ))
+            .map_err(|error| {
+                format!("failed to serialize rollback snapshot for {short_name}: {error}")
+            })?;
+            (before, previous, reflect_json)
         };
         let outcome = {
             let mut reflected = reflect_comp
@@ -301,7 +315,7 @@ fn apply_reflected_mutation(
                 .map(|()| reflect::to_json_string(reflected.as_partial_reflect(), &redaction).0)
         };
         match outcome {
-            Ok(after) => (before_json, after, previous_value),
+            Ok(after) => (before_json, after, previous_reflect_json),
             Err(error) => {
                 reflect_comp.apply(&mut entity_mut, previous_value.as_ref());
                 return Err(error);
@@ -333,7 +347,7 @@ fn apply_reflected_mutation(
         MutationRollbackEntry {
             record: record.clone(),
             component_type_id: type_id,
-            previous_value: Arc::from(previous_value),
+            previous_reflect_json,
         },
     ));
     Ok(record)
@@ -390,15 +404,22 @@ fn handle_rollback(world: &mut World, req: &InspectRollbackMutationRequest) -> R
         .ok_or_else(|| format!("invalid target entity: {}", entry.record.entity))?;
     {
         let guard = registry.read();
-        let reflect_comp = guard
-            .get(entry.component_type_id)
-            .and_then(|reg| reg.data::<ReflectComponent>())
-            .ok_or_else(|| {
-                format!(
-                    "component {} is no longer reflected",
-                    entry.record.component_name
-                )
-            })?;
+        let registration = guard.get(entry.component_type_id).ok_or_else(|| {
+            format!(
+                "component {} is no longer registered",
+                entry.record.component_name
+            )
+        })?;
+        let reflect_comp = registration.data::<ReflectComponent>().ok_or_else(|| {
+            format!(
+                "component {} is no longer reflected",
+                entry.record.component_name
+            )
+        })?;
+        let mut deserializer = serde_json::Deserializer::from_str(&entry.previous_reflect_json);
+        let restored = TypedReflectDeserializer::new(registration, &guard)
+            .deserialize(&mut deserializer)
+            .map_err(|error| format!("corrupt pre-mutation snapshot: {error}"))?;
         let mut entity_mut = world
             .get_entity_mut(target_entity)
             .map_err(|_| format!("entity {} no longer exists", entry.record.entity))?;
@@ -408,7 +429,7 @@ fn handle_rollback(world: &mut World, req: &InspectRollbackMutationRequest) -> R
                 entry.record.entity, entry.record.short_name
             ));
         }
-        reflect_comp.apply(&mut entity_mut, entry.previous_value.as_ref());
+        reflect_comp.apply(&mut entity_mut, restored.as_ref());
     }
     if let Some(mut stored) = world.get_mut::<MutationRollbackEntry>(entry_entity) {
         stored.record.rolled_back = true;
