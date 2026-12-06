@@ -3,13 +3,11 @@ pub use components::{Favicon, GlobeIcon};
 
 pub struct FaviconSource;
 
-impl FaviconSource {
-    pub fn host(page_url: &str) -> Option<&str> {
-        let source = page_url.trim();
-        let rest = source
-            .strip_prefix("https://")
-            .or_else(|| source.strip_prefix("http://"))?;
-        let authority = rest.split(['/', '?', '#', '\\']).next()?;
+struct ParsedAuthority<'a>(&'a str);
+
+impl<'a> ParsedAuthority<'a> {
+    fn host(&self) -> Option<&'a str> {
+        let authority = self.0.split(['/', '?', '#', '\\']).next()?;
         let host_port = authority
             .rsplit_once('@')
             .map_or(authority, |(_, host)| host);
@@ -70,6 +68,16 @@ impl FaviconSource {
                     )
             });
         valid.then_some(host)
+    }
+}
+
+impl FaviconSource {
+    pub fn host(page_url: &str) -> Option<&str> {
+        let source = page_url.trim();
+        let rest = source
+            .strip_prefix("https://")
+            .or_else(|| source.strip_prefix("http://"))?;
+        ParsedAuthority(rest).host()
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {

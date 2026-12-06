@@ -203,7 +203,9 @@ impl RemoteArtifact {
                 if attempt.previous().len() >= 5 {
                     return attempt.error("too many redirects");
                 }
-                if Self::trusted_redirect(attempt.previous(), attempt.url()) {
+                let allow_loopback =
+                    cfg!(test) && !attempt.previous().iter().any(|url| url.scheme() == "https");
+                if Self::trusted_url_for(attempt.url(), allow_loopback) {
                     attempt.follow()
                 } else {
                     attempt.error("redirect URL must use HTTPS")
@@ -239,13 +241,6 @@ impl RemoteArtifact {
                     .is_ok_and(|address| address.is_loopback())
         });
         url.scheme() == "http" && loopback
-    }
-
-    fn trusted_redirect(previous: &[url::Url], next: &url::Url) -> bool {
-        if previous.iter().any(|url| url.scheme() == "https") {
-            return Self::trusted_url_for(next, false);
-        }
-        Self::trusted_url(next)
     }
 }
 
@@ -350,19 +345,10 @@ mod tests {
         assert!(!RemoteArtifact::trusted_url_for(&loopback_ip, false));
         assert!(!RemoteArtifact::trusted_url_for(&loopback_host, false));
         assert!(!RemoteArtifact::trusted_url_for(&plain, false));
-        assert!(!RemoteArtifact::trusted_redirect(
-            std::slice::from_ref(&https),
-            &loopback_ip
-        ));
-        assert!(!RemoteArtifact::trusted_redirect(
-            std::slice::from_ref(&https),
-            &loopback_host
-        ));
-        assert!(!RemoteArtifact::trusted_redirect(
-            std::slice::from_ref(&https),
-            &plain
-        ));
-        assert!(RemoteArtifact::trusted_redirect(&[https], &https_cdn));
+        assert!(RemoteArtifact::trusted_url_for(&https_cdn, false));
+        assert!(RemoteArtifact::trusted_url_for(&loopback_ip, true));
+        assert!(RemoteArtifact::trusted_url_for(&loopback_host, true));
+        assert!(!RemoteArtifact::trusted_url_for(&plain, true));
     }
 
     #[test]
