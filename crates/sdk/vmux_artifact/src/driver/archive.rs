@@ -120,15 +120,24 @@ struct ExpandedSize;
 impl ExpandedSize {
     const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-    fn copy(mut reader: impl Read, mut writer: impl Write) -> Result<(), String> {
-        let mut limited = reader.by_ref().take(Self::MAX_BYTES + 1);
+    fn copy(reader: impl Read, writer: impl Write) -> Result<(), String> {
+        Self::copy_bounded(reader, writer, Self::MAX_BYTES, Self::MAX_BYTES).map(|_| ())
+    }
+
+    fn copy_bounded(
+        mut reader: impl Read,
+        mut writer: impl Write,
+        remaining: u64,
+        max_bytes: u64,
+    ) -> Result<u64, String> {
+        let mut limited = reader.by_ref().take(remaining.saturating_add(1));
         let written =
             std::io::copy(&mut limited, &mut writer).map_err(|error| error.to_string())?;
-        if written > Self::MAX_BYTES {
-            return Err(format!("archive expands beyond {} bytes", Self::MAX_BYTES));
+        if written > remaining {
+            return Err(format!("archive expands beyond {max_bytes} bytes"));
         }
         writer.flush().map_err(|error| error.to_string())?;
-        Ok(())
+        Ok(written)
     }
 }
 
@@ -243,6 +252,10 @@ impl ArchiveKind {
     }
 
     fn extract_zip(file: &Path, destination: &Path) -> Result<(), String> {
+        Self::extract_zip_bounded(file, destination, ExpandedSize::MAX_BYTES)
+    }
+
+    fn extract_zip_bounded(file: &Path, destination: &Path, max_bytes: u64) -> Result<(), String> {
         let mut headers = std::fs::File::open(file).map_err(|error| error.to_string())?;
         let file = std::fs::File::open(file).map_err(|error| error.to_string())?;
         let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
@@ -271,19 +284,35 @@ impl ArchiveKind {
                 std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
                 continue;
             }
-            expanded = expanded
+            if expanded
                 .checked_add(entry.size())
-                .filter(|total| *total <= ExpandedSize::MAX_BYTES)
-                .ok_or_else(|| {
-                    format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
-                })?;
+                .is_none_or(|total| total > max_bytes)
+            {
+                return Err(format!("archive expands beyond {max_bytes} bytes"));
+            }
+            let remaining = max_bytes - expanded;
             if let Some(parent) = output.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }
             let mut output_file =
                 std::fs::File::create(&output).map_err(|error| error.to_string())?;
-            std::io::copy(&mut entry, &mut output_file).map_err(|error| error.to_string())?;
-            output_file.flush().map_err(|error| error.to_string())?;
+            let written = match ExpandedSize::copy_bounded(
+                &mut entry,
+                &mut output_file,
+                remaining,
+                max_bytes,
+            ) {
+                Ok(written) => written,
+                Err(error) => {
+                    drop(output_file);
+                    let _ = std::fs::remove_file(&output);
+                    return Err(error);
+                }
+            };
+            expanded = expanded
+                .checked_add(written)
+                .filter(|total| *total <= max_bytes)
+                .ok_or_else(|| format!("archive expands beyond {max_bytes} bytes"))?;
             #[cfg(unix)]
             if let Some(mode) = mode.0 {
                 std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o777))
@@ -538,5 +567,41 @@ mod tests {
         let dest = tmp.path().join("out");
         assert!(ArchiveKind::Raw.extract(&file, &dest, "../escape").is_err());
         assert!(!tmp.path().join("escape").exists());
+    }
+
+    #[test]
+    fn rejects_zip_exceeding_actual_expanded_size_even_with_spoofed_header() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("bomb.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options: zip::write::FileOptions<()> = zip::write::FileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("bomb.txt", options).unwrap();
+            writer.write_all(&[b'a'; 256]).unwrap();
+            writer.finish().unwrap();
+        }
+        let (local_offset, central_offset) = {
+            let mut archive =
+                zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+            let entry = archive.by_index(0).unwrap();
+            (entry.header_start(), entry.central_header_start())
+        };
+        let mut raw = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&zip_path)
+            .unwrap();
+        let spoofed = 1u32.to_le_bytes();
+        raw.seek(SeekFrom::Start(local_offset + 22)).unwrap();
+        raw.write_all(&spoofed).unwrap();
+        raw.seek(SeekFrom::Start(central_offset + 24)).unwrap();
+        raw.write_all(&spoofed).unwrap();
+        drop(raw);
+
+        let dest = tmp.path().join("out");
+        let err = ArchiveKind::extract_zip_bounded(&zip_path, &dest, 16).unwrap_err();
+        assert!(err.contains("16 bytes"), "unexpected error: {err}");
+        assert!(!dest.join("bomb.txt").exists());
     }
 }

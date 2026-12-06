@@ -303,4 +303,11 @@ mod tests {
         let image_link = "[click ![alt](pic.png)](https://vmux.ai)";
         assert_eq!(live_preview(image_link, None, 100), "click alt");
     }
+
+    #[test]
+    fn wiki_link_pothole_alias_preserves_embedded_pipes() {
+        let source = "See [[note|A | B]] here";
+        assert_eq!(live_preview(source, None, 0), "See A | B here");
+        assert_eq!(live_preview(source, None, 8), "See [[note|A | B]] here");
+    }
 }

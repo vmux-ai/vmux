@@ -143,7 +143,7 @@ impl PageDigest {
             self.coverage_pct = 100;
         }
         for node in &raw.nodes {
-            if node.bounds[2] * node.bounds[3] <= 0 {
+            if node.bounds[2] <= 0 || node.bounds[3] <= 0 {
                 continue;
             }
             let text = normalize_whitespace(&node.text);
@@ -547,5 +547,23 @@ mod tests {
         let json = serde_json::to_string(&original).unwrap();
         let parsed: RawSnapshot = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, original);
+    }
+
+    #[test]
+    fn page_digest_handles_large_bounds_and_skips_negative_dimensions() {
+        let mut digest = PageDigest::default();
+        digest.merge_snapshot(&raw(vec![
+            node("h1", "Large heading", &[], [0, 0, 50_000, 50_000]),
+            node("h2", "Negative heading", &[], [0, 0, -10, -10]),
+            node("p", "Zero height paragraph content", &[], [0, 0, 100, 0]),
+        ]));
+        assert_eq!(
+            digest.headings,
+            vec![PageHeading {
+                level: 1,
+                text: "Large heading".to_string(),
+            }]
+        );
+        assert!(digest.sections.is_empty());
     }
 }

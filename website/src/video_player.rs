@@ -63,7 +63,8 @@ pub fn ChapterVideoPlayer(
 
     let video_id_seek = video_id.clone();
     use_effect(move || {
-        if mounted && let Some(target) = pending_seek() {
+        let is_mounted = always_mounted || in_viewport() || user_activated();
+        if is_mounted && let Some(target) = pending_seek() {
             seek_to(&video_id_seek, target, true);
             pending_seek.set(None);
         }

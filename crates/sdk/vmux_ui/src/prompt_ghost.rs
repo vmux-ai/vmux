@@ -11,12 +11,24 @@ pub struct PromptTypewriter {
 impl PromptTypewriter {
     const PAUSE_TICKS: usize = 40;
 
+    pub fn examples_for(terminal: bool) -> &'static [&'static str] {
+        if terminal {
+            TERMINAL_PROMPT_EXAMPLES
+        } else {
+            AGENT_PROMPT_EXAMPLES
+        }
+    }
+
     pub fn new(examples: &'static [&'static str], candidate: usize) -> Self {
         Self {
             examples,
             index: Self::distinct_index(examples.len(), None, candidate),
             typed: 0,
         }
+    }
+
+    pub fn examples_len(&self) -> usize {
+        self.examples.len()
     }
 
     pub fn shown(&self) -> String {
@@ -114,24 +126,29 @@ pub const TERMINAL_PROMPT_EXAMPLES: &[&str] = &[
 mod component {
     use dioxus::prelude::*;
 
-    use super::{AGENT_PROMPT_EXAMPLES, PromptTypewriter, TERMINAL_PROMPT_EXAMPLES};
+    use super::PromptTypewriter;
     use crate::platform::Platform;
 
     #[component]
     pub fn PromptGhost(accent_bg: String, terminal: bool) -> Element {
-        let examples = if terminal {
-            TERMINAL_PROMPT_EXAMPLES
-        } else {
-            AGENT_PROMPT_EXAMPLES
-        };
+        let examples = PromptTypewriter::examples_for(terminal);
+        let mut last_terminal = use_signal(|| terminal);
         let mut typewriter =
             use_signal(|| PromptTypewriter::new(examples, Platform::random_index(examples.len())));
+
+        if *last_terminal.peek() != terminal {
+            last_terminal.set(terminal);
+            typewriter.set(PromptTypewriter::new(
+                examples,
+                Platform::random_index(examples.len()),
+            ));
+        }
 
         use_future(move || async move {
             loop {
                 Platform::sleep(50).await;
                 let mut next = *typewriter.peek();
-                next.advance(Platform::random_index(examples.len()));
+                next.advance(Platform::random_index(next.examples_len()));
                 typewriter.set(next);
             }
         });
@@ -189,5 +206,14 @@ mod tests {
         typewriter.advance(1);
         assert_eq!(typewriter.shown(), "");
         assert_eq!(typewriter.index, 1);
+    }
+
+    #[test]
+    fn prompt_examples_match_terminal_mode_and_length() {
+        let agent = PromptTypewriter::new(PromptTypewriter::examples_for(false), 0);
+        let terminal = PromptTypewriter::new(PromptTypewriter::examples_for(true), 0);
+        assert_eq!(agent.examples_len(), AGENT_PROMPT_EXAMPLES.len());
+        assert_eq!(terminal.examples_len(), TERMINAL_PROMPT_EXAMPLES.len());
+        assert_ne!(agent.examples_len(), terminal.examples_len());
     }
 }

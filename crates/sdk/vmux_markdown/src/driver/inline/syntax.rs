@@ -50,7 +50,7 @@ impl InlineSource<'_> {
                         let suffix_start = end.saturating_sub(2).max(start + open_len);
                         let prefix_end = if *has_pothole {
                             self.source[start + open_len..suffix_start]
-                                .rfind('|')
+                                .find('|')
                                 .map(|pipe| start + open_len + pipe + 1)
                                 .unwrap_or(start + open_len)
                         } else {
