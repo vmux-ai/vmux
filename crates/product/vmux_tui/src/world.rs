@@ -24,7 +24,10 @@ use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
 use vmux_layout::presentation::Retiring;
 use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings};
 use vmux_layout::space::{FocusedSpace, Space, SpaceId};
-use vmux_layout::stack::{ActiveTabParam, CloseRequest as StackCloseRequest, LayoutFocus, Stack};
+use vmux_layout::stack::{
+    ActiveTabParam, CloseRequest as StackCloseRequest, CloseStackReason, CloseStackRequest,
+    CloseStackSet, LayoutFocus, Stack,
+};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
 use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
@@ -140,7 +143,7 @@ impl Plugin for TuiRuntimePlugin {
                     mark_ready,
                     bind_projects_root.before(vmux_project::StoreSet::Load),
                     keep_confirm_disabled,
-                    watch_last_pane_exit,
+                    watch_last_pane_exit.before(CloseStackSet),
                     track_commands.in_set(ReadCommandRequests),
                     track_command_bar.after(ReadCommandRequests),
                     resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
@@ -216,14 +219,19 @@ fn watch_last_pane_exit(
     pane_children: Query<&Children, With<Pane>>,
     stacks: Query<(), ActiveStackFilter>,
     mut stack_closes: MessageReader<StackCloseRequest>,
+    mut direct_stack_closes: MessageReader<CloseStackRequest>,
     mut pane_closes: MessageReader<PaneCloseRequest>,
     mut tab_closes: MessageReader<TabCloseRequest>,
     mut tracker: ResMut<CommandTracker>,
 ) {
     let has_stack_close = stack_closes.read().count() > 0;
+    let has_direct_stack_close = direct_stack_closes
+        .read()
+        .any(|request| request.reason == CloseStackReason::ByUser);
     let has_pane_close = pane_closes.read().count() > 0;
     let has_tab_close = tab_closes.read().count() > 0;
-    let close_requested = has_stack_close || has_pane_close || has_tab_close;
+    let close_requested =
+        has_stack_close || has_direct_stack_close || has_pane_close || has_tab_close;
     let space = focused_space.entity();
     let mut active_pages = 0usize;
     for (tab, parent) in &tabs {
