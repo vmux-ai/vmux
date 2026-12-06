@@ -118,8 +118,11 @@ fn submit_install_origin(
             wake,
             storage.0.repository().to_path_buf(),
             vec![
+                "-c".into(),
+                "protocol.ext.allow=never".into(),
                 "remote".into(),
                 subcommand.into(),
+                "--".into(),
                 "origin".into(),
                 mutation.installed.clone(),
             ],

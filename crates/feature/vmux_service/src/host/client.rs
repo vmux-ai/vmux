@@ -181,8 +181,8 @@ impl ServiceHandle {
             }
         };
         let pid: i32 = match pid_str.trim().parse() {
-            Ok(p) => p,
-            Err(_) => {
+            Ok(p) if p > 1 => p,
+            _ => {
                 tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
                 ServiceRuntimeFiles::remove(&paths);
                 return false;

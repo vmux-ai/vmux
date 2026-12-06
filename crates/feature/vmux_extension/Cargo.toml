@@ -17,7 +17,7 @@ conformance = ["host"]
 filesystem = ["dep:vmux_job", "dep:vmux_path", "dep:sha2"]
 host = [
     "filesystem", "vmux_ecs/host", "vmux_ecs/product", "dep:vmux_layout", "dep:bevy", "dep:bevy_cef",
-    "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:rkyv",
+    "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
     "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_tool", "dep:zip",
 ]
@@ -42,6 +42,7 @@ bevy_cef = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 polling = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 tempfile = { version = "3", optional = true }
 tungstenite = { workspace = true, optional = true }

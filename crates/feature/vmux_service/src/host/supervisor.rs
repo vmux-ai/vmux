@@ -29,10 +29,19 @@ impl RunningDaemon {
     }
 
     fn is_alive(&self) -> bool {
+        if self.0 <= 1 {
+            return false;
+        }
         unsafe { libc::kill(self.0, 0) == 0 }
     }
 
     fn signal(&self, signal: i32) -> std::io::Result<()> {
+        if self.0 <= 1 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "refusing to signal non-process pid",
+            ));
+        }
         let result = unsafe { libc::kill(self.0, signal) };
         if result == 0 {
             return Ok(());
@@ -83,6 +92,18 @@ mod tests {
         }
         let outcome = RunningDaemon::new(pid).replace(|| Ok(()));
         assert_eq!(outcome, ReplaceOutcome::AlreadyDead);
+    }
+
+    #[test]
+    fn rejects_non_process_pids() {
+        for pid in [-1, 0, 1] {
+            assert!(!RunningDaemon::new(pid).is_alive());
+            assert!(RunningDaemon::new(pid).signal(libc::SIGTERM).is_err());
+            assert_eq!(
+                RunningDaemon::new(pid).replace(|| Ok(())),
+                ReplaceOutcome::AlreadyDead
+            );
+        }
     }
 
     impl RunningDaemon {

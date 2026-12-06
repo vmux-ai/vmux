@@ -157,6 +157,7 @@ impl SnapshotPath<'_> {
             || path
                 .components()
                 .any(|component| !matches!(component, Component::Normal(_)))
+            || super::sync::ManagedPath(path).ignored()
         {
             return Err("encrypted Vault contains an unsafe path".to_string());
         }

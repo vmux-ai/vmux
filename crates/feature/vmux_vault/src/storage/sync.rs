@@ -225,7 +225,7 @@ impl VaultLocalState {
                 .collect(),
         };
         let source = ron::ser::to_string(&state).map_err(|error| error.to_string())?;
-        vmux_path::AtomicFile::write(
+        vmux_path::AtomicFile::write_private(
             VaultRepositoryPath::at(repository).state_path(),
             source.as_bytes(),
         )

@@ -476,17 +476,37 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             href,
             inlines,
             knowledge: None,
-        } => rsx! {
-            a {
-                key: "{key}",
-                href: "{href}",
-                class: "text-primary underline decoration-primary/40 hover:decoration-primary",
-                NoteInlines { inlines: inlines.clone() }
+        } => {
+            if let Some(safe_href) = vmux_markdown::HtmlRenderer::sanitize_link_url(href) {
+                rsx! {
+                    a {
+                        key: "{key}",
+                        href: "{safe_href}",
+                        class: "text-primary underline decoration-primary/40 hover:decoration-primary",
+                        NoteInlines { inlines: inlines.clone() }
+                    }
+                }
+            } else {
+                rsx! {
+                    span {
+                        key: "{key}",
+                        class: "text-muted-foreground",
+                        NoteInlines { inlines: inlines.clone() }
+                    }
+                }
             }
-        },
-        NoteInline::Image { src, alt } => rsx! {
-            img { key: "{key}", src: "{src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
-        },
+        }
+        NoteInline::Image { src, alt } => {
+            if let Some(safe_src) = vmux_markdown::HtmlRenderer::sanitize_image_url(src) {
+                rsx! {
+                    img { key: "{key}", src: "{safe_src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
+                }
+            } else {
+                rsx! {
+                    span { key: "{key}", class: "text-muted-foreground", "{alt}" }
+                }
+            }
+        }
         NoteInline::SoftBreak => rsx! { span { key: "{key}", " " } },
         NoteInline::HardBreak => rsx! { br { key: "{key}" } },
     }

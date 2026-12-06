@@ -54,6 +54,11 @@ impl DaemonBootstrap {
         let paths = ServicePaths::current();
         let dir = ServicePaths::dir();
         std::fs::create_dir_all(&dir).expect("failed to create service dir");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
 
         RollingLog::for_service(&paths).init_subscriber("info", false);
 
@@ -66,6 +71,11 @@ impl DaemonBootstrap {
         let socket = paths.socket();
         let _ = std::fs::remove_file(&socket);
         let listener = tokio::net::UnixListener::bind(&socket).expect("failed to bind Unix socket");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+        }
 
         tracing::info!(
             target: "vmux_service::startup",

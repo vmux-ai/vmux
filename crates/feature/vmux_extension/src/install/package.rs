@@ -131,12 +131,7 @@ impl ResolvedInstall {
 impl PackageInstaller {
     pub(super) fn unpack(self, bytes: Vec<u8>) -> Result<InstallOutput, String> {
         let archive = CrxArchive::new(bytes);
-        let public_key = archive.public_key_for(&self.id).ok_or_else(|| {
-            format!(
-                "CRX does not contain the developer key for extension {}",
-                self.id
-            )
-        })?;
+        let public_key = archive.verify_for(&self.id)?;
         let public_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(public_key));
         let unpack_dir = self.staging.path().join("unpacked");
         archive.unpack(&unpack_dir)?;

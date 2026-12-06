@@ -88,34 +88,35 @@ impl ImplApp for BrowserProcessAppBuilder {
             command_line.append_switch_with_value(Some(&(*name).into()), Some(&(*value).into()));
         }
 
-        command_line.append_switch(Some(&"allow-file-access-from-files".into()));
+        #[cfg(feature = "debug")]
+        {
+            let is_browser_process = process_type
+                .map(|p| p.to_string())
+                .unwrap_or_default()
+                .is_empty();
+            let debug_port = std::env::var("VMUX_REMOTE_DEBUG_PORT")
+                .ok()
+                .filter(|p| !p.is_empty());
+            if is_browser_process && let Some(port) = debug_port {
+                command_line.append_switch_with_value(
+                    Some(&"remote-debugging-port".into()),
+                    Some(&port.as_str().into()),
+                );
+            }
 
-        let is_browser_process = process_type
-            .map(|p| p.to_string())
-            .unwrap_or_default()
-            .is_empty();
-        let debug_port = std::env::var("VMUX_REMOTE_DEBUG_PORT")
-            .ok()
-            .filter(|p| !p.is_empty());
-        if is_browser_process && let Some(port) = debug_port {
-            command_line.append_switch_with_value(
-                Some(&"remote-debugging-port".into()),
-                Some(&port.as_str().into()),
-            );
-        }
-
-        let load_extensions = std::env::var("VMUX_LOAD_EXTENSIONS")
-            .ok()
-            .filter(|d| !d.is_empty());
-        if is_browser_process && let Some(dirs) = load_extensions {
-            command_line.append_switch_with_value(
-                Some(&"load-extension".into()),
-                Some(&dirs.as_str().into()),
-            );
-            command_line.append_switch_with_value(
-                Some(&"disable-extensions-except".into()),
-                Some(&dirs.as_str().into()),
-            );
+            let load_extensions = std::env::var("VMUX_LOAD_EXTENSIONS")
+                .ok()
+                .filter(|d| !d.is_empty());
+            if is_browser_process && let Some(dirs) = load_extensions {
+                command_line.append_switch_with_value(
+                    Some(&"load-extension".into()),
+                    Some(&dirs.as_str().into()),
+                );
+                command_line.append_switch_with_value(
+                    Some(&"disable-extensions-except".into()),
+                    Some(&dirs.as_str().into()),
+                );
+            }
         }
     }
 

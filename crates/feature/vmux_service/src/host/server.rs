@@ -175,6 +175,17 @@ fn start_clients(
                 continue;
             }
         };
+        let expected_uid = policy
+            .map(|policy| policy.uid)
+            .unwrap_or_else(|| unsafe { libc::geteuid() });
+        if peer.uid() != expected_uid {
+            tracing::warn!(
+                peer_uid = peer.uid(),
+                expected_uid,
+                "rejected local daemon connection from different UID"
+            );
+            continue;
+        }
         let admitted = policy.is_some_and(|policy| policy.admits(&peer));
         let mut client = commands.spawn((
             Name::new("service client"),

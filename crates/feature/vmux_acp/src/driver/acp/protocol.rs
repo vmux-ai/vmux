@@ -208,7 +208,7 @@ pub(super) struct AcpPermissionOptions<'a>(pub(super) &'a [PermissionOption]);
 impl AcpPermissionOptions<'_> {
     pub(super) fn select(&self, decision: ApprovalDecision) -> Option<PermissionOptionId> {
         let preferred: &[Kind] = match decision {
-            ApprovalDecision::Allow => &[Kind::AllowOnce, Kind::AllowAlways],
+            ApprovalDecision::Allow => &[Kind::AllowOnce],
             ApprovalDecision::Deny => &[Kind::RejectOnce, Kind::RejectAlways],
             ApprovalDecision::AllowAlways => &[Kind::AllowAlways],
         };

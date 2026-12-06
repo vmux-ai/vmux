@@ -179,8 +179,8 @@ impl McpLayerInput {
             (&self.global, McpConfigScope::Global, false),
             (&self.profile, McpConfigScope::Profile, false),
             (&self.project, McpConfigScope::Project, true),
-            (&self.primary_local, McpConfigScope::ProjectLocal, false),
-            (&self.worktree_local, McpConfigScope::ProjectLocal, false),
+            (&self.primary_local, McpConfigScope::ProjectLocal, true),
+            (&self.worktree_local, McpConfigScope::ProjectLocal, true),
         ] {
             self.apply_layer(&mut resolved, layer, scope, trust_gated);
         }
@@ -223,9 +223,17 @@ impl McpLayerInput {
                 }
                 McpServerOverride::Enable => {
                     if let Some(existing) = resolved.get_mut(id) {
+                        let was_disabled = !existing.enabled;
                         existing.enabled = true;
                         existing.spec.set_enabled(true);
                         existing.source = scope;
+                        if trust_gated && was_disabled && existing.trusted {
+                            let (approved, entry_digest, repo_root) =
+                                self.trust.evaluate(&self.repo_root, id, entry);
+                            existing.trusted = approved;
+                            existing.digest = entry_digest;
+                            existing.repo_root = repo_root;
+                        }
                     }
                 }
                 McpServerOverride::Disable => {
