@@ -203,9 +203,10 @@ impl QuicApi {
         let port: u16 = port
             .parse()
             .map_err(|_| QuicError::Transport(translate("mobile-error-address-no-port")))?;
-        let address = vmux_transport::quic::endpoint::resolve_preferring_ipv4(host, port)
-            .await
-            .map_err(QuicError::Transport)?;
+        let address =
+            vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(host, port)
+                .await
+                .map_err(QuicError::Transport)?;
         let server_name = host.to_string();
         let relay_endpoint = Trust::Relay
             .endpoint(address)

@@ -17,13 +17,9 @@ mod remote_app;
 pub mod safe_storage;
 mod service;
 
-pub const fn build_profile() -> &'static str {
-    env!("VMUX_BUILD_PROFILE")
-}
+pub const BUILD_PROFILE: &str = env!("VMUX_BUILD_PROFILE");
 
-pub const fn git_hash() -> &'static str {
-    env!("VMUX_GIT_HASH")
-}
+pub const GIT_HASH: &str = env!("VMUX_GIT_HASH");
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Profile {
@@ -149,7 +145,7 @@ impl ProfilePaths {
         let isolated = std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty());
         let (config, home) = Self::native_paths(&data, isolated);
         Self {
-            build: build_profile(),
+            build: BUILD_PROFILE,
             profile,
             data,
             config,
@@ -183,7 +179,7 @@ impl ProfilePaths {
         }
         let (config, home) = Self::native_paths(&data, isolated);
         Self {
-            build: build_profile(),
+            build: BUILD_PROFILE,
             profile: Profile::current(),
             data,
             config,
@@ -201,9 +197,7 @@ impl ProfilePaths {
     }
 
     fn native_home() -> PathBuf {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"))
+        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 
     pub fn shared_data(&self) -> PathBuf {
@@ -318,19 +312,15 @@ impl ProfilePaths {
     }
 
     pub fn agents(&self) -> PathBuf {
-        self.managed("agents")
+        self.data.join("agents")
     }
 
     pub fn extensions(&self) -> PathBuf {
-        self.managed("extensions")
+        self.data.join("extensions")
     }
 
     pub fn lsp(&self) -> PathBuf {
-        self.managed("lsp")
-    }
-
-    fn managed(&self, name: &str) -> PathBuf {
-        self.application_data().join(name)
+        self.data.join("lsp")
     }
 
     fn recording_dir_for(data: &Path, profile: &str) -> PathBuf {
@@ -338,7 +328,7 @@ impl ProfilePaths {
     }
 
     fn config_suffix() -> Option<&'static str> {
-        match build_profile() {
+        match BUILD_PROFILE {
             "release" | "local" => None,
             other => Some(other),
         }

@@ -47,6 +47,14 @@ impl ProcessFsDriver {
         }
     }
 
+    pub(crate) fn retired(directory: &Path) -> io::Result<()> {
+        let machine = Self::open_lease(directory, "machine.lock")?;
+        let network = Self::open_lease(directory, "network.lock")?;
+        let _ = network.unlock();
+        let _ = machine.unlock();
+        Ok(())
+    }
+
     pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
         Ok(std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?

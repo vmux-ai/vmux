@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use libloading::Library;
 
-use crate::Settings;
 use crate::process::{Lease, ParentWatch};
+use crate::{Settings, SettingsPaths};
 
 pub(crate) struct Context {
     library: Library,
@@ -27,7 +27,7 @@ impl Context {
     }
 
     fn new() -> io::Result<Self> {
-        let paths = [
+        for (path, firmware) in [
             (
                 "/opt/homebrew/opt/libkrun/lib/libkrun.1.dylib",
                 "/opt/homebrew/opt/libkrunfw/lib/libkrunfw.5.dylib",
@@ -36,8 +36,7 @@ impl Context {
                 "/usr/local/opt/libkrun/lib/libkrun.1.dylib",
                 "/usr/local/opt/libkrunfw/lib/libkrunfw.5.dylib",
             ),
-        ];
-        for (path, firmware) in paths {
+        ] {
             if !Path::new(path).exists() {
                 continue;
             }
@@ -93,7 +92,7 @@ impl Context {
             unsafe { configure(self.id, settings.cpus, settings.memory_mib) },
             "configure VM",
         )?;
-        self.path(b"krun_set_root\0", &settings.rootfs())?;
+        self.path(b"krun_set_root\0", &SettingsPaths(settings).rootfs())?;
         self.path(
             b"krun_set_console_output\0",
             &settings.directory.join("guest.log"),
@@ -108,7 +107,7 @@ impl Context {
             bool,
             u32,
         ) -> i32>(b"krun_add_disk3\0")?;
-        let disk_path = Self::string(settings.disk())?;
+        let disk_path = Self::string(SettingsPaths(settings).disk())?;
         Self::check(
             unsafe {
                 disk(
@@ -180,7 +179,7 @@ impl Context {
             .function::<unsafe extern "C" fn(u32, *const i8, i32, *mut u8, u32, u32) -> i32>(
                 b"krun_add_net_unixgram\0",
             )?;
-        let network_path = Self::string(settings.network_socket())?;
+        let network_path = Self::string(SettingsPaths(settings).network_socket())?;
         let mut mac = [0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee];
         Self::check(
             unsafe { network(self.id, network_path.as_ptr(), -1, mac.as_mut_ptr(), 0, 1) },
@@ -190,12 +189,12 @@ impl Context {
         let vsock = self.function::<unsafe extern "C" fn(u32, u32, *const i8, bool) -> i32>(
             b"krun_add_vsock_port2\0",
         )?;
-        let socket_path = Self::string(settings.transport_socket())?;
+        let socket_path = Self::string(SettingsPaths(settings).transport_socket())?;
         Self::check(
             unsafe { vsock(self.id, 2375, socket_path.as_ptr(), true) },
             "attach Docker socket",
         )?;
-        let control_path = Self::string(settings.guest_control())?;
+        let control_path = Self::string(SettingsPaths(settings).guest_control())?;
         Self::check(
             unsafe { vsock(self.id, 2376, control_path.as_ptr(), true) },
             "attach guest control socket",

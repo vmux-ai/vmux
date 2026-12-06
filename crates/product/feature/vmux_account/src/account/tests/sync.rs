@@ -380,7 +380,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
             assert!(std::time::Instant::now() < deadline, "{uri}");
             std::thread::sleep(std::time::Duration::from_millis(2));
         };
-        let development = matches!(vmux_profile::build_profile(), "dev" | "local");
+        let development = matches!(vmux_profile::BUILD_PROFILE, "dev" | "local");
         let expected = accepted && (development || uri.starts_with("https://"));
         assert_eq!(actual, expected, "{host} {uri}");
     }

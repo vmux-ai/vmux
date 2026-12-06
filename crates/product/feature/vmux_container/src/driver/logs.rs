@@ -1,13 +1,16 @@
 use std::io::{self, Read, Seek, SeekFrom};
 
-use vmux_vm::Settings;
+use vmux_vm::{Settings, SettingsPaths};
 
 pub(crate) struct EngineLogsIo;
 
 impl EngineLogsIo {
     pub(crate) fn read(settings: &Settings) -> io::Result<String> {
         let mut logs = String::new();
-        for path in [settings.log(), settings.directory.join("guest.log")] {
+        for path in [
+            SettingsPaths(settings).log(),
+            settings.directory.join("guest.log"),
+        ] {
             let mut file = match std::fs::File::open(&path) {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,

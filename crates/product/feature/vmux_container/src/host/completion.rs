@@ -161,8 +161,9 @@ fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
         completion.engines.get_mut(event.entity).unwrap();
     *settings = value.0.clone();
     revision.0 += 1;
-    observed.0.socket = settings.socket();
-    observed.0.log = settings.log();
+    let paths = vmux_vm::SettingsPaths(&settings);
+    observed.0.socket = paths.socket();
+    observed.0.log = paths.log();
     Completion::clear_error(&mut error);
 }
 

@@ -2,12 +2,11 @@ pub struct Product;
 
 impl Product {
     pub fn display_name() -> String {
-        let name = Self::name();
-        match crate::build_profile() {
-            "release" => name.into(),
-            "local" => format!("{name} ({})", crate::git_hash()),
-            "dev" => format!("{name} Dev ({})", crate::git_hash()),
-            other => format!("{name} ({other})"),
+        match crate::BUILD_PROFILE {
+            "release" => Self::name().into(),
+            "local" => format!("{} ({})", Self::name(), crate::GIT_HASH),
+            "dev" => format!("{} Dev ({})", Self::name(), crate::GIT_HASH),
+            other => format!("{} ({other})", Self::name()),
         }
     }
 

@@ -256,8 +256,8 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
             Observed(Status {
                 running: false,
                 docker_ready: false,
-                socket: settings.socket(),
-                log: settings.log(),
+                socket: vmux_vm::SettingsPaths(&settings).socket(),
+                log: vmux_vm::SettingsPaths(&settings).log(),
                 phase: Phase::Stopped,
                 failure: None,
             }),

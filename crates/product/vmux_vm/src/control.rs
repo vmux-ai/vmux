@@ -6,10 +6,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, futures_lite::future};
 
-use crate::Settings;
 use crate::driver::control::ControlSocketDriver;
 use crate::engine::{Engine, EngineSet, Failure, Phase};
 use crate::process::Lease;
+use crate::{Settings, SettingsPaths};
 
 pub(crate) struct ControlPlugin;
 
@@ -26,26 +26,16 @@ impl Listener {
     fn bind(path: &Path) -> io::Result<Self> {
         ControlSocketDriver::bind(path).map(Self)
     }
-
-    fn accept(&self) -> io::Result<Option<UnixStream>> {
-        ControlSocketDriver::accept(&self.0)
-    }
 }
 
 #[derive(Component)]
 struct Request(Task<io::Result<UnixStream>>);
 
-impl Request {
-    fn read(stream: UnixStream) -> io::Result<UnixStream> {
-        ControlSocketDriver::read_stop_frame(stream)
-    }
-}
-
 pub(crate) struct GuestControl;
 
 impl GuestControl {
     pub(crate) fn stop(settings: &Settings) -> io::Result<()> {
-        ControlSocketDriver::send_stop(&settings.guest_control())
+        ControlSocketDriver::send_stop(&SettingsPaths(settings).guest_control())
     }
 }
 
@@ -64,7 +54,7 @@ fn listen(mut engines: UnboundListeners, mut commands: Commands) {
         ) {
             continue;
         }
-        match Listener::bind(&settings.control_socket()) {
+        match Listener::bind(&SettingsPaths(settings).control_socket()) {
             Ok(listener) => {
                 commands.entity(entity).insert(listener);
             }
@@ -104,14 +94,17 @@ fn receive(
             continue;
         }
         while pending < 16 {
-            let stream = match listener.accept() {
+            let stream = match ControlSocketDriver::accept(&listener.0) {
                 Ok(Some(stream)) => stream,
                 Ok(None) | Err(_) => break,
             };
             commands.spawn((
                 Name::new("VM stop request"),
                 ChildOf(entity),
-                Request(IoTaskPool::get().spawn(async move { Request::read(stream) })),
+                Request(
+                    IoTaskPool::get()
+                        .spawn(async move { ControlSocketDriver::read_stop_frame(stream) }),
+                ),
             ));
             pending += 1;
         }
@@ -133,7 +126,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
             client.write_all(b"OP\n").unwrap();
         });
-        Request::read(stream).unwrap();
+        ControlSocketDriver::read_stop_frame(stream).unwrap();
         worker.join().unwrap();
     }
 }

@@ -133,7 +133,7 @@ fn authorize(
             };
             (url.scheme() == "https"
                 || url.scheme() == "http"
-                    && matches!(vmux_profile::build_profile(), "dev" | "local")
+                    && matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
                     && local_server
                     && local_uri)
                 && url.host_str().is_some()

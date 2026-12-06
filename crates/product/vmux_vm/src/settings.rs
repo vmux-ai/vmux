@@ -26,51 +26,47 @@ impl Settings {
         }
     }
 
-    pub fn validate(&mut self) -> io::Result<()> {
-        SettingsIo::validate(self)
+    pub fn load(path: &Path) -> io::Result<Self> {
+        SettingsIo::load(path)
     }
+}
 
+pub struct SettingsPaths<'a>(pub &'a Settings);
+
+impl SettingsPaths<'_> {
     pub fn rootfs(&self) -> PathBuf {
-        self.directory.join("rootfs")
+        self.0.directory.join("rootfs")
     }
 
     pub fn socket(&self) -> PathBuf {
-        self.directory.join("docker.sock")
+        self.0.directory.join("docker.sock")
     }
 
     pub fn transport_socket(&self) -> PathBuf {
-        self.directory.join("docker-vsock.sock")
+        self.0.directory.join("docker-vsock.sock")
     }
 
     pub fn control_socket(&self) -> PathBuf {
-        self.directory.join("control.sock")
+        self.0.directory.join("control.sock")
     }
 
     pub fn guest_control(&self) -> PathBuf {
-        self.directory.join("guest-control.sock")
+        self.0.directory.join("guest-control.sock")
     }
 
     pub fn network_socket(&self) -> PathBuf {
-        self.directory.join("network.sock")
+        self.0.directory.join("network.sock")
     }
 
     pub fn network_api(&self) -> PathBuf {
-        self.directory.join("network-api.sock")
+        self.0.directory.join("network-api.sock")
     }
 
     pub fn disk(&self) -> PathBuf {
-        self.directory.join("data.raw")
+        self.0.directory.join("data.raw")
     }
 
     pub fn log(&self) -> PathBuf {
-        self.directory.join("engine.log")
-    }
-
-    pub fn save(&self) -> io::Result<PathBuf> {
-        SettingsIo::save(self)
-    }
-
-    pub fn load(path: &Path) -> io::Result<Self> {
-        SettingsIo::load(path)
+        self.0.directory.join("engine.log")
     }
 }

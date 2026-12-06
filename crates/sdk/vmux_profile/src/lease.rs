@@ -57,7 +57,7 @@ impl DataLease {
     }
 
     fn owner() -> String {
-        format!("{}:{}", crate::build_profile(), env!("VMUX_WORKTREE_ID"))
+        format!("{}:{}", crate::BUILD_PROFILE, env!("VMUX_WORKTREE_ID"))
     }
 
     fn exclusive(&mut self, path: &Path) -> std::io::Result<()> {

@@ -378,7 +378,7 @@ mod tests {
     fn stop_supersedes_start_without_accepting_its_old_completion() {
         let directory = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-        settings.validate().unwrap();
+        vmux_vm::SettingsIo::validate(&mut settings).unwrap();
         let lease = std::fs::File::create(settings.directory.join("start.lock")).unwrap();
         lease.lock().unwrap();
         let mut app = App::new();
@@ -501,7 +501,7 @@ mod tests {
             std::fs::create_dir(&profile).unwrap();
             let profile = profile.canonicalize().unwrap();
             let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-            settings.validate().unwrap();
+            vmux_vm::SettingsIo::validate(&mut settings).unwrap();
             let lease = std::fs::File::create(settings.directory.join("engine.lock")).unwrap();
             lease.lock().unwrap();
             std::fs::write(
@@ -512,8 +512,10 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-            let listener =
-                std::os::unix::net::UnixListener::bind(settings.control_socket()).unwrap();
+            let listener = std::os::unix::net::UnixListener::bind(
+                vmux_vm::SettingsPaths(&settings).control_socket(),
+            )
+            .unwrap();
             listener.set_nonblocking(true).unwrap();
             let server = std::thread::spawn(move || {
                 if restarting {

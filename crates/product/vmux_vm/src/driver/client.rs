@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 use super::http::UnixHttp;
 use super::image::GuestImage;
 use super::ssh::Ssh;
-use crate::Settings;
 use crate::engine::{Phase, State};
 use crate::process::Executable;
+use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EngineClient {
     settings: Settings,
@@ -173,7 +173,7 @@ impl EngineClient {
     fn prepare_for(&self, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
         let mut settings = self.settings.clone();
-        settings.validate()?;
+        SettingsIo::validate(&mut settings)?;
         #[cfg(unix)]
         {
             std::fs::set_permissions(&settings.directory, std::fs::Permissions::from_mode(0o700))?;
@@ -184,18 +184,18 @@ impl EngineClient {
         GuestImage::prepare(&settings, preparation)?;
         Ssh::prepare(&settings, preparation)?;
         preparation.check()?;
-        settings.save()?;
+        SettingsIo::save(&settings)?;
         Ok(())
     }
 
     pub fn configure(&self) -> io::Result<Settings> {
         let mut settings = self.settings.clone();
-        settings.validate()?;
+        SettingsIo::validate(&mut settings)?;
         let _start = self.lock_named("start.lock")?;
         let _engine = self.lock()?;
         let _machine = self.lock_named("machine.lock")?;
         let _network = self.lock_named("network.lock")?;
-        settings.save()?;
+        SettingsIo::save(&settings)?;
         Ok(settings)
     }
 
@@ -218,7 +218,7 @@ impl EngineClient {
             ));
         }
         let mut settings = self.settings.clone();
-        settings.validate()?;
+        SettingsIo::validate(&mut settings)?;
         let preparation = Preparation::new(owner).watch(&settings.directory)?;
         let _start = self.lock_named("start.lock")?;
         preparation.check()?;
@@ -237,7 +237,7 @@ impl EngineClient {
         let log = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(settings.log())?;
+            .open(SettingsPaths(&settings).log())?;
         let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
             .arg("run")
@@ -350,7 +350,9 @@ impl EngineClient {
         if self.status().running {
             return self.stop_running(deadline);
         }
-        if let Err(error) = crate::process::Lease::retired(&self.settings.directory) {
+        if let Err(error) =
+            crate::driver::process::ProcessFsDriver::retired(&self.settings.directory)
+        {
             if error.kind() != io::ErrorKind::WouldBlock {
                 return Err(error);
             }
@@ -375,7 +377,7 @@ impl EngineClient {
     }
 
     pub(crate) fn request_stop(&self) -> io::Result<()> {
-        let mut control = UnixStream::connect(self.settings.control_socket())?;
+        let mut control = UnixStream::connect(SettingsPaths(&self.settings).control_socket())?;
         control.set_read_timeout(Some(Duration::from_secs(2)))?;
         control.set_write_timeout(Some(Duration::from_secs(2)))?;
         control.write_all(b"STOP\n")?;
@@ -405,11 +407,13 @@ impl EngineClient {
         } else {
             Phase::Stopped
         };
+        let paths = SettingsPaths(&self.settings);
+        let socket = paths.socket();
         Status {
             running,
-            docker_ready: running && Self::ping(&self.settings.socket()),
-            socket: self.settings.socket(),
-            log: self.settings.log(),
+            docker_ready: running && Self::ping(&socket),
+            socket,
+            log: paths.log(),
             phase,
             failure: state.and_then(|state| state.failure),
         }
@@ -433,7 +437,7 @@ impl EngineClient {
             {
                 return Err(io::Error::other(format!(
                     "container engine stopped during startup; see {}",
-                    self.settings.log().display()
+                    SettingsPaths(&self.settings).log().display()
                 )));
             }
             if status.docker_ready {
@@ -449,7 +453,7 @@ impl EngineClient {
             {
                 return Err(io::Error::other(format!(
                     "container engine exited: {status}; see {}",
-                    self.settings.log().display()
+                    SettingsPaths(&self.settings).log().display()
                 )));
             }
             if Instant::now() >= deadline {
@@ -457,7 +461,7 @@ impl EngineClient {
                     io::ErrorKind::TimedOut,
                     format!(
                         "Docker did not become ready; see {}",
-                        self.settings.log().display()
+                        SettingsPaths(&self.settings).log().display()
                     ),
                 ));
             }
@@ -479,7 +483,7 @@ impl EngineClient {
     fn wait_retired(&self) -> io::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(65);
         loop {
-            let result = crate::process::Lease::retired(&self.settings.directory);
+            let result = crate::driver::process::ProcessFsDriver::retired(&self.settings.directory);
             match result {
                 Ok(()) => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {

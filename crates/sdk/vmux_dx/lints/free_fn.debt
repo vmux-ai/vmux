@@ -1,5 +1,3 @@
-free_fn|vmux::extract_inspect_snapshot_path
-free_fn|vmux::run
 free_fn|vmux_acp::approval::sync::flush_file
 free_fn|vmux_acp::approval::sync::flush_read
 free_fn|vmux_acp::driver::acp::drain_stderr
@@ -300,8 +298,6 @@ free_fn|vmux_menu::driver::clear_bar
 free_fn|vmux_menu::driver::ensure_native_handler
 free_fn|vmux_page::webview::linux::ensure_gtk_initialized
 free_fn|vmux_page::webview::linux::pump_events
-free_fn|vmux_profile::build_profile
-free_fn|vmux_profile::git_hash
 free_fn|vmux_session::host::media::chat_media_entries
 free_fn|vmux_session::host::media::chat_media_previews
 free_fn|vmux_session::host::media::clipboard_image_path
@@ -334,7 +330,6 @@ free_fn|vmux_terminal::host::agent_run::dispatch::reinput
 free_fn|vmux_terminal::host::plugin::input::resolve_terminal_input_targets
 free_fn|vmux_terminal::host::plugin::update::should_close_terminal_stack_on_exit
 free_fn|vmux_tool::registry::parse_input
-free_fn|vmux_transport::quic::endpoint::resolve_preferring_ipv4
 free_fn|vmux_tui::cli::execute_tui_cli
 free_fn|vmux_tui::cli::run_tui_session
 free_fn|vmux_tui::driver::tui_raster::present_to_window

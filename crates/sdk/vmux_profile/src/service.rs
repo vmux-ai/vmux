@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{Product, Profile, ProfilePaths, build_profile};
+use crate::{BUILD_PROFILE, Product, Profile, ProfilePaths};
 
 #[derive(Clone, Debug)]
 pub struct ServicePaths {
@@ -15,13 +15,13 @@ impl ServicePaths {
 
     pub fn for_profile(profile: Profile) -> Self {
         Self {
-            build: build_profile(),
+            build: BUILD_PROFILE,
             profile: profile.into_id(),
         }
     }
 
     pub fn build_profile() -> &'static str {
-        build_profile()
+        BUILD_PROFILE
     }
 
     pub fn dir() -> PathBuf {

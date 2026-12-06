@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Component;
 
-use crate::Settings;
 use crate::driver::process::ProcessFsDriver;
+use crate::{Settings, SettingsPaths};
 
 pub struct Executable;
 
@@ -41,53 +41,58 @@ impl Process {
         command.process_group(0);
         Ok(Self(command.stdin(Stdio::piped()).spawn()?, true))
     }
+}
 
+pub(crate) struct ProcessControl<'a>(pub(crate) &'a mut Process);
+
+impl ProcessControl<'_> {
     pub(crate) fn poll(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.0.try_wait()
+        self.0.0.try_wait()
     }
 
     pub(crate) fn terminate(&mut self) -> io::Result<()> {
         if self.poll()?.is_none() {
-            if self.1 {
-                self.0.stdin.take();
+            if self.0.1 {
+                self.0.0.stdin.take();
             } else {
-                self.0.kill()?;
+                self.0.0.kill()?;
             }
         }
         Ok(())
     }
 
     pub(crate) fn kill(&mut self) -> io::Result<()> {
-        if self.1 {
-            vmux_spawn::ProcessGroup::of(self.0.id())?.kill()?;
+        if self.0.1 {
+            vmux_spawn::ProcessGroup::of(self.0.0.id())?.kill()?;
         } else if !matches!(self.poll(), Ok(Some(_))) {
-            self.0.kill()?;
+            self.0.0.kill()?;
         }
-        self.0.wait()?;
+        self.0.0.wait()?;
         Ok(())
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if matches!(self.poll(), Ok(Some(_))) {
-            if self.1 {
-                let _ = self.kill();
+        let mut control = ProcessControl(self);
+        if matches!(control.poll(), Ok(Some(_))) {
+            if control.0.1 {
+                let _ = control.kill();
             }
             return;
         }
-        if self.1 {
-            self.0.stdin.take();
+        if control.0.1 {
+            control.0.0.stdin.take();
             let deadline = Instant::now() + Duration::from_secs(3);
             while Instant::now() < deadline {
-                if matches!(self.poll(), Ok(Some(_))) {
-                    let _ = self.kill();
+                if matches!(control.poll(), Ok(Some(_))) {
+                    let _ = control.kill();
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        let _ = self.kill();
+        let _ = control.kill();
     }
 }
 
@@ -102,12 +107,6 @@ impl Lease {
     pub(crate) fn named(directory: &Path, name: &str) -> io::Result<Self> {
         Ok(Self(ProcessFsDriver::open_lease(directory, name)?))
     }
-
-    pub(crate) fn retired(directory: &Path) -> io::Result<()> {
-        let _machine = Self::named(directory, "machine.lock")?;
-        let _network = Self::named(directory, "network.lock")?;
-        Ok(())
-    }
 }
 
 pub struct NetworkProxy;
@@ -117,16 +116,14 @@ impl NetworkProxy {
         let _lease = Lease::named(&settings.directory, "network.lock")?;
         let mut command = Command::new(Executable::find("gvproxy")?);
         vmux_spawn::Descriptors::isolate(&mut command)?;
+        let paths = SettingsPaths(&settings);
         let child = command
             .arg("-ssh-port")
             .arg(ssh_port.to_string())
             .arg("-listen-vfkit")
-            .arg(format!(
-                "unixgram://{}",
-                settings.network_socket().display()
-            ))
+            .arg(format!("unixgram://{}", paths.network_socket().display()))
             .arg("-services")
-            .arg(format!("unix://{}", settings.network_api().display()))
+            .arg(format!("unix://{}", paths.network_api().display()))
             .stdin(Stdio::null())
             .spawn()?;
         Self::watch(child, io::stdin())
@@ -142,7 +139,7 @@ impl NetworkProxy {
                 let _ = sender.send(());
             })?;
         loop {
-            if let Some(status) = process.poll()? {
+            if let Some(status) = ProcessControl(&mut process).poll()? {
                 return if status.success() {
                     Ok(())
                 } else {
@@ -151,7 +148,7 @@ impl NetworkProxy {
             }
             match receiver.try_recv() {
                 Ok(()) | Err(TryRecvError::Disconnected) => {
-                    process.terminate()?;
+                    ProcessControl(&mut process).terminate()?;
                     process.0.wait()?;
                     return Ok(());
                 }
@@ -198,12 +195,6 @@ impl Drop for Lease {
     }
 }
 
-impl Settings {
-    pub(crate) fn clean_sockets(&self) -> io::Result<()> {
-        crate::driver::settings::SettingsIo::clean_sockets(self)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,7 +230,7 @@ mod tests {
             .args(["-c", "read line; sleep 0.1; touch \"$1\"", "cleanup"])
             .arg(&marker);
         let mut process = Process::supervised(&mut command).unwrap();
-        process.terminate().unwrap();
+        ProcessControl(&mut process).terminate().unwrap();
         drop(process);
         assert!(marker.exists());
     }
