@@ -45,7 +45,6 @@ impl QuicError {
             quinn::ConnectionError::ApplicationClosed(closed) => {
                 Self::from_close_code(closed.error_code.into_inner())
             }
-            quinn::ConnectionError::TransportError(_) => Self::Unauthorized,
             other => Self::Transport(other.to_string()),
         }
     }

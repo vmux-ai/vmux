@@ -31,16 +31,7 @@ impl SpaceFsIo {
     }
 
     pub(crate) fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let pending = path.with_extension(format!("ron.{}.pending", std::process::id()));
-        std::fs::write(&pending, data)?;
-        if let Err(error) = std::fs::rename(&pending, path) {
-            let _ = std::fs::remove_file(pending);
-            return Err(error);
-        }
-        Ok(())
+        vmux_path::AtomicFile::write(path, data.as_bytes())
     }
 
     pub(crate) fn backup_for_reset(
