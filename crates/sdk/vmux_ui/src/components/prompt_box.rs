@@ -5,22 +5,23 @@ use crate::icon::LineIcon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const PROMPT_BOX_ROOT: &str = "vmux-prompt-box relative z-20 flex items-center rounded-xl bg-foreground/[0.055] p-1 ring-1 ring-inset ring-foreground/[0.08] transition-colors duration-150 focus-within:bg-foreground/[0.075] focus-within:ring-foreground/[0.14]";
-const PROMPT_POPUP_ROOT: &str = "vmux-prompt-popup absolute left-0 z-20 max-h-80 w-full overflow-x-hidden overflow-y-auto rounded-xl border border-foreground/[0.08] bg-card shadow-lg";
+const PROMPT_BOX_ROOT: &str = "vmux-prompt-box relative z-20 flex items-center rounded-xl bg-foreground/[0.045] p-1 ring-1 ring-inset ring-border transition-colors duration-150 focus-within:bg-foreground/[0.06] focus-within:ring-foreground/25";
+const PROMPT_POPUP_ROOT: &str = "vmux-prompt-popup absolute left-0 z-20 max-h-80 w-full overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-card shadow-lg";
 
 const PROMPT_POPUP_HEADER: &str =
     "pointer-events-none sticky top-0 z-10 flex items-center justify-end";
 const PROMPT_POPUP_HEADING: &str = "mr-auto truncate px-3 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground/60";
 
-pub const PROMPT_MENU_ROW: &str =
-    "flex w-full min-h-9 items-center gap-2 px-3 py-1.5 text-left text-sm";
-pub const PROMPT_MENU_ROW_IDLE: &str = "transition hover:bg-foreground/[0.06]";
+pub const PROMPT_MENU_ROW: &str = "flex w-full min-h-9 items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors duration-150";
+pub const PROMPT_MENU_ROW_IDLE: &str =
+    "text-foreground/85 hover:bg-foreground/[0.045] hover:text-foreground";
 pub const PROMPT_MENU_INDENT: &str = "pl-8";
 
 pub struct PromptMenuRow;
 
 impl PromptMenuRow {
-    const CURSOR: &'static str = "bg-primary/12 shadow-[inset_2px_0_0_0_var(--primary)]";
+    const CURSOR: &'static str =
+        "bg-foreground/[0.08] text-foreground shadow-[inset_2px_0_0_0_var(--foreground)]";
 
     pub fn class(at_cursor: bool) -> String {
         match at_cursor {

@@ -306,9 +306,10 @@ const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[
     [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.88em] \
     [&_:not(pre)>code]:bg-foreground/[0.055] \
     [&_:not(pre)>code]:[padding:0.1em_0.35em] [&_:not(pre)>code]:rounded-[0.4em] \
-    [&_pre]:bg-foreground/[0.045] \
-    [&_pre]:[padding:0.7em_0.9em] [&_pre]:rounded-[0.7em] [&_pre]:overflow-x-auto \
-    [&_pre]:my-[0.6em] [&_pre]:font-mono [&_pre_code]:text-[0.85em] \
+    [&_pre]:bg-[#14161a] [&_pre]:text-[#f0f3f7] [&_pre]:ring-1 [&_pre]:ring-inset [&_pre]:ring-white/10 \
+    dark:[&_pre]:bg-[#111317] dark:[&_pre]:ring-border \
+    [&_pre]:[padding:0.75em_0.95em] [&_pre]:rounded-[0.7em] [&_pre]:overflow-x-auto \
+    [&_pre]:my-[0.6em] [&_pre]:font-mono [&_pre_code]:text-[0.85em] [&_pre_code]:text-[#f0f3f7] \
     [&_blockquote]:border-l-2 \
     [&_blockquote]:border-l-[color-mix(in_srgb,var(--agent-accent)_48%,transparent)] \
     [&_blockquote]:pl-[0.8em] [&_blockquote]:my-[0.5em] [&_blockquote]:opacity-85 \

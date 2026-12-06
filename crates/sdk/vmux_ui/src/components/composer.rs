@@ -60,16 +60,14 @@ pub fn PromptComposer(
     let has_ghost = ghost.is_some();
     let overlaid = !overlay.is_empty();
     let typed_text_class = if overlaid { "text-transparent" } else { "" };
+    let _ = accent_gradient;
     let mode_class = if action_enabled && !disabled {
         match mode {
-            PromptComposerMode::Send => cn([
-                "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg transition active:scale-95 hover:brightness-110 sm:h-8 sm:w-8 sm:rounded-lg",
-                accent_gradient.as_str(),
-            ]),
-            PromptComposerMode::Stop => "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-white/10 text-foreground/70 shadow-sm ring-1 ring-inset ring-white/10 transition active:scale-95 hover:bg-white/60 hover:text-foreground sm:h-8 sm:w-8 sm:rounded-lg sm:bg-white/40 sm:ring-black/10 dark:sm:bg-white/[0.08] dark:sm:ring-white/10 dark:hover:bg-white/[0.14]".to_string(),
+            PromptComposerMode::Send => "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-foreground text-background transition active:scale-95 hover:opacity-90 sm:h-8 sm:w-8 sm:rounded-lg".to_string(),
+            PromptComposerMode::Stop => "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground ring-1 ring-inset ring-border transition active:scale-95 hover:bg-foreground/[0.14] sm:h-8 sm:w-8 sm:rounded-lg".to_string(),
         }
     } else {
-        "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 cursor-default self-center items-center justify-center rounded-xl bg-white/[0.055] text-muted-foreground/35 shadow-sm ring-1 ring-inset ring-white/[0.08] sm:h-8 sm:w-8 sm:rounded-lg sm:bg-white/25 sm:ring-black/[0.06] dark:sm:bg-white/[0.055] dark:sm:ring-white/[0.08]".to_string()
+        "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 cursor-default self-center items-center justify-center rounded-xl bg-foreground/[0.04] text-muted-foreground/40 ring-1 ring-inset ring-border/70 sm:h-8 sm:w-8 sm:rounded-lg".to_string()
     };
     let shared_transition_class = if shared_transition {
         "vmux-agent-composer-shared"
@@ -87,7 +85,7 @@ pub fn PromptComposer(
         "caret-transparent"
     };
     let textarea_class = cn([
-        "relative z-10 max-h-40 min-h-11 w-full [field-sizing:content] resize-none overflow-y-auto bg-transparent px-1.5 py-2.5 text-base leading-6 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground/50 disabled:cursor-not-allowed disabled:text-muted-foreground/60 sm:min-h-10 sm:py-2 sm:text-[15px]",
+        "relative z-10 max-h-40 min-h-11 w-full [field-sizing:content] resize-none overflow-y-auto bg-transparent px-1.5 py-2.5 text-base leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground/65 disabled:cursor-not-allowed disabled:text-muted-foreground/60 sm:min-h-10 sm:py-2 sm:text-[15px]",
         typed_text_class,
         caret_class,
     ]);
