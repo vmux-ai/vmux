@@ -99,12 +99,14 @@ fn send_initial_meta(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        if let Some((undecodable, message)) = buffer.load_error() {
+        if let Some((reason, message)) =
+            crate::host::file_lifecycle::LoadFailure::parse(&buffer.language)
+        {
             commands.trigger(FileUiStateWrite::from_event(
                 entity,
                 &FileErrorEvent {
                     message: message.to_string(),
-                    undecodable,
+                    undecodable: reason == crate::host::file_lifecycle::LoadFailure::Undecodable,
                 },
             ));
         }

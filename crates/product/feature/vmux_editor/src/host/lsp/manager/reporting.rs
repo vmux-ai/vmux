@@ -305,7 +305,7 @@ fn drain_lint(
     views: Query<(Entity, &FileView)>,
     mut commands: Commands,
 ) {
-    for (path, diags) in inbox.drain() {
+    for (path, diags) in inbox.0.try_iter() {
         let target = PathIdentity::resolve(&path);
         for (entity, view) in &views {
             if PathIdentity::resolve(&view.path) == target {
@@ -323,7 +323,7 @@ fn lint_on_open(
     registry: Single<&LspRegistry>,
     mut commands: Commands,
 ) {
-    let store = store::lsp_store();
+    let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
     for (entity, fv, _edit) in &q {
         commands.entity(entity).insert(LintRan);
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
@@ -342,7 +342,7 @@ fn lint_on_open(
         let sink = LintDiagnosticsSender::clone(&outbox);
         std::thread::spawn(move || {
             let diags = spec.run(&path);
-            sink.send((path, diags));
+            let _ = sink.0.send((path, diags));
         });
     }
 }
@@ -357,7 +357,7 @@ fn publish_status(
     mut commands: Commands,
 ) {
     let overrides = LspManager::server_overrides(&settings);
-    let store = store::lsp_store();
+    let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;

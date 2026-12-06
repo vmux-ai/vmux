@@ -350,7 +350,7 @@ fn rehighlight_on_color_scheme(
         return;
     };
     let dark = matches!(change.0, vmux_setting::ResolvedScheme::Dark);
-    scheme.set_dark(dark);
+    scheme.dark = dark;
     for (entity, mut edit) in &mut views {
         edit.hl.set_dark(dark);
         if edit.is_note() {

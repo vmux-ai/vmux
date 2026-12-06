@@ -231,7 +231,7 @@ fn load_file_preview(
     if !browsers.can_emit_to(&entity) {
         return;
     }
-    let dark = scheme.as_deref().is_none_or(HighlightScheme::is_dark);
+    let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
     let mut kind = PreviewBuilder::build(&path, dark);
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation

@@ -48,14 +48,14 @@ struct FileRenamePrompt {
     draft: String,
 }
 
-impl FileRenamePrompt {
-    fn snapshot(&self) -> FileRenameState {
-        FileRenameState {
-            open: self.open,
-            line: self.line,
-            col: self.col,
-            current: self.current.clone(),
-            draft: self.draft.clone(),
+impl From<&FileRenamePrompt> for FileRenameState {
+    fn from(prompt: &FileRenamePrompt) -> Self {
+        Self {
+            open: prompt.open,
+            line: prompt.line,
+            col: prompt.col,
+            current: prompt.current.clone(),
+            draft: prompt.draft.clone(),
         }
     }
 }

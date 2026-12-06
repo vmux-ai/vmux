@@ -65,29 +65,12 @@ fn spawn_tool_provider(mut commands: Commands) {
 
 #[derive(Component, Clone)]
 pub struct LintDiagnosticsSender(
-    crossbeam_channel::Sender<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
 );
-
-impl LintDiagnosticsSender {
-    fn channel() -> (Self, LintDiagnosticsInbox) {
-        let (sender, receiver) = crossbeam_channel::unbounded();
-        (Self(sender), LintDiagnosticsInbox(receiver))
-    }
-
-    fn send(&self, diagnostics: (PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)) {
-        let _ = self.0.send(diagnostics);
-    }
-}
 
 #[derive(Component, Clone)]
 struct LintDiagnosticsInbox(
-    crossbeam_channel::Receiver<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
 );
-
-impl LintDiagnosticsInbox {
-    fn drain(&self) -> Vec<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)> {
-        self.0.try_iter().collect()
-    }
-}
 
 pub type PendingMap = Arc<Mutex<HashMap<i64, crossbeam_channel::Sender<serde_json::Value>>>>;

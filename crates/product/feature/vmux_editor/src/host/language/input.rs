@@ -253,7 +253,7 @@ fn edit_rename(
         return;
     }
     prompt.draft.clone_from(&trigger.event().payload.draft);
-    let state = prompt.snapshot();
+    let state = FileRenameState::from(&*prompt);
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
 }
 

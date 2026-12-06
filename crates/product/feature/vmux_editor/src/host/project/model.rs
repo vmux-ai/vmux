@@ -60,15 +60,6 @@ impl ProjectPageRevision {
             value: 1,
         }
     }
-
-    pub(super) fn advance_to(&mut self, url: &str) -> Option<u64> {
-        if self.url == url {
-            return None;
-        }
-        self.url = url.to_string();
-        self.value = self.value.wrapping_add(1).max(1);
-        Some(self.value)
-    }
 }
 
 #[derive(SystemParam)]

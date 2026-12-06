@@ -6,13 +6,17 @@ impl Default for ClipboardHandle {
     }
 }
 
-pub(crate) fn read_text(handle: &mut ClipboardHandle) -> Option<String> {
-    handle.0.as_mut()?.get_text().ok()
-}
+pub(crate) struct ClipboardIo;
 
-pub(crate) fn write_text(handle: &mut ClipboardHandle, text: String) -> bool {
-    let Some(clipboard) = handle.0.as_mut() else {
-        return false;
-    };
-    clipboard.set_text(text).is_ok()
+impl ClipboardIo {
+    pub(crate) fn read_text(handle: &mut ClipboardHandle) -> Option<String> {
+        handle.0.as_mut()?.get_text().ok()
+    }
+
+    pub(crate) fn write_text(handle: &mut ClipboardHandle, text: String) -> bool {
+        let Some(clipboard) = handle.0.as_mut() else {
+            return false;
+        };
+        clipboard.set_text(text).is_ok()
+    }
 }

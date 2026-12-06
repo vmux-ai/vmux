@@ -82,7 +82,10 @@ fn mutate(
                 continue;
             }
             let previous = collapsed.clone();
-            collapsed.apply(&request.mutation);
+            for line in &request.mutation.expand {
+                collapsed.0.remove(line);
+            }
+            collapsed.0.extend(&request.mutation.collapse);
             if collapsed == previous {
                 continue;
             }

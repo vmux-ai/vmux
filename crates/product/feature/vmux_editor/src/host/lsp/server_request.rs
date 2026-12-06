@@ -59,17 +59,6 @@ pub struct ServerInputSender {
     pub(crate) transport: Option<uuid::Uuid>,
 }
 
-impl ServerInputSender {
-    pub(crate) fn scoped(&self, server: Entity) -> Self {
-        Self {
-            apply_edits: self.apply_edits.clone(),
-            logs: self.logs.clone(),
-            server: Some(server),
-            transport: self.transport,
-        }
-    }
-}
-
 impl Default for ServerInputSender {
     fn default() -> Self {
         Self::open().0
@@ -130,11 +119,6 @@ impl ServerRequestPending {
             server,
             transport,
         }
-    }
-
-    fn expired(&mut self) -> bool {
-        self.frames += 1;
-        self.frames > Self::MAX_FRAMES || self.since.elapsed() > Self::MAX_WAIT
     }
 }
 
@@ -201,13 +185,19 @@ fn answer_server_requests(
         answered.insert(entity);
     }
     for (entity, mut request) in &mut pending {
-        if answered.contains(&entity)
-            || (request
-                .server
-                .is_none_or(|server| manager.transport_current(server, request.transport))
-                && !request.expired())
-        {
+        if answered.contains(&entity) {
             continue;
+        }
+        let current = request
+            .server
+            .is_none_or(|server| manager.transport_current(server, request.transport));
+        if current {
+            request.frames += 1;
+            if request.frames <= ServerRequestPending::MAX_FRAMES
+                && request.since.elapsed() <= ServerRequestPending::MAX_WAIT
+            {
+                continue;
+            }
         }
         request.reply.err(ErrorCode::RequestCancelled);
         commands.entity(entity).despawn();

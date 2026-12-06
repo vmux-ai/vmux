@@ -8,7 +8,7 @@ use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
 use vmux_ecs::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
-    FileViewMode, NoteBlock, NoteBlockKind,
+    FileViewMode, NoteBlockKind,
 };
 
 use crate::host::editor::{Editor, FileView};
@@ -77,15 +77,6 @@ type ReadyNotes<'w, 's> = Query<
     ),
     With<vmux_ecs::page::PageReady>,
 >;
-
-fn active_note_block(blocks: &[NoteBlock], line: u32) -> Option<u32> {
-    blocks
-        .iter()
-        .position(|block| block.start_line <= line && line < block.end_line)
-        .or_else(|| blocks.iter().rposition(|block| block.start_line <= line))
-        .or_else(|| (!blocks.is_empty()).then_some(0))
-        .map(|index| index as u32)
-}
 
 fn send(pending: Query<Entity, (ReadyNote, With<FileView>, With<Editor>)>, mut commands: Commands) {
     for entity in &pending {
@@ -162,7 +153,18 @@ fn render(
                 .collect()
         })
         .unwrap_or_default();
-    let active = active_note_block(&note.blocks, edit.cursor_line());
+    let cursor_line = edit.cursor_line();
+    let active = note
+        .blocks
+        .iter()
+        .position(|block| block.start_line <= cursor_line && cursor_line < block.end_line)
+        .or_else(|| {
+            note.blocks
+                .iter()
+                .rposition(|block| block.start_line <= cursor_line)
+        })
+        .or_else(|| (!note.blocks.is_empty()).then_some(0))
+        .map(|index| index as u32);
     let edit_line = editing
         .is_some()
         .then_some(())

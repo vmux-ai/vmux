@@ -6,6 +6,7 @@ use crate::lsp::framing::LspFrame;
 use crate::lsp::reader::Reader;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
+use crate::lsp::store::PackageStore;
 use std::collections::HashMap;
 use std::io::BufReader;
 use std::process::{Child, Command, Stdio};
@@ -14,6 +15,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use vmux_ecs::profile::ProfilePaths;
 
 use std::io::BufRead;
 
@@ -82,27 +84,23 @@ impl ServerClient {
         wake: Option<std::task::Waker>,
     ) -> std::io::Result<Self> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
         let mut child = Command::new(&spec.command)
             .args(&spec.args)
             .current_dir(root)
-            .env("PATH", crate::lsp::store::lsp_store().server_path_env())
+            .env("PATH", path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| std::io::Error::other("language server stdin is unavailable"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| std::io::Error::other("language server stdout is unavailable"))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| std::io::Error::other("language server stderr is unavailable"))?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            return Err(std::io::Error::other(
+                "language server stdio is unavailable",
+            ));
+        };
 
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
 
