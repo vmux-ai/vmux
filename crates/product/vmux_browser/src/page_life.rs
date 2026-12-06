@@ -6,7 +6,6 @@ use bevy::{ecs::relationship::Relationship, prelude::*};
 use bevy_cef::prelude::*;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_history::LastActivatedAt;
 use vmux_layout::Loading;
 use vmux_layout::{
     NavigationState,
@@ -157,11 +156,8 @@ fn spawn_popup_stacks(
         if !leaf_panes.contains(pane) {
             continue;
         }
-        let new_stack = commands
-            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
-            .id();
         page_open_requests.write(PageOpenRequest {
-            target: PageOpenTarget::Stack(new_stack),
+            target: PageOpenTarget::NewStackInPane(pane),
             url: ev.target_url,
             request_id: None,
         });

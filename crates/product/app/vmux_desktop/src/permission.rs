@@ -74,14 +74,14 @@ impl MediaPermissionStore {
         ];
         if checks
             .iter()
-            .any(|(requested, stored)| *requested && stored.is_none())
-        {
-            Resolution::Prompt
-        } else if checks
-            .iter()
             .any(|(requested, stored)| *requested && *stored == Some(PermissionDecision::Block))
         {
             Resolution::Deny
+        } else if checks
+            .iter()
+            .any(|(requested, stored)| *requested && stored.is_none())
+        {
+            Resolution::Prompt
         } else {
             Resolution::Grant
         }
@@ -315,6 +315,25 @@ mod tests {
             "https://meet.google.com",
             OriginPermissions {
                 camera: Some(PermissionDecision::Allow),
+                microphone: Some(PermissionDecision::Block),
+                screen: None,
+            },
+        );
+        assert!(matches!(
+            store.decision_for(
+                "https://meet.google.com",
+                RequestCategories::new(true, true, false)
+            ),
+            Resolution::Deny
+        ));
+    }
+
+    #[test]
+    fn blocked_category_denies_even_when_paired_with_unset_category() {
+        let store = MediaPermissionStore::with_origin(
+            "https://meet.google.com",
+            OriginPermissions {
+                camera: None,
                 microphone: Some(PermissionDecision::Block),
                 screen: None,
             },
