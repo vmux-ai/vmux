@@ -54,6 +54,31 @@ pub fn use_scroll_story(active_chapter: Signal<usize>) {
     });
 }
 
+pub fn use_video_chapters(
+    video_id: &'static str,
+    starts: &'static [f64],
+    active_step: Signal<usize>,
+    step_progress: Signal<f64>,
+) {
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::attach_video_chapters(video_id, starts, active_step, step_progress);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (video_id, starts, active_step, step_progress);
+        }
+    });
+}
+
+pub fn seek_video(video_id: &'static str, seconds: f64) {
+    #[cfg(target_arch = "wasm32")]
+    wasm::seek_video(video_id, seconds);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (video_id, seconds);
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::cell::{Cell, RefCell};
@@ -65,7 +90,7 @@ mod wasm {
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Document, Element, HtmlAnchorElement};
+    use web_sys::{Document, Element, HtmlAnchorElement, HtmlVideoElement};
 
     #[derive(Deserialize)]
     struct Updates {
@@ -290,6 +315,72 @@ mod wasm {
                 }
             });
         }
+    }
+
+    pub(super) fn seek_video(video_id: &str, seconds: f64) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let Some(element) = document.get_element_by_id(video_id) else {
+            return;
+        };
+        let Ok(video) = element.dyn_into::<HtmlVideoElement>() else {
+            return;
+        };
+        video.set_current_time(seconds);
+        let _ = video.play();
+    }
+
+    pub(super) fn attach_video_chapters(
+        video_id: &'static str,
+        starts: &'static [f64],
+        mut active_step: Signal<usize>,
+        mut step_progress: Signal<f64>,
+    ) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let Some(element) = document.get_element_by_id(video_id) else {
+            return;
+        };
+        let Ok(video) = element.dyn_into::<HtmlVideoElement>() else {
+            return;
+        };
+        let video_for_cb = video.clone();
+        let on_time = Closure::<dyn FnMut()>::new(move || {
+            let now = video_for_cb.current_time();
+            let duration = video_for_cb.duration();
+            let total = if duration.is_finite() && duration > 0.0 {
+                duration
+            } else {
+                21.0
+            };
+            let mut idx = 0usize;
+            for (i, &start) in starts.iter().enumerate() {
+                if now + 0.05 >= start {
+                    idx = i;
+                }
+            }
+            let start = starts[idx];
+            let end = starts.get(idx + 1).copied().unwrap_or(total);
+            let span = (end - start).max(0.1);
+            let pct = ((now - start) / span).clamp(0.0, 1.0);
+            if *active_step.peek() != idx {
+                active_step.set(idx);
+            }
+            step_progress.set(pct);
+        });
+        let _ = video.add_event_listener_with_callback(
+            "timeupdate",
+            on_time.as_ref().unchecked_ref(),
+        );
+        on_time.forget();
     }
 
     async fn trigger_download() -> Result<(), String> {

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
-use crate::hooks::use_scroll_story;
+use crate::hooks::{seek_video, use_scroll_story, use_video_chapters};
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
@@ -206,40 +206,109 @@ fn Hero() -> Element {
     }
 }
 
+const HERO_VIDEO_ID: &str = "hero-demo-video";
+const HERO_CHAPTER_STARTS: &[f64] = &[0.0, 7.0, 14.0];
+
+struct DemoChapter {
+    index: &'static str,
+    time: &'static str,
+    title: &'static str,
+    detail: &'static str,
+    start_sec: f64,
+}
+
+const HERO_CHAPTERS: &[DemoChapter] = &[
+    DemoChapter {
+        index: "01",
+        time: "0:00",
+        title: "Open live workspace",
+        detail: "Start with a real Chromium page beside your workspace.",
+        start_sec: 0.0,
+    },
+    DemoChapter {
+        index: "02",
+        time: "0:07",
+        title: "Edit & steer together",
+        detail: "Inspect code, diffs, and page context side by side.",
+        start_sec: 7.0,
+    },
+    DemoChapter {
+        index: "03",
+        time: "0:14",
+        title: "Run & verify live",
+        detail: "Execute tests and terminal checks right in the same window.",
+        start_sec: 14.0,
+    },
+];
+
 #[component]
 fn DemoFrame() -> Element {
+    let mut active_step = use_signal(|| 0usize);
+    let mut step_progress = use_signal(|| 0.0f64);
+    use_video_chapters(
+        HERO_VIDEO_ID,
+        HERO_CHAPTER_STARTS,
+        active_step,
+        step_progress,
+    );
+    let current = active_step();
+    let progress_pct = (step_progress() * 100.0).clamp(0.0, 100.0);
+
     rsx! {
         figure {
             id: "demo",
             class: "mt-12 scroll-mt-24",
-            div {
-                "data-scroll-stage": "true",
-                class: "scroll-tilt-frame",
-                div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
-                    div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
-                        div { class: "flex items-center gap-2",
-                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                            span { class: "h-2 w-2 rounded-full bg-border-strong" }
-                            span { class: "ml-1", "vmux · browser + agent + harness" }
+            div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
+                video {
+                    id: HERO_VIDEO_ID,
+                    class: "block h-auto w-full bg-black",
+                    src: "/vmux-demo.mp4",
+                    poster: "/vmux-demo.jpg",
+                    controls: true,
+                    autoplay: true,
+                    muted: true,
+                    r#loop: true,
+                    playsinline: true,
+                    preload: "metadata",
+                    aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
+                }
+                div { class: "grid divide-y divide-border border-t border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0",
+                    for (idx, chapter) in HERO_CHAPTERS.iter().enumerate() {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "relative flex cursor-pointer flex-col gap-1 bg-white/[0.045] px-5 py-4 text-left transition-colors duration-150"
+                            } else {
+                                "relative flex cursor-pointer flex-col gap-1 px-5 py-4 text-left transition-colors duration-150 hover:bg-white/[0.025]"
+                            },
+                            onclick: move |_| {
+                                active_step.set(idx);
+                                step_progress.set(0.0);
+                                seek_video(HERO_VIDEO_ID, chapter.start_sec);
+                            },
+                            if idx == current {
+                                span {
+                                    aria_hidden: "true",
+                                    class: "pointer-events-none absolute left-0 top-0 h-[2px] bg-[linear-gradient(90deg,var(--primary-action-start),var(--primary-action-middle),var(--primary-action-end))] transition-[width] duration-150",
+                                    style: "width: {progress_pct:.1}%",
+                                }
+                            }
+                            div { class: "flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.12em]",
+                                span { class: if idx == current { "text-link" } else { "text-text-faint" },
+                                    "{chapter.index}"
+                                }
+                                span { class: "text-text-faint", "{chapter.time}" }
+                            }
+                            p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                "{chapter.title}"
+                            }
+                            p { class: "text-xs leading-relaxed text-text-muted",
+                                "{chapter.detail}"
+                            }
                         }
-                        span { class: "hidden sm:inline", "chromium · acp · editor · terminal" }
-                    }
-                    video {
-                        class: "block h-auto w-full bg-black",
-                        src: "/vmux-demo.mp4",
-                        poster: "/vmux-demo.jpg",
-                        controls: true,
-                        muted: true,
-                        r#loop: true,
-                        playsinline: true,
-                        preload: "metadata",
-                        aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
                     }
                 }
-            }
-            figcaption { class: "mt-3 text-xs text-text-faint",
-                "Recorded directly in Vmux. Open pages, split panes, review diffs, and steer agents in the same window."
             }
         }
     }
@@ -539,7 +608,7 @@ fn UseCaseRow(category: String, title: String, summary: String, slug: String) ->
     let href = format!("/use-cases#{slug}");
     rsx! {
         a {
-            class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8.5rem_14.5rem_1fr_auto] sm:items-center sm:gap-6 sm:px-3 sm:hover:pl-5",
+            class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8.5rem_14.5rem_1fr_auto] sm:items-center sm:gap-6 sm:px-3",
             href: "{href}",
             span { class: "inline-flex items-center gap-2 font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-link",
                 DocIcon { slug }

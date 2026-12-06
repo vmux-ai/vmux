@@ -319,7 +319,7 @@ fn GuideLink(number: String, title: String, description: String, slug: String) -
     rsx! {
         li {
             Link {
-                class: "interactive-row group grid gap-2 py-4 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[3rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3 sm:hover:pl-5",
+                class: "interactive-row group grid gap-2 py-4 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[3rem_14rem_1fr_auto] sm:items-baseline sm:gap-6 sm:px-3",
                 to: Route::DocPage { slug },
                 span { class: "font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-text-muted", "{number}" }
                 span { class: "text-sm font-medium text-text transition-colors duration-200 group-hover:text-link", "{title}" }
