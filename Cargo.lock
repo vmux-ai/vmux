@@ -11848,6 +11848,7 @@ dependencies = [
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_inspect",
  "vmux_job",
  "vmux_path",
  "vmux_process",

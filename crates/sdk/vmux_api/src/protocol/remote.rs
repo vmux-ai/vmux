@@ -207,6 +207,10 @@ pub enum ClientMessage {
     CredentialOffer(Box<crate::control::CredentialOffer>),
     CredentialWithdraw(Box<crate::control::CredentialWithdraw>),
     SubscribeRemoteObservations,
+    InspectRequest {
+        correlation_id: u64,
+        payload_json: String,
+    },
 }
 
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -365,6 +369,11 @@ pub enum ServiceMessage {
     ControlReady(crate::control::ControlReady),
     CredentialReply(crate::control::CredentialReply),
     RemoteObserved(crate::remote::Observation),
+    InspectResponse {
+        correlation_id: u64,
+        payload_json: Option<String>,
+        error: Option<String>,
+    },
 }
 
 #[vmux_api::contract(Eq)]

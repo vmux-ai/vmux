@@ -11,8 +11,10 @@ use crate::{
     InspectEntityResponse, InspectGraphRequest, InspectGraphResponse, InspectProbePlugin,
     InspectProjection, InspectResourceRequest, InspectResourceResponse,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
-    InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription, InspectWatchers,
-    InspectWorldRequest, InspectWorldResponse, MAX_SNAPSHOTS, PluginGraphCatalog, diff,
+    InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription,
+    InspectTraceControlRequest, InspectWatchers, InspectWorldRequest, InspectWorldResponse,
+    MAX_SNAPSHOTS, MAX_TRACE_ENTRIES, PluginGraphCatalog, TraceRecordRequest, TraceRing,
+    TraceSession, diff,
 };
 
 #[derive(Component, Reflect)]
@@ -401,4 +403,82 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
             .iter()
             .any(|snap| snap.id == second.id && snap.pinned)
     );
+}
+
+#[test]
+fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
+    let mut app = build_app();
+    app.world_mut().write_message(TraceRecordRequest {
+        boundary: vmux_api::inspect::TraceBoundary::UiToHost,
+        type_name: "TestEvent".into(),
+        summary: "ignored while off".into(),
+        entity: None,
+        correlation_id: None,
+        producer: "UI".into(),
+        consumer: "Host".into(),
+        byte_size: 16,
+    });
+    app.update();
+    assert!(app.world().resource::<TraceRing>().is_empty());
+
+    app.world_mut().write_message(InspectTraceControlRequest {
+        correlation_id: 1,
+        recording: Some(true),
+        clear: false,
+    });
+    app.update();
+
+    app.world_mut().write_message(TraceRecordRequest {
+        boundary: vmux_api::inspect::TraceBoundary::EcsMessage,
+        type_name: "AccountSecretToken".into(),
+        summary: "raw secret value".into(),
+        entity: Some(42),
+        correlation_id: Some(7),
+        producer: "Account".into(),
+        consumer: "Auth".into(),
+        byte_size: 32,
+    });
+    app.world_mut().write_message(TraceRecordRequest {
+        boundary: vmux_api::inspect::TraceBoundary::ServiceIpc,
+        type_name: "ClientMessage::Status".into(),
+        summary: "status ping".into(),
+        entity: None,
+        correlation_id: Some(8),
+        producer: "Desktop".into(),
+        consumer: "Service".into(),
+        byte_size: 8,
+    });
+    app.update();
+
+    let ring = app.world().resource::<TraceRing>();
+    let session = app.world().resource::<TraceSession>();
+    let page = ring.query(session, &vmux_api::inspect::TraceQuery::default());
+    assert!(page.recording);
+    assert_eq!(page.entries.len(), 2);
+    let redacted = page
+        .entries
+        .iter()
+        .find(|e| e.type_name == "AccountSecretToken")
+        .unwrap();
+    assert!(redacted.redacted);
+    assert_eq!(redacted.summary, "[REDACTED]");
+
+    for idx in 0..(MAX_TRACE_ENTRIES + 50) {
+        app.world_mut().write_message(TraceRecordRequest {
+            boundary: vmux_api::inspect::TraceBoundary::EcsMessage,
+            type_name: "Tick".into(),
+            summary: format!("tick {idx}"),
+            entity: None,
+            correlation_id: None,
+            producer: "P".into(),
+            consumer: "C".into(),
+            byte_size: 4,
+        });
+    }
+    app.update();
+    let ring = app.world().resource::<TraceRing>();
+    let session = app.world().resource::<TraceSession>();
+    let bounded = ring.query(session, &vmux_api::inspect::TraceQuery::default());
+    assert_eq!(ring.len(), MAX_TRACE_ENTRIES);
+    assert!(bounded.dropped_count >= 50);
 }

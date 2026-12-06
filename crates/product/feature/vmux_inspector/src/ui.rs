@@ -16,15 +16,17 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use crate::{
     InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectPluginRequest,
-    InspectorSelectSectionRequest, InspectorSelectViewRequest, InspectorSnapshotCaptureRequest,
-    InspectorUiState,
+    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectViewRequest,
+    InspectorSnapshotCaptureRequest, InspectorUiState,
 };
 use plugins::PluginsView;
 use snapshots::SnapshotsView;
+use timeline::TimelineView;
 use world::WorldView;
 
 mod plugins;
 mod snapshots;
+mod timeline;
 mod world;
 
 #[cfg(feature = "host")]
@@ -46,15 +48,17 @@ pub fn Page() -> Element {
 
     let runtime_label = current
         .runtimes
-        .first()
+        .iter()
+        .find(|rt| rt.id == current.active_runtime)
+        .or_else(|| current.runtimes.first())
         .map(|rt| format!("{} ({})", rt.label, rt.target_profile))
         .unwrap_or_else(|| translate("inspector-runtime-local"));
 
     let active_tab = match current.view {
         InspectorView::Plugins => "plugins",
         InspectorView::Ecs => "ecs",
-        InspectorView::Snapshots => "snapshots",
         InspectorView::Timeline => "timeline",
+        InspectorView::Snapshots => "snapshots",
     }
     .to_string();
 
@@ -66,6 +70,10 @@ pub fn Page() -> Element {
         SegmentedControlItem {
             id: "ecs".into(),
             label: translate("inspector-tab-ecs"),
+        },
+        SegmentedControlItem {
+            id: "timeline".into(),
+            label: translate("inspector-tab-timeline"),
         },
         SegmentedControlItem {
             id: "snapshots".into(),
@@ -101,8 +109,25 @@ pub fn Page() -> Element {
                 PageContent { content_class: "@container/inspector mx-auto w-full max-w-7xl space-y-4",
                     header { class: "flex flex-wrap items-center justify-between gap-2 pb-2",
                         div { class: "flex flex-wrap items-center gap-2",
-                            Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 font-mono text-[11px] text-foreground",
-                                "{runtime_label}"
+                            if current.runtimes.len() > 1 {
+                                SegmentedControl {
+                                    active: current.active_runtime.clone(),
+                                    items: current
+                                        .runtimes
+                                        .iter()
+                                        .map(|rt| SegmentedControlItem {
+                                            id: rt.id.clone(),
+                                            label: format!("{} ({})", rt.label, rt.target_profile),
+                                        })
+                                        .collect(),
+                                    onselect: move |runtime_id: String| {
+                                        let _ = send(&InspectorSelectRuntimeRequest { runtime_id });
+                                    },
+                                }
+                            } else {
+                                Badge { class: "rounded-md bg-foreground/[0.06] px-2 py-1 font-mono text-[11px] text-foreground",
+                                    "{runtime_label}"
+                                }
                             }
                             Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
                                 {translate("inspector-read-only")}
@@ -113,6 +138,7 @@ pub fn Page() -> Element {
                                 onselect: move |id: String| {
                                     let view = match id.as_str() {
                                         "ecs" => InspectorView::Ecs,
+                                        "timeline" => InspectorView::Timeline,
                                         "snapshots" => InspectorView::Snapshots,
                                         _ => InspectorView::Plugins,
                                     };
@@ -161,9 +187,7 @@ pub fn Page() -> Element {
                             SnapshotsView { state: current.clone() }
                         },
                         InspectorView::Timeline => rsx! {
-                            section { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
-                                {translate("inspector-timeline-upcoming")}
-                            }
+                            TimelineView { state: current.clone() }
                         },
                     }
                 }

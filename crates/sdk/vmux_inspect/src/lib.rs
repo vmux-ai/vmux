@@ -4,7 +4,8 @@ use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
     ConnectionStatus, EntityDetail, PluginGraphSnapshot, ResourceDetail, RuntimeKind,
-    RuntimeTargetRow, SnapshotData, SnapshotSummary, WorldInspectQuery, WorldPage,
+    RuntimeTargetRow, SnapshotData, SnapshotSummary, TracePage, TraceQuery, WorldInspectQuery,
+    WorldPage,
 };
 use vmux_ecs::CreatedAt;
 
@@ -23,6 +24,11 @@ pub use snapshot::{
     InspectSnapshotPinRequest, InspectSnapshotPinned, InspectSnapshotsListRequest,
     InspectSnapshotsListed, MAX_PINNED, MAX_SNAPSHOTS, MAX_TOTAL_BYTES,
 };
+pub use trace::{
+    InspectTraceControlRequest, InspectTraceControlResponse, InspectTraceQueryRequest,
+    InspectTraceQueryResponse, MAX_TRACE_BYTES, MAX_TRACE_ENTRIES, TraceRecordRequest, TraceRing,
+    TraceSession, TraceTapPlugin,
+};
 pub use world::{InspectWorldRequest, InspectWorldResponse};
 
 mod detail;
@@ -33,6 +39,7 @@ mod reflect;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+mod trace;
 mod world;
 
 pub struct InspectProbePlugin;
@@ -52,6 +59,7 @@ impl Plugin for InspectProbePlugin {
                 world::WorldProbePlugin,
                 detail::DetailProbePlugin,
                 snapshot::SnapshotProbePlugin,
+                TraceTapPlugin,
             ));
         if app
             .world_mut()
@@ -101,6 +109,7 @@ impl InspectWatchers {
 #[derive(Component, Clone, Debug, Default)]
 pub struct InspectSubscription {
     pub query: WorldInspectQuery,
+    pub trace_query: TraceQuery,
     pub selected_entity: Option<u64>,
     pub selected_resource: Option<String>,
     pub dirty: bool,
@@ -111,6 +120,7 @@ pub struct InspectProjection {
     pub runtimes: Vec<RuntimeTargetRow>,
     pub graph: PluginGraphSnapshot,
     pub world: WorldPage,
+    pub trace: TracePage,
     pub entity_detail: Option<EntityDetail>,
     pub resource_detail: Option<ResourceDetail>,
     pub snapshots: Vec<SnapshotSummary>,
@@ -135,6 +145,18 @@ impl RuntimeIdentity {
             kind: RuntimeKind::Desktop,
             label: "Desktop".to_string(),
             target_profile: "desktop".to_string(),
+            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+            pid: std::process::id(),
+            read_only: true,
+        }
+    }
+
+    pub fn local_service() -> Self {
+        Self {
+            id: format!("service-{}", std::process::id()),
+            kind: RuntimeKind::Service,
+            label: "Service".to_string(),
+            target_profile: "daemon".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
             pid: std::process::id(),
             read_only: true,
@@ -191,6 +213,7 @@ pub struct SnapshotRecord {
     pub resource_count: u64,
     pub byte_size: u64,
     pub pinned: bool,
+    pub trace_sequence: u64,
 }
 
 impl SnapshotRecord {
@@ -203,6 +226,7 @@ impl SnapshotRecord {
             resource_count: self.resource_count,
             byte_size: self.byte_size,
             pinned: self.pinned,
+            trace_sequence: self.trace_sequence,
         }
     }
 }

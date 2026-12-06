@@ -1,0 +1,229 @@
+#![allow(non_snake_case)]
+
+use dioxus::prelude::component;
+use dioxus::prelude::*;
+use vmux_api::inspect::{TraceBoundary, TraceEntry};
+use vmux_ui::components::badge::Badge;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::hooks::send;
+use vmux_ui::i18n::translate;
+
+use crate::{
+    InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
+    InspectorTraceToggleRequest, InspectorUiState,
+};
+
+#[component]
+pub(super) fn TimelineView(state: InspectorUiState) -> Element {
+    let recording = state.trace.recording;
+    let active_boundary = state.trace_boundary;
+    let search = state.trace_search.clone();
+    let entity_filter = state.trace_entity;
+    let from_seq = state.trace_from_seq;
+    let to_seq = state.trace_to_seq;
+    let selected = state
+        .selected_trace_seq
+        .and_then(|seq| {
+            state
+                .trace
+                .entries
+                .iter()
+                .find(|entry| entry.sequence == seq)
+        })
+        .cloned();
+
+    let boundaries: [(Option<TraceBoundary>, &str); 6] = [
+        (None, "inspector-trace-all"),
+        (Some(TraceBoundary::UiToHost), "inspector-trace-ui-to-host"),
+        (Some(TraceBoundary::HostToUi), "inspector-trace-host-to-ui"),
+        (Some(TraceBoundary::EcsMessage), "inspector-trace-ecs"),
+        (Some(TraceBoundary::ProcessJob), "inspector-trace-job"),
+        (Some(TraceBoundary::ServiceIpc), "inspector-trace-service"),
+    ];
+
+    rsx! {
+        div { class: "space-y-4",
+            div { class: "flex flex-wrap items-center justify-between gap-2 rounded-xl bg-foreground/[0.025] p-3 text-xs",
+                div { class: "flex flex-wrap items-center gap-2",
+                    Button {
+                        variant: if recording { ButtonVariant::Destructive } else { ButtonVariant::Primary },
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorTraceToggleRequest {
+                                recording: !recording,
+                            });
+                        },
+                        {translate(if recording { "inspector-trace-pause" } else { "inspector-trace-record" })}
+                    }
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorTraceClearRequest);
+                        },
+                        {translate("inspector-trace-clear")}
+                    }
+                    Badge { class: "rounded-md bg-foreground/[0.05] px-2 py-1 font-mono text-[11px] text-muted-foreground",
+                        "{state.trace.entries.len()} / {state.trace.total_recorded}"
+                    }
+                    if state.trace.dropped_count > 0 {
+                        Badge { class: "rounded-md bg-amber-500/15 px-2 py-1 font-mono text-[10px] text-amber-500",
+                            "-{state.trace.dropped_count}"
+                        }
+                    }
+                }
+                div { class: "flex flex-wrap items-center gap-1.5",
+                    for (boundary, label_key) in boundaries {
+                        {
+                            let is_active = active_boundary == boundary;
+                            let search_clone = search.clone();
+                            rsx! {
+                                Button {
+                                    key: "{label_key}",
+                                    variant: if is_active { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| {
+                                        let _ = send(&InspectorTraceFilterRequest {
+                                            boundary,
+                                            search: search_clone.clone(),
+                                            entity: entity_filter,
+                                            from_seq,
+                                            to_seq,
+                                        });
+                                    },
+                                    {translate(label_key)}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if from_seq.is_some() || to_seq.is_some() || entity_filter.is_some() {
+                div { class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-foreground/[0.03] px-3 py-2 font-mono text-[11px] text-muted-foreground",
+                    span {
+                        "seq: {from_seq.unwrap_or(0)}..={to_seq.map(|v| v.to_string()).unwrap_or_else(|| \"live\".into())}"
+                    }
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorTraceFilterRequest {
+                                boundary: active_boundary,
+                                search: search.clone(),
+                                entity: None,
+                                from_seq: None,
+                                to_seq: None,
+                            });
+                        },
+                        {translate("inspector-clear-filter")}
+                    }
+                }
+            }
+
+            if state.trace.entries.is_empty() {
+                section { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
+                    {translate("inspector-trace-empty")}
+                }
+            } else {
+                div { class: "grid gap-4 lg:grid-cols-[1.35fr_1fr]",
+                    div { class: "max-h-[34rem] divide-y divide-border/50 overflow-y-auto rounded-xl bg-foreground/[0.02]",
+                        for entry in state.trace.entries.iter() {
+                            TraceRow {
+                                key: "{entry.sequence}",
+                                entry: entry.clone(),
+                                selected: state.selected_trace_seq == Some(entry.sequence),
+                            }
+                        }
+                    }
+                    div { class: "rounded-xl bg-foreground/[0.025] p-4 text-xs",
+                        if let Some(entry) = selected {
+                            TraceDetailPanel { entry }
+                        } else {
+                            p { class: "text-muted-foreground",
+                                {translate("inspector-trace-select-prompt")}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
+    let seq = entry.sequence;
+    let boundary_label = match entry.boundary {
+        TraceBoundary::UiToHost => "UI→Host",
+        TraceBoundary::HostToUi => "Host→UI",
+        TraceBoundary::EcsMessage => "ECS",
+        TraceBoundary::ProcessJob => "Job",
+        TraceBoundary::ServiceIpc => "Service",
+    };
+    let cls = if selected {
+        "flex w-full cursor-pointer items-center justify-between gap-2 bg-foreground/[0.08] px-3 py-2 text-left text-xs"
+    } else {
+        "flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-foreground/[0.04]"
+    };
+    rsx! {
+        button {
+            r#type: "button",
+            class: "{cls}",
+            onclick: move |_| {
+                let _ = send(&InspectorSelectTraceRequest {
+                    sequence: Some(seq),
+                });
+            },
+            div { class: "flex min-w-0 items-center gap-2",
+                span { class: "font-mono text-[10px] text-muted-foreground", "#{entry.sequence}" }
+                Badge { class: "rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-foreground",
+                    "{boundary_label}"
+                }
+                span { class: "truncate font-mono text-[11px] font-medium text-foreground",
+                    "{entry.short_name}"
+                }
+            }
+            span { class: "shrink-0 truncate font-mono text-[10px] text-muted-foreground max-w-[14rem]",
+                "{entry.summary}"
+            }
+        }
+    }
+}
+
+#[component]
+fn TraceDetailPanel(entry: TraceEntry) -> Element {
+    rsx! {
+        div { class: "space-y-3",
+            div { class: "flex items-center justify-between gap-2",
+                p { class: "font-mono text-xs font-semibold text-foreground",
+                    "#{entry.sequence} · {entry.short_name}"
+                }
+                if entry.redacted {
+                    Badge { class: "rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500",
+                        {translate("inspector-redacted")}
+                    }
+                }
+            }
+            dl { class: "grid grid-cols-[6rem_1fr] gap-y-1.5 font-mono text-[11px]",
+                dt { class: "text-muted-foreground", "Type" }
+                dd { class: "break-all text-foreground", "{entry.type_name}" }
+                dt { class: "text-muted-foreground", "Flow" }
+                dd { class: "text-foreground", "{entry.producer} → {entry.consumer}" }
+                if let Some(entity) = entry.entity {
+                    dt { class: "text-muted-foreground", "Entity" }
+                    dd { class: "text-foreground", "{entity}" }
+                }
+                if let Some(corr) = entry.correlation_id {
+                    dt { class: "text-muted-foreground", "Correlation" }
+                    dd { class: "text-foreground", "{corr}" }
+                }
+                dt { class: "text-muted-foreground", "Bytes" }
+                dd { class: "text-foreground", "{entry.byte_size}" }
+            }
+            pre { class: "max-h-60 overflow-auto rounded-lg bg-foreground/[0.04] p-2.5 font-mono text-[11px] text-foreground",
+                "{entry.summary}"
+            }
+        }
+    }
+}

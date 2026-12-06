@@ -1,6 +1,6 @@
 use dioxus::prelude::component;
 use dioxus::prelude::*;
-use vmux_api::inspect::{AgentPromptKind, SnapshotDiff, SnapshotSummary};
+use vmux_api::inspect::{AgentPromptKind, InspectorView, SnapshotDiff, SnapshotSummary};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::Input;
@@ -9,8 +9,9 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 use crate::{
-    InspectorAgentActionRequest, InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest,
-    InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest, InspectorUiState,
+    InspectorAgentActionRequest, InspectorSelectViewRequest, InspectorSnapshotCaptureRequest,
+    InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest,
+    InspectorTraceFilterRequest, InspectorUiState,
 };
 
 #[component]
@@ -205,16 +206,37 @@ fn DiffPanel(diff: SnapshotDiff) -> Element {
                         "~{diff.modified_entities.len()}E / ~{diff.modified_resources.len()}R"
                     }
                 }
-                Button {
-                    variant: ButtonVariant::Ghost,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Diagnose,
-                            target_label: diff_label.clone(),
-                        });
-                    },
-                    {translate("inspector-agent-diagnose")}
+                div { class: "flex items-center gap-1.5",
+                    if diff.after_trace_seq > diff.before_trace_seq {
+                        Button {
+                            variant: ButtonVariant::Ghost,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| {
+                                let _ = send(&InspectorTraceFilterRequest {
+                                    boundary: None,
+                                    search: String::new(),
+                                    entity: None,
+                                    from_seq: Some(diff.before_trace_seq.saturating_add(1)),
+                                    to_seq: Some(diff.after_trace_seq),
+                                });
+                                let _ = send(&InspectorSelectViewRequest {
+                                    view: InspectorView::Timeline,
+                                });
+                            },
+                            {translate("inspector-trace-view-between")}
+                        }
+                    }
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorAgentActionRequest {
+                                kind: AgentPromptKind::Diagnose,
+                                target_label: diff_label.clone(),
+                            });
+                        },
+                        {translate("inspector-agent-diagnose")}
+                    }
                 }
             }
             for entity in diff.modified_entities {

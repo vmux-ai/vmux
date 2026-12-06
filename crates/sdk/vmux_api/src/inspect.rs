@@ -237,6 +237,7 @@ pub struct SnapshotSummary {
     pub resource_count: u64,
     pub byte_size: u64,
     pub pinned: bool,
+    pub trace_sequence: u64,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -265,6 +266,8 @@ pub struct ResourceDiffRow {
 pub struct SnapshotDiff {
     pub before_id: String,
     pub after_id: String,
+    pub before_trace_seq: u64,
+    pub after_trace_seq: u64,
     pub added_entities: Vec<EntitySummaryRow>,
     pub removed_entities: Vec<EntitySummaryRow>,
     pub modified_entities: Vec<EntityDiffRow>,
@@ -312,7 +315,89 @@ pub struct SnapshotResourceEntry {
 #[vmux_api::contract(Default, Eq)]
 pub struct SnapshotData {
     pub id: String,
+    pub trace_sequence: u64,
     pub entities: Vec<SnapshotEntityEntry>,
     pub resources: Vec<SnapshotResourceEntry>,
     pub byte_size: u64,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum TraceBoundary {
+    #[default]
+    EcsMessage,
+    UiToHost,
+    HostToUi,
+    ProcessJob,
+    ServiceIpc,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct TraceEntry {
+    pub sequence: u64,
+    pub timestamp_ms: i64,
+    pub boundary: TraceBoundary,
+    pub type_name: String,
+    pub short_name: String,
+    pub summary: String,
+    pub entity: Option<u64>,
+    pub correlation_id: Option<u64>,
+    pub producer: String,
+    pub consumer: String,
+    pub byte_size: u64,
+    pub redacted: bool,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct TraceQuery {
+    pub boundary: Option<TraceBoundary>,
+    pub search: String,
+    pub entity: Option<u64>,
+    pub from_seq: Option<u64>,
+    pub to_seq: Option<u64>,
+    pub limit: u32,
+}
+
+impl TraceQuery {
+    pub fn effective_limit(&self) -> usize {
+        let requested = if self.limit == 0 { 200 } else { self.limit };
+        requested.clamp(1, 500) as usize
+    }
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct TracePage {
+    pub recording: bool,
+    pub total_recorded: u64,
+    pub dropped_count: u64,
+    pub ring_bytes: u64,
+    pub entries: Vec<TraceEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InspectRemoteRequest {
+    Runtimes,
+    Graph,
+    World(WorldInspectQuery),
+    Entity(u64),
+    Resource(String),
+    Trace(TraceQuery),
+    TraceControl {
+        recording: Option<bool>,
+        clear: bool,
+    },
+    SnapshotCapture(Option<String>),
+    SnapshotsList,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InspectRemoteResponse {
+    Runtimes(Vec<RuntimeTargetRow>),
+    Graph(PluginGraphSnapshot),
+    World(WorldPage),
+    Entity(Option<EntityDetail>),
+    Resource(Option<ResourceDetail>),
+    Trace(TracePage),
+    TraceControl { recording: bool },
+    SnapshotCaptured(SnapshotSummary),
+    SnapshotsList(Vec<SnapshotSummary>),
 }

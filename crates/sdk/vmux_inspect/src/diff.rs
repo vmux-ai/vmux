@@ -27,6 +27,8 @@ pub fn compute(before: &SnapshotData, after: &SnapshotData) -> SnapshotDiff {
     SnapshotDiff {
         before_id: before.id.clone(),
         after_id: after.id.clone(),
+        before_trace_seq: before.trace_sequence,
+        after_trace_seq: after.trace_sequence,
         added_entities,
         removed_entities,
         modified_entities,

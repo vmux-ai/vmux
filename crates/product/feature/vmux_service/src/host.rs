@@ -17,6 +17,7 @@ pub mod cli;
 mod client;
 mod control;
 pub mod control_delivery;
+mod inspect;
 mod launch_agent;
 #[cfg(target_os = "macos")]
 pub mod launchd;

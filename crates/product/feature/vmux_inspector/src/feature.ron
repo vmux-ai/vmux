@@ -27,6 +27,11 @@
             "InspectorSnapshotDiffRequest",
             "InspectorOpenSourceRequest",
             "InspectorAgentActionRequest",
+            "InspectorSelectRuntimeRequest",
+            "InspectorTraceToggleRequest",
+            "InspectorTraceClearRequest",
+            "InspectorTraceFilterRequest",
+            "InspectorSelectTraceRequest",
         ],
     )],
     tools: [
@@ -85,6 +90,23 @@
                 properties: {
                     "before": (type: String),
                     "after": (type: String),
+                },
+            ),
+        ),
+        (
+            name: "inspect_trace",
+            description: "Query or control the bounded, redacted typed message trace timeline across UI, ECS, Operation/Job, and Service IPC boundaries.",
+            input_schema: (
+                type: Object,
+                properties: {
+                    "recording": (type: Boolean),
+                    "clear": (type: Boolean),
+                    "boundary": (type: String),
+                    "search": (type: String),
+                    "entity": (type: Integer),
+                    "from_seq": (type: Integer),
+                    "to_seq": (type: Integer),
+                    "limit": (type: Integer),
                 },
             ),
         ),
