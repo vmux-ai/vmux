@@ -31,7 +31,9 @@ struct PendingGitRepositoryPicker {
     webview: Entity,
 }
 
-impl PendingGitRepositoryPicker {
+struct PickerDirectory<'a>(#[allow(dead_code)] &'a PendingGitRepositoryPicker);
+
+impl PickerDirectory<'_> {
     fn initial_directory(path: &Path) -> PathBuf {
         let mut current = path.to_path_buf();
         while !current.is_dir() && current.pop() {}
@@ -55,7 +57,7 @@ fn request(
         return;
     }
     let path = PathBuf::from(&trigger.event().payload.path);
-    let initial = PendingGitRepositoryPicker::initial_directory(&path);
+    let initial = PickerDirectory::initial_directory(&path);
     commands.spawn((
         OperationBundle::named("git.repository_picker"),
         OperationTarget::new(webview),
@@ -110,10 +112,7 @@ mod tests {
         std::fs::create_dir(&existing).unwrap();
         let missing = existing.join("github.com/vmux-ai/vmux");
 
-        assert_eq!(
-            PendingGitRepositoryPicker::initial_directory(&missing),
-            existing
-        );
+        assert_eq!(PickerDirectory::initial_directory(&missing), existing);
     }
 
     #[test]

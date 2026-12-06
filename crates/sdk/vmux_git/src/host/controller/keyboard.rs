@@ -2,6 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ecs::{UiEvent, UiPlugin};
@@ -145,6 +146,223 @@ impl GitPageControllerState {
     }
 }
 
+#[derive(SystemParam)]
+struct FileKeyDispatcher<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl FileKeyDispatcher<'_, '_> {
+    fn dispatch(
+        &mut self,
+        controller: &mut GitPageControllerState,
+        webview: Entity,
+        key: &str,
+        repository: &GitRepositorySnapshot,
+    ) {
+        match key {
+            "a" if controller.operations.stage_all => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitStageAllRequest {
+                    path: repository.repo_root.clone(),
+                },
+            }),
+            "s" if controller.operations.stash => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitStashPushRequest {
+                    repo_root: repository.repo_root.clone(),
+                },
+            }),
+            "A" if controller.operations.amend => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitAmendRequest {
+                    repo_root: repository.repo_root.clone(),
+                },
+            }),
+            " " | "Space" if controller.operations.toggle_stage => {
+                let Some(entry) = repository
+                    .files
+                    .iter()
+                    .find(|entry| entry.path_bytes == controller.selected_path_bytes)
+                else {
+                    return;
+                };
+                let path = Path::new(&repository.repo_root)
+                    .join(&entry.path)
+                    .to_string_lossy()
+                    .into_owned();
+                if entry.unstaged {
+                    self.commands.trigger(UiEvent {
+                        page: webview,
+                        payload: GitStageRequest {
+                            repo_root: repository.repo_root.clone(),
+                            path,
+                            path_bytes: entry.path_bytes.clone(),
+                        },
+                    });
+                } else if entry.staged {
+                    self.commands.trigger(UiEvent {
+                        page: webview,
+                        payload: GitUnstageRequest {
+                            repo_root: repository.repo_root.clone(),
+                            path,
+                            path_bytes: entry.path_bytes.clone(),
+                        },
+                    });
+                }
+            }
+            "x" if controller.operations.discard => {
+                let selected = controller.selected_path_bytes.clone();
+                if let Some(payload) = controller.discard_file(&selected, repository) {
+                    self.commands.trigger(UiEvent {
+                        page: webview,
+                        payload,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct BranchKeyDispatcher<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl BranchKeyDispatcher<'_, '_> {
+    fn dispatch(
+        &mut self,
+        controller: &mut GitPageControllerState,
+        webview: Entity,
+        key: &str,
+        repository: &GitRepositorySnapshot,
+    ) {
+        match key {
+            "c" if controller.operations.checkout_branch => {
+                let Some(checkout) = controller.operations.branch_checkout.clone() else {
+                    return;
+                };
+                if checkout.start_point.is_empty() {
+                    self.commands.trigger(UiEvent {
+                        page: webview,
+                        payload: ProjectActivateRequest {
+                            path: repository.repo_root.clone(),
+                            branch: checkout.branch,
+                            checkout: checkout.checkout,
+                            pane_id: None,
+                        },
+                    });
+                } else {
+                    self.commands.trigger(UiEvent {
+                        page: webview,
+                        payload: GitCreateBranchRequest {
+                            repo_root: repository.repo_root.clone(),
+                            branch: checkout.branch,
+                            start_point: checkout.start_point,
+                        },
+                    });
+                }
+            }
+            "r" if controller.operations.rebase => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitRebaseRequest {
+                    repo_root: repository.repo_root.clone(),
+                    branch: controller.selected_branch.clone(),
+                },
+            }),
+            "M" if controller.operations.merge => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitMergeRequest {
+                    repo_root: repository.repo_root.clone(),
+                    branch: controller.selected_branch.clone(),
+                },
+            }),
+            "f" if controller.operations.fast_forward => self.commands.trigger(UiEvent {
+                page: webview,
+                payload: GitFastForwardRequest {
+                    repo_root: repository.repo_root.clone(),
+                    branch: controller.selected_branch.clone(),
+                },
+            }),
+            "n" if controller.operations.create_branch => {
+                controller.open_branch_prompt(GitBranchPrompt::Create {
+                    base: controller.selected_branch.clone(),
+                });
+            }
+            "d" if controller.operations.delete_branch => {
+                controller.open_branch_prompt(GitBranchPrompt::Delete {
+                    branch: controller.selected_branch.clone(),
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct HistoryKeyDispatcher<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl HistoryKeyDispatcher<'_, '_> {
+    fn dispatch(
+        &mut self,
+        controller: &GitPageControllerState,
+        webview: Entity,
+        key: &str,
+        repository: &GitRepositorySnapshot,
+    ) {
+        match (controller.focused_panel, key) {
+            (GitPanel::Commits, " " | "Space") if controller.operations.checkout_commit => {
+                self.commands.trigger(UiEvent {
+                    page: webview,
+                    payload: GitCheckoutCommitRequest {
+                        repo_root: repository.repo_root.clone(),
+                        commit: controller.selected_commit.clone(),
+                    },
+                });
+            }
+            (GitPanel::Commits, "C" | "V") if controller.operations.cherry_pick => {
+                self.commands.trigger(UiEvent {
+                    page: webview,
+                    payload: GitCherryPickRequest {
+                        repo_root: repository.repo_root.clone(),
+                        commit: controller.selected_commit.clone(),
+                    },
+                });
+            }
+            (GitPanel::Commits, "t") if controller.operations.revert_commit => {
+                self.commands.trigger(UiEvent {
+                    page: webview,
+                    payload: GitRevertRequest {
+                        repo_root: repository.repo_root.clone(),
+                        commit: controller.selected_commit.clone(),
+                    },
+                });
+            }
+            (GitPanel::Stash, "g") if controller.operations.stash_pop => {
+                self.commands.trigger(UiEvent {
+                    page: webview,
+                    payload: GitStashPopRequest {
+                        repo_root: repository.repo_root.clone(),
+                        reference: controller.selected_stash.clone(),
+                    },
+                });
+            }
+            (GitPanel::Stash, "d") if controller.operations.stash_drop => {
+                self.commands.trigger(UiEvent {
+                    page: webview,
+                    payload: GitStashDropRequest {
+                        repo_root: repository.repo_root.clone(),
+                        reference: controller.selected_stash.clone(),
+                    },
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 fn key_request(
     trigger: On<UiEvent<GitKeyRequest>>,
     mut pages: Query<(
@@ -152,7 +370,9 @@ fn key_request(
         &mut GitPageControllerState,
         &mut SelectionRevealRevision,
     )>,
-    mut commands: Commands,
+    mut file_keys: FileKeyDispatcher,
+    mut branch_keys: BranchKeyDispatcher,
+    mut history_keys: HistoryKeyDispatcher,
 ) {
     let webview = trigger.event().page;
     let request = &trigger.event().payload;
@@ -163,7 +383,9 @@ fn key_request(
     let current = controller.bypass_change_detection();
     if let Some(direction) = SelectionDirection::from_key(request) {
         if let Some(effect) = current.move_selection(direction, state, &mut revision) {
-            commands.trigger(UiStateWrite::<GitUiState>::from_event(webview, &effect));
+            file_keys
+                .commands
+                .trigger(UiStateWrite::<GitUiState>::from_event(webview, &effect));
         }
         if *controller != previous {
             controller.set_changed();
@@ -189,215 +411,18 @@ fn key_request(
     } else if let Some(repository) = state.repository() {
         match current.focused_panel {
             GitPanel::Files => {
-                dispatch_file_key(current, webview, &request.key, repository, &mut commands);
+                file_keys.dispatch(current, webview, &request.key, repository);
             }
             GitPanel::Branches => {
-                dispatch_branch_key(current, webview, &request.key, repository, &mut commands);
+                branch_keys.dispatch(current, webview, &request.key, repository);
             }
             GitPanel::Commits | GitPanel::Stash => {
-                dispatch_commit_or_stash_key(
-                    current,
-                    webview,
-                    &request.key,
-                    repository,
-                    &mut commands,
-                );
+                history_keys.dispatch(current, webview, &request.key, repository);
             }
         }
     }
     if *controller != previous {
         controller.set_changed();
-    }
-}
-
-fn dispatch_file_key(
-    controller: &mut GitPageControllerState,
-    webview: Entity,
-    key: &str,
-    repository: &GitRepositorySnapshot,
-    commands: &mut Commands,
-) {
-    match key {
-        "a" if controller.operations.stage_all => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitStageAllRequest {
-                path: repository.repo_root.clone(),
-            },
-        }),
-        "s" if controller.operations.stash => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitStashPushRequest {
-                repo_root: repository.repo_root.clone(),
-            },
-        }),
-        "A" if controller.operations.amend => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitAmendRequest {
-                repo_root: repository.repo_root.clone(),
-            },
-        }),
-        " " | "Space" if controller.operations.toggle_stage => {
-            let Some(entry) = repository
-                .files
-                .iter()
-                .find(|entry| entry.path_bytes == controller.selected_path_bytes)
-            else {
-                return;
-            };
-            let path = Path::new(&repository.repo_root)
-                .join(&entry.path)
-                .to_string_lossy()
-                .into_owned();
-            if entry.unstaged {
-                commands.trigger(UiEvent {
-                    page: webview,
-                    payload: GitStageRequest {
-                        repo_root: repository.repo_root.clone(),
-                        path,
-                        path_bytes: entry.path_bytes.clone(),
-                    },
-                });
-            } else if entry.staged {
-                commands.trigger(UiEvent {
-                    page: webview,
-                    payload: GitUnstageRequest {
-                        repo_root: repository.repo_root.clone(),
-                        path,
-                        path_bytes: entry.path_bytes.clone(),
-                    },
-                });
-            }
-        }
-        "x" if controller.operations.discard => {
-            let selected = controller.selected_path_bytes.clone();
-            if let Some(payload) = controller.discard_file(&selected, repository) {
-                commands.trigger(UiEvent {
-                    page: webview,
-                    payload,
-                });
-            }
-        }
-        _ => {}
-    }
-}
-
-fn dispatch_branch_key(
-    controller: &mut GitPageControllerState,
-    webview: Entity,
-    key: &str,
-    repository: &GitRepositorySnapshot,
-    commands: &mut Commands,
-) {
-    match key {
-        "c" if controller.operations.checkout_branch => {
-            let Some(checkout) = controller.operations.branch_checkout.clone() else {
-                return;
-            };
-            if checkout.start_point.is_empty() {
-                commands.trigger(UiEvent {
-                    page: webview,
-                    payload: ProjectActivateRequest {
-                        path: repository.repo_root.clone(),
-                        branch: checkout.branch,
-                        checkout: checkout.checkout,
-                        pane_id: None,
-                    },
-                });
-            } else {
-                commands.trigger(UiEvent {
-                    page: webview,
-                    payload: GitCreateBranchRequest {
-                        repo_root: repository.repo_root.clone(),
-                        branch: checkout.branch,
-                        start_point: checkout.start_point,
-                    },
-                });
-            }
-        }
-        "r" if controller.operations.rebase => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitRebaseRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: controller.selected_branch.clone(),
-            },
-        }),
-        "M" if controller.operations.merge => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitMergeRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: controller.selected_branch.clone(),
-            },
-        }),
-        "f" if controller.operations.fast_forward => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitFastForwardRequest {
-                repo_root: repository.repo_root.clone(),
-                branch: controller.selected_branch.clone(),
-            },
-        }),
-        "n" if controller.operations.create_branch => {
-            controller.open_branch_prompt(GitBranchPrompt::Create {
-                base: controller.selected_branch.clone(),
-            });
-        }
-        "d" if controller.operations.delete_branch => {
-            controller.open_branch_prompt(GitBranchPrompt::Delete {
-                branch: controller.selected_branch.clone(),
-            });
-        }
-        _ => {}
-    }
-}
-
-fn dispatch_commit_or_stash_key(
-    controller: &GitPageControllerState,
-    webview: Entity,
-    key: &str,
-    repository: &GitRepositorySnapshot,
-    commands: &mut Commands,
-) {
-    match (controller.focused_panel, key) {
-        (GitPanel::Commits, " " | "Space") if controller.operations.checkout_commit => commands
-            .trigger(UiEvent {
-                page: webview,
-                payload: GitCheckoutCommitRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
-                },
-            }),
-        (GitPanel::Commits, "C" | "V") if controller.operations.cherry_pick => {
-            commands.trigger(UiEvent {
-                page: webview,
-                payload: GitCherryPickRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
-                },
-            })
-        }
-        (GitPanel::Commits, "t") if controller.operations.revert_commit => {
-            commands.trigger(UiEvent {
-                page: webview,
-                payload: GitRevertRequest {
-                    repo_root: repository.repo_root.clone(),
-                    commit: controller.selected_commit.clone(),
-                },
-            })
-        }
-        (GitPanel::Stash, "g") if controller.operations.stash_pop => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitStashPopRequest {
-                repo_root: repository.repo_root.clone(),
-                reference: controller.selected_stash.clone(),
-            },
-        }),
-        (GitPanel::Stash, "d") if controller.operations.stash_drop => commands.trigger(UiEvent {
-            page: webview,
-            payload: GitStashDropRequest {
-                repo_root: repository.repo_root.clone(),
-                reference: controller.selected_stash.clone(),
-            },
-        }),
-        _ => {}
     }
 }
 

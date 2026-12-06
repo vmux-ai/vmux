@@ -160,7 +160,7 @@ fn cancel_orphaned(
         };
         if !load_revisions
             .get(job.webview)
-            .is_ok_and(|revision| revision.matches(repository.revision))
+            .is_ok_and(|revision| revision.0 == repository.revision)
             || PathIdentity::lexical(Path::new(&state.snapshot.workspace))
                 != PathIdentity::lexical(&repository.path)
         {

@@ -11,21 +11,25 @@ use super::super::job_runner::RepositoryOutput;
 use super::RepositoryDiscovery;
 use super::identity::{RepositoryRequestIdentity, SourceIdentity};
 
+pub(super) const REPOSITORY_READ_CAPACITY: usize = 128;
+
 #[derive(Component)]
 pub(super) struct RepositoryRead {
     pub(super) source: SourceIdentity,
     pub(super) started: Instant,
 }
 
-impl RepositoryRead {
-    pub(super) const CAPACITY: usize = 128;
+pub(super) struct RepositoryReadCheck<'a>(pub(super) &'a RepositoryRead);
 
+impl RepositoryReadCheck<'_> {
     pub(super) fn accepts(
         &self,
         identity: &RepositoryRequestIdentity,
         discovery: &RepositoryDiscovery,
     ) -> bool {
-        self.started >= identity.accepted && self.source == discovery.source && self.source.valid()
+        self.0.started >= identity.accepted
+            && self.0.source == discovery.source
+            && self.0.source.valid()
     }
 }
 
@@ -38,7 +42,7 @@ pub(super) struct RepositoryAlias {
 }
 
 impl RepositoryAlias {
-    pub(super) const CAPACITY: usize = RepositoryRead::CAPACITY * 4;
+    pub(super) const CAPACITY: usize = REPOSITORY_READ_CAPACITY * 4;
 }
 
 #[derive(SystemParam)]

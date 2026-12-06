@@ -127,7 +127,7 @@ impl GitWork for DiffJob {
 
     fn execute(self, repository: Option<GitRepository>) -> Self::Output {
         let repository = repository.expect("DiffJob requires GitRepository");
-        DiffOutput::read(self, &repository)
+        super::DiffOutputReader(&repository).read(self)
     }
 }
 

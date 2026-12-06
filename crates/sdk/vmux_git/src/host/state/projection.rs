@@ -90,27 +90,21 @@ impl GitCatalogRevision {
 }
 
 #[derive(Component, Default)]
-pub(in crate::host) struct GitRepositoryLoadRevision(pub(super) u64);
+pub(in crate::host) struct GitRepositoryLoadRevision(pub(in crate::host) u64);
 
-impl GitRepositoryLoadRevision {
+pub(in crate::host) struct LoadRevisionMut<'a>(
+    pub(in crate::host) &'a mut GitRepositoryLoadRevision,
+);
+
+impl LoadRevisionMut<'_> {
     pub(in crate::host) fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
-
-    pub(in crate::host) fn matches(&self, revision: u64) -> bool {
-        self.0 == revision
+        self.0.0 = self.0.0.wrapping_add(1).max(1);
+        self.0.0
     }
 }
 
 #[derive(Component, Default)]
-pub(in crate::host) struct GitRepositoryRevision(u64);
-
-impl GitRepositoryRevision {
-    pub(super) fn advance(&mut self) {
-        self.0 = self.0.wrapping_add(1).max(1);
-    }
-}
+pub(in crate::host) struct GitRepositoryRevision(pub(super) u64);
 
 #[derive(Component, Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct GitDiffRevealRanges(pub(in crate::host) Vec<(usize, usize)>);
@@ -175,7 +169,11 @@ pub(in crate::host) struct GitDiffProjectionState {
     revealed: Vec<(usize, usize)>,
 }
 
-impl GitDiffProjectionState {
+pub(in crate::host) struct DiffProjectionMut<'a>(
+    pub(in crate::host) &'a mut GitDiffProjectionState,
+);
+
+impl DiffProjectionMut<'_> {
     fn current(&self, snapshot: &GitPageSnapshot, revealed: &[(usize, usize)]) -> bool {
         let generation = snapshot
             .diff_viewport
@@ -187,7 +185,7 @@ impl GitDiffProjectionState {
             .as_ref()
             .map(|viewport| viewport.lines.len())
             .unwrap_or_default();
-        self.generation == generation && self.lines == lines && self.revealed == revealed
+        self.0.generation == generation && self.0.lines == lines && self.0.revealed == revealed
     }
 
     pub(in crate::host) fn capture(
@@ -195,18 +193,18 @@ impl GitDiffProjectionState {
         snapshot: &GitPageSnapshot,
         revealed: &[(usize, usize)],
     ) {
-        self.generation = snapshot
+        self.0.generation = snapshot
             .diff_viewport
             .as_ref()
             .map(|viewport| viewport.generation)
             .unwrap_or_default();
-        self.lines = snapshot
+        self.0.lines = snapshot
             .diff_viewport
             .as_ref()
             .map(|viewport| viewport.lines.len())
             .unwrap_or_default();
-        self.revealed.clear();
-        self.revealed.extend_from_slice(revealed);
+        self.0.revealed.clear();
+        self.0.revealed.extend_from_slice(revealed);
     }
 }
 
@@ -223,6 +221,7 @@ fn project_diff(
         if !state.is_changed() && !revealed.is_changed() {
             continue;
         }
+        let mut projection = DiffProjectionMut(&mut projection);
         if projection.current(&state.snapshot, &revealed.0) {
             continue;
         }
@@ -370,7 +369,7 @@ fn repository_request(
         controller.reset_for_repository(request.branch.clone());
         controller.apply_url_commit((!request.commit.is_empty()).then(|| request.commit.clone()));
         pending.0.clear();
-        result.reset();
+        result.0 = 0;
         revealed.0.clear();
     }
     if let Ok(mut query) = views.diff_queries.get_mut(webview) {

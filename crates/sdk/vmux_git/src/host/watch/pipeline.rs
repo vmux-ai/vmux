@@ -159,7 +159,7 @@ fn sync_page_subscriptions(
         if path.as_os_str().is_empty() || watch_handle.has_page_subscription(entity, &path) {
             continue;
         }
-        if repository_jobs.iter().any(|job| job.owner() == entity) {
+        if repository_jobs.iter().any(|job| job.webview == entity) {
             continue;
         }
         watch_handle.release_subscription(entity);
@@ -170,7 +170,7 @@ fn sync_page_subscriptions(
             RepositoryJob {
                 path,
                 refresh_catalogs: true,
-                revision: revision.advance(),
+                revision: super::super::state::LoadRevisionMut(&mut revision).advance(),
             },
         ));
     }

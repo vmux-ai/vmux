@@ -157,13 +157,6 @@ free_fn|vmux_editor::host::page_open::prepare_view
 free_fn|vmux_feature::host::projection::flag_row
 free_fn|vmux_feature::manifest::validate_manifest
 free_fn|vmux_feature::manifest::validate_workflows
-free_fn|vmux_git::core::repository::start_dir
-free_fn|vmux_git::host::controller::keyboard::dispatch_branch_key
-free_fn|vmux_git::host::controller::keyboard::dispatch_commit_or_stash_key
-free_fn|vmux_git::host::controller::keyboard::dispatch_file_key
-free_fn|vmux_git::host::watch::info_maintenance::schedule_deadline
-free_fn|vmux_git::tui::panels::file_status_badge
-free_fn|vmux_git::tui::root::handle_tui_key
 free_fn|vmux_input::driver::close_transport
 free_fn|vmux_input::driver::install_transport
 free_fn|vmux_inspect::detail::extract_entity_value

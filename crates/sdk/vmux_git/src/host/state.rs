@@ -18,8 +18,8 @@ use super::directory::GitDirectoryNavigation;
 use super::read::PageRepositorySource;
 use projection::ProjectionPlugin;
 pub(super) use projection::{
-    GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
-    GitRepositoryRevision,
+    DiffProjectionMut, GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges,
+    GitRepositoryLoadRevision, GitRepositoryRevision, LoadRevisionMut,
 };
 use retention::RetentionPlugin;
 pub(super) use retention::{CachedGitPage, RetainedPages};
@@ -168,10 +168,10 @@ pub(super) struct GitStates<'w, 's> {
 
 impl GitStates<'_, '_> {
     fn advance_load_revision(&mut self, entity: Entity) -> Option<u64> {
-        let Ok(mut revision) = self.load_revisions.get_mut(entity) else {
-            return None;
-        };
-        Some(revision.advance())
+        self.load_revisions
+            .get_mut(entity)
+            .ok()
+            .map(|mut r| LoadRevisionMut(&mut r).advance())
     }
 
     pub(super) fn contains(&self, entity: Entity) -> bool {
@@ -236,10 +236,7 @@ impl GitStates<'_, '_> {
     }
 
     pub(super) fn repository_load_revision(&self, entity: Entity) -> Option<u64> {
-        self.load_revisions
-            .get(entity)
-            .ok()
-            .map(|revision| revision.0)
+        self.load_revisions.get(entity).ok().map(|r| r.0)
     }
 
     pub(super) fn reset(&mut self, entity: Entity, workspace: String) {
@@ -294,7 +291,7 @@ impl GitStates<'_, '_> {
             .replace_repository(repository, refresh_catalogs);
         let patch = GitRepositoryPatch::from_snapshot(&state.snapshot);
         if let Ok(mut revision) = self.repository_revisions.get_mut(entity) {
-            revision.advance();
+            revision.0 = revision.0.wrapping_add(1).max(1);
         }
         if let Ok(mut revision) = self.catalog_revisions.get_mut(entity) {
             revision.advance();

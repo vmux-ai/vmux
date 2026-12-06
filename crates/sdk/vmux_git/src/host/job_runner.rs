@@ -97,16 +97,12 @@ impl Plugin for JobPlugin {
 #[relationship(relationship_target = GitJobs)]
 pub(super) struct GitJob {
     #[relationship]
-    webview: Entity,
+    pub(super) webview: Entity,
 }
 
 impl GitJob {
     pub(super) fn new(webview: Entity) -> Self {
         Self { webview }
-    }
-
-    pub(super) fn owner(&self) -> Entity {
-        self.webview
     }
 }
 
@@ -169,10 +165,12 @@ struct DiffOutput {
     branch_page_complete: bool,
 }
 
-impl DiffOutput {
+struct DiffOutputMut<'a>(&'a mut DiffOutput);
+
+impl DiffOutputMut<'_> {
     fn take_viewport(&mut self) -> GitDiffViewport {
         std::mem::replace(
-            &mut self.viewport,
+            &mut self.0.viewport,
             GitDiffViewport {
                 generation: 0,
                 revision: 0,
@@ -185,9 +183,13 @@ impl DiffOutput {
             },
         )
     }
+}
 
-    fn failure(job: &DiffJob, error: GitError) -> Self {
-        Self {
+struct DiffOutputReader<'a>(&'a GitRepository);
+
+impl DiffOutputReader<'_> {
+    fn failure(job: &DiffJob, error: GitError) -> DiffOutput {
+        DiffOutput {
             viewport: GitDiffViewport {
                 generation: job.generation,
                 revision: 0,
@@ -205,9 +207,10 @@ impl DiffOutput {
         }
     }
 
-    fn read(job: DiffJob, repository: &GitRepository) -> Self {
+    fn read(&self, job: DiffJob) -> DiffOutput {
+        let repository = self.0;
         if !GitRepository::has_repository(repository.path()) {
-            return Self {
+            return DiffOutput {
                 viewport: GitDiffViewport {
                     generation: job.generation,
                     revision: 0,
@@ -226,7 +229,7 @@ impl DiffOutput {
         }
         let result = match job.cached_source.clone() {
             Some(source) => Ok(source),
-            None => Self::load_source(&job, repository),
+            None => DiffSourceLoader(repository).load_source(&job),
         };
         let source = match result {
             Ok(source) => source,
@@ -242,13 +245,13 @@ impl DiffOutput {
             Err(error) => return Self::failure(&job, error),
         };
         let (first_line, total_lines, has_more, branch_page_complete) =
-            Self::window_bounds(&job, source_total, &lines);
+            DiffSourceLoader::window_bounds(&job, source_total, &lines);
         let markers = if job.scope.is_file() {
-            Self::markers_from_lines(&lines)
+            DiffLineMarkers::from_lines(&lines)
         } else {
             Vec::new()
         };
-        Self {
+        DiffOutput {
             viewport: GitDiffViewport {
                 generation: job.generation,
                 revision: 0,
@@ -265,8 +268,13 @@ impl DiffOutput {
             branch_page_complete,
         }
     }
+}
 
-    fn load_source(job: &DiffJob, repository: &GitRepository) -> Result<DiffSource, GitError> {
+struct DiffSourceLoader<'a>(&'a GitRepository);
+
+impl DiffSourceLoader<'_> {
+    fn load_source(&self, job: &DiffJob) -> Result<DiffSource, GitError> {
+        let repository = self.0;
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
                 Some(content) => repository.diff_source_with_content(&job.path, content),
@@ -315,18 +323,21 @@ impl DiffOutput {
             true,
         )
     }
+}
 
-    fn markers_from_lines(lines: &[DiffLine]) -> Vec<GitLineMarker> {
+struct DiffLineMarkers<'a>(#[allow(dead_code)] &'a DiffOutput);
+
+impl DiffLineMarkers<'_> {
+    fn from_lines(lines: &[DiffLine]) -> Vec<GitLineMarker> {
         let mut hunk_kinds = HashMap::<u32, (bool, bool)>::new();
         for line in lines {
-            let Some(hunk) = line.hunk else {
-                continue;
-            };
-            let kinds = hunk_kinds.entry(hunk).or_default();
-            match line.kind {
-                DiffKind::Add => kinds.0 = true,
-                DiffKind::Remove => kinds.1 = true,
-                _ => {}
+            if let Some(hunk) = line.hunk {
+                let kinds = hunk_kinds.entry(hunk).or_default();
+                match line.kind {
+                    DiffKind::Add => kinds.0 = true,
+                    DiffKind::Remove => kinds.1 = true,
+                    _ => {}
+                }
             }
         }
         let replacements = Self::replacement_lines(lines);
@@ -351,11 +362,8 @@ impl DiffOutput {
                 }
                 DiffKind::Remove => {
                     let next = lines[index + 1..].iter().find_map(|next| next.new_no);
-                    let previous = lines[..index]
-                        .iter()
-                        .rev()
-                        .find_map(|previous| previous.new_no);
-                    if let Some(line_number) = next.or(previous) {
+                    let prev = lines[..index].iter().rev().find_map(|prev| prev.new_no);
+                    if let Some(line_number) = next.or(prev) {
                         Self::insert_marker(&mut markers, line_number, GitLineStatus::Deleted);
                     }
                 }
@@ -367,10 +375,10 @@ impl DiffOutput {
                 DiffKind::Context | DiffKind::Hunk => {}
             }
         }
-        let mut markers = markers
+        let mut markers: Vec<_> = markers
             .into_iter()
             .map(|(line, status)| GitLineMarker { line, status })
-            .collect::<Vec<_>>();
+            .collect();
         markers.sort_by_key(|marker| marker.line);
         markers
     }
@@ -392,16 +400,10 @@ impl DiffOutput {
             {
                 index += 1;
             }
-            let mut has_add = false;
-            let mut has_remove = false;
-            for line in &lines[start..index] {
-                match line.kind {
-                    DiffKind::Add => has_add = true,
-                    DiffKind::Remove => has_remove = true,
-                    _ => {}
-                }
-            }
-            if has_add && has_remove {
+            let slice = &lines[start..index];
+            if slice.iter().any(|l| l.kind == DiffKind::Add)
+                && slice.iter().any(|l| l.kind == DiffKind::Remove)
+            {
                 replacements.extend(start..index);
             }
         }
@@ -409,17 +411,17 @@ impl DiffOutput {
     }
 
     fn insert_marker(markers: &mut HashMap<u32, GitLineStatus>, line: u32, status: GitLineStatus) {
-        let priority = |status| match status {
-            GitLineStatus::Staged => 0,
+        let rank = |s| match s {
+            GitLineStatus::Staged => 0u8,
             GitLineStatus::Deleted => 1,
             GitLineStatus::Added => 2,
             GitLineStatus::Modified => 3,
         };
-        match markers.get(&line) {
-            Some(current) if priority(*current) >= priority(status) => {}
-            _ => {
-                markers.insert(line, status);
-            }
+        if markers
+            .get(&line)
+            .is_none_or(|current| rank(*current) < rank(status))
+        {
+            markers.insert(line, status);
         }
     }
 }
