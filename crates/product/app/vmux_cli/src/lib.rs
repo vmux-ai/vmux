@@ -8,6 +8,8 @@ pub use product_dx::ProductDxPlugin;
 
 #[cfg(feature = "runtime")]
 mod agent;
+#[cfg(feature = "runtime")]
+mod browser;
 mod command;
 #[cfg(feature = "runtime")]
 mod driver;

@@ -319,3 +319,125 @@ fn pty_capture_reads_env_from_login_shell() {
         env.len()
     );
 }
+
+#[test]
+fn profile_credentials_cannot_escape_through_explicit_agent_environment() {
+    let directory = tempfile::tempdir().unwrap();
+    let first_home = directory.path().join("profiles/first/home");
+    let second_home = directory.path().join("profiles/second/home");
+    for home in [&first_home, &second_home] {
+        let environment = LoginShellEnvironment::isolated(
+            home,
+            [
+                ("VIBE_HOME".into(), "/personal/vibe".into()),
+                ("VIBE_TEST_DISABLE_KEYRING".into(), "0".into()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+            ],
+        );
+        let mut command = Command::new("/usr/bin/printenv");
+        command
+            .env_clear()
+            .envs(environment.clone())
+            .env("HOME", "/personal")
+            .env("XDG_CONFIG_HOME", "/personal/config")
+            .env("CODEX_HOME", "/personal/codex")
+            .env("CLAUDE_CONFIG_DIR", "/personal/claude")
+            .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", "/personal/credentials")
+            .env("VIBE_HOME", "/personal/vibe")
+            .env("VIBE_TEST_DISABLE_KEYRING", "0")
+            .env("BROWSER", "scoped-browser-command");
+        LoginShellEnvironment::protect_configuration(&mut command, &environment);
+        let result = command.output().unwrap();
+        assert!(result.status.success());
+        let output = String::from_utf8(result.stdout).unwrap();
+        assert!(output.contains(&format!("VIBE_HOME={}\n", home.join(".vibe").display())));
+        assert!(output.contains("VIBE_TEST_DISABLE_KEYRING=1\n"));
+        assert!(output.contains(&format!("CODEX_HOME={}\n", home.join(".codex").display())));
+        for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"] {
+            assert!(output.contains(&format!("{key}={}\n", home.join(".claude").display())));
+        }
+        assert!(output.contains("BROWSER=scoped-browser-command\n"));
+        assert!(!output.contains("/personal"));
+    }
+}
+
+#[test]
+fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credentials() {
+    let fixture = std::path::Path::new("/fixture/home");
+    let environment = LoginShellEnvironment::isolated(
+        fixture,
+        [
+            ("HOME".into(), "/real/home".into()),
+            ("XDG_CONFIG_HOME".into(), "/real/config".into()),
+            ("CARGO_HOME".into(), "/real/cargo".into()),
+            ("PATH".into(), "/usr/bin:/bin".into()),
+            ("VMUX_DATA_DIR".into(), "/fixture/data".into()),
+            ("VMUX_PROFILE".into(), "onboarding".into()),
+            (
+                "AWS_SECRET_ACCESS_KEY".into(),
+                "must-not-be-inherited".into(),
+            ),
+        ],
+    );
+    let mut command = Command::new("/usr/bin/printenv");
+    command.env_clear().envs(environment.clone());
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let output = String::from_utf8(output.stdout).unwrap();
+    assert!(output.contains(&format!("HOME={}\n", fixture.display())));
+    assert!(!output.contains("/real/config"));
+    assert!(!output.contains("/real/cargo"));
+    assert!(!output.contains("AWS_SECRET_ACCESS_KEY"));
+    assert!(output.contains("PATH=/usr/bin:/bin\n"));
+    assert!(output.contains("VMUX_DATA_DIR=/fixture/data\n"));
+    assert!(output.contains("VMUX_PROFILE=onboarding\n"));
+    assert!(output.contains("RUSTUP_HOME=/real/home/.rustup\n"));
+    assert!(output.contains("CARGO_HOME=/fixture/home/.cargo\n"));
+    let mut pty = CommandBuilder::new("/usr/bin/printenv");
+    pty.cwd(std::env::temp_dir());
+    pty.env("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited");
+    LoginShellEnvironment::isolate_pty(&mut pty, &environment);
+    let pair = NativePtySystem::default()
+        .openpty(PtySize::default())
+        .unwrap();
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    let mut child = pair.slave.spawn_command(pty).unwrap();
+    drop(pair.slave);
+    let mut output = String::new();
+    reader.read_to_string(&mut output).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(output.contains("HOME=/fixture/home"));
+    assert!(!output.contains("AWS_SECRET_ACCESS_KEY"));
+}
+
+#[test]
+fn isolated_installation_can_use_the_installed_toolchain_without_host_cargo_configuration() {
+    let active = Command::new("rustup")
+        .args(["show", "active-toolchain"])
+        .output()
+        .unwrap();
+    assert!(active.status.success());
+    let output = String::from_utf8(active.stdout).unwrap();
+    let toolchain = output.split_whitespace().next().unwrap();
+    let home = std::env::temp_dir().join(format!("vmux-rustup-fixture-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let environment = LoginShellEnvironment::isolated(&home, std::env::vars());
+    let output = Command::new("rustup")
+        .args(["run", toolchain, "rustc", "--version"])
+        .current_dir(&home)
+        .env_clear()
+        .envs(environment)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .starts_with("rustc ")
+    );
+}

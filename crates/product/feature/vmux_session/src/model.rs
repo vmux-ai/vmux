@@ -38,7 +38,8 @@ pub use types::{
     ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
     ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition, StageId,
+    SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
+    StageId,
 };
 
 #[cfg(host)]
@@ -83,6 +84,7 @@ impl Plugin for EntityPlugin {
             ),
         )
         .register_stored::<Session>()
+        .register_stored::<SetupPending>()
         .register_stored::<SessionId>()
         .register_stored::<AgentId>()
         .register_stored::<ProviderStage>()

@@ -1,6 +1,332 @@
+use agent_client_protocol::schema::v1::{AuthMethod, AuthMethodAgent};
 use base64::Engine;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
+use super::super::session::StartupSession;
 use super::*;
+
+struct AuthenticationAgent {
+    calls: Arc<Mutex<Vec<String>>>,
+    blocked: Option<&'static str>,
+    notified: Option<mpsc::UnboundedSender<()>>,
+    reply: Option<Arc<tokio::sync::Notify>>,
+}
+
+impl AuthenticationAgent {
+    fn start(&self) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<()>) {
+        let (client, server) = tokio::io::duplex(8192);
+        let calls = self.calls.clone();
+        let blocked = self.blocked;
+        let notified = self.notified.clone();
+        let reply = self.reply.clone();
+        let task = tokio::spawn(async move {
+            let (reader, mut writer) = tokio::io::split(server);
+            let mut reader = tokio::io::BufReader::new(reader);
+            let mut line = String::new();
+            let mut attempts = 0;
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let method = request["method"].as_str().unwrap().to_string();
+                calls.lock().unwrap().push(method.clone());
+                if blocked == Some(method.as_str()) {
+                    if let Some(notified) = &notified {
+                        let _ = notified.send(());
+                    }
+                    if let Some(reply) = &reply {
+                        reply.notified().await;
+                    } else {
+                        continue;
+                    }
+                }
+                let authenticated = attempts >= 2;
+                let result = match method.as_str() {
+                    "authenticate" => {
+                        assert_eq!(request["params"]["methodId"], "browser");
+                        attempts += 1;
+                        if attempts == 1 {
+                            None
+                        } else {
+                            Some(serde_json::json!({}))
+                        }
+                    }
+                    "session/new" if authenticated => {
+                        Some(serde_json::json!({"sessionId": "provider-session"}))
+                    }
+                    "session/new" => None,
+                    other => panic!("unexpected ACP method: {other}"),
+                };
+                let response = match result {
+                    Some(result) => {
+                        serde_json::json!({"jsonrpc": "2.0", "id": request["id"], "result": result})
+                    }
+                    None => {
+                        serde_json::json!({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32000, "message": "Sign-in required"}})
+                    }
+                };
+                writer
+                    .write_all(serde_json::to_string(&response).unwrap().as_bytes())
+                    .await
+                    .unwrap();
+                writer.write_all(b"\n").await.unwrap();
+            }
+        });
+        (client, task)
+    }
+}
+
+#[tokio::test]
+async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let marker = directory.path().join("initialized");
+    let script = directory.path().join("agent.py");
+    std::fs::write(&script, "import json,os,sys\nrequest=json.loads(sys.stdin.readline())\nassert request['method']=='initialize'\nopen(os.environ['TEST_INIT_FILE'],'w').write('ready')\nfor line in sys.stdin: pass\n").unwrap();
+    let (stream, mut events) = broadcast::channel(8);
+    let (wake, _) = mpsc::unbounded_channel();
+    let (processes, _process_runtime) = ProcessRuntime::new(wake);
+    let (projection, _receiver, _wake) = AcpProjectionSenders::open_test();
+    let shared = Arc::new(AcpShared::with_projection(
+        "cancel-initialize".into(),
+        directory.path().to_path_buf(),
+        ProcessId::new(),
+        stream,
+        processes,
+        projection,
+    ));
+    let (_prompt_tx, prompts) = mpsc::unbounded_channel();
+    let (_approval_tx, approvals) = mpsc::unbounded_channel();
+    let (_config_tx, configs) = mpsc::unbounded_channel();
+    let (_auth_tx, auths) = mpsc::unbounded_channel();
+    let (_cancel_tx, cancels) = mpsc::unbounded_channel();
+    let (close_tx, closes) = mpsc::unbounded_channel();
+    let run = tokio::spawn(AcpDriver::run(
+        "python3".into(),
+        vec![script.to_string_lossy().into_owned()],
+        vec![(
+            "TEST_INIT_FILE".into(),
+            marker.to_string_lossy().into_owned(),
+        )],
+        AcpMcpServers::default(),
+        None,
+        shared,
+        AcpDriverInputs {
+            prompts,
+            approvals,
+            configs,
+            auths,
+            cancels,
+            closes,
+        },
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !marker.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    close_tx.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), run)
+        .await
+        .unwrap()
+        .unwrap();
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event, ServiceMessage::AcpSessionCreated { .. }));
+    }
+}
+
+#[tokio::test]
+async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
+    for method in ["session/new", "session/load"] {
+        let (notified, mut requests) = mpsc::unbounded_channel();
+        let agent = AuthenticationAgent {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            blocked: Some(method),
+            notified: Some(notified),
+            reply: None,
+        };
+        let (client, server) = agent.start();
+        let (reader, writer) = tokio::io::split(client);
+        let transport =
+            agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
+        let (stream, mut events) = broadcast::channel(8);
+        let (wake, _) = mpsc::unbounded_channel();
+        let (processes, _process_runtime) = ProcessRuntime::new(wake);
+        let shared = Arc::new(AcpShared::new(
+            "canonical-session".into(),
+            PathBuf::from("/tmp"),
+            ProcessId::new(),
+            stream,
+            processes,
+        ));
+        let (_auth_tx, mut auths) = mpsc::unbounded_channel();
+        let (_cancel_tx, mut cancels) = mpsc::unbounded_channel();
+        let (close_tx, mut closes) = mpsc::unbounded_channel();
+        let close = tokio::spawn(async move {
+            requests.recv().await.unwrap();
+            close_tx.send(()).unwrap();
+        });
+        let connection = Client
+            .builder()
+            .connect_with(transport, async move |connection| {
+                let mut startup = StartupSession::new(shared, connection, Vec::new());
+                let resume = if method == "session/load" {
+                    Some("saved-session".into())
+                } else {
+                    None
+                };
+                let error = startup
+                    .establish(resume, true, &[], &mut auths, &mut cancels, &mut closes)
+                    .await
+                    .unwrap_err();
+                assert_eq!(error, "ACP session startup cancelled");
+                Ok(())
+            });
+        tokio::time::timeout(std::time::Duration::from_secs(2), connection)
+            .await
+            .unwrap()
+            .unwrap();
+        close.await.unwrap();
+        server.await.unwrap();
+        assert_eq!(*agent.calls.lock().unwrap(), [method]);
+        assert!(events.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
+async fn authentication_retries_without_creating_or_publishing_duplicate_sessions() {
+    let agent = AuthenticationAgent {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        blocked: None,
+        notified: None,
+        reply: None,
+    };
+    let (client, server) = agent.start();
+    let (reader, writer) = tokio::io::split(client);
+    let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
+    let (stream, mut events) = broadcast::channel(8);
+    let (wake, _) = mpsc::unbounded_channel();
+    let (processes, _process_runtime) = ProcessRuntime::new(wake);
+    let (projection, receiver, mut wake_rx) = AcpProjectionSenders::open_test();
+    let shared = Arc::new(AcpShared::with_projection(
+        "canonical-session".into(),
+        PathBuf::from("/tmp"),
+        ProcessId::new(),
+        stream,
+        processes,
+        projection,
+    ));
+    let (auth_tx, mut auths) = mpsc::unbounded_channel();
+    let (_cancel_tx, mut cancels) = mpsc::unbounded_channel();
+    let (_close_tx, mut closes) = mpsc::unbounded_channel();
+    auth_tx.send("unadvertised".into()).unwrap();
+    let choices = tokio::spawn(async move {
+        while wake_rx.recv().await.is_some() {
+            while let Some(event) = receiver.try_recv() {
+                match event {
+                    crate::acp::AcpProjectionEvent::Status(
+                        AgentRunStatus::AuthenticationRequired { pending: false, .. },
+                    ) => {
+                        let _ = auth_tx.send("browser".into());
+                    }
+                    crate::acp::AcpProjectionEvent::Status(AgentRunStatus::Starting) => {
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+    let connection = Client
+        .builder()
+        .connect_with(transport, async move |connection| {
+            let methods = vec![AuthMethod::Agent(AuthMethodAgent::new(
+                "browser", "Sign in",
+            ))];
+            let mut startup = StartupSession::new(shared, connection, methods);
+            let id = startup
+                .establish(None, false, &[], &mut auths, &mut cancels, &mut closes)
+                .await
+                .unwrap();
+            assert_eq!(id.to_string(), "provider-session");
+            Ok(())
+        });
+    tokio::time::timeout(std::time::Duration::from_secs(5), connection)
+        .await
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+    choices.await.unwrap();
+    assert_eq!(
+        *agent.calls.lock().unwrap(),
+        ["session/new", "authenticate", "authenticate", "session/new"]
+    );
+    let event = events.try_recv().unwrap();
+    assert!(
+        matches!(event, ServiceMessage::AcpSessionCreated { acp_session_id, .. } if acp_session_id == "provider-session")
+    );
+    assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_answer() {
+    let (notified, mut requests) = mpsc::unbounded_channel();
+    let agent = AuthenticationAgent {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        blocked: Some("authenticate"),
+        notified: Some(notified),
+        reply: None,
+    };
+    let (client, server) = agent.start();
+    let (reader, writer) = tokio::io::split(client);
+    let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
+    let (stream, mut events) = broadcast::channel(8);
+    let (wake, _) = mpsc::unbounded_channel();
+    let (processes, _process_runtime) = ProcessRuntime::new(wake);
+    let shared = Arc::new(AcpShared::new(
+        "canonical-session".into(),
+        PathBuf::from("/tmp"),
+        ProcessId::new(),
+        stream,
+        processes,
+    ));
+    let (auth_tx, mut auths) = mpsc::unbounded_channel();
+    let (_cancel_tx, mut cancels) = mpsc::unbounded_channel();
+    let (close_tx, mut closes) = mpsc::unbounded_channel();
+    auth_tx.send("browser".into()).unwrap();
+    let close = tokio::spawn(async move {
+        requests.recv().await.unwrap();
+        close_tx.send(()).unwrap();
+    });
+    let connection = Client
+        .builder()
+        .connect_with(transport, async move |connection| {
+            let methods = vec![AuthMethod::Agent(AuthMethodAgent::new(
+                "browser", "Sign in",
+            ))];
+            let mut startup = StartupSession::new(shared, connection, methods);
+            let error = startup
+                .establish(None, false, &[], &mut auths, &mut cancels, &mut closes)
+                .await
+                .unwrap_err();
+            assert_eq!(error, "authentication cancelled");
+            Ok(())
+        });
+    tokio::time::timeout(std::time::Duration::from_secs(5), connection)
+        .await
+        .unwrap()
+        .unwrap();
+    close.await.unwrap();
+    server.await.unwrap();
+    assert_eq!(
+        *agent.calls.lock().unwrap(),
+        ["session/new", "authenticate"]
+    );
+    assert!(events.try_recv().is_err());
+}
 
 #[test]
 fn stderr_tail_shows_last_lines_and_skips_blanks() {

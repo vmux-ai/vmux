@@ -313,7 +313,10 @@ fn session(
     mut reader: MessageReader<AcpSessionCreated>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
-    mut page_meta: Query<&mut PageMetadata, With<SessionView>>,
+    mut page_meta: Query<
+        (&mut PageMetadata, Has<vmux_session::host::SetupView>),
+        With<SessionView>,
+    >,
     mut commands: Commands,
 ) {
     for ev in reader.read() {
@@ -330,7 +333,8 @@ fn session(
                     continue;
                 }
                 for kid in kids.iter() {
-                    if let Ok(mut meta) = page_meta.get_mut(kid)
+                    if let Ok((mut meta, setup)) = page_meta.get_mut(kid)
+                        && !setup
                         && meta.url != url
                     {
                         meta.url = url.clone();
@@ -385,6 +389,8 @@ fn input(
         Option<&mut ImportedConversation>,
         Option<&PreferencesBlocked>,
         Option<&vmux_session::LiveViewPolicy>,
+        Option<&vmux_session::Preparation>,
+        Option<&vmux_session::Authentication>,
     )>,
     workspace: PromptWorkspace,
     policy: Single<&AcpWorkspacePolicy>,
@@ -405,8 +411,15 @@ fn input(
         mut imported,
         blocked,
         live_view,
+        preparation,
+        authentication,
     ) in &mut q
     {
+        if preparation.is_some_and(vmux_session::Preparation::active)
+            || authentication.is_some_and(|authentication| authentication.active)
+        {
+            continue;
+        }
         let kind = crate::host::model_selection::Kind::Modes;
         if let Some(blocked) = blocked {
             if modes.file(kind) != Some(blocked.file) {

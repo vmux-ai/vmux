@@ -13,7 +13,11 @@ use crate::event::SessionRepositories;
 use crate::state::{SessionCatalogUiState, SessionDetailUiState, SessionScopeUiState};
 
 #[derive(Component)]
-#[require(SessionCatalogView, SessionCatalogUiStateComponent)]
+#[require(
+    SessionCatalogView,
+    SessionCatalogUiStateComponent,
+    crate::onboarding::KeyPending
+)]
 pub struct SessionManagerView;
 
 #[derive(Component, Clone)]

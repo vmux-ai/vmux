@@ -385,6 +385,11 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
     fixture
         .app
         .world_mut()
+        .entity_mut(fixture.session)
+        .insert(RecoveredDraft("draft".into()));
+    fixture
+        .app
+        .world_mut()
         .get_mut::<ComposerState>(fixture.webview)
         .unwrap()
         .effect("draft", false);
@@ -402,6 +407,214 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
             .draft(),
         ""
     );
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<RecoveredDraft>(fixture.session)
+            .is_none()
+    );
+}
+
+#[cfg(host)]
+#[test]
+fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() {
+    let mut app = App::new();
+    app.add_plugins((
+        ChatPromptInputPlugin,
+        super::super::composer::ChatComposerPlugin,
+    ));
+    let session = app
+        .world_mut()
+        .spawn((
+            TestSession::bundle(),
+            crate::PromptQueue::default(),
+            RunState::Idle,
+        ))
+        .id();
+    let stack = app
+        .world_mut()
+        .spawn(vmux_ecs::EntityTarget::<vmux_session::Session>::new(
+            session,
+        ))
+        .id();
+    let old_view = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+    let id = app.world().get::<SessionId>(session).unwrap().clone();
+    app.world_mut().write_message(RecoverPrompt {
+        session: id,
+        text: "Explain the failing build".into(),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<ComposerState>(old_view).unwrap().draft(),
+        "Explain the failing build"
+    );
+    let replacement = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<ComposerState>(replacement)
+            .unwrap()
+            .draft(),
+        "Explain the failing build"
+    );
+    app.world_mut().trigger(UiInput {
+        webview: replacement,
+        payload: crate::event::ChatDraftChanged {
+            text: "Keep this newer request".into(),
+        },
+    });
+    app.world_mut().flush();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<ComposerState>(replacement)
+            .unwrap()
+            .draft(),
+        "Keep this newer request"
+    );
+    let another_view = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+    app.update();
+    assert!(
+        app.world()
+            .get::<ComposerState>(another_view)
+            .unwrap()
+            .draft()
+            .is_empty()
+    );
+}
+
+#[cfg(host)]
+#[test]
+fn unfinished_setup_refuses_work_after_cancellation_and_accepts_it_only_after_readiness() {
+    let mut fixture = InputFixture::new(RunState::Errored);
+    fixture.app.world_mut().entity_mut(fixture.session).insert((
+        crate::RunError("ACP setup cancelled".into()),
+        crate::SetupPending,
+    ));
+    fixture.submit("yo");
+    assert!(fixture.queued().is_empty());
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<AgentConversationTitle>(fixture.session)
+            .is_none()
+    );
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(fixture.session)
+        .remove::<(crate::SetupPending, crate::RunError)>();
+    *fixture
+        .app
+        .world_mut()
+        .get_mut::<RunState>(fixture.session)
+        .unwrap() = RunState::Idle;
+    fixture.submit("yo");
+    assert_eq!(fixture.queued(), [(0, "yo".to_string())]);
+}
+
+#[cfg(host)]
+#[derive(Resource, Default)]
+struct Interrupted(Vec<Entity>);
+
+#[cfg(host)]
+fn record_interruption(
+    input: On<UiInput<crate::onboarding::ChatCancelSetup>>,
+    mut recorded: ResMut<Interrupted>,
+) {
+    recorded.0.push(input.event().webview);
+}
+
+#[cfg(host)]
+#[test]
+fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_work() {
+    for status in [0, 1, 2] {
+        for request in [0, 1, 2] {
+            let mut app = App::new();
+            app.add_plugins(ChatPromptInputPlugin)
+                .init_resource::<Interrupted>()
+                .add_observer(record_interruption);
+            let state = RunState::Idle;
+            let preparation = match status {
+                0 => crate::Preparation::starting(),
+                1 => crate::Preparation::installing("Installing".into(), None),
+                _ => crate::Preparation::default(),
+            };
+            let session = app
+                .world_mut()
+                .spawn((
+                    TestSession::bundle(),
+                    crate::PromptQueue::default(),
+                    state,
+                    preparation,
+                    crate::Authentication {
+                        active: status == 2,
+                        pending: status == 2,
+                        ..Default::default()
+                    },
+                ))
+                .id();
+            app.world_mut()
+                .run_system_once(move |mut queues: QueuedPrompts| {
+                    queues.enqueue(
+                        session,
+                        "Preserve this real work request".into(),
+                        Vec::new(),
+                        false,
+                    );
+                })
+                .unwrap();
+            app.world_mut()
+                .get_mut::<crate::PromptQueue>(session)
+                .unwrap()
+                .paused = true;
+            let stack = app
+                .world_mut()
+                .spawn(vmux_ecs::EntityTarget::<vmux_session::Session>::new(
+                    session,
+                ))
+                .id();
+            let view = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+            app.world_mut()
+                .get_mut::<ComposerState>(view)
+                .unwrap()
+                .effect("Preserve this draft", false);
+            match request {
+                0 => app.world_mut().trigger(UiInput {
+                    webview: view,
+                    payload: ChatStop,
+                }),
+                1 => app.world_mut().trigger(UiInput {
+                    webview: view,
+                    payload: ChatCancel,
+                }),
+                _ => app.world_mut().trigger(UiInput {
+                    webview: view,
+                    payload: ChatEscape,
+                }),
+            }
+            app.world_mut().flush();
+            assert_eq!(app.world().resource::<Interrupted>().0, [view]);
+            let queue = app.world().get::<crate::PromptQueue>(session).unwrap();
+            assert!(queue.paused);
+            assert!(!queue.flush_pending());
+            assert_eq!(
+                app.world_mut()
+                    .run_system_once(move |queues: crate::QueuedPromptReads| queues
+                        .visible(session)[0]
+                        .1
+                        .to_string())
+                    .unwrap(),
+                "Preserve this real work request"
+            );
+            assert_eq!(
+                app.world().get::<ComposerState>(view).unwrap().draft(),
+                "Preserve this draft"
+            );
+        }
+    }
 }
 
 #[cfg(host)]

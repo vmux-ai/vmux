@@ -100,6 +100,39 @@ impl DispatchFixture {
 }
 
 #[test]
+fn queued_work_waits_for_preparation_and_authentication_to_finish() {
+    for stage in 0..3 {
+        let mut fixture = DispatchFixture::new(RunState::Idle);
+        let preparation = match stage {
+            0 => vmux_session::Preparation::starting(),
+            1 => vmux_session::Preparation::installing("Install".into(), None),
+            _ => vmux_session::Preparation::default(),
+        };
+        fixture.app.world_mut().entity_mut(fixture.session).insert((
+            AcpSpawnQueued,
+            preparation,
+            vmux_session::Authentication {
+                active: stage == 2,
+                ..Default::default()
+            },
+        ));
+        fixture.enqueue(fixture.session, "queued work", Vec::new());
+        fixture.app.update();
+        assert!(fixture.requests().is_empty());
+        fixture.app.world_mut().entity_mut(fixture.session).insert((
+            vmux_session::Preparation::default(),
+            vmux_session::Authentication::default(),
+        ));
+        fixture.app.update();
+        assert!(
+            matches!(fixture.requests().as_slice(), [ServiceRequest(ClientMessage::Shared(SharedMessage::AgentInput { text, .. }))] if text == "queued work")
+        );
+        fixture.app.update();
+        assert!(fixture.requests().is_empty());
+    }
+}
+
+#[test]
 fn queued_prompt_waits_for_acp_spawn_request() {
     let mut fixture = DispatchFixture::new(RunState::Idle);
     fixture.enqueue(fixture.session, "first", Vec::new());

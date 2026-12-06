@@ -405,6 +405,47 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
 }
 
 #[test]
+fn setup_lifecycle_reaches_a_synced_page_without_messages_or_status_changes() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+        .init_resource::<Published>()
+        .add_observer(Published::record);
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("setup-lifecycle".into()),
+            AgentId("codex".into()),
+            Name::new("Setup"),
+            RunState::Errored,
+            crate::RunError("connection failed".into()),
+            PromptQueue::default(),
+            vmux_session::SetupPending,
+        ))
+        .id();
+    let stack = app
+        .world_mut()
+        .spawn(EntityTarget::<Session>::new(session))
+        .id();
+    let view = app
+        .world_mut()
+        .spawn((SessionView, PageReady {}, ChildOf(stack)))
+        .id();
+    app.update();
+    app.update();
+    assert!(app.world().get::<ChatSynced>(view).is_some());
+    assert!(app.world().resource::<Published>().0.snapshot.setup_pending);
+    app.world_mut()
+        .entity_mut(session)
+        .remove::<vmux_session::SetupPending>();
+    app.update();
+    let state = &app.world().resource::<Published>().0;
+    assert!(!state.snapshot.setup_pending);
+    assert_eq!(state.snapshot.status, "errored");
+    assert!(state.transcript.items.is_empty());
+}
+
+#[test]
 fn history_loading_transitions_reach_a_synced_page_without_new_messages() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, TranscriptPlugin))

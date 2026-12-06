@@ -12,7 +12,7 @@ use crate::event::{
 
 impl Chat {
     pub fn submit(&self) {
-        if self.in_use() {
+        if self.in_use() || self.setup_pending() {
             return;
         }
         let mut at_bottom = self.transcript.at_bottom;

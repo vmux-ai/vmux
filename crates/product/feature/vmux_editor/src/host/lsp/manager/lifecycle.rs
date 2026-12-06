@@ -181,7 +181,7 @@ fn launch_servers(
             LspServerStartTask(launch.clone()),
             JobRequest(StartJob {
                 spec,
-                root: key.root().to_path_buf(),
+                launch: launch.clone(),
                 diagnostics: context.diagnostics.scoped(launch.server()),
                 inputs: context.inputs.scoped(launch.server()),
                 wake: wake.as_ref().map(|wake| wake.0.clone()),

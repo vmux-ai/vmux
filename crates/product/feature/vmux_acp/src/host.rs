@@ -11,6 +11,8 @@ mod attention_context;
 mod command;
 mod command_bar;
 mod continuation;
+#[cfg(target_os = "macos")]
+mod credentials;
 mod event;
 pub(crate) mod external;
 mod follow;
@@ -19,6 +21,7 @@ mod handoff;
 mod ingress;
 mod model_selection;
 mod navigation;
+mod onboarding;
 mod page_opener;
 mod prompt_workspace;
 mod runtime;

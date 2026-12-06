@@ -61,7 +61,9 @@ impl SessionDetailUiState {
     ) -> Self {
         let id = match Route::parse(&page.url) {
             Some(Route::Session(id)) => id.0,
-            Some(Route::Manager | Route::Provider { .. }) | None => return Self::default(),
+            Some(Route::Manager | Route::Provider { .. } | Route::Setup) | None => {
+                return Self::default();
+            }
         };
         let session = catalog
             .sessions

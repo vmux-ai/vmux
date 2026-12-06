@@ -210,7 +210,7 @@ impl Default for ToolStore {
 impl ToolStore {
     pub fn current() -> Self {
         let paths = vmux_profile::ProfilePaths::current();
-        Self::new(paths.config(), paths.home())
+        Self::new(paths.config(), paths.tool_home())
     }
 
     pub fn new(config_dir: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {

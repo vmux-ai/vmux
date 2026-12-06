@@ -233,7 +233,7 @@ struct LspServerStartTask(LaunchServer);
 #[derive(Clone)]
 struct StartJob {
     spec: ServerSpec,
-    root: PathBuf,
+    launch: LaunchServer,
     diagnostics: LspDiagnosticsSender,
     inputs: ServerInputSender,
     wake: Option<std::task::Waker>,
@@ -245,7 +245,7 @@ impl Job for StartJob {
     fn run(self) -> Self::Output {
         ServerClient::spawn_with_wake(
             &self.spec,
-            &self.root,
+            self.launch.key().root(),
             self.diagnostics,
             self.inputs,
             self.wake,

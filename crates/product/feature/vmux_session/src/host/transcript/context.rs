@@ -32,7 +32,7 @@ impl PushWorld<'_, '_> {
         let imported_messages = self.handoffs.messages(session);
         let approval = self.approvals.get(session).ok();
         let error = self.errors.get(session).ok();
-        self.transcripts.read(session, |conversation| {
+        let mut projection = self.transcripts.read(session, |conversation| {
             ChatProjection::new(
                 agent_id,
                 &conversation.messages,
@@ -55,7 +55,15 @@ impl PushWorld<'_, '_> {
                 viewport,
                 &conversation.event_ids,
             )
-        })
+        });
+        if let Ok(preparation) = self.preparation.get(session) {
+            projection.prepare(&preparation);
+        }
+        if let Ok(authentication) = self.authentication.get(session) {
+            projection.authenticate(&authentication);
+        }
+        projection.snapshot.setup_pending = self.setup.contains(session);
+        projection
     }
 
     pub(super) fn session_context(

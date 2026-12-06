@@ -596,6 +596,7 @@ fn domain_plugin_registers_its_durable_components() {
     let filter = vmux_ecs::store::WorkspaceStored::filter(&registry);
 
     assert!(filter.is_allowed::<Session>());
+    assert!(filter.is_allowed::<SetupPending>());
     assert!(filter.is_allowed::<SessionId>());
     assert!(filter.is_allowed::<AgentId>());
     assert!(filter.is_allowed::<ProviderStage>());
@@ -698,4 +699,62 @@ fn domain_rename_preserves_unrelated_page_projection() {
     let metadata = app.world().get::<PageMetadata>(page).unwrap();
     assert_eq!(metadata.title, "Owned by client");
     assert_eq!(metadata.url, "vmux://client/");
+}
+
+#[cfg(feature = "app")]
+#[test]
+fn binding_and_renaming_a_setup_session_preserves_its_topic_and_guide_title() {
+    let mut app = App::new();
+    app.add_plugins((
+        EntityPlugin,
+        MetadataPlugin,
+        MetadataClientPlugin,
+        StagePlugin,
+    ));
+    let session = app
+        .world_mut()
+        .spawn((
+            Session,
+            SessionId("setup-session".into()),
+            Name::new("New conversation"),
+            SetupPending,
+        ))
+        .id();
+    let stack = app
+        .world_mut()
+        .spawn((
+            EntityTarget::<Session>::new(session),
+            PageMetadata {
+                url: crate::Route::Setup.url(),
+                title: "Setup Agent".into(),
+                ..Default::default()
+            },
+        ))
+        .id();
+    let view = app
+        .world_mut()
+        .spawn((
+            ChildOf(stack),
+            PageMetadata {
+                url: crate::Route::Setup.url(),
+                title: "Setup Agent".into(),
+                ..Default::default()
+            },
+        ))
+        .id();
+    app.update();
+    app.world_mut().write_message(RenameRequest {
+        id: SessionId("setup-session".into()),
+        name: "Connected agent".into(),
+    });
+    app.update();
+    for entity in [stack, view] {
+        let page = app.world().get::<PageMetadata>(entity).unwrap();
+        assert_eq!(page.url, "vmux://start/onboarding/agent");
+        assert_eq!(page.title, "Setup Agent");
+    }
+    assert_eq!(
+        app.world().get::<Name>(session).unwrap().as_str(),
+        "Connected agent"
+    );
 }

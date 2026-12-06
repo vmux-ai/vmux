@@ -28,6 +28,7 @@ impl Plugin for AcpPlugin {
             super::tidy::TidyPlugin,
             super::toast::ToastPlugin,
         ))
+        .add_plugins(super::onboarding::OnboardingPlugin)
         .register_stored::<AcpSessionId>()
         .add_message::<AgentRequestInput>()
         .add_message::<AgentToolCallRequest>()
@@ -36,5 +37,7 @@ impl Plugin for AcpPlugin {
         .add_message::<AgentAttention>()
         .add_message::<OsNotify>()
         .init_resource::<bevy::ecs::message::Messages<PageOpenRequest>>();
+        #[cfg(target_os = "macos")]
+        app.add_plugins(super::credentials::CredentialsPlugin);
     }
 }

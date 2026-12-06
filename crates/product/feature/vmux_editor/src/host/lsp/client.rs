@@ -82,7 +82,9 @@ impl ServerClient {
         wake: Option<std::task::Waker>,
     ) -> std::io::Result<Self> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
-        let mut child = Command::new(&spec.command)
+        let mut command = Command::new(&spec.command);
+        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let mut child = command
             .args(&spec.args)
             .current_dir(root)
             .env("PATH", crate::lsp::store::lsp_store().server_path_env())

@@ -454,6 +454,11 @@
   display: none;
 }
 
+.vmux-primary-fill {
+  background: linear-gradient(135deg, var(--primary-action-start), var(--primary-action-middle), var(--primary-action-end));
+  color: #fff;
+}
+
 .vmux-primary-action {
   position: relative;
   background: transparent;
@@ -466,6 +471,21 @@
 
 .vmux-primary-action:active {
   transform: scale(0.98);
+}
+
+.vmux-primary-action[role="option"] {
+  transition: background-color 80ms ease-out;
+}
+
+.vmux-primary-action[role="option"]:active {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vmux-primary-action[role="option"] {
+    transition: none;
+  }
 }
 
 .vmux-primary-action::before {

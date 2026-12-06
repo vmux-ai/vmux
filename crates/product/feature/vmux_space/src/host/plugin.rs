@@ -15,7 +15,7 @@ use vmux_layout::space::{
     CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId,
 };
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
-use vmux_layout::{LayoutContractPlugin, LayoutStartupSet};
+use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::{AppSettings, SettingsLoadSet};
 
 use super::SpaceToolPlugin;
@@ -138,6 +138,7 @@ fn ensure_bootstrap(
     restore: Query<&WorkspaceRestore>,
     profile: CurrentProfile,
     identity: SpaceIdentity,
+    mut layout: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
     if !spaces.is_empty() || restore.single().is_ok_and(|restore| restore.store_present) {
@@ -156,6 +157,7 @@ fn ensure_bootstrap(
     if let Ok(main) = mains.single() {
         space.insert(ChildOf(main));
     }
+    layout.write(LayoutRestoreRequest);
 }
 
 #[vmux_command::command(message)]
