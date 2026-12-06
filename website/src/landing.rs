@@ -185,7 +185,7 @@ fn Hero() -> Element {
                     DownloadButton {}
                     InstallCommand {}
                     Link {
-                        class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm text-text-muted no-underline hover:bg-white/[0.05] hover:text-text active:scale-[0.97]",
+                        class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]",
                         to: Route::FeaturesPage {},
                         "{t(\"nav-features\")}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
@@ -370,29 +370,31 @@ fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -
     let active_step = &steps[active_idx];
 
     rsx! {
-        div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
-            img {
-                key: "{active_step.screenshot}",
-                src: "{active_step.screenshot}",
-                alt: "{active_step.screenshot_alt}",
-                loading: "lazy",
-                class: "animate-panel-reveal block h-auto w-full border-b border-border bg-bg",
+        div { class: "animate-panel-reveal",
+            div { class: "overflow-hidden rounded-xl border border-border",
+                img {
+                    key: "{active_step.screenshot}",
+                    src: "{active_step.screenshot}",
+                    alt: "{active_step.screenshot_alt}",
+                    loading: "lazy",
+                    class: "animate-panel-reveal block h-auto w-full",
+                }
             }
-            ol { class: "m-0 list-none divide-y divide-border",
+            ol { class: "mt-4 flex list-none flex-col border-l border-border",
                 for (step_idx, step) in steps.iter().enumerate() {
                     li {
                         button {
                             r#type: "button",
                             aria_pressed: if step_idx == active_idx { "true" } else { "false" },
                             class: if step_idx == active_idx {
-                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-primary bg-white/[0.045] px-5 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
+                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                             } else {
-                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent px-5 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
+                                "-ml-px flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                             },
                             onclick: move |_| selected.set(step_idx),
                             span {
                                 class: if step_idx == active_idx {
-                                    "shrink-0 font-mono text-xs font-medium text-link"
+                                    "shrink-0 font-mono text-xs font-medium text-text"
                                 } else {
                                     "shrink-0 font-mono text-xs text-text-faint"
                                 },

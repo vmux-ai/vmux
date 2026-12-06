@@ -55,7 +55,7 @@ pub fn UseCases() -> Element {
                                 button {
                                     r#type: "button",
                                     class: if selected.is_none() {
-                                        "cursor-pointer rounded-full border border-border-strong bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
+                                        "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                     } else {
                                         "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                     },
@@ -66,7 +66,7 @@ pub fn UseCases() -> Element {
                                     button {
                                         r#type: "button",
                                         class: if selected == Some(*group) {
-                                            "cursor-pointer rounded-full border border-border-strong bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
+                                            "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                         } else {
                                             "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                         },
@@ -250,7 +250,7 @@ fn TryInVmuxButton(prompt: String) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong bg-white/[0.08] px-2.5 py-0.5 font-sans text-xs font-medium text-text hover:bg-white/[0.14] focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.96]",
+            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong bg-text/[0.08] px-2.5 py-0.5 font-sans text-xs font-medium text-text hover:bg-text/[0.14] focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.96]",
             onclick: move |_| {
                 if !open_vmux_deep_link(&deep_link) {
                     toast.info(

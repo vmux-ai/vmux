@@ -135,7 +135,7 @@ pub fn ThemePicker() -> Element {
                 aria_label: "Theme",
                 aria_expanded: if open() { "true" } else { "false" },
                 title: "{current_preset.label()} · {current_mode.label()}",
-                class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-white/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]",
+                class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]",
                 onclick: move |_| open.toggle(),
                 svg {
                     class: "h-4 w-4",

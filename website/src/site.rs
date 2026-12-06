@@ -257,7 +257,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
         return rsx! {
             label {
                 title: "{current.native_name()}",
-                class: "action-spring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-white/[0.08] hover:text-text focus-within:ring-1 focus-within:ring-text/40 active:scale-[0.95]",
+                class: "action-spring relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus-within:ring-1 focus-within:ring-text/40 active:scale-[0.95]",
                 span { class: "sr-only", "{t(\"nav-language\")}" }
                 svg {
                     class: "pointer-events-none h-4 w-4",

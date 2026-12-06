@@ -41,7 +41,7 @@ pub fn Features() -> Element {
                             button {
                                 r#type: "button",
                                 class: if selected.is_none() {
-                                    "cursor-pointer rounded-full border border-border-strong bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
+                                    "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                 } else {
                                     "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                 },
@@ -52,7 +52,7 @@ pub fn Features() -> Element {
                                 button {
                                     r#type: "button",
                                     class: if selected == Some(*group) {
-                                        "cursor-pointer rounded-full border border-border-strong bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
+                                        "cursor-pointer rounded-full border border-border-strong bg-text/[0.08] px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                     } else {
                                         "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 sm:text-sm"
                                     },
@@ -174,15 +174,15 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
-            div { class: "mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
-                div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
+            div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+                div { class: "overflow-hidden rounded-xl border border-border",
                     match item.stage {
                         FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt, .. } => {
                             let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
                             rsx! {
                                 video {
                                     id: "{video_id}",
-                                    class: "block h-auto w-full bg-bg",
+                                    class: "block h-auto w-full",
                                     src: "{src}",
                                     poster: "{resolved_poster}",
                                     autoplay: true,
@@ -206,23 +206,23 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                     src: "{src}",
                                     alt: "{alt}",
                                     loading: "lazy",
-                                    class: "block h-auto w-full bg-bg",
+                                    class: "block h-auto w-full",
                                 }
                             }
                         }
                     }
                 }
 
-                ol { class: "m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface/50",
+                ol { class: "m-0 flex list-none flex-col border-l border-border",
                     for (idx, (head, detail)) in item.steps.iter().enumerate() {
                         li {
                             button {
                                 r#type: "button",
                                 aria_pressed: if idx == current { "true" } else { "false" },
                                 class: if idx == current {
-                                    "flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text/80 bg-text/[0.06] px-4 py-3 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                 } else {
-                                    "flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent px-4 py-3 text-left transition-colors duration-150 hover:bg-text/[0.03] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "-ml-px flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                                 },
                                 onclick: move |_| {
                                     active_step.set(idx);
