@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::driver::screenshot::McpClient;
 use crate::screenshot::StagedLayout;
+use crate::screenshot::preset::{CaptureTrigger, ConversationStage, DEFAULT_PROFILE};
 use crate::screenshot::stage::{anchor_url, is_loading};
 
 pub(super) struct ScreenshotSession {
@@ -15,9 +16,9 @@ pub(super) struct ScreenshotSession {
 }
 
 impl ScreenshotSession {
-    pub(super) fn connect() -> Result<Self> {
+    pub(super) fn connect(profile: Option<&str>) -> Result<Self> {
         let mut session = Self {
-            mcp: McpClient::connect()?,
+            mcp: McpClient::connect(profile, DEFAULT_PROFILE)?,
             saved_layout: None,
             original_anchor_url: None,
         };
@@ -27,33 +28,59 @@ impl ScreenshotSession {
         Ok(session)
     }
 
+    pub(super) fn available_acp_agents(&self) -> Vec<String> {
+        self.mcp.available_acp_agents()
+    }
+
+    pub(super) fn default_seed(&self) -> u64 {
+        self.mcp.default_seed()
+    }
+
+    pub(super) fn stage_conversation(
+        &mut self,
+        stage: &ConversationStage,
+        agent: &str,
+    ) -> Result<String> {
+        let sid = parse_started_sid(
+            &self
+                .mcp
+                .call_tool("start_session", conversation_args(stage, agent))?,
+        )?;
+        let deadline = Instant::now() + Duration::from_millis(stage.timeout_ms);
+        while Instant::now() < deadline {
+            let status_raw = self
+                .mcp
+                .call_tool("session_status", json!({ "sid": sid }))?;
+            if conversation_ready(&sid, &status_raw, stage.capture_on)?
+                && (stage.capture_on == CaptureTrigger::AwaitingApproval
+                    || !is_loading(&self.read_layout()?))
+            {
+                return Ok(sid);
+            }
+            thread::sleep(Duration::from_millis(400));
+        }
+        Err(format!(
+            "Timed out waiting for ACP session '{sid}' to reach {} after {}ms",
+            stage.capture_on, stage.timeout_ms
+        )
+        .into())
+    }
+
     pub(super) fn stage(&mut self, layout: &StagedLayout, timeout_ms: u64) -> Result<bool> {
         if let Some(url) = layout.navigate_url() {
             let _ = self
                 .mcp
                 .call_tool("browser_navigate", json!({ "url": url }))?;
         }
-        let mut last_error = None;
-        for attempt in 0..4 {
-            if attempt > 0 {
-                thread::sleep(Duration::from_millis(800));
+        stage_with_retries(self, layout)?;
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        while Instant::now() < deadline {
+            if !is_loading(&self.read_layout()?) {
+                return Ok(true);
             }
-            let current = self.read_layout()?;
-            let staged = layout.build(&current)?;
-            match self.update_layout(&staged) {
-                Ok(_) => {
-                    last_error = None;
-                    break;
-                }
-                Err(error) => {
-                    last_error = Some(error);
-                }
-            }
+            thread::sleep(Duration::from_millis(200));
         }
-        if let Some(error) = last_error {
-            return Err(error);
-        }
-        self.wait_until_loaded(timeout_ms)
+        Ok(false)
     }
 
     pub(super) fn restore(&mut self) -> Result<()> {
@@ -65,7 +92,7 @@ impl ScreenshotSession {
                 .mcp
                 .call_tool("browser_navigate", json!({ "url": url }));
         }
-        self.update_layout(&original)?;
+        let _ = self.mcp.call_tool("update_layout", original)?;
         self.saved_layout = None;
         Ok(())
     }
@@ -75,24 +102,6 @@ impl ScreenshotSession {
         serde_json::from_str(&text)
             .map_err(|error| format!("Failed to parse read_layout snapshot: {error}").into())
     }
-
-    fn update_layout(&mut self, layout: &Value) -> Result<Value> {
-        let text = self.mcp.call_tool("update_layout", layout.clone())?;
-        serde_json::from_str(&text)
-            .map_err(|error| format!("Failed to parse update_layout response: {error}").into())
-    }
-
-    fn wait_until_loaded(&mut self, timeout_ms: u64) -> Result<bool> {
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        while Instant::now() < deadline {
-            let current = self.read_layout()?;
-            if !is_loading(&current) {
-                return Ok(true);
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-        Ok(false)
-    }
 }
 
 impl Drop for ScreenshotSession {
@@ -101,4 +110,68 @@ impl Drop for ScreenshotSession {
             eprintln!("vmux dx screenshot: failed to restore original layout: {error}");
         }
     }
+}
+
+fn conversation_args(stage: &ConversationStage, agent: &str) -> Value {
+    let mut arguments = json!({
+        "prompt": stage.prompt,
+        "agent": agent,
+    });
+    if let Some(cwd) = &stage.cwd
+        && let Some(obj) = arguments.as_object_mut()
+    {
+        obj.insert("cwd".to_owned(), json!(cwd.display().to_string()));
+    }
+    arguments
+}
+
+fn parse_started_sid(raw: &str) -> Result<String> {
+    let started: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("Failed to parse start_session response: {error}"))?;
+    started
+        .get("sid")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "start_session response is missing 'sid'".into())
+}
+
+fn conversation_ready(sid: &str, raw: &str, trigger: CaptureTrigger) -> Result<bool> {
+    let status: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("Failed to parse session_status response: {error}"))?;
+    let state = status
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    if state == "error" {
+        let message = status
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown session error");
+        return Err(format!("ACP session '{sid}' failed: {message}").into());
+    }
+    let assistant_messages = status
+        .get("assistant_messages")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Ok(match trigger {
+        CaptureTrigger::AwaitingApproval => state == "awaiting_approval",
+        CaptureTrigger::Complete => state == "idle" && assistant_messages > 0,
+    })
+}
+
+fn stage_with_retries(session: &mut ScreenshotSession, layout: &StagedLayout) -> Result<()> {
+    let mut last_error = None;
+    for attempt in 0..4 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(800));
+        }
+        let current = session.read_layout()?;
+        let staged = layout.build(&current)?;
+        match session.mcp.call_tool("update_layout", staged) {
+            Ok(_) => return Ok(()),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "Failed to stage screenshot layout".into()))
 }

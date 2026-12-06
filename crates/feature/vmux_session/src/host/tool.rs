@@ -1,18 +1,38 @@
 use bevy::prelude::*;
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use serde_json::json;
+use vmux_api::BinEvent;
+use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage};
+use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::ProcessAnchor;
+use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{ToolCommand, ToolDispatchSet};
+use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
+use vmux_tool::{
+    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
+    ToolQueryRouteSet,
+};
 
-use super::session::AgentRequestUserChoice;
+use super::session::{AgentRequestUserChoice, AgentSessionStatus, AgentStartSession};
 
 pub struct ChatToolPlugin;
 
 impl Plugin for ChatToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, request_user_choice.in_set(ToolDispatchSet));
+            .add_message::<ToolQueryRequest>()
+            .add_message::<ToolQueryHandled>()
+            .add_message::<ServiceRequest>()
+            .add_systems(
+                Update,
+                (request_user_choice, start, status).in_set(ToolDispatchSet),
+            )
+            .add_systems(
+                Update,
+                route_queries
+                    .in_set(ToolQueryRouteSet)
+                    .after(ServiceMessageSet),
+            );
     }
 }
 
@@ -29,6 +49,22 @@ impl RequestUserChoiceTool {
         let trimmed = value.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartSessionTool {
+    prompt: String,
+    agent: String,
+    cwd: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionStatusTool {
+    sid: String,
 }
 
 fn request_user_choice(
@@ -64,5 +100,235 @@ fn request_user_choice(
             })
         });
         commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn start(
+    mut commands: Commands,
+    requests: Query<(Entity, &StartSessionTool), AddedTool<StartSessionTool>>,
+) {
+    for (entity, args) in &requests {
+        let prompt = args.prompt.trim();
+        let agent = args.agent.trim();
+        let command = if prompt.is_empty() {
+            Err("start_session.prompt is empty".to_string())
+        } else if agent.is_empty() {
+            Err("start_session.agent is empty".to_string())
+        } else {
+            let cwd = args
+                .cwd
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            AgentRequest::encode(&AgentStartSession {
+                prompt: prompt.to_string(),
+                agent: agent.to_string(),
+                cwd,
+            })
+        };
+        commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn status(
+    mut commands: Commands,
+    requests: Query<(Entity, &SessionStatusTool), AddedTool<SessionStatusTool>>,
+) {
+    for (entity, args) in &requests {
+        let sid = args.sid.trim();
+        let query = if sid.is_empty() {
+            Err("session_status.sid is empty".to_string())
+        } else {
+            AgentRequest::encode(&AgentSessionStatus {
+                sid: sid.to_string(),
+            })
+        };
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}
+
+fn route_queries(
+    mut queries: MessageReader<ToolQueryRequest>,
+    sessions: Query<
+        (
+            Entity,
+            &SessionId,
+            Option<&AgentId>,
+            Option<&RunState>,
+            Option<&RunApproval>,
+            Option<&RunError>,
+        ),
+        With<Session>,
+    >,
+    transcripts: Transcripts,
+    mut handled: MessageWriter<ToolQueryHandled>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        if request.query.id != AgentSessionStatus::ID {
+            continue;
+        }
+        handled.write(ToolQueryHandled(request.request_id));
+        let result = match serde_json::from_slice::<AgentSessionStatus>(&request.query.body) {
+            Ok(query) => {
+                let found = sessions.iter().find(|(_, id, ..)| id.0 == query.sid);
+                match found {
+                    Some((entity, id, agent, state, approval, error)) => {
+                        let history = transcripts.get(entity);
+                        let mut assistant_messages = 0usize;
+                        let mut tool_call_count = 0usize;
+                        for message in &history.messages {
+                            if let Message::Assistant { blocks } = message {
+                                assistant_messages += 1;
+                                for block in blocks {
+                                    if matches!(block, AssistantBlock::ToolUse { .. }) {
+                                        tool_call_count += 1;
+                                    }
+                                }
+                            }
+                        }
+                        let state_label = match state.copied().unwrap_or_default() {
+                            RunState::Idle => "idle",
+                            RunState::Streaming => "running",
+                            RunState::AwaitingApproval => "awaiting_approval",
+                            RunState::Errored => "error",
+                        };
+                        Ok(json!({
+                            "sid": id.0,
+                            "agent": agent.map(|value| value.0.as_str()).unwrap_or(""),
+                            "state": state_label,
+                            "message_count": history.messages.len(),
+                            "assistant_messages": assistant_messages,
+                            "tool_call_count": tool_call_count,
+                            "approval_tool": approval.map(|item| item.name.as_str()),
+                            "error": error.map(|item| item.0.as_str()),
+                        })
+                        .to_string())
+                    }
+                    None => Err(format!("session '{}' not found", query.sid)),
+                }
+            }
+            Err(error) => Err(error.to_string()),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(request.request_id, result),
+        )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
+    use vmux_api::session::{AssistantBlock, Message};
+    use vmux_ecs::service::ServiceRequest;
+    use vmux_session::{
+        AgentId, RunApproval, RunError, RunState, Session, SessionId, SnapshotReceived,
+    };
+    use vmux_tool::{ToolQueryHandled, ToolQueryRequest};
+
+    use super::*;
+
+    #[test]
+    fn session_status_query_reports_canonical_state_and_transcript_counts() {
+        let mut app = App::new();
+        app.add_plugins((crate::DomainPlugin, ChatToolPlugin));
+        let session = app
+            .world_mut()
+            .spawn((
+                Session,
+                SessionId::new("sess-1"),
+                AgentId("codex".into()),
+                RunState::AwaitingApproval,
+                RunApproval {
+                    call_id: "call-1".into(),
+                    name: "browser_navigate".into(),
+                    args: serde_json::json!({}),
+                },
+            ))
+            .id();
+        app.world_mut().write_message(SnapshotReceived {
+            session: SessionId::new("sess-1"),
+            messages: vec![
+                Message::user("hello"),
+                Message::Assistant {
+                    blocks: vec![
+                        AssistantBlock::Text("checking".into()),
+                        AssistantBlock::ToolUse {
+                            call_id: "call-1".into(),
+                            name: "browser_navigate".into(),
+                            args: "{}".into(),
+                            kind: None,
+                            parent_call_id: None,
+                        },
+                    ],
+                },
+            ],
+        });
+        app.update();
+        let request_id = AgentRequestId([42; 16]);
+        app.world_mut().write_message(ToolQueryRequest {
+            request_id,
+            query: AgentRequest::encode(&AgentSessionStatus {
+                sid: "sess-1".into(),
+            })
+            .unwrap(),
+        });
+        app.update();
+
+        let handled: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ToolQueryHandled>>()
+            .drain()
+            .collect();
+        assert_eq!(handled.len(), 1);
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 1);
+        let ClientMessage::AgentQueryResult(AgentQueryResult {
+            content, is_error, ..
+        }) = &responses[0].0
+        else {
+            panic!("expected AgentQueryResult");
+        };
+        assert!(!is_error);
+        let payload: serde_json::Value = serde_json::from_str(content).unwrap();
+        assert_eq!(payload["sid"], "sess-1");
+        assert_eq!(payload["agent"], "codex");
+        assert_eq!(payload["state"], "awaiting_approval");
+        assert_eq!(payload["message_count"], 2);
+        assert_eq!(payload["assistant_messages"], 1);
+        assert_eq!(payload["tool_call_count"], 1);
+        assert_eq!(payload["approval_tool"], "browser_navigate");
+
+        app.world_mut()
+            .entity_mut(session)
+            .insert((RunState::Errored, RunError("boom".into())));
+        app.world_mut().write_message(ToolQueryRequest {
+            request_id: AgentRequestId([43; 16]),
+            query: AgentRequest::encode(&AgentSessionStatus {
+                sid: "sess-1".into(),
+            })
+            .unwrap(),
+        });
+        app.update();
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        let ClientMessage::AgentQueryResult(AgentQueryResult {
+            content, is_error, ..
+        }) = &responses[0].0
+        else {
+            panic!("expected AgentQueryResult");
+        };
+        assert!(!is_error);
+        let payload: serde_json::Value = serde_json::from_str(content).unwrap();
+        assert_eq!(payload["state"], "error");
+        assert_eq!(payload["error"], "boom");
     }
 }
