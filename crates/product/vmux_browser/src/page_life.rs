@@ -124,11 +124,11 @@ fn spawn_popup_stacks(
         if ev.target_url.is_empty() {
             continue;
         }
-        let source_is_internal = source_meta
+        let source_url = source_meta
             .get(ev.webview)
             .ok()
-            .is_some_and(|meta| PageLifePlugin::is_internal_origin(&meta.url));
-        if !source_is_internal && !PageLifePlugin::is_allowed_web_popup(&ev.target_url) {
+            .map(|meta| meta.url.as_str());
+        if !PageLifePlugin::allows_popup(source_url, &ev.target_url) {
             bevy::log::warn!(
                 webview = ?ev.webview,
                 target = %ev.target_url,
@@ -169,16 +169,15 @@ fn spawn_popup_stacks(
 }
 
 impl PageLifePlugin {
-    fn is_internal_origin(url: &str) -> bool {
-        let trimmed = url.trim().to_ascii_lowercase();
-        trimmed.starts_with("vmux://")
-            || trimmed.starts_with("file://")
-            || trimmed.starts_with("chrome-extension://")
-    }
-
-    fn is_allowed_web_popup(url: &str) -> bool {
-        let trimmed = url.trim().to_ascii_lowercase();
-        trimmed.starts_with("https://") || trimmed.starts_with("http://")
+    fn allows_popup(source: Option<&str>, target: &str) -> bool {
+        let internal = source.is_some_and(|url| {
+            let s = url.trim().to_ascii_lowercase();
+            s.starts_with("vmux://")
+                || s.starts_with("file://")
+                || s.starts_with("chrome-extension://")
+        });
+        let t = target.trim().to_ascii_lowercase();
+        internal || t.starts_with("https://") || t.starts_with("http://")
     }
 }
 

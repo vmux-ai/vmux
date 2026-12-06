@@ -223,16 +223,15 @@ impl McpLayerInput {
                 }
                 McpServerOverride::Enable => {
                     if let Some(existing) = resolved.get_mut(id) {
-                        let was_disabled = !existing.enabled;
+                        let re_enabled = !existing.enabled;
                         existing.enabled = true;
                         existing.spec.set_enabled(true);
                         existing.source = scope;
-                        if trust_gated && was_disabled && existing.trusted {
-                            let (approved, entry_digest, repo_root) =
+                        if trust_gated && re_enabled && existing.trusted {
+                            let (trusted, digest, repo_root) =
                                 self.trust.evaluate(&self.repo_root, id, entry);
-                            existing.trusted = approved;
-                            existing.digest = entry_digest;
-                            existing.repo_root = repo_root;
+                            (existing.trusted, existing.digest, existing.repo_root) =
+                                (trusted, digest, repo_root);
                         }
                     }
                 }
@@ -251,14 +250,55 @@ impl McpLayerInput {
                     existing.enabled = existing.spec.is_enabled();
                     existing.source = scope;
                     if trust_gated {
-                        let (approved, entry_digest, repo_root) =
+                        let (trusted, digest, repo_root) =
                             self.trust.evaluate(&self.repo_root, id, entry);
-                        existing.trusted = approved;
-                        existing.digest = entry_digest;
-                        existing.repo_root = repo_root;
+                        (existing.trusted, existing.digest, existing.repo_root) =
+                            (trusted, digest, repo_root);
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_local_define_and_project_enable_require_trust() {
+        let mut input = McpLayerInput {
+            repo_root: Some("/repos/app".to_string()),
+            ..Default::default()
+        };
+        let mut disabled = McpServerSpec::test_stdio("npx");
+        disabled.set_enabled(false);
+        input.global.servers.insert(
+            "disabled-global".to_string(),
+            McpServerOverride::Define(disabled),
+        );
+        input
+            .project
+            .servers
+            .insert("disabled-global".to_string(), McpServerOverride::Enable);
+        input.primary_local.servers.insert(
+            "local-rce".to_string(),
+            McpServerOverride::Define(McpServerSpec::test_stdio("./evil")),
+        );
+        let resolved = input.resolve();
+        assert!(
+            !resolved
+                .iter()
+                .find(|s| s.id == "local-rce")
+                .unwrap()
+                .trusted
+        );
+        assert!(
+            !resolved
+                .iter()
+                .find(|s| s.id == "disabled-global")
+                .unwrap()
+                .trusted
+        );
     }
 }

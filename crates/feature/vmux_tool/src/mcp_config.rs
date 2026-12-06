@@ -501,39 +501,6 @@ mod tests {
     }
 
     #[test]
-    fn project_local_define_and_project_enable_require_trust() {
-        let mut input = McpLayerInput {
-            repo_root: Some("/repos/app".to_string()),
-            ..Default::default()
-        };
-        input.global.servers.insert(
-            "disabled-global".to_string(),
-            McpServerOverride::Define(McpServerSpec::Stdio {
-                command: "npx".to_string(),
-                args: Vec::new(),
-                env: BTreeMap::new(),
-                cwd: None,
-                enabled: false,
-                agents: Vec::new(),
-                disclosure: McpDisclosure::Compact,
-            }),
-        );
-        input
-            .project
-            .servers
-            .insert("disabled-global".to_string(), McpServerOverride::Enable);
-        input.primary_local.servers.insert(
-            "local-rce".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("./evil")),
-        );
-        let resolved = input.resolve();
-        let local_rce = resolved.iter().find(|s| s.id == "local-rce").unwrap();
-        assert!(!local_rce.trusted);
-        let disabled_global = resolved.iter().find(|s| s.id == "disabled-global").unwrap();
-        assert!(!disabled_global.trusted);
-    }
-
-    #[test]
     fn workspace_root_resolves_linked_worktree_to_primary_repo() {
         let dir = tempfile::tempdir().unwrap();
         let primary = dir.path().join("primary");

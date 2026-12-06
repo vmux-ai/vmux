@@ -477,7 +477,7 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             inlines,
             knowledge: None,
         } => {
-            if let Some(safe_href) = vmux_markdown::HtmlRenderer::sanitize_link_url(href) {
+            if let Some(safe_href) = vmux_markdown::MarkdownUrl(href).sanitize_link() {
                 rsx! {
                     a {
                         key: "{key}",
@@ -497,7 +497,7 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             }
         }
         NoteInline::Image { src, alt } => {
-            if let Some(safe_src) = vmux_markdown::HtmlRenderer::sanitize_image_url(src) {
+            if let Some(safe_src) = vmux_markdown::MarkdownUrl(src).sanitize_image() {
                 rsx! {
                     img { key: "{key}", src: "{safe_src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
                 }

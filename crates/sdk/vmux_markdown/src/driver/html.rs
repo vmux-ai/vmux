@@ -1,116 +1,13 @@
-use pulldown_cmark::{CowStr, Event, Parser, Tag, html};
+use pulldown_cmark::{CowStr, Event, Parser, html};
 
-use crate::MarkdownParser;
+use crate::{MarkdownParser, MarkdownUrl};
 
 pub struct HtmlRenderer;
 
 impl HtmlRenderer {
-    pub fn sanitize_link_url(url: &str) -> Option<&str> {
-        let trimmed = url.trim();
-        if trimmed.is_empty() {
-            return Some(trimmed);
-        }
-        if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
-            return None;
-        }
-        if trimmed.starts_with('#')
-            || (trimmed.starts_with('/') && !trimmed.starts_with("//"))
-            || trimmed.starts_with("./")
-            || trimmed.starts_with("../")
-        {
-            return Some(trimmed);
-        }
-        if let Some((scheme, _)) = trimmed.split_once(':') {
-            if scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-            {
-                let lower = scheme.to_ascii_lowercase();
-                if matches!(lower.as_str(), "https" | "http" | "mailto") {
-                    return Some(trimmed);
-                }
-                return None;
-            }
-        }
-        if trimmed.starts_with("//") {
-            return None;
-        }
-        Some(trimmed)
-    }
-
-    pub fn sanitize_image_url(url: &str) -> Option<&str> {
-        let trimmed = url.trim();
-        if trimmed.is_empty() || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
-            return None;
-        }
-        if (trimmed.starts_with('/') && !trimmed.starts_with("//"))
-            || trimmed.starts_with("./")
-            || trimmed.starts_with("../")
-        {
-            return Some(trimmed);
-        }
-        if let Some((scheme, _)) = trimmed.split_once(':') {
-            if scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-            {
-                let lower = scheme.to_ascii_lowercase();
-                if matches!(lower.as_str(), "https" | "http") {
-                    return Some(trimmed);
-                }
-                return None;
-            }
-        }
-        if trimmed.starts_with("//") {
-            return None;
-        }
-        Some(trimmed)
-    }
-
-    fn sanitize_event<'a>(event: Event<'a>) -> Event<'a> {
-        match event {
-            Event::Start(Tag::Link {
-                link_type,
-                dest_url,
-                title,
-                id,
-            }) => {
-                let safe = match Self::sanitize_link_url(&dest_url) {
-                    Some(_) => dest_url,
-                    None => CowStr::Borrowed(""),
-                };
-                Event::Start(Tag::Link {
-                    link_type,
-                    dest_url: safe,
-                    title,
-                    id,
-                })
-            }
-            Event::Start(Tag::Image {
-                link_type,
-                dest_url,
-                title,
-                id,
-            }) => {
-                let safe = match Self::sanitize_image_url(&dest_url) {
-                    Some(_) => dest_url,
-                    None => CowStr::Borrowed(""),
-                };
-                Event::Start(Tag::Image {
-                    link_type,
-                    dest_url: safe,
-                    title,
-                    id,
-                })
-            }
-            other => other,
-        }
-    }
-
     pub fn render(source: &str) -> String {
         let parser = Parser::new_ext(source, MarkdownParser::base_options())
-            .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)))
-            .map(Self::sanitize_event);
+            .filter_map(MarkdownUrl::filter_event);
         let mut out = String::new();
         html::push_html(&mut out, parser);
         out
@@ -123,8 +20,7 @@ impl HtmlRenderer {
         let mut word_index = 0;
         let mut events = Vec::new();
         for event in Parser::new_ext(source, MarkdownParser::base_options())
-            .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)))
-            .map(Self::sanitize_event)
+            .filter_map(MarkdownUrl::filter_event)
         {
             match event {
                 Event::Text(text) => {

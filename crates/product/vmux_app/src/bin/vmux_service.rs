@@ -1,3 +1,6 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
 use vmux_app::runner::HeadlessTokioRunner;
@@ -24,7 +27,7 @@ fn main() {
 
     let (wake_tx, wake_rx) = mpsc::unbounded_channel();
     let (signal_tx, signal_rx) = mpsc::channel(1);
-    let listener = runtime.block_on(DaemonBootstrap::start(signal_tx.clone()));
+    let listener = runtime.block_on(start_daemon(signal_tx.clone()));
     let handle = runtime.handle().clone();
     let mut app = App::new();
     app.add_plugins(vmux_app::VmuxPlugin::builder().daemon().build())
@@ -47,57 +50,47 @@ fn main() {
     ServiceRuntimeFiles::remove(&ServicePaths::current());
 }
 
-struct DaemonBootstrap;
+async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
+    let paths = ServicePaths::current();
+    let dir = ServicePaths::dir();
+    std::fs::create_dir_all(&dir).expect("failed to create service dir");
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
 
-impl DaemonBootstrap {
-    async fn start(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
-        let paths = ServicePaths::current();
-        let dir = ServicePaths::dir();
-        std::fs::create_dir_all(&dir).expect("failed to create service dir");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    RollingLog::for_service(&paths).init_subscriber("info", false);
+
+    let pid = std::process::id();
+    std::fs::write(paths.pid(), pid.to_string()).expect("failed to write PID file");
+    DaemonBinary::current()
+        .and_then(|daemon| daemon.record_identity())
+        .expect("failed to write service identity file");
+
+    let socket = paths.socket();
+    let _ = std::fs::remove_file(&socket);
+    let listener = tokio::net::UnixListener::bind(&socket).expect("failed to bind Unix socket");
+    #[cfg(unix)]
+    let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+
+    tracing::info!(
+        target: "vmux_service::startup",
+        version = env!("CARGO_PKG_VERSION"),
+        profile = ServicePaths::build_profile(),
+        pid,
+        socket = %socket.display(),
+        "vmux_service started"
+    );
+
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("install SIGTERM handler");
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = sigterm.recv() => {}
         }
+        tracing::info!("shutdown signal received, cleaning up");
+        ServiceRuntimeFiles::remove(&paths);
+        let _ = signal_tx.send(()).await;
+    });
 
-        RollingLog::for_service(&paths).init_subscriber("info", false);
-
-        let pid = std::process::id();
-        std::fs::write(paths.pid(), pid.to_string()).expect("failed to write PID file");
-        DaemonBinary::current()
-            .and_then(|daemon| daemon.record_identity())
-            .expect("failed to write service identity file");
-
-        let socket = paths.socket();
-        let _ = std::fs::remove_file(&socket);
-        let listener = tokio::net::UnixListener::bind(&socket).expect("failed to bind Unix socket");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
-        }
-
-        tracing::info!(
-            target: "vmux_service::startup",
-            version = env!("CARGO_PKG_VERSION"),
-            profile = ServicePaths::build_profile(),
-            pid,
-            socket = %socket.display(),
-            "vmux_service started"
-        );
-
-        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install SIGTERM handler");
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = sigterm.recv() => {}
-            }
-            tracing::info!("shutdown signal received, cleaning up");
-            ServiceRuntimeFiles::remove(&paths);
-            let _ = signal_tx.send(()).await;
-        });
-
-        listener
-    }
+    listener
 }

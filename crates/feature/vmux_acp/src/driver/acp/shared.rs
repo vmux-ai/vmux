@@ -138,26 +138,24 @@ impl AcpShared {
         self.sidecar_dir.lock().unwrap().clone()
     }
 
-    fn is_forbidden_terminal_env(key: &str) -> bool {
-        let upper = key.to_ascii_uppercase();
-        upper.starts_with("LD_")
-            || upper.starts_with("DYLD_")
-            || matches!(
-                upper.as_str(),
-                "BASH_ENV"
-                    | "ENV"
-                    | "ZDOTDIR"
-                    | "IFS"
-                    | "PROMPT_COMMAND"
-                    | "VMUX_ANCHOR"
-                    | "VMUX_PROFILE"
-            )
-    }
-
     pub(crate) fn terminal_env(&self, requested: Vec<EnvVariable>) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = requested
             .into_iter()
-            .filter(|var| !Self::is_forbidden_terminal_env(&var.name))
+            .filter(|var| {
+                let upper = var.name.to_ascii_uppercase();
+                !(upper.starts_with("LD_")
+                    || upper.starts_with("DYLD_")
+                    || matches!(
+                        upper.as_str(),
+                        "BASH_ENV"
+                            | "ENV"
+                            | "ZDOTDIR"
+                            | "IFS"
+                            | "PROMPT_COMMAND"
+                            | "VMUX_ANCHOR"
+                            | "VMUX_PROFILE"
+                    ))
+            })
             .map(|var| (var.name, var.value))
             .collect();
         env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));

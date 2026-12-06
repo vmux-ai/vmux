@@ -102,10 +102,7 @@ impl PathIdentity {
             let components: Vec<_> = current.components().collect();
             for (index, component) in components.iter().enumerate() {
                 prefix.push(component.as_os_str());
-                if let Ok(meta) = std::fs::symlink_metadata(&prefix)
-                    && meta.file_type().is_symlink()
-                    && let Ok(target) = std::fs::read_link(&prefix)
-                {
+                if let Some(target) = crate::driver::symlink::read_link_target(&prefix) {
                     let mut next = if target.is_absolute() {
                         target
                     } else {

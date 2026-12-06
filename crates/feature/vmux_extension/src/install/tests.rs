@@ -2,6 +2,8 @@ use std::io::Write;
 
 use crate::crx::ChromeExtensionId;
 use base64::Engine;
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use vmux_job::Job;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, Staging};
@@ -29,9 +31,6 @@ impl PackageInstaller {
     }
 
     fn fixture_crx(manifest: &str) -> (String, Vec<u8>, Vec<u8>) {
-        use ring::rand::SystemRandom;
-        use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
         let key_pair =

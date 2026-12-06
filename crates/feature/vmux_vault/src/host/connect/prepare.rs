@@ -424,11 +424,12 @@ fn submit_resolve_url(
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
         let lower = repository.to_ascii_lowercase();
-        if repository.is_empty()
+        let invalid = repository.is_empty()
             || repository.starts_with('-')
             || lower.starts_with("ext::")
             || lower.starts_with("fd::")
-        {
+            || (repository.contains("://") && !lower.starts_with("https://"));
+        if invalid {
             commands
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
@@ -449,16 +450,6 @@ fn submit_resolve_url(
                     ConnectRemoteUrl(repository.to_string()),
                     ConnectReadPreviousOrigin,
                 ));
-            wake.notify();
-            continue;
-        }
-        if repository.contains("://") {
-            commands
-                .entity(entity)
-                .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
-                .insert(VaultOperationOutcome(Err(
-                    "unsupported Vault repository URL scheme".to_string(),
-                )));
             wake.notify();
             continue;
         }

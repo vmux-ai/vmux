@@ -28,7 +28,7 @@ impl RunningDaemon {
         !self.is_alive()
     }
 
-    fn is_alive(&self) -> bool {
+    pub(super) fn is_alive(&self) -> bool {
         if self.0 <= 1 {
             return false;
         }

@@ -88,6 +88,7 @@ impl ImplApp for BrowserProcessAppBuilder {
             command_line.append_switch_with_value(Some(&(*name).into()), Some(&(*value).into()));
         }
 
+        let _ = &process_type;
         #[cfg(feature = "debug")]
         {
             let is_browser_process = process_type

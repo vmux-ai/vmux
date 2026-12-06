@@ -1,3 +1,6 @@
+use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::Command;
 
@@ -23,13 +26,10 @@ impl ReconcileIo {
         }
         let directory = std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&directory)
-                .map_err(|error| error.to_string())?;
-        }
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .map_err(|error| error.to_string())?;
         #[cfg(not(unix))]
         std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
         let baseline_path = directory.join("baseline");
@@ -59,14 +59,10 @@ impl ReconcileIo {
     }
 
     fn write_private_temp(path: &Path, bytes: &[u8]) -> Result<(), String> {
-        use std::io::Write;
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
+        options.mode(0o600);
         let mut file = options.open(path).map_err(|error| error.to_string())?;
         file.write_all(bytes).map_err(|error| error.to_string())
     }
@@ -80,33 +76,6 @@ impl ReconcileIo {
                 && meta.file_type().is_symlink()
             {
                 return Err("Vault mutation cannot traverse symlink directory".to_string());
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_symlink_target(relative: &str, target: &[u8]) -> Result<(), String> {
-        let target_str = std::str::from_utf8(target)
-            .map_err(|_| "Vault symlink target must be valid UTF-8".to_string())?;
-        let target_path = Path::new(target_str);
-        if target_str.is_empty() || target_path.is_absolute() {
-            return Err("Vault symlink target must stay inside Vault root".to_string());
-        }
-        let mut depth: isize = Path::new(relative)
-            .parent()
-            .map(|p| p.components().count() as isize)
-            .unwrap_or(0);
-        for component in target_path.components() {
-            match component {
-                std::path::Component::Normal(_) => depth += 1,
-                std::path::Component::CurDir => {}
-                std::path::Component::ParentDir => {
-                    depth -= 1;
-                    if depth < 0 {
-                        return Err("Vault symlink target escapes Vault root".to_string());
-                    }
-                }
-                _ => return Err("Vault symlink target must stay inside Vault root".to_string()),
             }
         }
         Ok(())
@@ -168,7 +137,7 @@ impl ReconcileIo {
         match entry {
             Some(entry) => {
                 if entry.kind == EntryKind::Symlink {
-                    Self::validate_symlink_target(relative, &entry.data)?;
+                    SnapshotPath(relative).validate_symlink_target(&entry.data)?;
                 }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
