@@ -7,14 +7,16 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
-pub(crate) use crate::driver::authorization::RemoteAuthorizations;
+use crate::driver::ServiceWake;
 pub use crate::driver::authorization::{
-    AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore,
+    AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
+    RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
 };
 use crate::driver::authorization::{
     AuthenticateDevice, AuthorizationFile, PairDevice, ResetAuthorization, RevalidateAuthorization,
     RevokeAuthorization, StoredAuthorizations, StoredDevice, Token, TokenHash,
 };
+pub(crate) use crate::driver::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 
 pub struct RemoteAuthorizationPlugin;
 
@@ -56,14 +58,39 @@ impl AuthorizationAuthority {
     }
 }
 
-#[derive(Component, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct PairingCredential(String);
+pub(crate) struct AuthorizationChannels(RemoteAuthorizationStore);
 
-impl PairingCredential {
-    fn matches(&self, candidate: &str) -> bool {
-        !self.0.is_empty() && Token::secure_eq(candidate, &self.0)
+impl AuthorizationChannels {
+    pub(crate) fn open(
+        wake: tokio::sync::mpsc::UnboundedSender<()>,
+    ) -> (RemoteAuthorizations, impl Bundle) {
+        Self(RemoteAuthorizationStore::current()).open_with_store(wake)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_store(store: RemoteAuthorizationStore) -> Self {
+        Self(store)
+    }
+
+    pub(crate) fn open_with_store(
+        self,
+        wake: tokio::sync::mpsc::UnboundedSender<()>,
+    ) -> (RemoteAuthorizations, impl Bundle) {
+        let (senders, receivers) = RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake));
+        (
+            senders,
+            (
+                AuthorizationAuthority::new(self.0.path),
+                Generation::<AuthorizationAuthority>::default(),
+                PairingCredential::default(),
+                receivers,
+            ),
+        )
     }
 }
+
+#[derive(Component, Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct PairingCredential(String);
 
 #[derive(Component)]
 struct AuthorizedDeviceEntity;
@@ -338,7 +365,7 @@ fn process_authentications(
     for (request_entity, mut request) in &mut pairings {
         let outcome = if let Some(error) = &authority.last_sync_error {
             Err(std::io::Error::other(error.clone()))
-        } else if !pairing.matches(&request.pairing_token) {
+        } else if pairing.0.is_empty() || !Token::secure_eq(&request.pairing_token, &pairing.0) {
             Ok(None)
         } else {
             devices.pair(
@@ -433,7 +460,8 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
             let (wake, _) = mpsc::unbounded_channel();
-            let (_client, bundle) = RemoteAuthorizations::with_store(store.clone(), wake);
+            let (_client, bundle) =
+                AuthorizationChannels::with_store(store.clone()).open_with_store(wake);
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -586,7 +614,11 @@ mod tests {
         };
         let generation_before = fixture.generation();
 
-        assert!(fixture.store.revoke(&client).unwrap());
+        assert!(
+            RemoteAuthorizationStoreIo(&fixture.store)
+                .revoke(&client)
+                .unwrap()
+        );
         assert!(!fixture.authorizes(client, &device_token).unwrap());
         assert!(fixture.device_ids().is_empty());
         assert!(fixture.generation() > generation_before);

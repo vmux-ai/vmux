@@ -10,7 +10,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Catalog, Error, Root};
-use crate::profile::{Account, Binding, Failure, Profile, SyncEnabled};
+use crate::profile::{Account, Binding, Failure, SyncEnabled};
 
 pub(super) struct IntakePlugin;
 
@@ -72,7 +72,7 @@ fn create(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let name = Profile::name(&request.name);
+        let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -106,7 +106,7 @@ fn rename(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let name = Profile::name(&request.name);
+        let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -153,7 +153,7 @@ fn import_profile(
             ));
             continue;
         }
-        let name = Profile::name(&request.name);
+        let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -188,7 +188,7 @@ fn remote_rename(
 ) {
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
-        let name = Profile::name(&request.name);
+        let name = crate::profile::ProfileName(&request.name).validate();
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -228,11 +228,14 @@ fn link(
 ) {
     for request in requests.read() {
         let result = match catalog.account(request.root) {
-            Some((account, id)) if id == request.account_id && request.binding.is_valid() => {
+            Some((account, id))
+                if id == request.account_id && crate::BindingState(&request.binding).is_valid() =>
+            {
                 let current = bindings.get(account).ok();
-                if request.binding.is_linked()
-                    && current
-                        .is_some_and(|current| current.is_linked() && current != &request.binding)
+                if crate::BindingState(&request.binding).is_linked()
+                    && current.is_some_and(|current| {
+                        crate::BindingState(current).is_linked() && current != &request.binding
+                    })
                 {
                     Err(Failure::account_mismatch())
                 } else {
@@ -285,9 +288,9 @@ fn select_sync(
                 if request.enabled && !available.contains(request.root) {
                     Err(Failure::access_denied())
                 } else if request.enabled
-                    && !states
-                        .get(account)
-                        .is_ok_and(|(_, binding)| binding.is_some_and(Binding::is_linked))
+                    && !states.get(account).is_ok_and(|(_, binding)| {
+                        binding.is_some_and(|binding| crate::BindingState(binding).is_linked())
+                    })
                 {
                     Err(Failure::not_linked())
                 } else {

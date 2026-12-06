@@ -9,7 +9,9 @@ use super::{
     StoredKeyRequest, Unavailable,
 };
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
-use crate::connection::{DeviceKey, OpenRequest, Rejected, SendRequest, Server, TransportReady};
+use crate::connection::{
+    DeviceKey, KeySigner, OpenRequest, Rejected, SendRequest, Server, TransportReady,
+};
 use crate::wire::{Request, Response};
 
 pub(super) struct SessionPlugin;
@@ -47,9 +49,7 @@ fn retire(
             .ok()
             .and_then(|(_, root, broker)| current.context(root.parent(), &broker.environment))
             .is_some_and(|(now, now_server, now_certificate)| {
-                context.matches(&now)
-                    && *server == now_server
-                    && certificate == now_certificate.as_ref()
+                *context == now && *server == now_server && certificate == now_certificate.as_ref()
             });
         if valid {
             continue;
@@ -84,12 +84,7 @@ fn configure(
             continue;
         };
         #[cfg(target_os = "macos")]
-        let scope = format!(
-            "{}/{}/{}",
-            context.local,
-            server.authority(),
-            context.generation
-        );
+        let scope = format!("{}/{}/{}", context.local, server, context.generation);
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
         let entity = commands
@@ -153,7 +148,7 @@ fn stored(
         };
         commands
             .entity(entity)
-            .insert((key, Step::Open))
+            .insert((DeviceKey::from(key), Step::Open))
             .remove::<StoredKeyPrepared>();
         opens.write(OpenRequest {
             entity,
@@ -208,20 +203,22 @@ fn handshake(
             continue;
         };
         match (step, response) {
-            (Step::Challenge, Ok(Response::Challenge { nonce })) => match key.sign(&nonce) {
-                Ok(signature) => {
-                    requests.write(SendRequest {
-                        entity,
-                        request: Request::Authenticate { signature },
-                    });
-                    commands.entity(entity).insert(Step::Prove);
+            (Step::Challenge, Ok(Response::Challenge { nonce })) => {
+                match KeySigner(key).sign(&nonce) {
+                    Ok(signature) => {
+                        requests.write(SendRequest {
+                            entity,
+                            request: Request::Authenticate { signature },
+                        });
+                        commands.entity(entity).insert(Step::Prove);
+                    }
+                    Err(error) => {
+                        commands
+                            .entity(entity)
+                            .insert(Rejected(crate::Failure::storage(error)));
+                    }
                 }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Rejected(crate::Failure::storage(error)));
-                }
-            },
+            }
             (Step::Prove, Ok(Response::Authenticated)) => {
                 requests.write(SendRequest {
                     entity,

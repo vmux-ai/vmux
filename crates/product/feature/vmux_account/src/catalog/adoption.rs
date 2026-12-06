@@ -112,7 +112,7 @@ fn reconcile(
             }
             let label = match name {
                 Some(name) if !name.as_str().trim().is_empty() => name.as_str().trim().to_string(),
-                _ => Profile::label(&directory.0),
+                _ => crate::profile::ProfileName(&directory.0).label(),
             };
             let entity = commands
                 .spawn(Profile::bundle(
@@ -136,7 +136,7 @@ fn reconcile(
                     scope,
                     Uuid::new_v4(),
                     &selection.0,
-                    &Profile::label(&selection.0),
+                    &crate::profile::ProfileName(&selection.0).label(),
                     account,
                 ))
                 .id();

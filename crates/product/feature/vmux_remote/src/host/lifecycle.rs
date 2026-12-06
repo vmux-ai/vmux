@@ -12,7 +12,7 @@ use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
-use vmux_service::{RemoteAuthorizationStore, RemoteExposure};
+use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
 
 pub(super) struct RemoteLifecyclePlugin;
 
@@ -66,7 +66,7 @@ fn reconcile(
         if !available {
             if !account.signed_in() && state.enabled {
                 state.enabled = false;
-                let _ = RemoteExposure::clear();
+                let _ = RemoteExposureIo::clear();
             }
             if !AccountRelayAccess::observation_known(service) {
                 state.phase = if !account.signed_in() {
@@ -144,7 +144,7 @@ fn request(
     if !enabled {
         visibility.0 = None;
     }
-    if let Err(error) = RemoteExposure::set_enabled(enabled) {
+    if let Err(error) = RemoteExposureIo::set_enabled(enabled) {
         state.error = error.to_string();
         if enabled {
             state.phase = RemotePhase::Error;
@@ -227,7 +227,7 @@ fn disable(
             .entity(request.target)
             .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         visibility.0 = None;
-        if let Err(error) = RemoteExposure::clear() {
+        if let Err(error) = RemoteExposureIo::clear() {
             if !AccountRelayAccess::observation_known(service) {
                 state.phase = RemotePhase::Error;
             }

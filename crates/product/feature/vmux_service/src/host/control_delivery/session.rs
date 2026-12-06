@@ -1,5 +1,8 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
@@ -106,10 +109,17 @@ fn connect(
         if !current.valid(binding) || connected.is_some() && nonce.is_some() {
             continue;
         }
-        if let Some(mut retry) = retry
-            && !retry.ready(wake.as_deref())
-        {
-            continue;
+        if let Some(mut retry) = retry {
+            let ready = wake.as_deref().is_some_and(|wake| {
+                let mut context = Context::from_waker(&wake.0);
+                matches!(
+                    Pin::new(&mut retry.timer).poll(&mut context),
+                    Poll::Ready(_)
+                )
+            });
+            if !ready {
+                continue;
+            }
         }
         let input = Connect {
             socket: target.socket.clone(),

@@ -10,10 +10,6 @@ pub struct TrustedDesktop {
 }
 
 impl TrustedDesktop {
-    pub(super) fn admits(&self, peer: &LocalPeer) -> bool {
-        peer.uid() == self.uid && peer.verified_code()
-    }
-
     pub fn for_binary(path: &Path) -> std::io::Result<Self> {
         Ok(Self {
             requirement: Some(CodeRequirement::for_binary(path)?),

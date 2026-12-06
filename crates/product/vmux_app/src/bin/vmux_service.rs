@@ -8,8 +8,8 @@ use vmux_ecs::service::{Executor, Wake};
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DataLease, ServicePaths};
-use vmux_service::DaemonBinary;
 use vmux_service::server::{Daemon, ExitSignal, SocketListener};
+use vmux_service::{DaemonBinary, DaemonIdentity};
 
 fn main() {
     PanicHook::install_for_service();
@@ -62,7 +62,7 @@ async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
     let pid = std::process::id();
     std::fs::write(paths.pid(), pid.to_string()).expect("failed to write PID file");
     DaemonBinary::current()
-        .and_then(|daemon| daemon.record_identity())
+        .and_then(|daemon| DaemonIdentity::record(&daemon))
         .expect("failed to write service identity file");
 
     let socket = paths.socket();

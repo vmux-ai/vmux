@@ -59,7 +59,7 @@ pub(crate) mod live {
     use super::super::*;
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
-    use crate::remote::authorization::{RemoteAuthorizationPlugin, RemoteAuthorizations};
+    use crate::remote::authorization::{AuthorizationChannels, RemoteAuthorizationPlugin};
     use bevy_app::App;
     use bevy_ecs::prelude::Name;
     use std::net::Ipv4Addr;
@@ -127,10 +127,13 @@ pub(crate) mod live {
             let directory = tempfile::tempdir().unwrap();
             let authorization_store =
                 RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
-            authorization_store.ensure().unwrap();
+            crate::RemoteAuthorizationStoreIo(&authorization_store)
+                .ensure()
+                .unwrap();
             let (wake, mut wake_inbox) = mpsc::unbounded_channel();
             let (authorizations, authorization_runtime) =
-                RemoteAuthorizations::with_store(authorization_store.clone(), wake);
+                AuthorizationChannels::with_store(authorization_store.clone())
+                    .open_with_store(wake);
             let authorization_runtime = std::thread::spawn(move || {
                 let mut authorization_app = App::new();
                 authorization_app.add_plugins((
@@ -252,7 +255,9 @@ pub(crate) mod live {
         }
 
         async fn pair(&self, client_id: &DeviceId) -> (quinn::Connection, String) {
-            let pairing_token = self.authorization_store.pairing_token().unwrap();
+            let pairing_token = crate::RemoteAuthorizationStoreIo(&self.authorization_store)
+                .pairing_token()
+                .unwrap();
             let (connection, accepted) = self
                 .connect(client_id, ClientCredential::Pairing(pairing_token))
                 .await
@@ -499,7 +504,11 @@ pub(crate) mod live {
         let client = DeviceId::new("test-device");
         let (connection, _) = harness.pair(&client).await;
 
-        assert!(harness.authorization_store.revoke(&client).unwrap());
+        assert!(
+            crate::RemoteAuthorizationStoreIo(&harness.authorization_store)
+                .revoke(&client)
+                .unwrap()
+        );
         let closed = tokio::time::timeout(Duration::from_secs(5), connection.closed())
             .await
             .expect("revocation close timeout");
@@ -545,9 +554,12 @@ pub(crate) mod live {
         let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
         let directory = tempfile::tempdir().expect("tempdir");
         let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
-        store.ensure().expect("ensure store");
+        crate::RemoteAuthorizationStoreIo(&store)
+            .ensure()
+            .expect("ensure store");
         let (wake, _wakes) = mpsc::unbounded_channel();
-        let (authorizations, _runtime) = RemoteAuthorizations::with_store(store, wake);
+        let (authorizations, _runtime) =
+            AuthorizationChannels::with_store(store).open_with_store(wake);
         let (sessions, _channels) = SessionPublisher::channel();
         let state = RemoteState {
             device_id: DeviceId::new("desk-stop-test"),

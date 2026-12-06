@@ -12,7 +12,7 @@ use vmux_process::ProcessRuntime;
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
 use crate::driver::server::{Connection, ConnectionRuntime, Listener as ListenerDriver};
-use crate::remote::authorization::RemoteAuthorizations;
+use crate::remote::authorization::AuthorizationChannels;
 use crate::remote::client_operation::ClientOperations;
 use vmux_transport::service_peer::LocalPeer;
 
@@ -113,7 +113,7 @@ fn prepare(
         }
         let (processes, process_runtime) = ProcessRuntime::new(wake.0.clone());
         let (client_operations, client_operation_runtime) = ClientOperations::new(wake.0.clone());
-        let (authorizations, authorization_runtime) = RemoteAuthorizations::new(wake.0.clone());
+        let (authorizations, authorization_runtime) = AuthorizationChannels::open(wake.0.clone());
         commands.entity(entity).insert((
             Name::new("vmux service"),
             processes,
@@ -187,7 +187,8 @@ fn start_clients(
             );
             continue;
         }
-        let admitted = policy.is_some_and(|policy| policy.admits(&peer));
+        let admitted =
+            policy.is_some_and(|policy| peer.uid() == policy.uid && peer.verified_code());
         let mut client = commands.spawn((
             Name::new("service client"),
             Client,
@@ -232,7 +233,7 @@ fn dispatch_clients(
             observations
                 .get(parent.parent())
                 .ok()
-                .map(|source| source.subscribe()),
+                .map(|source| source.0.subscribe()),
         );
         for protocol in &protocols.0 {
             client = client.with_local(entity.to_bits(), protocol.clone(), peer.0, admitted);

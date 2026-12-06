@@ -66,7 +66,7 @@ fn propose(
             let mut failure = None;
             for record in records {
                 if record.id != target.0 {
-                    if binding.is_some_and(|binding| !binding.is_linked()) {
+                    if binding.is_some_and(|binding| !crate::BindingState(binding).is_linked()) {
                         match record
                             .revision
                             .checked_add(1)

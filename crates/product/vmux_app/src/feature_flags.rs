@@ -143,7 +143,7 @@ impl CacheContext<'_, '_> {
         #[cfg(feature = "account-cloud")]
         if let Ok((root, server)) = self.roots.single() {
             for (owner, binding) in &self.accounts {
-                if owner.parent() != root || binding.server != server.authority() {
+                if owner.parent() != root || binding.server != server.to_string() {
                     continue;
                 }
                 let Some(account) = &binding.account_id else {
@@ -160,7 +160,7 @@ impl CacheContext<'_, '_> {
                     workspace = Some(credential.workspace().to_string());
                 }
                 return (
-                    format!("{}/{}", server.authority(), account),
+                    format!("{}/{}", server, account),
                     Some(account.clone()),
                     workspace,
                 );

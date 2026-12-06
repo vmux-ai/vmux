@@ -11,7 +11,7 @@ use vmux_api::remote::{
 };
 use vmux_ecs::{CreatedAt, Order};
 use vmux_feature::flag::Decision;
-use vmux_service::{DeviceId, RemoteAuthorizationStore};
+use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
 pub(super) struct RemoteAccessPlugin;
 
@@ -88,7 +88,7 @@ fn revoke(
         return;
     };
     let client_id = DeviceId::new(&trigger.event().payload.client_id);
-    match authorizations.revoke(&client_id) {
+    match RemoteAuthorizationStoreIo(authorizations).revoke(&client_id) {
         Ok(true) => {
             for (entity, device, owner) in &devices {
                 if owner.parent() == runtime && device.as_str() == client_id.as_str() {
@@ -199,12 +199,12 @@ fn poll_authorizations(
         return;
     }
     state.authorization_checked_at = Instant::now();
-    let Ok(devices) = authorizations.devices() else {
+    let Ok(devices) = RemoteAuthorizationStoreIo(authorizations).devices() else {
         return;
     };
     let paired = !devices.is_empty();
     let was_paired = devices_before.paired(entity);
-    let Ok(pairing_token) = authorizations.pairing_token() else {
+    let Ok(pairing_token) = RemoteAuthorizationStoreIo(authorizations).pairing_token() else {
         return;
     };
     let became_paired = !was_paired && paired;

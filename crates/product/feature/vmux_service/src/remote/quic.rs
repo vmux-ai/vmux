@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::authorization::RemoteAuthorizations;
+use super::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 use crate::AuthorizationOutcome;
 pub(crate) use session::{SessionEnded, SessionPublisher, SessionStarted};
 use stream::ControlStream;
@@ -59,7 +59,9 @@ impl From<FrameError> for Rejection {
     }
 }
 
-impl RemoteState {
+struct RemoteAdmission<'a>(&'a RemoteState);
+
+impl RemoteAdmission<'_> {
     async fn admit(
         &self,
         setup: ClientSetup,
@@ -69,8 +71,7 @@ impl RemoteState {
             return Err(Rejection::RemoteDisabled);
         }
         let credential = setup.credential.clone();
-        let outcome = self
-            .authorizations
+        let outcome = RemoteAuthorizationClient(&self.0.authorizations)
             .authenticate(setup.client_id.clone(), credential.clone())
             .await
             .map_err(|error| {
@@ -102,6 +103,11 @@ impl RemoteState {
             )),
         }
     }
+
+    async fn read_setup(stream: &mut quinn::RecvStream) -> Result<ClientSetup, Rejection> {
+        let frame = FrameStream::SETUP.accept(stream).await?;
+        Ok(frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?)
+    }
 }
 
 struct ActiveAuthorization {
@@ -111,8 +117,7 @@ struct ActiveAuthorization {
 
 impl ActiveAuthorization {
     async fn is_current(&self, state: &RemoteState) -> bool {
-        match state
-            .authorizations
+        match RemoteAuthorizationClient(&state.authorizations)
             .authorizes(self.client_id.clone(), self.device_token.clone())
             .await
         {
@@ -159,10 +164,10 @@ impl RemoteConnection {
             return;
         };
         let admission = async {
-            match Self::read_setup(&mut recv).await {
+            match RemoteAdmission::read_setup(&mut recv).await {
                 Ok(setup) => {
                     let enabled = *self.liveness.borrow();
-                    self.state.admit(setup, enabled).await
+                    RemoteAdmission(&self.state).admit(setup, enabled).await
                 }
                 Err(rejection) => Err(rejection),
             }
@@ -240,11 +245,6 @@ impl RemoteConnection {
         streams.abort_all();
         while streams.join_next().await.is_some() {}
     }
-
-    async fn read_setup(stream: &mut quinn::RecvStream) -> Result<ClientSetup, Rejection> {
-        let frame = FrameStream::SETUP.accept(stream).await?;
-        Ok(frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?)
-    }
 }
 
 pub(crate) struct InnerEndpoint(quinn::Endpoint);
@@ -266,7 +266,7 @@ impl InnerEndpoint {
         let mut connections = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
-                _ = RemoteState::stopped(liveness.clone()) => {
+                _ = super::quic_dialer::RemoteDialer::stopped(liveness.clone()) => {
                     control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
                     self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
                     break;
@@ -286,7 +286,7 @@ impl InnerEndpoint {
                                 Ok(connection) => RemoteConnection::new(connection, state, liveness).serve().await,
                                 Err(error) => tracing::debug!(%error, "remote quic: handshake failed"),
                             },
-                            _ = RemoteState::stopped(stopped) => {}
+                            _ = super::quic_dialer::RemoteDialer::stopped(stopped) => {}
                         }
                     });
                 }

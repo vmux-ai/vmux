@@ -13,7 +13,9 @@ use crate::RemotePaths;
 use crate::driver::file::{PrivateFile, RemoteFs};
 use crate::pairing::Relay;
 
-impl RemoteState {
+pub(crate) struct RemoteDialer(pub(crate) RemoteState);
+
+impl RemoteDialer {
     pub(crate) async fn dial(self, liveness: watch::Receiver<bool>) {
         RegisteredDevice::release_stale();
         let mut backoff = Backoff::new();
@@ -21,10 +23,10 @@ impl RemoteState {
             if !*liveness.borrow() {
                 return;
             }
-            let ended = Registration::hold(&self, &liveness).await;
+            let ended = Registration::hold(&self.0, &liveness).await;
             ended.report();
             if matches!(ended, SessionEnd::Unentitled) {
-                self.sessions.mark_unentitled();
+                self.0.sessions.mark_unentitled();
                 return;
             }
             if !*liveness.borrow() {
@@ -62,7 +64,7 @@ impl Registration {
         };
         let opened = tokio::select! {
             result = Self::open(&state.device_id, &state.relay_token) => result,
-            _ = RemoteState::stopped(liveness.clone()) => return SessionEnd::Unregistered("remote admission closed".into()),
+            _ = RemoteDialer::stopped(liveness.clone()) => return SessionEnd::Unregistered("remote admission closed".into()),
         };
         match opened {
             Ok(registration) => registration.serve(state, &identity, liveness).await,

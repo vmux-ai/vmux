@@ -7,8 +7,8 @@ use vmux_ecs::Operation;
 use vmux_job::{JobOwner, JobRequest, JobResult};
 
 use super::{
-    Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
-    Pending, ReadyChannels, RetryAt,
+    Binding, Captured, CapturedReply, Channel, Connected, Current, Delivery, LeaseApplySet,
+    LeaseSubmitSet, Nonce, Pending, ReadyChannels, RetryAt,
 };
 use crate::driver::control_delivery::{Offer, Withdraw};
 
@@ -56,7 +56,7 @@ fn offered(
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(Ok(reply)) if captured.accepts(&reply) => {
+            Ok(Ok(reply)) if CapturedReply(captured).accepts(&reply) => {
                 delivery.applied = true;
                 delivery.revision = captured.revision;
                 delivery.operation = None;
@@ -97,7 +97,7 @@ fn withdrawn(
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(Ok(reply)) if captured.accepts(&reply) => {
+            Ok(Ok(reply)) if CapturedReply(captured).accepts(&reply) => {
                 delivery.applied = false;
                 delivery.generation = delivery.generation.saturating_add(1);
                 delivery.revision = captured.revision;

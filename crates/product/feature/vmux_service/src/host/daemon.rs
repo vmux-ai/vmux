@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Component;
 use vmux_profile::{Product, ServicePaths};
 
 #[derive(Component, Clone, Debug, Eq, PartialEq)]
-pub struct DaemonBinary(PathBuf);
+pub struct DaemonBinary(pub PathBuf);
 
 impl DaemonBinary {
     pub fn current() -> std::io::Result<Self> {
@@ -38,30 +38,6 @@ impl DaemonBinary {
         path.push("vmux_service");
         Self(path)
     }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    pub fn into_path(self) -> PathBuf {
-        self.0
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn spawn_detached(&self) -> std::io::Result<std::process::Child> {
-        crate::driver::service::ServiceFsIo::spawn_detached(self.path())
-    }
-
-    pub fn identity(&self) -> std::io::Result<DaemonIdentity> {
-        DaemonIdentity::try_from(self.0.as_path())
-    }
-
-    pub fn record_identity(&self) -> std::io::Result<()> {
-        crate::driver::service::ServiceFsIo::write(
-            &ServicePaths::current().identity(),
-            self.identity()?.as_str(),
-        )
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -89,6 +65,13 @@ impl TryFrom<&Path> for DaemonIdentity {
 impl DaemonIdentity {
     pub fn recorded(text: &str) -> Self {
         Self(text.to_string())
+    }
+
+    pub fn record(binary: &DaemonBinary) -> std::io::Result<()> {
+        crate::driver::service::ServiceFsIo::write(
+            &ServicePaths::current().identity(),
+            Self::try_from(binary.0.as_path())?.as_str(),
+        )
     }
 
     pub fn matches(&self, other: &Self) -> bool {
@@ -130,7 +113,7 @@ mod tests {
         let exe = PathBuf::from("/Applications/Vmux.app/Contents/MacOS/Vmux");
 
         assert_eq!(
-            DaemonBinary::beside(&exe).path(),
+            DaemonBinary::beside(&exe).0.as_path(),
             Path::new(
                 "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service"
             )
@@ -143,7 +126,7 @@ mod tests {
             "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service",
         );
 
-        assert_eq!(DaemonBinary::beside(&exe).path(), exe);
+        assert_eq!(DaemonBinary::beside(&exe).0, exe);
     }
 
     #[test]
@@ -151,7 +134,7 @@ mod tests {
         let exe = PathBuf::from("/Users/x/repo/target/debug/vmux_desktop");
 
         assert_eq!(
-            DaemonBinary::beside(&exe).path(),
+            DaemonBinary::beside(&exe).0.as_path(),
             Path::new("/Users/x/repo/target/debug/vmux_service")
         );
     }

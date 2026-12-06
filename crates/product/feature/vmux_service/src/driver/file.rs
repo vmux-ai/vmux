@@ -28,3 +28,27 @@ impl RemoteFs {
         std::fs::remove_file(path)
     }
 }
+
+pub struct RemoteExposureIo;
+
+impl RemoteExposureIo {
+    pub fn persisted() -> Option<bool> {
+        RemoteFs::read_to_string(&crate::RemotePaths::current().state())
+            .ok()
+            .map(|state| state.trim() == "enabled")
+    }
+
+    pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
+        RemoteFs::write(
+            &crate::RemotePaths::current().state(),
+            if enabled { "enabled\n" } else { "disabled\n" },
+        )
+    }
+
+    pub fn clear() -> std::io::Result<()> {
+        match RemoteFs::remove_file(&crate::RemotePaths::current().state()) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+}

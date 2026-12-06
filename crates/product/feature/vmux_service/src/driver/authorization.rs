@@ -3,28 +3,36 @@ use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::{Bundle, Component};
+use bevy_ecs::prelude::Component;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, oneshot};
-use vmux_ecs::Generation;
+use tokio::sync::oneshot;
 use vmux_ecs::channel::SpawnSender;
 use vmux_transport::{ClientCredential, DeviceId};
 
-use super::ServiceWake;
 use super::file::{PrivateFile, RemoteFs};
 use crate::RemotePaths;
-use crate::remote::authorization::{AuthorizationAuthority, PairingCredential};
 
 #[derive(Clone, Debug, Eq, PartialEq, Component)]
 pub struct AccountRelayCredential {
-    device_id: DeviceId,
-    assertion: String,
+    pub device_id: DeviceId,
+    pub assertion: String,
 }
 
 impl AccountRelayCredential {
     pub fn new(device_id: DeviceId, assertion: String) -> Option<Self> {
-        if !Self::valid_device_id(device_id.as_str()) || !Self::valid_assertion(&assertion) {
+        let valid_device = uuid::Uuid::parse_str(device_id.as_str()).is_ok_and(|id| !id.is_nil());
+        let valid_assertion = assertion
+            .strip_prefix("a1.")
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(claims, signature)| {
+                !claims.is_empty()
+                    && !signature.is_empty()
+                    && !signature.contains('.')
+                    && claims.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    && signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
+        if !valid_device || !valid_assertion {
             return None;
         }
         Some(Self {
@@ -52,32 +60,6 @@ impl AccountRelayCredential {
         Self::parse(&contents)
     }
 
-    pub fn write_current(device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
-        let paths = RemotePaths::current();
-        Self::write_at(&paths.relay_assertion(), device_id, assertion)?;
-        let _ = RemoteFs::remove_file(&paths.relay_token());
-        let _ = RemoteFs::remove_file(&paths.relay_device());
-        Ok(())
-    }
-
-    pub fn write_at(path: &Path, device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
-        if Self::new(device_id.clone(), assertion.to_string()).is_none() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "invalid account relay assertion",
-            ));
-        }
-        let body = format!("{}\n{}\n", device_id.as_str(), assertion);
-        PrivateFile::new(path).write(body.as_bytes())
-    }
-
-    pub fn clear_current() {
-        let paths = RemotePaths::current();
-        let _ = RemoteFs::remove_file(&paths.relay_assertion());
-        let _ = RemoteFs::remove_file(&paths.relay_token());
-        let _ = RemoteFs::remove_file(&paths.relay_device());
-    }
-
     pub fn wait(timeout: Duration) -> std::io::Result<Self> {
         let path = RemotePaths::current().relay_assertion();
         let deadline = Instant::now() + timeout;
@@ -94,31 +76,35 @@ impl AccountRelayCredential {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
 
-    pub fn device_id(&self) -> &DeviceId {
-        &self.device_id
+pub struct AccountRelayCredentialIo;
+
+impl AccountRelayCredentialIo {
+    pub fn write_current(device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
+        let paths = RemotePaths::current();
+        Self::write_at(&paths.relay_assertion(), device_id, assertion)?;
+        let _ = RemoteFs::remove_file(&paths.relay_token());
+        let _ = RemoteFs::remove_file(&paths.relay_device());
+        Ok(())
     }
 
-    pub fn assertion(&self) -> &str {
-        &self.assertion
+    pub fn write_at(path: &Path, device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
+        if AccountRelayCredential::new(device_id.clone(), assertion.to_string()).is_none() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid account relay assertion",
+            ));
+        }
+        let body = format!("{}\n{}\n", device_id.as_str(), assertion);
+        PrivateFile::new(path).write(body.as_bytes())
     }
 
-    fn valid_device_id(raw: &str) -> bool {
-        uuid::Uuid::parse_str(raw).is_ok_and(|id| !id.is_nil())
-    }
-
-    fn valid_assertion(raw: &str) -> bool {
-        let Some(rest) = raw.strip_prefix("a1.") else {
-            return false;
-        };
-        let Some((claims, signature)) = rest.split_once('.') else {
-            return false;
-        };
-        !claims.is_empty()
-            && !signature.is_empty()
-            && !signature.contains('.')
-            && claims.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+    pub fn clear_current() {
+        let paths = RemotePaths::current();
+        let _ = std::fs::remove_file(paths.relay_assertion());
+        let _ = std::fs::remove_file(paths.relay_token());
+        let _ = std::fs::remove_file(paths.relay_device());
     }
 }
 
@@ -144,27 +130,9 @@ pub(crate) struct RemoteAuthorizations {
     reset: SpawnSender<ResetAuthorization>,
 }
 
-impl RemoteAuthorizations {
-    pub(crate) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        Self::with_store(RemoteAuthorizationStore::current(), wake)
-    }
+pub(crate) struct RemoteAuthorizationClient<'a>(pub(crate) &'a RemoteAuthorizations);
 
-    pub(crate) fn with_store(
-        store: RemoteAuthorizationStore,
-        wake: mpsc::UnboundedSender<()>,
-    ) -> (Self, impl Bundle) {
-        let (senders, receivers) = Self::open_with_waker(ServiceWake::waker(wake));
-        (
-            senders,
-            (
-                AuthorizationAuthority::new(store.path),
-                Generation::<AuthorizationAuthority>::default(),
-                PairingCredential::default(),
-                receivers,
-            ),
-        )
-    }
-
+impl RemoteAuthorizationClient<'_> {
     pub(crate) async fn authenticate(
         &self,
         client_id: DeviceId,
@@ -173,23 +141,40 @@ impl RemoteAuthorizations {
         let (response, receiver) = oneshot::channel();
         match credential {
             ClientCredential::Device(device_token) => self
+                .0
                 .authenticate_device
                 .send(AuthenticateDevice {
                     client_id,
                     device_token,
                     response: Some(response),
                 })
-                .map_err(|_| Self::unavailable())?,
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "remote authorization runtime unavailable",
+                    )
+                })?,
             ClientCredential::Pairing(pairing_token) => self
+                .0
                 .pair_device
                 .send(PairDevice {
                     client_id,
                     pairing_token,
                     response: Some(response),
                 })
-                .map_err(|_| Self::unavailable())?,
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "remote authorization runtime unavailable",
+                    )
+                })?,
         }
-        receiver.await.map_err(|_| Self::unavailable())?
+        receiver.await.map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "remote authorization runtime unavailable",
+            )
+        })?
     }
 
     pub(crate) async fn authorizes(
@@ -198,44 +183,70 @@ impl RemoteAuthorizations {
         device_token: String,
     ) -> std::io::Result<bool> {
         let (response, receiver) = oneshot::channel();
-        self.revalidate
+        self.0
+            .revalidate
             .send(RevalidateAuthorization {
                 client_id,
                 device_token,
                 response: Some(response),
             })
-            .map_err(|_| Self::unavailable())?;
-        receiver.await.map_err(|_| Self::unavailable())?
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "remote authorization runtime unavailable",
+                )
+            })?;
+        receiver.await.map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "remote authorization runtime unavailable",
+            )
+        })?
     }
 
     #[allow(dead_code)]
     pub(crate) async fn revoke(&self, client_id: DeviceId) -> std::io::Result<bool> {
         let (response, receiver) = oneshot::channel();
-        self.revoke
+        self.0
+            .revoke
             .send(RevokeAuthorization {
                 client_id,
                 response: Some(response),
             })
-            .map_err(|_| Self::unavailable())?;
-        receiver.await.map_err(|_| Self::unavailable())?
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "remote authorization runtime unavailable",
+                )
+            })?;
+        receiver.await.map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "remote authorization runtime unavailable",
+            )
+        })?
     }
 
     #[allow(dead_code)]
     pub(crate) async fn reset(&self) -> std::io::Result<()> {
         let (response, receiver) = oneshot::channel();
-        self.reset
+        self.0
+            .reset
             .send(ResetAuthorization {
                 response: Some(response),
             })
-            .map_err(|_| Self::unavailable())?;
-        receiver.await.map_err(|_| Self::unavailable())?
-    }
-
-    fn unavailable() -> std::io::Error {
-        std::io::Error::new(
-            std::io::ErrorKind::BrokenPipe,
-            "remote authorization runtime unavailable",
-        )
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "remote authorization runtime unavailable",
+                )
+            })?;
+        receiver.await.map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "remote authorization runtime unavailable",
+            )
+        })?
     }
 }
 
@@ -273,7 +284,7 @@ pub(crate) struct ResetAuthorization {
 
 #[derive(Clone, Component, Debug)]
 pub struct RemoteAuthorizationStore {
-    path: PathBuf,
+    pub path: PathBuf,
 }
 
 impl RemoteAuthorizationStore {
@@ -284,7 +295,11 @@ impl RemoteAuthorizationStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
+}
 
+pub struct RemoteAuthorizationStoreIo<'a>(pub &'a RemoteAuthorizationStore);
+
+impl RemoteAuthorizationStoreIo<'_> {
     pub fn ensure(&self) -> std::io::Result<()> {
         let _ = self.load_or_create()?;
         Ok(())
@@ -313,20 +328,20 @@ impl RemoteAuthorizationStore {
         if file.devices.len() == before {
             return Ok(false);
         }
-        AuthorizationFile::write(&self.path, &file)?;
+        AuthorizationFile::write(&self.0.path, &file)?;
         Ok(true)
     }
 
     pub fn reset(&self) -> std::io::Result<()> {
-        AuthorizationFile::remove(&self.path)
+        AuthorizationFile::remove(&self.0.path)
     }
 
     fn load_or_create(&self) -> std::io::Result<StoredAuthorizations> {
-        match AuthorizationFile::read(&self.path)? {
+        match AuthorizationFile::read(&self.0.path)? {
             Some((_, file)) => Ok(file),
             None => {
                 let file = StoredAuthorizations::new();
-                AuthorizationFile::write(&self.path, &file)?;
+                AuthorizationFile::write(&self.0.path, &file)?;
                 Ok(file)
             }
         }
@@ -451,16 +466,16 @@ mod tests {
         let device = DeviceId::new(uuid::Uuid::new_v4().to_string());
         let assertion = "a1.deadbeef.cafebabe";
 
-        AccountRelayCredential::write_at(&path, &device, assertion).expect("write");
+        AccountRelayCredentialIo::write_at(&path, &device, assertion).expect("write");
         let loaded = AccountRelayCredential::read_at(&path).expect("read");
-        assert_eq!(loaded.device_id(), &device);
-        assert_eq!(loaded.assertion(), assertion);
+        assert_eq!(&loaded.device_id, &device);
+        assert_eq!(loaded.assertion, assertion);
 
         assert!(
             AccountRelayCredential::parse(&format!("{}\nanonymous-token", device.as_str()))
                 .is_none()
         );
         assert!(AccountRelayCredential::parse("not-a-uuid\na1.deadbeef.cafebabe").is_none());
-        assert!(AccountRelayCredential::write_at(&path, &device, "anonymous-token").is_err());
+        assert!(AccountRelayCredentialIo::write_at(&path, &device, "anonymous-token").is_err());
     }
 }

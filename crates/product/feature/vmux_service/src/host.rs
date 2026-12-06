@@ -1,6 +1,8 @@
+pub use crate::driver::file::RemoteExposureIo;
 pub use crate::remote::RemoteExposure;
 pub use crate::remote::authorization::{
-    AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore,
+    AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
+    RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
 };
 pub use crate::remote::pairing;
 pub use vmux_transport::DeviceId;

@@ -9,7 +9,8 @@ use crate::availability::SecureCredentials;
 use crate::catalog::Catalog;
 use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
 use crate::connection::{
-    DeviceKey, OpenRequest, PollReady, PollRequest, Rejected, SendRequest, TransportReady,
+    DeviceKey, KeySigner, OpenRequest, PollReady, PollRequest, Rejected, SendRequest,
+    TransportReady,
 };
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::wire::{Request, Response};
@@ -52,7 +53,7 @@ pub struct RelayAssertionUnavailable(pub crate::Failure);
 #[require(Step = Step::Key)]
 struct Peer;
 
-#[derive(Component)]
+#[derive(Component, PartialEq, Eq)]
 #[component(immutable)]
 struct Context {
     account: Entity,
@@ -60,16 +61,6 @@ struct Context {
     remote: Uuid,
     generation: u64,
     data: std::path::PathBuf,
-}
-
-impl Context {
-    fn matches(&self, other: &Self) -> bool {
-        self.account == other.account
-            && self.local == other.local
-            && self.remote == other.remote
-            && self.generation == other.generation
-            && self.data == other.data
-    }
 }
 
 #[derive(Component)]
@@ -112,7 +103,7 @@ impl Current<'_, '_> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
-        if !binding.is_valid() || binding.server != server.authority() {
+        if !crate::BindingState(binding).is_valid() || binding.server != server.to_string() {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
@@ -159,7 +150,7 @@ fn retire(
             current
                 .context(owner.parent())
                 .is_some_and(|(now, now_server, now_certificate)| {
-                    context.matches(&now)
+                    *context == now
                         && *server == now_server
                         && certificate == now_certificate.as_ref()
                 });
@@ -190,12 +181,7 @@ fn configure(
             continue;
         };
         #[cfg(target_os = "macos")]
-        let scope = format!(
-            "{}/{}/{}",
-            context.local,
-            server.authority(),
-            context.generation
-        );
+        let scope = format!("{}/{}/{}", context.local, server, context.generation);
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
         let entity = commands
@@ -259,7 +245,7 @@ fn stored(
         };
         commands
             .entity(entity)
-            .insert((key, Step::Open))
+            .insert((DeviceKey::from(key), Step::Open))
             .remove::<StoredKeyPrepared>();
         opens.write(OpenRequest {
             entity,
@@ -314,20 +300,22 @@ fn handshake(
             continue;
         };
         match (step, response) {
-            (Step::Challenge, Ok(Response::Challenge { nonce })) => match key.sign(&nonce) {
-                Ok(signature) => {
-                    requests.write(SendRequest {
-                        entity,
-                        request: Request::Authenticate { signature },
-                    });
-                    commands.entity(entity).insert(Step::Prove);
+            (Step::Challenge, Ok(Response::Challenge { nonce })) => {
+                match KeySigner(key).sign(&nonce) {
+                    Ok(signature) => {
+                        requests.write(SendRequest {
+                            entity,
+                            request: Request::Authenticate { signature },
+                        });
+                        commands.entity(entity).insert(Step::Prove);
+                    }
+                    Err(error) => {
+                        commands
+                            .entity(entity)
+                            .insert(Rejected(crate::Failure::storage(error)));
+                    }
                 }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Rejected(crate::Failure::storage(error)));
-                }
-            },
+            }
             (Step::Prove, Ok(Response::Authenticated)) => {
                 requests.write(SendRequest {
                     entity,
@@ -561,7 +549,7 @@ mod tests {
             .spawn((
                 Account::bundle(local),
                 Binding {
-                    server: server.authority(),
+                    server: server.to_string(),
                     account_id: Some(remote.to_string()),
                     credential_generation: 1,
                 },

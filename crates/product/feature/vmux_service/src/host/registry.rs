@@ -21,10 +21,30 @@ pub enum RegistrationStep {
 
 impl Backend {
     pub fn for_binary(binary: &DaemonBinary) -> Self {
-        if AppBundle::try_from(binary.path()).is_ok() {
+        if AppBundle::try_from(binary.0.as_path()).is_ok() {
             Self::SmAppService
         } else {
             Self::Launchctl
+        }
+    }
+
+    pub fn requires_registration(binary: &DaemonBinary, profile: &str) -> bool {
+        profile == "release"
+            && !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
+            && AppBundle::try_from(binary.0.as_path()).is_ok()
+    }
+
+    pub fn prepare_detached_spawn(binary: &DaemonBinary) {
+        #[cfg(not(target_os = "macos"))]
+        let _ = binary;
+
+        #[cfg(target_os = "macos")]
+        if !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
+            && AppBundle::try_from(binary.0.as_path()).is_ok()
+            && let Err(error) =
+                crate::sm_app_service::AgentService::new(EMBEDDED_AGENT_PLIST).unregister()
+        {
+            tracing::debug!(%error, "unregister embedded agent before detached spawn");
         }
     }
 
@@ -38,28 +58,6 @@ impl Backend {
                 RegistrationStep::KickstartEmbeddedAgent,
             ],
             Self::Launchctl => &[RegistrationStep::EnsureLaunchAgent],
-        }
-    }
-}
-
-impl DaemonBinary {
-    pub fn requires_registration(&self, profile: &str) -> bool {
-        profile == "release"
-            && !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
-            && AppBundle::try_from(self.path()).is_ok()
-    }
-
-    pub fn prepare_detached_spawn(&self) {
-        #[cfg(not(target_os = "macos"))]
-        let _ = self;
-
-        #[cfg(target_os = "macos")]
-        if !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
-            && AppBundle::try_from(self.path()).is_ok()
-            && let Err(error) =
-                crate::sm_app_service::AgentService::new(EMBEDDED_AGENT_PLIST).unregister()
-        {
-            tracing::debug!(%error, "unregister embedded agent before detached spawn");
         }
     }
 }

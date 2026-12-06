@@ -1,15 +1,12 @@
 use async_io::Timer;
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOutcome, CredentialReply};
-use vmux_ecs::{JobWake, Revision};
+use vmux_ecs::Revision;
 use vmux_feature::http::{Credential, CredentialSource, Endpoint};
 use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 use vmux_job::{JobPlugin, JobSet};
@@ -133,14 +130,6 @@ impl RetryAt {
             timer: Timer::after(duration),
         }
     }
-
-    fn ready(&mut self, wake: Option<&JobWake>) -> bool {
-        let Some(wake) = wake else {
-            return false;
-        };
-        let mut context = Context::from_waker(&wake.0);
-        matches!(Pin::new(&mut self.timer).poll(&mut context), Poll::Ready(_))
-    }
 }
 
 #[derive(Component, Clone)]
@@ -152,12 +141,14 @@ struct Captured {
     revision: u64,
 }
 
-impl Captured {
+struct CapturedReply<'a>(&'a Captured);
+
+impl CapturedReply<'_> {
     fn accepts(&self, reply: &CredentialReply) -> bool {
-        reply.operation_id == self.operation
-            && reply.nonce == self.nonce
-            && reply.source_generation == self.generation
-            && reply.source_revision == self.revision
+        reply.operation_id == self.0.operation
+            && reply.nonce == self.0.nonce
+            && reply.source_generation == self.0.generation
+            && reply.source_revision == self.0.revision
             && reply.outcome == CredentialOutcome::Applied
     }
 }
@@ -224,10 +215,7 @@ fn configure(target: Option<Res<ControlDeliveryTarget>>, mut commands: Commands)
     let result = super::daemon::DaemonBinary::current()
         .map_err(|error| error.to_string())
         .and_then(|binary| {
-            ControlDeliveryTarget::for_binary(
-                crate::ServicePaths::current().socket(),
-                binary.path(),
-            )
+            ControlDeliveryTarget::for_binary(crate::ServicePaths::current().socket(), &binary.0)
         });
     match result {
         Ok(target) => {

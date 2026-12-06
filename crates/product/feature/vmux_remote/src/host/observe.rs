@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_api::remote::RemotePhase;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_ecs::{Active, Ready};
-use vmux_service::{AccountRelayCredential, DeviceId};
+use vmux_service::{AccountRelayCredentialIo, DeviceId};
 
 pub(super) struct RemoteObservePlugin;
 
@@ -49,7 +49,10 @@ impl AccountRelayAccess<'_, '_> {
         };
         self.accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
-                && binding.is_some_and(|binding| binding.is_linked() && binding.is_valid())
+                && binding.is_some_and(|binding| {
+                    let state = vmux_account::BindingState(binding);
+                    state.is_linked() && state.is_valid()
+                })
         })
     }
 
@@ -90,7 +93,7 @@ fn sync_account_credential(
         }
         match &desired {
             Some((device_id, compact)) => {
-                if let Err(error) = AccountRelayCredential::write_current(
+                if let Err(error) = AccountRelayCredentialIo::write_current(
                     &DeviceId::new(device_id.to_string()),
                     compact,
                 ) {
@@ -99,7 +102,7 @@ fn sync_account_credential(
                 }
             }
             None => {
-                AccountRelayCredential::clear_current();
+                AccountRelayCredentialIo::clear_current();
             }
         }
         if let Some(mut existing) = published {
