@@ -68,12 +68,6 @@ pub enum Presentation {
     TransparentModal,
 }
 
-impl Presentation {
-    pub fn pushes(self) -> bool {
-        matches!(self, Self::Card)
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct NavTab {
     pub id: String,
@@ -459,8 +453,7 @@ mod tests {
         assert_eq!(state.modal, None);
         assert_eq!(state.modal_presentation, None);
         assert_ne!(TestRoute::Home.key(), TestRoute::Feed.key());
-        assert!(Presentation::Card.pushes());
-        assert!(!Presentation::Modal.pushes());
+        assert_eq!(Presentation::default(), Presentation::Card);
 
         let tab_count = app.world_mut().query::<&NavTab>().iter(app.world()).count();
         assert_eq!(tab_count, 2);

@@ -166,7 +166,7 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
         app.world_mut()
             .query::<&PendingPrefix>()
             .iter(app.world())
-            .any(PendingPrefix::is_active)
+            .any(|prefix| prefix.accepted.is_some())
     );
     press_key(&mut app, b"%");
     for _ in 0..8 {

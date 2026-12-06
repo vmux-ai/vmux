@@ -23,5 +23,5 @@ impl Plugin for SessionHostRuntimePlugin {
 
 #[cfg(feature = "release-flags")]
 fn install_daemon_role(mut commands: Commands) {
-    commands.insert_resource(crate::feature_flags::WriterRole::daemon());
+    commands.insert_resource(crate::feature_flags::WriterRole::Daemon);
 }

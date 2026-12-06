@@ -167,15 +167,13 @@ pub(crate) struct RemoveContainers {
     pub(crate) ids: Vec<String>,
 }
 
-impl Start {
-    fn execute(&self, helper: &Path, owner: &Owner) -> io::Result<Started> {
-        let client = EngineClient::new(self.target.settings.clone());
-        let status = match self.ownership {
-            Ownership::Independent => client.start(helper)?,
-            Ownership::Application => client.start_owned(helper, owner)?,
-        };
-        Ok(Started(status))
-    }
+pub(super) fn execute_start(request: &Start, helper: &Path, owner: &Owner) -> io::Result<Started> {
+    let client = EngineClient::new(request.target.settings.clone());
+    let status = match request.ownership {
+        Ownership::Independent => client.start(helper)?,
+        Ownership::Application => client.start_owned(helper, owner)?,
+    };
+    Ok(Started(status))
 }
 
 #[derive(EntityEvent)]
@@ -202,18 +200,9 @@ pub(crate) struct Changed;
 
 #[derive(Component)]
 pub(crate) struct Busy {
-    starting: bool,
-    stopping: bool,
+    pub(crate) starting: bool,
+    pub(crate) stopping: bool,
     operation: Entity,
-}
-
-impl Busy {
-    pub(crate) fn starting(&self) -> bool {
-        self.starting
-    }
-    pub(crate) fn stopping(&self) -> bool {
-        self.stopping
-    }
 }
 
 #[derive(Component, Clone, Copy)]
@@ -248,7 +237,7 @@ impl Admission<'_, '_> {
         if let Some(mutation) = mutation
             && let Ok(busy) = self.busy.get(entity)
         {
-            if mutation.stopping && busy.starting() {
+            if mutation.stopping && busy.starting {
                 if let Ok(owner) = self.owners.get(busy.operation) {
                     owner.0.cancel();
                 }
@@ -457,30 +446,36 @@ mod tests {
         settings.cpus = 0;
         let owner = Owner::new(directory.path().join("profile"));
         owner.cancel();
-        let application = Start {
-            entity: Entity::PLACEHOLDER,
-            target: Target {
-                reply: Entity::PLACEHOLDER,
-                requester: Entity::PLACEHOLDER,
-                settings: settings.clone(),
+        let application = execute_start(
+            &Start {
+                entity: Entity::PLACEHOLDER,
+                target: Target {
+                    reply: Entity::PLACEHOLDER,
+                    requester: Entity::PLACEHOLDER,
+                    settings: settings.clone(),
+                },
+                ownership: Ownership::Application,
             },
-            ownership: Ownership::Application,
-        }
-        .execute(Path::new("unused helper"), &owner);
+            Path::new("unused helper"),
+            &owner,
+        );
         let Err(application) = application else {
             panic!("cancelled application start was accepted");
         };
         assert_eq!(application.kind(), io::ErrorKind::Interrupted);
-        let independent = Start {
-            entity: Entity::PLACEHOLDER,
-            target: Target {
-                reply: Entity::PLACEHOLDER,
-                requester: Entity::PLACEHOLDER,
-                settings,
+        let independent = execute_start(
+            &Start {
+                entity: Entity::PLACEHOLDER,
+                target: Target {
+                    reply: Entity::PLACEHOLDER,
+                    requester: Entity::PLACEHOLDER,
+                    settings,
+                },
+                ownership: Ownership::Independent,
             },
-            ownership: Ownership::Independent,
-        }
-        .execute(Path::new("unused helper"), &owner);
+            Path::new("unused helper"),
+            &owner,
+        );
         let Err(independent) = independent else {
             panic!("invalid resource configuration was accepted");
         };

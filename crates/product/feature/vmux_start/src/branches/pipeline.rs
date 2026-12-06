@@ -51,7 +51,7 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                work.cancel();
+                super::bridge::cancel_work(work);
             }
             commands
                 .entity(entity)
@@ -66,7 +66,7 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
                 });
             } else {
                 if let Some(work) = work {
-                    work.cancel();
+                    super::bridge::cancel_work(work);
                 }
                 commands.entity(entity).insert((
                     ReadRetired,
@@ -100,7 +100,7 @@ fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                work.cancel();
+                super::bridge::cancel_work(work);
             }
             commands
                 .entity(read)
@@ -145,7 +145,7 @@ fn materialize_registrations(outputs: RegistrationsResults, mut commands: Comman
         }
         if let Some(error) = error {
             if let Some(work) = work {
-                work.cancel();
+                super::bridge::cancel_work(work);
             }
             commands
                 .entity(read)
@@ -254,9 +254,9 @@ fn publish(
             if subscriber.0 != read {
                 continue;
             }
-            let current = current
-                .get(request.owner)
-                .is_ok_and(|(current, page)| request.current(current, page));
+            let current = current.get(request.owner).is_ok_and(|(current, page)| {
+                super::bridge::request_is_current(request, current, page)
+            });
             let accepted = !refused
                 && !retired
                 && failure.is_none()

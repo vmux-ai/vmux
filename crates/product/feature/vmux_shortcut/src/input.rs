@@ -136,14 +136,8 @@ impl PressedKeys<'_> {
 
 #[derive(Component, Default)]
 pub struct PendingPrefix {
-    accepted: Option<(vmux_input::NativeKey, Instant)>,
+    pub accepted: Option<(vmux_input::NativeKey, Instant)>,
     window: Option<Entity>,
-}
-
-impl PendingPrefix {
-    pub fn is_active(&self) -> bool {
-        self.accepted.is_some()
-    }
 }
 
 fn initialize_prefix(

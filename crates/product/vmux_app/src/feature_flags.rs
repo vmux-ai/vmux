@@ -10,38 +10,12 @@ pub(crate) struct Configured;
 
 pub(crate) struct ReleaseFlagsPlugin;
 
-#[derive(Resource, Default)]
-pub(crate) struct WriterRole(Role);
-
-#[derive(Default)]
-enum Role {
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriterRole {
     #[default]
     Desktop,
     #[cfg(any(feature = "daemon", test))]
     Daemon,
-}
-
-impl WriterRole {
-    #[cfg(any(feature = "daemon", test))]
-    pub(crate) fn daemon() -> Self {
-        Self(Role::Daemon)
-    }
-
-    fn is_daemon(&self) -> bool {
-        match self.0 {
-            Role::Desktop => false,
-            #[cfg(any(feature = "daemon", test))]
-            Role::Daemon => true,
-        }
-    }
-
-    fn filename(&self) -> &'static str {
-        match self.0 {
-            Role::Desktop => "desktop.json",
-            #[cfg(any(feature = "daemon", test))]
-            Role::Daemon => "daemon.json",
-        }
-    }
 }
 
 #[derive(Component)]
@@ -103,10 +77,15 @@ fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
         commands.entity(provider).insert(endpoint);
     }
     commands.spawn((Name::new("Installation flags"), InstallationScope));
+    let filename = match *role {
+        WriterRole::Desktop => "desktop.json",
+        #[cfg(any(feature = "daemon", test))]
+        WriterRole::Daemon => "daemon.json",
+    };
     let path = vmux_profile::ProfilePaths::current()
         .application_data()
         .join("flags")
-        .join(role.filename());
+        .join(filename);
     commands.spawn((
         Name::new("Feature cache"),
         FlagCache,
@@ -138,7 +117,12 @@ impl CacheContext<'_, '_> {
         source: Option<&vmux_feature::http::CredentialSource>,
     ) -> (String, Option<String>, Option<String>) {
         let credential = source.and_then(|source| self.credentials.get(source.0).ok());
-        if self.role.is_daemon() {
+        let is_daemon = match *self.role {
+            WriterRole::Desktop => false,
+            #[cfg(any(feature = "daemon", test))]
+            WriterRole::Daemon => true,
+        };
+        if is_daemon {
             let Some(credential) = credential else {
                 return ("anonymous".into(), None, None);
             };
@@ -300,7 +284,7 @@ mod cache_context_tests {
     fn daemon_cache_context_tracks_its_own_credential_replacement_and_withdrawal() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.insert_resource(WriterRole::daemon());
+        app.insert_resource(WriterRole::Daemon);
         app.add_plugins(ReleaseFlagsPlugin);
         app.update();
         let world = app.world_mut();

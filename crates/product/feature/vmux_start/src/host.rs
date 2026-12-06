@@ -78,10 +78,12 @@ struct ProjectRowsProjection(Vec<vmux_api::space::ProjectRow>);
 #[derive(Component, Default)]
 struct CommandBarFocusRevision(u64);
 
-impl CommandBarFocusRevision {
-    fn next(&mut self) -> vmux_api::command_bar::CommandBarFocusEffect {
-        self.0 = self.0.wrapping_add(1).max(1);
-        vmux_api::command_bar::CommandBarFocusEffect { revision: self.0 }
+fn next_focus_effect(
+    revision: &mut CommandBarFocusRevision,
+) -> vmux_api::command_bar::CommandBarFocusEffect {
+    revision.0 = revision.0.wrapping_add(1).max(1);
+    vmux_api::command_bar::CommandBarFocusEffect {
+        revision: revision.0,
     }
 }
 
@@ -430,10 +432,10 @@ fn focus_command_bar(
 ) {
     let webview = trigger.event().webview;
     let effect = match revisions.get_mut(webview) {
-        Ok(mut revision) => revision.next(),
+        Ok(mut revision) => next_focus_effect(&mut revision),
         Err(_) => {
             let mut revision = CommandBarFocusRevision::default();
-            let effect = revision.next();
+            let effect = next_focus_effect(&mut revision);
             commands.entity(webview).try_insert(revision);
             effect
         }

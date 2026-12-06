@@ -157,11 +157,11 @@ fn probe_waits_for_and_resolves_a_chord() {
     let (mut app, page) = LayoutCommandFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyG", true),
         now,
-    ));
+    )));
     app.update();
     assert_eq!(
         *app.world().get::<ProbeMatch>(page).unwrap(),
@@ -172,11 +172,11 @@ fn probe_waits_for_and_resolves_a_chord() {
         ShortcutProbeStatus::Pending
     );
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyX", true),
         now + 500,
-    ));
+    )));
     app.update();
     assert_eq!(
         *app.world().get::<ProbeMatch>(page).unwrap(),
@@ -230,16 +230,16 @@ fn probe_restarts_from_a_failed_chord_second_key() {
     let (mut app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyG", true),
         now,
-    ));
-    app.world_mut().trigger(ShortcutProbePress::new(
+    )));
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyN", false),
         now + 500,
-    ));
+    )));
     app.update();
 
     assert_eq!(
@@ -296,22 +296,22 @@ fn chord_prefix_wins_over_a_direct_binding() {
     let (mut app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyB", true),
         now,
-    ));
+    )));
     app.update();
     assert_eq!(
         *app.world().get::<ProbeMatch>(page).unwrap(),
         ProbeMatch::Pending
     );
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyX", false),
         now + 500,
-    ));
+    )));
     app.update();
     assert_eq!(
         *app.world().get::<ProbeMatch>(page).unwrap(),
@@ -328,16 +328,16 @@ fn capture_escape_clears_the_current_shortcut() {
     let (mut app, page) = LayoutCommandFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyG", true),
         now,
-    ));
-    app.world_mut().trigger(ShortcutProbePress::new(
+    )));
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("Escape", false),
         now + 100,
-    ));
+    )));
     app.update();
 
     assert!(app.world().get::<ProbeSequence>(page).unwrap().0.is_empty());
@@ -352,11 +352,11 @@ fn pending_probe_expires_in_host_state() {
     let (mut app, page) = LayoutCommandFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyG", true),
         now,
-    ));
+    )));
     app.update();
     assert_eq!(
         *app.world().get::<ProbeMatch>(page).unwrap(),
@@ -382,11 +382,11 @@ fn projected_groups_include_only_matching_shortcuts() {
     let (mut app, page) = LayoutCommandFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::new(
+    app.world_mut().trigger(ShortcutProbePress::from((
         page,
         LayoutCommandFixture::stroke("KeyG", true),
         now,
-    ));
+    )));
     app.update();
     let state = LayoutCommandFixture::latest_state(&app, page);
 

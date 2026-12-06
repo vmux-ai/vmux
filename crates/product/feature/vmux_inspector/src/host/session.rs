@@ -99,107 +99,113 @@ pub(crate) struct InspectorSession {
     pub(crate) last_projected_revision: u64,
 }
 
-impl InspectorSession {
-    pub(crate) fn set_effect(&mut self, kind: InspectorEffectKind, message: impl Into<String>) {
-        self.effect = InspectorEffect {
-            revision: self.effect.revision.wrapping_add(1),
-            kind,
-            message: message.into(),
-        };
-        self.dirty = true;
-    }
+pub(crate) fn set_session_effect(
+    session: &mut InspectorSession,
+    kind: InspectorEffectKind,
+    message: impl Into<String>,
+) {
+    session.effect = InspectorEffect {
+        revision: session.effect.revision.wrapping_add(1),
+        kind,
+        message: message.into(),
+    };
+    session.dirty = true;
+}
 
-    pub(crate) fn address(&self, url: &str) -> PageAddress {
-        let options = [
-            InspectorView::Plugins,
-            InspectorView::Ecs,
-            InspectorView::Timeline,
-            InspectorView::Snapshots,
-        ]
-        .into_iter()
-        .map(|view| {
-            let route = DebugRoute { view };
-            AddressOption {
-                label_key: route.title_key().into(),
+fn session_address(session: &InspectorSession, url: &str) -> PageAddress {
+    let options = [
+        InspectorView::Plugins,
+        InspectorView::Ecs,
+        InspectorView::Timeline,
+        InspectorView::Snapshots,
+    ]
+    .into_iter()
+    .map(|view| {
+        let route = DebugRoute { view };
+        AddressOption {
+            label_key: route.title_key().into(),
+            intent: Some(AddressIntent::Navigate {
+                url: route.url().into(),
+            }),
+            ..Default::default()
+        }
+    })
+    .collect();
+    let current_route = DebugRoute { view: session.view };
+    PageAddress {
+        url: url.to_string(),
+        current: AddressOption {
+            label_key: "inspector-title".into(),
+            icon: Some(vmux_api::BuiltinIcon::Activity),
+            intent: Some(AddressIntent::Navigate {
+                url: "vmux://debug/".into(),
+            }),
+            ..Default::default()
+        },
+        fixed: vec![AddressCrumb {
+            entry: AddressOption {
+                label_key: current_route.title_key().into(),
                 intent: Some(AddressIntent::Navigate {
-                    url: route.url().into(),
-                }),
-                ..Default::default()
-            }
-        })
-        .collect();
-        let current_route = DebugRoute { view: self.view };
-        PageAddress {
-            url: url.to_string(),
-            current: AddressOption {
-                label_key: "inspector-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Activity),
-                intent: Some(AddressIntent::Navigate {
-                    url: "vmux://debug/".into(),
+                    url: current_route.url().into(),
                 }),
                 ..Default::default()
             },
-            fixed: vec![AddressCrumb {
-                entry: AddressOption {
-                    label_key: current_route.title_key().into(),
-                    intent: Some(AddressIntent::Navigate {
-                        url: current_route.url().into(),
-                    }),
-                    ..Default::default()
-                },
-                options,
-                active: true,
-                ..Default::default()
-            }],
+            options,
+            active: true,
             ..Default::default()
-        }
+        }],
+        ..Default::default()
     }
+}
 
-    fn to_ui_state(&self, url: &str, runtimes: Vec<RuntimeTargetRow>) -> InspectorUiState {
-        let active_runtime = if self.active_runtime.is_empty() {
-            runtimes
-                .first()
-                .map(|row| row.id.clone())
-                .unwrap_or_default()
-        } else {
-            self.active_runtime.clone()
-        };
-        InspectorUiState {
-            address: self.address(url),
-            runtimes,
-            active_runtime,
-            view: self.view,
-            section: self.section,
-            search: self.search.clone(),
-            component_filter: self.component_filter.clone(),
-            plugin_owner: self.plugin_owner.clone(),
-            selected_plugin: self.selected_plugin.clone(),
-            selected_entity: self.selected_entity,
-            selected_resource: self.selected_resource.clone(),
-            compare_before: self.compare_before.clone(),
-            compare_after: self.compare_after.clone(),
-            compare_live: self.compare_live,
-            graph: self.graph.clone(),
-            world: self.world.clone(),
-            entity_detail: self.entity_detail.clone(),
-            resource_detail: self.resource_detail.clone(),
-            snapshots: self.snapshots.clone(),
-            diff: self.diff.clone(),
-            diff_pending: self.diff_pending,
-            trace: self.trace.clone(),
-            trace_boundary: self.trace_boundary,
-            trace_search: self.trace_search.clone(),
-            trace_entity: self.trace_entity,
-            trace_from_seq: self.trace_from_seq,
-            trace_to_seq: self.trace_to_seq,
-            selected_trace_seq: self.selected_trace_seq,
-            mutation_build_enabled: mutation_build_enabled(),
-            mutation_unlocked: mutation_build_enabled() && self.mutation_unlocked,
-            mutations: self.mutations.clone(),
-            status_error: self.status_error.clone(),
-            last_updated_ms: self.last_updated_ms,
-            effect: self.effect.clone(),
-        }
+fn build_ui_state(
+    session: &InspectorSession,
+    url: &str,
+    runtimes: Vec<RuntimeTargetRow>,
+) -> InspectorUiState {
+    let active_runtime = if session.active_runtime.is_empty() {
+        runtimes
+            .first()
+            .map(|row| row.id.clone())
+            .unwrap_or_default()
+    } else {
+        session.active_runtime.clone()
+    };
+    InspectorUiState {
+        address: session_address(session, url),
+        runtimes,
+        active_runtime,
+        view: session.view,
+        section: session.section,
+        search: session.search.clone(),
+        component_filter: session.component_filter.clone(),
+        plugin_owner: session.plugin_owner.clone(),
+        selected_plugin: session.selected_plugin.clone(),
+        selected_entity: session.selected_entity,
+        selected_resource: session.selected_resource.clone(),
+        compare_before: session.compare_before.clone(),
+        compare_after: session.compare_after.clone(),
+        compare_live: session.compare_live,
+        graph: session.graph.clone(),
+        world: session.world.clone(),
+        entity_detail: session.entity_detail.clone(),
+        resource_detail: session.resource_detail.clone(),
+        snapshots: session.snapshots.clone(),
+        diff: session.diff.clone(),
+        diff_pending: session.diff_pending,
+        trace: session.trace.clone(),
+        trace_boundary: session.trace_boundary,
+        trace_search: session.trace_search.clone(),
+        trace_entity: session.trace_entity,
+        trace_from_seq: session.trace_from_seq,
+        trace_to_seq: session.trace_to_seq,
+        selected_trace_seq: session.selected_trace_seq,
+        mutation_build_enabled: mutation_build_enabled(),
+        mutation_unlocked: mutation_build_enabled() && session.mutation_unlocked,
+        mutations: session.mutations.clone(),
+        status_error: session.status_error.clone(),
+        last_updated_ms: session.last_updated_ms,
+        effect: session.effect.clone(),
     }
 }
 
@@ -514,7 +520,7 @@ fn publish_projections(
         let url = metadata
             .map(|meta| meta.url.clone())
             .unwrap_or_else(|| DebugRoute { view: session.view }.url().to_string());
-        let state = session.to_ui_state(&url, runtimes);
+        let state = build_ui_state(&session, &url, runtimes);
         commands.trigger(UiStateWrite::<InspectorUiState>::from_event(page, &state));
     }
 }

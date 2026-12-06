@@ -5,8 +5,6 @@ driver_spawn|vmux_task::driver::TokioRuntimeDriver::build
 driver_spawn|vmux_test::driver::MockHttpServer::new
 driver_spawn|vmux_time::driver::WakeDriver::ensure_worker
 driver_spawn|vmux_transport::driver::runtime::SingleWorkerRuntime::new
-driver_spawn|vmux_workflow::driver::WorkflowIo::run_step_process
-driver_spawn|vmux_workflow::driver::WorkflowIo::spawn_dag_run
 driver_state|vmux_acp::driver::service_connection::AcpServiceConnection
 driver_state|vmux_dx::driver::native::Native
 driver_state|vmux_dx::driver::tui::terminal::KeyReader
@@ -79,7 +77,6 @@ impl|vmux_api::page::UiEventPermissions
 impl|vmux_api::page::UiStateEmit
 impl|vmux_api::process_id::ProcessId
 impl|vmux_api::session::MemberId
-impl|vmux_app::feature_flags::WriterRole
 impl|vmux_artifact::driver::store::Receipt
 impl|vmux_artifact::driver::temporary::TemporaryDirectory
 impl|vmux_artifact::driver::temporary::TemporaryTransfer
@@ -155,10 +152,6 @@ impl|vmux_command::host::command_bar::work_snapshot::RecentFilesState
 impl|vmux_command::host::command_bar::work_snapshot::WorkDirectoryCache
 impl|vmux_command::host::plugin::Settle
 impl|vmux_command::host::snapshot::ClaimedUrl
-impl|vmux_container::control::Busy
-impl|vmux_container::control::Start
-impl|vmux_container::host::EngineView
-impl|vmux_container::host::LastError
 impl|vmux_desktop::boot_status::PageCounts
 impl|vmux_desktop::boot_status::SplashStatus
 impl|vmux_desktop::glass::WindowGlassState
@@ -470,7 +463,6 @@ impl|vmux_git::host::status::FileGit
 impl|vmux_git::host::status::debounce::GitStatusScheduler
 impl|vmux_git::host::watch::info::RepoInfoCache
 impl|vmux_git::state::controller::GitPageControllerState
-impl|vmux_history::host::state::HistoryPageState
 impl|vmux_http::HttpRuntime
 impl|vmux_http::HttpServer
 impl|vmux_http::HttpServerBound
@@ -493,9 +485,6 @@ impl|vmux_inspect::PluginGraphCatalog
 impl|vmux_inspect::RuntimeIdentity
 impl|vmux_inspect::SnapshotRecord
 impl|vmux_inspect::redaction::RedactionRegistry
-impl|vmux_inspector::host::session::InspectorSession
-impl|vmux_inspector::host::snapshot::SnapshotCorrelationSeq
-impl|vmux_inspector::host::tool::ToolCorrelationSeq
 impl|vmux_job::JobOwner
 impl|vmux_job::JobReady
 impl|vmux_job::RegisteredJob
@@ -593,7 +582,6 @@ impl|vmux_menu::Entry
 impl|vmux_menu::EventSender
 impl|vmux_menu::Selection
 impl|vmux_menu::Submenu
-impl|vmux_nav::Presentation
 impl|vmux_page::host::components::HostedPage
 impl|vmux_page::host::components::PageBounds
 impl|vmux_page::registration::entry::PageRegistration
@@ -712,12 +700,6 @@ impl|vmux_setting::host::appearance::ResolvedColorScheme
 impl|vmux_setting::host::projection::SettingsRenderProjection
 impl|vmux_setting::schema::SettingsSchema
 impl|vmux_setting::themes::TerminalColorSchemes
-impl|vmux_shortcut::ShortcutProbePress
-impl|vmux_shortcut::host::inspector::ProbeMatch
-impl|vmux_shortcut::host::inspector::ProbePendingAt
-impl|vmux_shortcut::host::inspector::ProbeSequence
-impl|vmux_shortcut::host::intercept::CloseArm
-impl|vmux_shortcut::input::PendingPrefix
 impl|vmux_simulator::driver::hid::HidBroker
 impl|vmux_simulator::host::ActiveSimulatorView
 impl|vmux_simulator::host::attachment::NativeTask
@@ -739,11 +721,6 @@ impl|vmux_space::host::store::snapshot::PendingWrite
 impl|vmux_space::host::tool::CreateWorktreeTool
 impl|vmux_space::host::tool::SelectProjectTool
 impl|vmux_space::host::workspace::selection::PendingWorkspacePicker
-impl|vmux_start::branches::bridge::BranchRequest
-impl|vmux_start::branches::bridge::CancelWork
-impl|vmux_start::host::CommandBarFocusRevision
-impl|vmux_start::roster::Launcher
-impl|vmux_start::workspace::PickerRevision
 impl|vmux_store::autosave::AutoSave
 impl|vmux_store::autosave::AutoSavePolicy
 impl|vmux_store::autosave::Dirty
@@ -766,8 +743,6 @@ impl|vmux_task::io::RegisteredTask
 impl|vmux_task::io::TaskWake
 impl|vmux_task::tokio_task::TokioRuntime
 impl|vmux_task::tokio_task::TokioTask
-impl|vmux_team::projection::TeamPresentation
-impl|vmux_team::roster::Team
 impl|vmux_terminal::host::agent_run::allocation::PendingAgentPlacement
 impl|vmux_terminal::host::agent_run::dispatch::ReceivedRun
 impl|vmux_terminal::host::agent_run::targeting::AgentTerminalRegion
@@ -914,4 +889,3 @@ impl|vmux_window::dialog::FolderPickRequest
 impl|vmux_window::dialog::MessageDialogRequest
 impl|vmux_window::notify::NotificationSequence
 impl|vmux_window::wake::ReactiveWakePolicy
-impl|vmux_workflow::host::session::WorkflowSession

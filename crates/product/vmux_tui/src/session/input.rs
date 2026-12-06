@@ -122,7 +122,7 @@ fn process_queued(
         }
         if let Some(decoded) = DecodedKey::parse(&bytes[idx..]) {
             let slice = bytes[idx..idx + decoded.consumed].to_vec();
-            let was_pending = prefixes.iter().any(PendingPrefix::is_active);
+            let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
             tracker.dispatched = false;
             writers
                 .keyboard
@@ -178,7 +178,7 @@ fn evaluate_pending_key(
         return;
     }
     let state = pending.0.take().unwrap();
-    let now_pending = prefixes.iter().any(PendingPrefix::is_active);
+    let now_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
     if tracker.dispatched || now_pending {
         display.full_clear = true;
     } else if state.was_pending {

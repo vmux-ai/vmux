@@ -111,21 +111,19 @@ struct LastError {
     completion: Option<std::any::TypeId>,
 }
 
-impl LastError {
-    fn clear(&mut self) {
-        self.message.clear();
-        self.completion = None;
-    }
+fn clear_last_error(error: &mut LastError) {
+    error.message.clear();
+    error.completion = None;
+}
 
-    fn failed<R: 'static>(&mut self, error: &str) {
-        self.message = error.into();
-        self.completion = Some(std::any::TypeId::of::<R>());
-    }
+fn fail_last_error<R: 'static>(error: &mut LastError, message: &str) {
+    error.message = message.into();
+    error.completion = Some(std::any::TypeId::of::<R>());
+}
 
-    fn resolved<R: 'static>(&mut self) {
-        if self.completion == Some(std::any::TypeId::of::<R>()) {
-            self.clear();
-        }
+fn resolve_last_error<R: 'static>(error: &mut LastError) {
+    if error.completion == Some(std::any::TypeId::of::<R>()) {
+        clear_last_error(error);
     }
 }
 
@@ -154,10 +152,7 @@ fn spawn(source: Res<Source>, mut commands: Commands) {
     let (settings, error) = match Settings::load(&source.0) {
         Ok(settings) => (Some(settings), String::new()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
-            Some(Settings::new(
-                directory.clone(),
-                EngineView::default_share(),
-            )),
+            Some(Settings::new(directory.clone(), default_engine_share())),
             String::new(),
         ),
         Err(error) => (
@@ -195,12 +190,10 @@ fn spawn(source: Res<Source>, mut commands: Commands) {
     }
 }
 
-impl EngineView {
-    fn default_share() -> PathBuf {
-        match std::env::var_os("HOME") {
-            Some(path) => PathBuf::from(path),
-            None => vmux_profile::ProfilePaths::current().projects(),
-        }
+fn default_engine_share() -> PathBuf {
+    match std::env::var_os("HOME") {
+        Some(path) => PathBuf::from(path),
+        None => vmux_profile::ProfilePaths::current().projects(),
     }
 }
 
@@ -294,8 +287,8 @@ fn project(
         container_log_error: String::new(),
         container_logs_ready: false,
         configuration_revision: revision.0,
-        starting: busy.is_some_and(Busy::starting) && !observed.0.docker_ready,
-        stopping: busy.is_some_and(Busy::stopping),
+        starting: busy.is_some_and(|busy| busy.starting) && !observed.0.docker_ready,
+        stopping: busy.is_some_and(|busy| busy.stopping),
         control_revision: 0,
         control_error: String::new(),
     };

@@ -97,7 +97,7 @@ fn select(
     {
         return;
     }
-    let revision = PickerRevision::next(current_revision);
+    let revision = super::next_picker_revision(current_revision);
     commands.entity(webview).insert(PickerRevision(revision));
     let initial_dir = projects
         .path()
@@ -134,7 +134,7 @@ fn finish_pickers(
             };
             let valid = pages.get(picker.webview).is_ok_and(|(page, current)| {
                 page.url.starts_with(crate::StartPlugin::url())
-                    && current.is_some_and(|current| current.matches(picker.revision))
+                    && current.is_some_and(|current| current.0 == picker.revision)
             });
             if !valid {
                 continue;
@@ -160,7 +160,7 @@ fn folder_picked(
     let event = trigger.event();
     let valid = pages.get(event.webview).is_ok_and(|(page, current)| {
         page.url.starts_with(crate::StartPlugin::url())
-            && current.is_some_and(|current| current.matches(event.revision))
+            && current.is_some_and(|current| current.0 == event.revision)
     });
     if !valid {
         return;
@@ -217,7 +217,7 @@ fn finish_initialize_prompts(
             commands.entity(entity).despawn();
             let valid = pages.get(prompt.webview).is_ok_and(|(page, current)| {
                 page.url.starts_with(crate::StartPlugin::url())
-                    && current.is_some_and(|current| current.matches(prompt.revision))
+                    && current.is_some_and(|current| current.0 == prompt.revision)
             });
             if !valid {
                 continue;
@@ -252,7 +252,7 @@ fn initialize_git(
     let event = trigger.event();
     let valid = pages.get(event.webview).is_ok_and(|(page, current)| {
         page.url.starts_with(crate::StartPlugin::url())
-            && current.is_some_and(|current| current.matches(event.revision))
+            && current.is_some_and(|current| current.0 == event.revision)
     });
     if !valid {
         return;
@@ -295,7 +295,7 @@ fn finish_initialize_git(
         commands.entity(entity).despawn();
         let valid = pages.get(init.webview).is_ok_and(|(page, current)| {
             page.url.starts_with(crate::StartPlugin::url())
-                && current.is_some_and(|current| current.matches(init.revision))
+                && current.is_some_and(|current| current.0 == init.revision)
         });
         if !valid {
             continue;

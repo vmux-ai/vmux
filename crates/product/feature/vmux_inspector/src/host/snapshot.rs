@@ -15,6 +15,7 @@ use vmux_inspect::{
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 
 use super::InspectorSession;
+use super::session::set_session_effect;
 use crate::{
     InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
     InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
@@ -48,13 +49,6 @@ impl Plugin for SnapshotPlugin {
 
 #[derive(Resource, Default)]
 struct SnapshotCorrelationSeq(u64);
-
-impl SnapshotCorrelationSeq {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1);
-        self.0
-    }
-}
 
 #[derive(Component)]
 struct PendingPageSnapshot {
@@ -91,7 +85,8 @@ fn on_capture(
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotCaptureRequest>,
 ) {
-    let correlation_id = seq.next();
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
         page: event.event_target(),
@@ -108,7 +103,8 @@ fn on_delete(
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotDeleteRequest>,
 ) {
-    let correlation_id = seq.next();
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
         page: event.event_target(),
@@ -125,7 +121,8 @@ fn on_pin(
     mut commands: Commands,
     mut writer: MessageWriter<InspectSnapshotPinRequest>,
 ) {
-    let correlation_id = seq.next();
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
     commands.spawn(PendingPageSnapshot {
         correlation_id,
         page: event.event_target(),
@@ -143,7 +140,8 @@ fn on_diff(
     mut commands: Commands,
     mut writer: MessageWriter<InspectDiffPrepareRequest>,
 ) {
-    let correlation_id = seq.next();
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
     commands.spawn(PendingPageDiff {
         correlation_id,
         page: event.event_target(),
@@ -186,11 +184,15 @@ fn collect_captures(
                     session.compare_live = false;
                 }
                 session.status_error = None;
-                session.set_effect(InspectorEffectKind::CapturedSnapshot, summary.id.clone());
+                set_session_effect(
+                    &mut session,
+                    InspectorEffectKind::CapturedSnapshot,
+                    summary.id.clone(),
+                );
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                session.set_effect(InspectorEffectKind::Error, error.clone());
+                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
             }
         }
     }
@@ -244,7 +246,7 @@ fn collect_pins(
         };
         if let Err(error) = &event.result {
             session.status_error = Some(error.clone());
-            session.set_effect(InspectorEffectKind::Error, error.clone());
+            set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
         } else {
             session.status_error = None;
             session.dirty = true;

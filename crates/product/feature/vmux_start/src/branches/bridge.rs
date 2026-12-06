@@ -26,12 +26,14 @@ pub(super) struct BranchRequest {
     pub(super) accepted: Instant,
 }
 
-impl BranchRequest {
-    pub(super) fn current(&self, current: &CurrentRequest, page: Option<&PageMetadata>) -> bool {
-        self.request_id == current.request_id
-            && self.project == current.project
-            && current.page_url.as_deref() == page.map(|page| page.url.as_str())
-    }
+pub(super) fn request_is_current(
+    request: &BranchRequest,
+    current: &CurrentRequest,
+    page: Option<&PageMetadata>,
+) -> bool {
+    request.request_id == current.request_id
+        && request.project == current.project
+        && current.page_url.as_deref() == page.map(|page| page.url.as_str())
 }
 
 #[derive(Component)]
@@ -62,14 +64,12 @@ pub(super) struct CancelWork {
     pub(super) registrations: Option<Arc<Mutex<GitTask<()>>>>,
 }
 
-impl CancelWork {
-    pub(super) fn cancel(&self) {
-        for task in [&self.discovery, &self.refs, &self.registrations] {
-            if let Some(task) = task
-                && let Ok(mut task) = task.lock()
-            {
-                task.cancel();
-            }
+pub(super) fn cancel_work(work: &CancelWork) {
+    for task in [&work.discovery, &work.refs, &work.registrations] {
+        if let Some(task) = task
+            && let Ok(mut task) = task.lock()
+        {
+            task.cancel();
         }
     }
 }
