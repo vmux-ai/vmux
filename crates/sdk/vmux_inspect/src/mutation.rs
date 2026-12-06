@@ -1,34 +1,30 @@
 use std::any::TypeId;
-use std::collections::HashMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
-use bevy_reflect::PartialReflect;
 use serde_json::Value;
 use uuid::Uuid as RawUuid;
-use vmux_api::inspect::{MutationActor, MutationRecord};
+use vmux_api::inspect::MutationRecord;
 use vmux_ecs::UnixMillis;
 
 use crate::detail::short_type_name;
-use crate::mutate_value::{apply_json_value, audit_message, navigate_field};
+use crate::mutate_value::{
+    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
+    InspectMutationUnlockResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
+    MutationPolicy, MutationRollbackEntry, apply_json_value, audit_message, navigate_field,
+};
 use crate::redaction::RedactionRegistry;
 use crate::reflect;
 use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
 use crate::{InspectProbeUpdateSet, RuntimeIdentity};
-
-pub const INSPECT_MUTATE_PERMISSION: &str = "inspect.mutate";
-
-pub const fn mutation_build_enabled() -> bool {
-    cfg!(debug_assertions)
-}
 
 pub(crate) struct MutationProbePlugin;
 
 impl Plugin for MutationProbePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MutationPolicy>()
-            .init_resource::<StagedMutations>()
+            .init_resource::<StagedMutationSeq>()
             .add_message::<InspectMutationUnlockRequest>()
             .add_message::<InspectMutationUnlockResponse>()
             .add_message::<InspectMutateComponentRequest>()
@@ -50,77 +46,15 @@ impl Plugin for MutationProbePlugin {
     }
 }
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MutationPolicy {
-    pub build_enabled: bool,
-    pub session_unlocked: bool,
-}
-
-impl Default for MutationPolicy {
-    fn default() -> Self {
-        Self {
-            build_enabled: mutation_build_enabled(),
-            session_unlocked: false,
-        }
-    }
-}
-
 #[derive(Resource, Default)]
-struct StagedMutations {
+struct StagedMutationSeq {
     next_snapshot_corr: u64,
-    pending: HashMap<u64, InspectMutateComponentRequest>,
 }
 
 #[derive(Component)]
-pub struct MutationRollbackEntry {
-    pub record: MutationRecord,
-    pub component_type_id: TypeId,
-    pub previous_value: Box<dyn PartialReflect>,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectMutationUnlockRequest {
-    pub correlation_id: u64,
-    pub unlocked: bool,
-    pub actor: MutationActor,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectMutationUnlockResponse {
-    pub correlation_id: u64,
-    pub unlocked: bool,
-    pub allowed: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectMutateComponentRequest {
-    pub correlation_id: u64,
-    pub entity: u64,
-    pub component_name: String,
-    pub field_path: String,
-    pub new_value_json: String,
-    pub actor: MutationActor,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectMutateComponentResponse {
-    pub correlation_id: u64,
-    pub result: Result<MutationRecord, String>,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectRollbackMutationRequest {
-    pub correlation_id: u64,
-    pub mutation_id: String,
-    pub actor: MutationActor,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct InspectRollbackMutationResponse {
-    pub correlation_id: u64,
-    pub mutation_id: String,
-    pub result: Result<(), String>,
+struct StagedMutation {
+    snapshot_corr: u64,
+    request: InspectMutateComponentRequest,
 }
 
 fn stage_requests(world: &mut World) {
@@ -211,12 +145,17 @@ fn stage_mutate(world: &mut World, req: InspectMutateComponentRequest) {
     }
     let short_name = short_type_name(&req.component_name);
     let snap_corr = {
-        let mut staged = world.resource_mut::<StagedMutations>();
-        staged.next_snapshot_corr = staged.next_snapshot_corr.wrapping_add(1);
-        let id = 0x6d75_7400_0000_0000 | staged.next_snapshot_corr;
-        staged.pending.insert(id, req);
-        id
+        let mut seq = world.resource_mut::<StagedMutationSeq>();
+        seq.next_snapshot_corr = seq.next_snapshot_corr.wrapping_add(1);
+        0x6d75_7400_0000_0000 | seq.next_snapshot_corr
     };
+    world.spawn((
+        Name::new(format!("StagedMutation {snap_corr}")),
+        StagedMutation {
+            snapshot_corr: snap_corr,
+            request: req,
+        },
+    ));
     world.write_message(InspectSnapshotCaptureRequest {
         correlation_id: snap_corr,
         label: Some(format!("Pre-mutate {short_name}")),
@@ -224,22 +163,26 @@ fn stage_mutate(world: &mut World, req: InspectMutateComponentRequest) {
 }
 
 fn finalize_mutations(world: &mut World) {
-    if world.resource::<StagedMutations>().pending.is_empty() {
+    let staged_entities: Vec<(Entity, u64)> = {
+        let mut query = world.query::<(Entity, &StagedMutation)>();
+        query
+            .iter(world)
+            .map(|(entity, staged)| (entity, staged.snapshot_corr))
+            .collect()
+    };
+    if staged_entities.is_empty() {
         return;
     }
-    let pending_keys: Vec<u64> = world
-        .resource::<StagedMutations>()
-        .pending
-        .keys()
-        .copied()
-        .collect();
     let captured: Vec<InspectSnapshotCaptured> = {
         let mut messages =
             world.resource_mut::<bevy_ecs::message::Messages<InspectSnapshotCaptured>>();
         let mut ours = Vec::new();
         let mut others = Vec::new();
         for item in messages.drain() {
-            if pending_keys.contains(&item.correlation_id) {
+            if staged_entities
+                .iter()
+                .any(|(_, corr)| *corr == item.correlation_id)
+            {
                 ours.push(item);
             } else {
                 others.push(item);
@@ -251,13 +194,22 @@ fn finalize_mutations(world: &mut World) {
         ours
     };
     for snap in captured {
-        let Some(req) = world
-            .resource_mut::<StagedMutations>()
-            .pending
-            .remove(&snap.correlation_id)
+        let Some((staged_entity, _)) = staged_entities
+            .iter()
+            .copied()
+            .find(|(_, corr)| *corr == snap.correlation_id)
         else {
             continue;
         };
+        let Some(staged) = world
+            .get_entity_mut(staged_entity)
+            .ok()
+            .and_then(|mut entity_mut| entity_mut.take::<StagedMutation>())
+        else {
+            continue;
+        };
+        world.despawn(staged_entity);
+        let req = staged.request;
         let result = match snap.result {
             Ok(summary) => apply_reflected_mutation(world, &req, summary.id),
             Err(error) => Err(format!("pre-mutation snapshot failed: {error}")),
@@ -396,7 +348,6 @@ fn apply_reflected_mutation(
         MutationRollbackEntry {
             record: record.clone(),
             component_type_id: type_id,
-            previous_value,
         },
     ));
     Ok(record)
@@ -431,53 +382,64 @@ fn handle_rollback(world: &mut World, req: &InspectRollbackMutationRequest) -> R
         ));
         return Err(error);
     };
-    let (target_bits, type_id, component_name, already_rolled_back, previous) = {
-        let entry = world.get::<MutationRollbackEntry>(entry_entity).unwrap();
-        let previous = entry
-            .previous_value
-            .to_dynamic()
-            .map_err(|error| format!("failed to clone rollback snapshot: {error}"))?;
-        (
-            entry.record.entity,
-            entry.component_type_id,
-            entry.record.component_name.clone(),
-            entry.record.rolled_back,
-            previous,
-        )
-    };
-    if already_rolled_back {
+    let entry = world
+        .get::<MutationRollbackEntry>(entry_entity)
+        .unwrap()
+        .clone();
+    if entry.record.rolled_back {
         let error = format!("mutation {} was already rolled back", req.mutation_id);
         world.write_message(audit_message(
-            &component_name,
-            Some(target_bits),
+            &entry.record.component_name,
+            Some(entry.record.entity),
             req.actor,
             format!("rejected rollback: {error}"),
         ));
         return Err(error);
     }
+    let before_value: Value = serde_json::from_str(&entry.record.before_json)
+        .map_err(|error| format!("corrupt pre-mutation snapshot JSON: {error}"))?;
+    let redaction = world
+        .get_resource::<RedactionRegistry>()
+        .cloned()
+        .unwrap_or_default();
     let registry = world
         .get_resource::<AppTypeRegistry>()
         .cloned()
         .ok_or_else(|| "AppTypeRegistry is unavailable".to_string())?;
-    let target_entity = Entity::try_from_bits(target_bits)
-        .ok_or_else(|| format!("invalid target entity: {target_bits}"))?;
+    let target_entity = Entity::try_from_bits(entry.record.entity)
+        .ok_or_else(|| format!("invalid target entity: {}", entry.record.entity))?;
     {
         let guard = registry.read();
         let reflect_comp = guard
-            .get(type_id)
+            .get(entry.component_type_id)
             .and_then(|reg| reg.data::<ReflectComponent>())
-            .ok_or_else(|| format!("component {component_name} is no longer reflected"))?;
+            .ok_or_else(|| {
+                format!(
+                    "component {} is no longer reflected",
+                    entry.record.component_name
+                )
+            })?;
         let mut entity_mut = world
             .get_entity_mut(target_entity)
-            .map_err(|_| format!("entity {target_bits} no longer exists"))?;
-        reflect_comp.apply(&mut entity_mut, previous.as_ref());
+            .map_err(|_| format!("entity {} no longer exists", entry.record.entity))?;
+        let mut reflected = reflect_comp.reflect_mut(&mut entity_mut).ok_or_else(|| {
+            format!(
+                "entity {} no longer contains {}",
+                entry.record.entity, entry.record.short_name
+            )
+        })?;
+        apply_json_value(
+            reflected.as_partial_reflect_mut(),
+            &before_value,
+            &redaction,
+        )?;
     }
-    if let Some(mut entry) = world.get_mut::<MutationRollbackEntry>(entry_entity) {
-        entry.record.rolled_back = true;
+    if let Some(mut stored) = world.get_mut::<MutationRollbackEntry>(entry_entity) {
+        stored.record.rolled_back = true;
     }
     world.write_message(audit_message(
-        &component_name,
-        Some(target_bits),
+        &entry.record.component_name,
+        Some(entry.record.entity),
         req.actor,
         format!("rolled back mutation {}", req.mutation_id),
     ));

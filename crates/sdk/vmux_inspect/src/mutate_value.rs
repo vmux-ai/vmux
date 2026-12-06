@@ -1,13 +1,88 @@
+use std::any::TypeId;
+
+use bevy_ecs::prelude::*;
 use bevy_reflect::{
     PartialReflect, ReflectMut,
     enums::{Enum, VariantType},
 };
 use serde_json::Value;
-use vmux_api::inspect::{MutationActor, TraceBoundary};
+use vmux_api::inspect::{MutationActor, MutationRecord, TraceBoundary};
 
 use crate::TraceRecordRequest;
 use crate::redaction::RedactionRegistry;
 use crate::trace::TraceAuditRequest;
+
+pub const INSPECT_MUTATE_PERMISSION: &str = "inspect.mutate";
+
+pub const fn mutation_build_enabled() -> bool {
+    cfg!(debug_assertions)
+}
+
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutationPolicy {
+    pub build_enabled: bool,
+    pub session_unlocked: bool,
+}
+
+impl Default for MutationPolicy {
+    fn default() -> Self {
+        Self {
+            build_enabled: mutation_build_enabled(),
+            session_unlocked: false,
+        }
+    }
+}
+
+#[derive(Component, Clone, Debug)]
+pub struct MutationRollbackEntry {
+    pub record: MutationRecord,
+    pub component_type_id: TypeId,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectMutationUnlockRequest {
+    pub correlation_id: u64,
+    pub unlocked: bool,
+    pub actor: MutationActor,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectMutationUnlockResponse {
+    pub correlation_id: u64,
+    pub unlocked: bool,
+    pub allowed: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectMutateComponentRequest {
+    pub correlation_id: u64,
+    pub entity: u64,
+    pub component_name: String,
+    pub field_path: String,
+    pub new_value_json: String,
+    pub actor: MutationActor,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectMutateComponentResponse {
+    pub correlation_id: u64,
+    pub result: Result<MutationRecord, String>,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectRollbackMutationRequest {
+    pub correlation_id: u64,
+    pub mutation_id: String,
+    pub actor: MutationActor,
+}
+
+#[derive(Message, Clone, Debug)]
+pub struct InspectRollbackMutationResponse {
+    pub correlation_id: u64,
+    pub mutation_id: String,
+    pub result: Result<(), String>,
+}
 
 pub(crate) fn audit_message(
     type_name: &str,

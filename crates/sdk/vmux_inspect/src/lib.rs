@@ -17,7 +17,7 @@ pub use graph::{
     InspectGraphRequest, InspectGraphResponse, InspectRuntimesRequest, InspectRuntimesResponse,
     source_for_crate, source_for_type_name,
 };
-pub use mutation::{
+pub use mutate_value::{
     INSPECT_MUTATE_PERMISSION, InspectMutateComponentRequest, InspectMutateComponentResponse,
     InspectMutationUnlockRequest, InspectMutationUnlockResponse, InspectRollbackMutationRequest,
     InspectRollbackMutationResponse, MutationPolicy, MutationRollbackEntry, mutation_build_enabled,
