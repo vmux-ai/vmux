@@ -168,14 +168,11 @@ fn IdeFeatureCard(
     link_label: String,
     slug: String,
 ) -> Element {
+    let _ = (index, link_label);
     rsx! {
         Link {
             class: "action-spring group flex flex-col overflow-hidden rounded-xl border border-border bg-surface/70 no-underline hover:border-border-strong",
             to: Route::DocPage { slug },
-            div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
-                span { class: "text-text", "{index}" }
-                span { class: "transition-colors group-hover:text-link", "{link_label} →" }
-            }
             img {
                 src: "{screenshot}",
                 alt: "{screenshot_alt}",
@@ -183,7 +180,10 @@ fn IdeFeatureCard(
                 class: "block aspect-[1600/984] w-full border-b border-border bg-bg object-cover",
             }
             div { class: "p-4",
-                h3 { class: "text-sm font-semibold text-text", "{title}" }
+                div { class: "flex items-center justify-between gap-2",
+                    h3 { class: "text-sm font-semibold text-text", "{title}" }
+                    span { class: "text-xs text-text-faint transition-colors group-hover:text-link", "→" }
+                }
                 p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{summary}" }
             }
         }

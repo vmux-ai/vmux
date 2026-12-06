@@ -4,9 +4,30 @@ use crate::Route;
 use crate::icons::DocIcon;
 use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaseGroup {
+    Developers,
+    Knowledge,
+    Everyday,
+}
+
+impl CaseGroup {
+    const ALL: &'static [Self] = &[Self::Developers, Self::Knowledge, Self::Everyday];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Developers => "Developers",
+            Self::Knowledge => "Knowledge & Research",
+            Self::Everyday => "Everyday Life",
+        }
+    }
+}
+
 struct CaseItem {
     slug: &'static str,
+    icon_slug: &'static str,
     number: &'static str,
+    group: CaseGroup,
     category: &'static str,
     title: &'static str,
     lead: &'static str,
@@ -21,14 +42,16 @@ struct CaseItem {
 const USE_CASES: &[CaseItem] = &[
     CaseItem {
         slug: "make-a-pr",
+        icon_slug: "make-a-pr",
         number: "01",
-        category: "Engineering",
+        group: CaseGroup::Developers,
+        category: "Developers · Engineering",
         title: "Fix a bug and open a PR",
         lead: "Keep the running app, source files, Git diff, and Terminal test output in one window from reproduction to merge.",
         prompt: "Fix the login button staying disabled after a valid email is entered. Reproduce the issue, make the change on a task branch, add a regression test, and run the project's checks. Show me the diff and the result before publishing it.",
         screenshot: "/screenshots/usecase-make-a-pr.png",
         screenshot_alt: "Vmux Desktop showing live web preview beside Rust Code Editor and Terminal running cargo test",
-        caption: "Live web preview + Rust Code editor + Terminal running git diff and cargo test in one 14-inch workspace.",
+        caption: "Live web preview, Rust Code editor, and Terminal running git diff and cargo test in one workspace.",
         steps: [
             (
                 "Reproduce live",
@@ -55,47 +78,87 @@ const USE_CASES: &[CaseItem] = &[
         ],
     },
     CaseItem {
-        slug: "book-a-flight",
+        slug: "containers",
+        icon_slug: "containers",
         number: "02",
-        category: "Travel",
-        title: "Compare and book a flight",
-        lead: "Keep live airline pages, baggage rules, and final checkout prices open side by side before booking yourself.",
-        prompt: "Find Paris–Lisbon flights for my weekend trip. Leave Friday after 18:00, return Sunday evening, and include one cabin bag. My budget is €300. Show three options with the full price and booking links.",
-        screenshot: "/screenshots/usecase-flight.png",
-        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
-        caption: "Live Lisbon travel map alongside a Knowledge flight shortlist comparing airlines, bags, and total prices.",
+        group: CaseGroup::Developers,
+        category: "Developers · VM & Docker",
+        title: "Run local containers & services",
+        lead: "Boot an Apple Silicon Linux VM, inspect Compose groups, stream logs, and test localhost endpoints beside your agent.",
+        prompt: "Start the local Postgres and Redis Compose stack, check container health and logs, and verify the API health endpoint in the browser.",
+        screenshot: "/screenshots/containers-vm.png",
+        screenshot_alt: "Built-in Apple Silicon Linux VM and Docker containers workspace in Vmux Desktop",
+        caption: "Manage Docker Compose services, port forwarding, and live browser checks in the same workspace.",
         steps: [
             (
-                "Share your constraints",
-                "Give dates, airports, baggage, and budget—or point the Session at your travel note in Knowledge.",
+                "Start the local Linux VM",
+                "Launch Docker containers natively without leaving Vmux.",
             ),
             (
-                "Compare real seller totals",
-                "Keep shortlisted airline tabs visible so you verify schedules, connections, and fees directly.",
+                "Inspect Compose groups",
+                "View container status, forwarded ports, and streaming service logs.",
             ),
             (
-                "Review before checkout",
-                "Check passenger details and total cost on the airline page and complete payment yourself.",
+                "Verify live endpoints",
+                "Open localhost routes in Browser right next to the container logs.",
             ),
             (
-                "Save confirmation in Knowledge",
-                "Store flight times, booking reference, and links in a trip Project note for quick return.",
+                "Debug with an agent",
+                "Share failing logs and browser responses directly in a Session.",
             ),
         ],
         links: &[
+            ("VM & Docker", "containers"),
+            ("Terminal", "terminal"),
+            ("Code & Git", "code-and-git"),
+        ],
+    },
+    CaseItem {
+        slug: "web-notes",
+        icon_slug: "knowledge",
+        number: "03",
+        group: CaseGroup::Knowledge,
+        category: "Knowledge · Research",
+        title: "Turn web pages into Knowledge notes",
+        lead: "Analyze long documentation, articles, or papers directly from the browser and save structured Markdown notes with source references.",
+        prompt: "/note Analyze this page in one shot with references and save a concise summary with key takeaways in Knowledge.",
+        screenshot: "/screenshots/workspace-overview.png",
+        screenshot_alt: "Browser, Sessions, and Knowledge notes opened side by side in Vmux Desktop",
+        caption: "Capture structured takeaways and source links from any live web page directly into your reusable Knowledge vault.",
+        steps: [
+            (
+                "Read the live page",
+                "Open any article, docs site, or paper in Chromium.",
+            ),
+            (
+                "Run /note or the toolbar menu",
+                "Trigger one-shot page analysis and choose Knowledge tools.",
+            ),
+            (
+                "Keep source references",
+                "Preserve source URLs, headings, and citations in Markdown frontmatter.",
+            ),
+            (
+                "Reuse across Sessions",
+                "Search and reference saved Knowledge notes from any future conversation.",
+            ),
+        ],
+        links: &[
+            ("Knowledge", "knowledge"),
             ("Browser", "browser"),
             ("Bookmarks", "bookmarks"),
-            ("Knowledge", "knowledge"),
-            ("Layout", "layout"),
+            ("Agents", "agents"),
         ],
     },
     CaseItem {
         slug: "shopping",
-        number: "03",
-        category: "Research",
-        title: "Compare options before buying",
-        lead: "Track specs, independent reviews, and return policies across panes and distill a clean shortlist in Knowledge.",
-        prompt: "Compare 14-inch laptops with at least 24 GB RAM, quiet thermals under Rust builds, and all-day battery. Open the product pages and summarize memory, battery, weight, return policy, and price.",
+        icon_slug: "shopping",
+        number: "04",
+        group: CaseGroup::Knowledge,
+        category: "Knowledge · Shopping",
+        title: "Compare purchases before buying",
+        lead: "Keep live product pages beside a structured specs table so you compare real prices, shipping, and dealbreakers without tab chaos.",
+        prompt: "Compare three 14-inch laptops under 2000 EUR for coding and travel. Include weight, battery life, RAM, and links, and save the shortlist in Knowledge.",
         screenshot: "/screenshots/usecase-shopping.png",
         screenshot_alt: "Live Apple MacBook Pro product page beside a 14-inch laptop comparison table in Vmux Desktop",
         caption: "Live product specs alongside a structured Knowledge comparison table so you verify every detail before buying.",
@@ -125,9 +188,48 @@ const USE_CASES: &[CaseItem] = &[
         ],
     },
     CaseItem {
+        slug: "book-a-flight",
+        icon_slug: "book-a-flight",
+        number: "05",
+        group: CaseGroup::Everyday,
+        category: "Everyday · Travel",
+        title: "Find and book a flight",
+        lead: "Compare routes, baggage rules, and total door-to-door prices beside live airline pages before checking out yourself.",
+        prompt: "Find a weekend round-trip flight from Paris to Lisbon next month, nonstop preferred, under 260 EUR with carry-on included. Compare the top 3 options and total prices.",
+        screenshot: "/screenshots/usecase-flight.png",
+        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
+        caption: "Keep live destination and airline pages open beside a clean flight shortlist with verified baggage totals.",
+        steps: [
+            (
+                "Set dates and constraints",
+                "State airports, flexibility, baggage rules, and budget in a fresh Session.",
+            ),
+            (
+                "Keep live results visible",
+                "Inspect airline pages beside the agent's comparison so nothing hides behind teaser fares.",
+            ),
+            (
+                "Save trip notes",
+                "Store flight options, hotel candidates, and confirmation details in Knowledge.",
+            ),
+            (
+                "Book directly yourself",
+                "Review final fare rules and complete payment in your own Chromium pane.",
+            ),
+        ],
+        links: &[
+            ("Browser", "browser"),
+            ("Bookmarks", "bookmarks"),
+            ("Knowledge", "knowledge"),
+            ("Start with Vmux", "getting-things-done"),
+        ],
+    },
+    CaseItem {
         slug: "cooking",
-        number: "04",
-        category: "Personal",
+        icon_slug: "cooking",
+        number: "06",
+        group: CaseGroup::Everyday,
+        category: "Everyday · Cooking",
         title: "Plan and cook dinner",
         lead: "Turn ingredients on hand into a clear recipe, a short missing-items list, and a repeatable note for next time.",
         prompt: "Find a vegetarian dinner for two using chickpeas, spinach, and rice, ready in about 25 minutes. Show a recipe source, what else I need, and a practical step order.",
@@ -163,74 +265,129 @@ const USE_CASES: &[CaseItem] = &[
 
 #[component]
 pub fn UseCases() -> Element {
+    let mut filter = use_signal(|| Option::<CaseGroup>::None);
+    let selected = filter();
+    let visible: Vec<&'static CaseItem> = USE_CASES
+        .iter()
+        .filter(|item| selected.is_none_or(|group| item.group == group))
+        .collect();
+
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
             main {
-                Hero {}
-                CaseList {}
-                ClosingCta {}
-            }
-            SiteFooter {}
-        }
-    }
-}
-
-#[component]
-fn Hero() -> Element {
-    rsx! {
-        section { class: "border-b border-border",
-            div { class: "mx-auto max-w-6xl px-6 pb-14 pt-14 sm:pb-16 sm:pt-20",
-                p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                    "Use cases · Real workspaces · Browser + Agent + Harness"
-                }
-                h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
-                    "Real tasks, end to end."
-                }
-                p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "See how people pair live Chromium pages, any ACP agent, and native workspace tools—from shipping a pull request to planning trips, researching purchases, and cooking dinner."
-                }
-                div { class: "mt-8 flex flex-wrap items-center gap-2",
-                    for case in USE_CASES {
-                        a {
-                            class: "action-spring rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted no-underline hover:border-border-strong hover:bg-surface hover:text-text sm:text-sm",
-                            href: "#{case.slug}",
-                            "{case.number} · {case.title}"
+                section { class: "border-b border-border",
+                    div { class: "mx-auto max-w-6xl px-6 pb-12 pt-14 sm:pb-14 sm:pt-18",
+                        p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
+                            "Use cases · Categorized workflows · Browser + Agent + Harness"
+                        }
+                        h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-5xl",
+                            "Real tasks, end to end."
+                        }
+                        p { class: "mt-4 max-w-2xl text-base leading-relaxed text-text-muted",
+                            "Organized by how people actually work—starting with developers, expanding to research, creators, and everyday life."
+                        }
+                        div { class: "mt-7 flex flex-wrap items-center gap-2",
+                            button {
+                                r#type: "button",
+                                class: if selected.is_none() {
+                                    "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text sm:text-sm"
+                                } else {
+                                    "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
+                                },
+                                onclick: move |_| filter.set(None),
+                                "All ({USE_CASES.len()})"
+                            }
+                            for group in CaseGroup::ALL {
+                                button {
+                                    r#type: "button",
+                                    class: if selected == Some(*group) {
+                                        "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text sm:text-sm"
+                                    } else {
+                                        "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
+                                    },
+                                    onclick: move |_| filter.set(Some(*group)),
+                                    "{group.label()}"
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-#[component]
-fn CaseList() -> Element {
-    rsx! {
-        div { class: "divide-y divide-border",
-            for case in USE_CASES {
-                CaseSection {
-                    slug: case.slug.to_string(),
-                    number: case.number.to_string(),
-                    category: case.category.to_string(),
-                    title: case.title.to_string(),
-                    lead: case.lead.to_string(),
-                    prompt: case.prompt.to_string(),
-                    screenshot: case.screenshot.to_string(),
-                    screenshot_alt: case.screenshot_alt.to_string(),
-                    caption: case.caption.to_string(),
-                    steps: case
-                        .steps
-                        .iter()
-                        .map(|(head, detail)| ((*head).to_string(), (*detail).to_string()))
-                        .collect(),
-                    links: case
-                        .links
-                        .iter()
-                        .map(|(label, target)| ((*label).to_string(), (*target).to_string()))
-                        .collect(),
+                div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
+                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6",
+                        nav {
+                            aria_label: "Use case categories",
+                            class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
+                            for group in CaseGroup::ALL {
+                                div { class: "mb-6 last:mb-0",
+                                    button {
+                                        r#type: "button",
+                                        class: if selected == Some(*group) {
+                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-link"
+                                        } else {
+                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint hover:text-text"
+                                        },
+                                        onclick: move |_| {
+                                            if filter() == Some(*group) {
+                                                filter.set(None);
+                                            } else {
+                                                filter.set(Some(*group));
+                                            }
+                                        },
+                                        "{group.label()}"
+                                    }
+                                    ul { class: "space-y-0.5",
+                                        for case in USE_CASES.iter().filter(|item| item.group == *group) {
+                                            li {
+                                                a {
+                                                    class: "group flex items-center gap-2 rounded-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text",
+                                                    href: "#{case.slug}",
+                                                    onclick: move |_| {
+                                                        if filter().is_some_and(|active| active != case.group) {
+                                                            filter.set(None);
+                                                        }
+                                                    },
+                                                    DocIcon { slug: case.icon_slug.to_string() }
+                                                    span { class: "truncate", "{case.title}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "divide-y divide-border",
+                        for case in visible {
+                            CaseSection {
+                                slug: case.slug.to_string(),
+                                number: case.number.to_string(),
+                                category: case.category.to_string(),
+                                title: case.title.to_string(),
+                                lead: case.lead.to_string(),
+                                prompt: case.prompt.to_string(),
+                                screenshot: case.screenshot.to_string(),
+                                screenshot_alt: case.screenshot_alt.to_string(),
+                                caption: case.caption.to_string(),
+                                steps: case
+                                    .steps
+                                    .iter()
+                                    .map(|(head, detail)| ((*head).to_string(), (*detail).to_string()))
+                                    .collect(),
+                                links: case
+                                    .links
+                                    .iter()
+                                    .map(|(label, target)| ((*label).to_string(), (*target).to_string()))
+                                    .collect(),
+                            }
+                        }
+                    }
                 }
+                ClosingCta {}
             }
+            SiteFooter {}
         }
     }
 }
@@ -250,70 +407,64 @@ fn CaseSection(
     links: Vec<(String, String)>,
 ) -> Element {
     rsx! {
-        section { id: "{slug}", class: "scroll-mt-24",
-            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-24",
-                div { class: "grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-14",
-                    div {
-                        p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                            "{number} — {category}"
+        section { id: "{slug}", class: "scroll-mt-24 py-14 sm:py-16",
+            div { class: "grid gap-10 xl:grid-cols-[0.95fr_1.05fr] xl:items-start xl:gap-12",
+                div {
+                    p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
+                        "{number} — {category}"
+                    }
+                    h2 { class: "mt-3 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        "{title}"
+                    }
+                    p { class: "mt-3 text-base leading-relaxed text-text-muted",
+                        "{lead}"
+                    }
+                    div { class: "mt-5 overflow-hidden rounded-xl border border-border bg-code-bg",
+                        div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
+                            span { "Example prompt" }
+                            CopyButton {
+                                text: prompt.clone(),
+                                toast_message: "Prompt copied".to_string(),
+                            }
                         }
-                        h2 { class: "mt-3 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-4xl",
-                            "{title}"
+                        p { class: "p-4 font-mono text-xs leading-relaxed text-text sm:text-sm",
+                            "“{prompt}”"
                         }
-                        p { class: "mt-4 text-base leading-relaxed text-text-muted",
-                            "{lead}"
-                        }
-                        div { class: "mt-6 overflow-hidden rounded-xl border border-border bg-code-bg",
-                            div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                                span { "Example prompt" }
-                                CopyButton {
-                                    text: prompt.clone(),
-                                    toast_message: "Prompt copied".to_string(),
+                    }
+                    ol { class: "mt-5 divide-y divide-border border-y border-border",
+                        for (idx, (head, detail)) in steps.into_iter().enumerate() {
+                            li { class: "flex items-baseline gap-4 py-3",
+                                span { class: "shrink-0 font-mono text-xs text-text-faint",
+                                    "0{idx + 1}"
                                 }
-                            }
-                            p { class: "p-4 font-mono text-xs leading-relaxed text-text sm:text-sm",
-                                "“{prompt}”"
-                            }
-                        }
-                        ol { class: "mt-6 divide-y divide-border border-y border-border",
-                            for (idx, (head, detail)) in steps.into_iter().enumerate() {
-                                li { class: "flex items-baseline gap-4 py-3.5",
-                                    span { class: "shrink-0 font-mono text-xs text-text-faint",
-                                        "0{idx + 1}"
-                                    }
-                                    div {
-                                        p { class: "text-sm font-medium text-text", "{head}" }
-                                        p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                            for (label, target) in links {
-                                Link {
-                                    class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                                    to: Route::DocPage { slug: target.clone() },
-                                    DocIcon { slug: target }
-                                    "{label}"
-                                    span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                                div {
+                                    p { class: "text-sm font-medium text-text", "{head}" }
+                                    p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
                                 }
                             }
                         }
                     }
-                    figure { class: "overflow-hidden rounded-xl border border-border bg-surface",
-                        div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
-                            span { class: "text-text", "{number} — {category}" }
-                            span { "14-inch desktop capture" }
+                    div { class: "mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+                        for (label, target) in links {
+                            Link {
+                                class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                                to: Route::DocPage { slug: target.clone() },
+                                DocIcon { slug: target }
+                                "{label}"
+                                span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                            }
                         }
-                        img {
-                            src: "{screenshot}",
-                            alt: "{screenshot_alt}",
-                            loading: "lazy",
-                            class: "block h-auto w-full border-b border-border bg-bg",
-                        }
-                        figcaption { class: "px-4 py-3 text-xs leading-relaxed text-text-muted",
-                            "{caption}"
-                        }
+                    }
+                }
+                figure { class: "overflow-hidden rounded-xl border border-border bg-surface",
+                    img {
+                        src: "{screenshot}",
+                        alt: "{screenshot_alt}",
+                        loading: "lazy",
+                        class: "block h-auto w-full border-b border-border bg-bg",
+                    }
+                    figcaption { class: "px-4 py-3 text-xs leading-relaxed text-text-muted",
+                        "{caption}"
                     }
                 }
             }
