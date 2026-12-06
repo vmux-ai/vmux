@@ -16,6 +16,8 @@ pub struct AppearanceSettings {
     #[serde(default)]
     pub mode: ColorScheme,
     #[serde(default)]
+    pub preset: vmux_ui::theme::ThemePreset,
+    #[serde(default)]
     pub project_icon: vmux_api::avatar::IdenticonVariant,
     #[serde(default = "AppearanceSettings::default_locale")]
     pub locale: String,
@@ -25,6 +27,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             mode: ColorScheme::Device,
+            preset: vmux_ui::theme::ThemePreset::Default,
             project_icon: vmux_api::avatar::IdenticonVariant::Marble,
             locale: Self::default_locale(),
         }
