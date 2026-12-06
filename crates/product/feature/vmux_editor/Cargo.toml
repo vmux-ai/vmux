@@ -78,6 +78,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(target_os = "ios"))'.dev-dependencies]
 url = { workspace = true }
+vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
 dioxus-ssr = "=0.7.9"
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 tokio = { workspace = true, features = ["rt", "time"] }

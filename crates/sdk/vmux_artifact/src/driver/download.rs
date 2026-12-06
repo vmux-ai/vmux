@@ -203,8 +203,8 @@ impl RemoteArtifact {
                 if attempt.previous().len() >= 5 {
                     return attempt.error("too many redirects");
                 }
-                let allow_loopback =
-                    cfg!(test) && !attempt.previous().iter().any(|url| url.scheme() == "https");
+                let allow_loopback = cfg!(any(test, feature = "test-loopback"))
+                    && !attempt.previous().iter().any(|url| url.scheme() == "https");
                 if Self::trusted_url_for(attempt.url(), allow_loopback) {
                     attempt.follow()
                 } else {
@@ -224,7 +224,7 @@ impl RemoteArtifact {
     }
 
     fn trusted_url(url: &url::Url) -> bool {
-        Self::trusted_url_for(url, cfg!(test))
+        Self::trusted_url_for(url, cfg!(any(test, feature = "test-loopback")))
     }
 
     fn trusted_url_for(url: &url::Url, allow_loopback_http: bool) -> bool {
