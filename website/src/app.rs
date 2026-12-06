@@ -253,7 +253,7 @@ fn Sidebar(active_slug: String, active_heading: Signal<String>) -> Element {
                         div { class: "space-y-0.5",
                             for i in idxs {
                                 Link {
-                                    class: "action-spring group flex items-center gap-2.5 rounded-r-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:pl-4 hover:text-text active:scale-[0.99]",
+                                    class: "action-spring group flex items-center gap-2.5 rounded-r-md border-l-2 border-transparent py-1.5 pl-3.5 pr-3 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/80 hover:text-text active:scale-[0.99]",
                                     active_class: "!border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] font-medium text-text",
                                     to: Route::DocPage { slug: docs::DOCS[i].slug.to_string() },
                                     icons::DocIcon { slug: docs::DOCS[i].slug.to_string() }
