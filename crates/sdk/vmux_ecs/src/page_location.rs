@@ -39,7 +39,7 @@ fn ready(
     let Ok(metadata) = pages.get(event.page) else {
         return;
     };
-    if !UiEventPermissions::allows_page(
+    if !vmux_api::page::UiPermissionCheck::allows_page(
         permissions.iter(),
         &metadata.url,
         PageLocationUiState::id(),
@@ -65,7 +65,7 @@ type Locations<'w, 's> = Query<
 
 fn sync(pages: Locations, permissions: Query<&UiEventPermissions>, mut commands: Commands) {
     for (entity, metadata, state) in &pages {
-        if !UiEventPermissions::allows_page(
+        if !vmux_api::page::UiPermissionCheck::allows_page(
             permissions.iter(),
             &metadata.url,
             PageLocationUiState::id(),

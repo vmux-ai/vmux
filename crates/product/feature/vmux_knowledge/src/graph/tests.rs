@@ -227,7 +227,7 @@ fn scoped_rename_catalog_does_not_replace_the_live_catalog_and_retirement_is_sco
             .world()
             .get::<KnowledgeIndex>(live)
             .unwrap()
-            .loaded()
+            .loaded
     );
 }
 

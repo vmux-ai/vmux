@@ -81,7 +81,7 @@ fn rename(
         });
         return;
     };
-    let vault = vmux_knowledge::KnowledgeVault::user().into_root();
+    let vault = vmux_knowledge::KnowledgeVault::user().root;
     commands.entity(entity).insert(RenamePending {
         root: root.clone(),
         old,

@@ -757,7 +757,7 @@ fn the_assignments_navigation_intent_selects_its_page_surface() {
     app.add_plugins(FeatureHostPlugin);
     let page = app.world_mut().spawn(Selection::default()).id();
     app.world_mut().trigger(UiEvent {
-        page: page,
+        page,
         payload: FeatureSelectRequest {
             key: String::new(),
             tab: "assignments".into(),
@@ -797,7 +797,7 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
         FeatureAssignmentRetireRequest::PERMISSION,
     ] {
         assert!(
-            vmux_api::UiEventPermissions::allows_page(
+            vmux_api::page::UiPermissionCheck::allows_page(
                 permissions.iter(),
                 "vmux://features/",
                 event
@@ -805,7 +805,7 @@ fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
             "{event}"
         );
         assert!(
-            !vmux_api::UiEventPermissions::allows_page(
+            !vmux_api::page::UiPermissionCheck::allows_page(
                 permissions.iter(),
                 "vmux://settings/",
                 event

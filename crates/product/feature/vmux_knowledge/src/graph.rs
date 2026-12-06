@@ -86,7 +86,7 @@ impl KnowledgeGraph<'_, '_> {
             .roots
             .get(owner)
             .ok()
-            .map(KnowledgeIndex::root)
+            .map(|index| index.root.as_path())
     }
 
     pub fn index(&self) -> Option<(Entity, &KnowledgeIndex)> {
@@ -117,7 +117,7 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn note_by_query(&self, owner: Entity, query: &str) -> Option<(PathBuf, String, String)> {
-        let source = self.resolver.roots.get(owner).ok()?.root().join("index.md");
+        let source = self.resolver.roots.get(owner).ok()?.root.join("index.md");
         let entity = self
             .resolver
             .note_entity(owner, &source, LinkSyntax::Wiki, query)?;
@@ -254,7 +254,7 @@ impl KnowledgeGraph<'_, '_> {
             for (line, value) in note.text.lines().enumerate() {
                 if terms
                     .iter()
-                    .any(|term| KnowledgeNote::contains_term(value, term))
+                    .any(|term| model::NoteText(value).contains_term(term))
                 {
                     results.push(KnowledgeBacklink {
                         path: note.path.clone(),
@@ -279,57 +279,17 @@ impl KnowledgeGraph<'_, '_> {
             return Vec::new();
         }
         let terms = query.split_whitespace().collect::<Vec<_>>();
+        let matcher = SearchMatcher {
+            query: &query,
+            terms: &terms,
+        };
         let mut hits = Vec::new();
         for (_, note, name, _, parent) in &self.resolver.notes {
-            if parent.parent() != owner {
-                continue;
+            if parent.parent() == owner
+                && let Some(hit) = matcher.score(note, name)
+            {
+                hits.push(hit);
             }
-            let title = name.as_str().to_lowercase();
-            let relative = note.relative.to_lowercase();
-            let aliases = note
-                .aliases
-                .iter()
-                .map(|alias| alias.to_lowercase())
-                .collect::<Vec<_>>();
-            if !terms.iter().all(|term| {
-                title.contains(term)
-                    || relative.contains(term)
-                    || aliases.iter().any(|alias| alias.contains(term))
-                    || note.lowercase_text.contains(term)
-            }) {
-                continue;
-            }
-            let mut score = if title == query {
-                1000
-            } else if title.starts_with(&query) {
-                750
-            } else if title.contains(&query) {
-                600
-            } else if aliases.iter().any(|alias| alias == &query) {
-                550
-            } else if relative.contains(&query) {
-                400
-            } else {
-                100
-            };
-            let mut line = 0;
-            let mut preview = name.as_str().to_string();
-            for (index, value) in note.text.lines().enumerate() {
-                let lower = value.to_lowercase();
-                if terms.iter().all(|term| lower.contains(term)) {
-                    line = index as u32;
-                    preview = value.trim().chars().take(240).collect();
-                    score += 100;
-                    break;
-                }
-            }
-            hits.push(KnowledgeSearchHit {
-                path: note.path.clone(),
-                title: name.as_str().to_string(),
-                line,
-                preview,
-                score,
-            });
         }
         hits.sort_by(|left, right| {
             right
@@ -343,21 +303,21 @@ impl KnowledgeGraph<'_, '_> {
     }
 
     pub fn completions(&self, owner: Entity, prefix: &str, limit: usize) -> Vec<(String, String)> {
-        let prefix = KnowledgeNote::normalized(prefix);
+        let prefix = model::NoteText(prefix).normalized();
         let mut values = Vec::new();
         for (_, note, name, order, parent) in &self.resolver.notes {
             if parent.parent() != owner {
                 continue;
             }
-            let title = KnowledgeNote::normalized(name.as_str());
-            let relative = KnowledgeNote::normalized(&note.relative);
+            let title = model::NoteText(name.as_str()).normalized();
+            let relative = model::NoteText(&note.relative).normalized();
             if prefix.is_empty()
                 || title.contains(&prefix)
                 || relative.contains(&prefix)
                 || note
                     .aliases
                     .iter()
-                    .any(|alias| KnowledgeNote::normalized(alias).contains(&prefix))
+                    .any(|alias| model::NoteText(alias).normalized().contains(&prefix))
             {
                 values.push((
                     !title.starts_with(&prefix),
@@ -384,5 +344,61 @@ impl KnowledgeGraph<'_, '_> {
         NoteBlocks(blocks).resolve(&mut |syntax, note, anchor| {
             self.resolve_link(owner, source, syntax, note, anchor)
         });
+    }
+}
+
+struct SearchMatcher<'a> {
+    query: &'a str,
+    terms: &'a [&'a str],
+}
+
+impl SearchMatcher<'_> {
+    fn score(&self, note: &KnowledgeNote, name: &Name) -> Option<KnowledgeSearchHit> {
+        let title = name.as_str().to_lowercase();
+        let relative = note.relative.to_lowercase();
+        let aliases = note
+            .aliases
+            .iter()
+            .map(|alias| alias.to_lowercase())
+            .collect::<Vec<_>>();
+        if !self.terms.iter().all(|term| {
+            title.contains(term)
+                || relative.contains(term)
+                || aliases.iter().any(|alias| alias.contains(term))
+                || note.lowercase_text.contains(term)
+        }) {
+            return None;
+        }
+        let mut score = if title == self.query {
+            1000
+        } else if title.starts_with(self.query) {
+            750
+        } else if title.contains(self.query) {
+            600
+        } else if aliases.iter().any(|alias| alias == self.query) {
+            550
+        } else if relative.contains(self.query) {
+            400
+        } else {
+            100
+        };
+        let mut line = 0;
+        let mut preview = name.as_str().to_string();
+        for (index, value) in note.text.lines().enumerate() {
+            let lower = value.to_lowercase();
+            if self.terms.iter().all(|term| lower.contains(term)) {
+                line = index as u32;
+                preview = value.trim().chars().take(240).collect();
+                score += 100;
+                break;
+            }
+        }
+        Some(KnowledgeSearchHit {
+            path: note.path.clone(),
+            title: name.as_str().to_string(),
+            line,
+            preview,
+            score,
+        })
     }
 }

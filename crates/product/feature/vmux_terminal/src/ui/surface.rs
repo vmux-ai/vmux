@@ -504,7 +504,10 @@ mod tests {
     fn process_specific_terminal_pages_can_exchange_their_state_and_input() {
         let permissions = TerminalPage::page().page_permissions();
         for permission in ["TerminalUiState", "TermResizeEvent", "KeyClaimsUiState"] {
-            assert!(permissions.allows("vmux://terminal/29876", permission));
+            assert!(
+                vmux_api::page::UiPermissionCheck(&permissions)
+                    .allows("vmux://terminal/29876", permission)
+            );
         }
     }
 

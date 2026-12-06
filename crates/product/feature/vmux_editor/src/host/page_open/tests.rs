@@ -450,7 +450,7 @@ fn opening_another_file_navigates_the_editor_already_in_the_stack() {
 fn knowledge_page_opens_its_landing_note() {
     let mut stack = EditorStack::showing(vmux_knowledge::KnowledgePlugin::url());
     let page = stack.page();
-    let root = vmux_knowledge::KnowledgeVault::user().into_root();
+    let root = vmux_knowledge::KnowledgeVault::user().root;
     let expected = KnowledgeLanding::select(&root, std::iter::empty()).unwrap_or(root);
 
     assert_eq!(

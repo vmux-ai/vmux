@@ -269,7 +269,11 @@ fn bin_host_emit(
     let Some(page_url) = browsers.page_url(&trigger.webview()) else {
         return;
     };
-    if !UiEventPermissions::allows_page(permissions.iter(), &page_url, trigger.permission()) {
+    if !vmux_api::page::UiPermissionCheck::allows_page(
+        permissions.iter(),
+        &page_url,
+        trigger.permission(),
+    ) {
         warn!(
             "blocked binary host event {} for unexpected page URL {page_url}",
             trigger.id()

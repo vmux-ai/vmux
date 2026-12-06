@@ -1,5 +1,5 @@
 #[cfg(host)]
-pub use driver::{KnowledgeVault, RawNote, RawSnapshot};
+pub use driver::{KnowledgeVault, RawNote, RawSnapshot, VaultIo};
 #[cfg(host)]
 pub use graph::{
     KnowledgeBacklink, KnowledgeBrokenLink, KnowledgeGraph, KnowledgeGraphPlugin, KnowledgeIndex,

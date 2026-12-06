@@ -141,7 +141,7 @@ fn render(
         commands.entity(entity).insert(presentation.clone());
     }
     let references = index
-        .filter(|(_, index)| index.loaded() && file.path.starts_with(index.root()))
+        .filter(|(_, index)| index.loaded && file.path.starts_with(&index.root))
         .map(|(owner, _)| {
             graph.resolve_blocks(owner, &file.path, &mut note.blocks);
             let mut references = graph.backlinks(owner, &file.path);

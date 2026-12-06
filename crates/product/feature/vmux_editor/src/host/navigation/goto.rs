@@ -162,7 +162,7 @@ fn knowledge_link_open(
 ) {
     let entity = trigger.event().webview;
     let request = &trigger.event().payload;
-    let root = vmux_knowledge::KnowledgeVault::user().into_root();
+    let root = vmux_knowledge::KnowledgeVault::user().root;
     let requested = PathBuf::from(&request.path);
     let path = if request.create {
         let Ok(relative) = requested.strip_prefix(&root) else {
@@ -187,7 +187,8 @@ fn knowledge_link_open(
             path
         } else {
             let relative = relative.to_string_lossy();
-            match vmux_knowledge::KnowledgeVault::user().write_note(
+            match vmux_knowledge::VaultIo::write_note(
+                &vmux_knowledge::KnowledgeVault::user().root,
                 Some(&relative),
                 &request.title,
                 &format!("# {}", request.title),

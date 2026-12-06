@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::result::Result;
 
@@ -83,17 +82,6 @@ impl Replacement {
 struct NotePatch {
     source: PathBuf,
     replacements: Vec<Replacement>,
-}
-
-impl NotePatch {
-    fn apply(&self, source: &Path) -> io::Result<()> {
-        let replacements: Vec<(usize, usize, &str, &str)> = self
-            .replacements
-            .iter()
-            .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
-            .collect();
-        RenameIo::apply(source, &replacements)
-    }
 }
 
 #[derive(Component)]
@@ -285,7 +273,12 @@ fn start(
         let source = source.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let result = patch.apply(&source).map_err(|error| error.to_string());
+            let replacements: Vec<(usize, usize, &str, &str)> = patch
+                .replacements
+                .iter()
+                .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
+                .collect();
+            let result = RenameIo::apply(&source, &replacements).map_err(|error| error.to_string());
             if let Some(wake) = wake {
                 wake.wake();
             }

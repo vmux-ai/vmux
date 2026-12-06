@@ -36,19 +36,19 @@ fn initialize(mut commands: Commands) {
             vault.clone(),
         ))
         .id();
-    if let Err(error) = vault.ensure() {
+    if let Err(error) = crate::VaultIo::ensure(&vault.root) {
         warn!("knowledge vault initialization failed: {error}");
         return;
     }
-    if let Err(error) = vault.ensure_repository() {
+    if let Err(error) = crate::VaultIo::ensure_repository(&vault.root) {
         warn!("knowledge Git initialization failed: {error}");
     }
-    if let Err(error) = vault.sync_agent_configs() {
+    if let Err(error) = crate::driver::AgentConfigPaths::sync_vault(&vault) {
         warn!("external agent Knowledge sync failed: {error}");
     }
     commands
         .entity(entity)
-        .insert(FileWatch::recursive(vault.root().to_path_buf()));
+        .insert(FileWatch::recursive(vault.root.clone()));
 }
 
 #[derive(Component)]
@@ -69,7 +69,7 @@ fn drain_watch(
         events.clear();
         return;
     };
-    let root = PathIdentity::resolve(vault.root()).into_path_buf();
+    let root = PathIdentity::resolve(&vault.root).into_path_buf();
     let mut dirty = false;
     for event in events.read() {
         if event.error.is_some() {
@@ -110,7 +110,7 @@ fn start(
         return;
     };
     let generation = generation.0;
-    let root = vault.root().to_path_buf();
+    let root = vault.root.clone();
     let wake = JobWake::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());

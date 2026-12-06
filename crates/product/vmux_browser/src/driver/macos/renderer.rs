@@ -328,7 +328,11 @@ fn forward_host_emit(
     if blocked.contains(host_emit.webview()) {
         return;
     }
-    if !UiEventPermissions::allows_page(permissions.iter(), page.page.url, host_emit.permission()) {
+    if !vmux_api::page::UiPermissionCheck::allows_page(
+        permissions.iter(),
+        page.page.url,
+        host_emit.permission(),
+    ) {
         warn!(
             "blocked binary host event {} for unexpected page URL {}",
             host_emit.id(),

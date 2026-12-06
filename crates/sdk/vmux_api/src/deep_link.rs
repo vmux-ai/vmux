@@ -50,13 +50,15 @@ impl std::error::Error for DeepLinkError {}
 impl DeepLinkIntent {
     pub fn parse(raw: &str) -> Result<Self, DeepLinkError> {
         let trimmed = raw.trim();
-        let rest = strip_vmux_scheme(trimmed).ok_or(DeepLinkError::InvalidScheme)?;
+        let rest = DeepLinkParser(trimmed)
+            .strip_vmux_scheme()
+            .ok_or(DeepLinkError::InvalidScheme)?;
         let (path_part, query_part) = match rest.split_once('?') {
             Some((path, query)) => (path, Some(query)),
             None => (rest, None),
         };
         let route = path_part.trim_matches('/').to_ascii_lowercase();
-        let params = parse_query(query_part.unwrap_or(""));
+        let params = DeepLinkParser(query_part.unwrap_or("")).parse_query();
         match route.as_str() {
             "run" => {
                 let prompt = params
@@ -65,16 +67,16 @@ impl DeepLinkIntent {
                     .map(|(_, value)| value.trim().to_string())
                     .filter(|value| !value.is_empty())
                     .ok_or(DeepLinkError::MissingPrompt)?;
-                validate_prompt(&prompt)?;
-                let url = match find_param(&params, "url") {
-                    Some(raw_url) => Some(validate_http_url(&raw_url)?),
+                DeepLinkParser(&prompt).validate_prompt()?;
+                let url = match DeepLinkParser::find_param(&params, "url") {
+                    Some(raw_url) => Some(DeepLinkParser(&raw_url).validate_http_url()?),
                     None => None,
                 };
-                let workflow = find_param(&params, "workflow")
-                    .map(|value| validate_identifier(&value))
+                let workflow = DeepLinkParser::find_param(&params, "workflow")
+                    .map(|value| DeepLinkParser(&value).validate_identifier())
                     .transpose()?;
-                let agent = find_param(&params, "agent")
-                    .map(|value| validate_identifier(&value))
+                let agent = DeepLinkParser::find_param(&params, "agent")
+                    .map(|value| DeepLinkParser(&value).validate_identifier())
                     .transpose()?;
                 Ok(Self::RunPrompt {
                     prompt,
@@ -84,8 +86,9 @@ impl DeepLinkIntent {
                 })
             }
             "open" => {
-                let raw_url = find_param(&params, "url").ok_or(DeepLinkError::MissingUrl)?;
-                let url = validate_http_url(&raw_url)?;
+                let raw_url =
+                    DeepLinkParser::find_param(&params, "url").ok_or(DeepLinkError::MissingUrl)?;
+                let url = DeepLinkParser(&raw_url).validate_http_url()?;
                 Ok(Self::OpenUrl { url })
             }
             _ => Err(DeepLinkError::UnsupportedRoute),
@@ -100,142 +103,152 @@ impl DeepLinkIntent {
                 workflow,
                 agent,
             } => {
-                let mut out = format!("vmux://run?prompt={}", percent_encode(prompt));
+                let mut out = format!("vmux://run?prompt={}", PercentCodec(prompt).encode());
                 if let Some(url) = url {
                     out.push_str("&url=");
-                    out.push_str(&percent_encode(url));
+                    out.push_str(&PercentCodec(url).encode());
                 }
                 if let Some(workflow) = workflow {
                     out.push_str("&workflow=");
-                    out.push_str(&percent_encode(workflow));
+                    out.push_str(&PercentCodec(workflow).encode());
                 }
                 if let Some(agent) = agent {
                     out.push_str("&agent=");
-                    out.push_str(&percent_encode(agent));
+                    out.push_str(&PercentCodec(agent).encode());
                 }
                 out
             }
-            Self::OpenUrl { url } => format!("vmux://open?url={}", percent_encode(url)),
+            Self::OpenUrl { url } => format!("vmux://open?url={}", PercentCodec(url).encode()),
         }
     }
 }
 
-fn strip_vmux_scheme(raw: &str) -> Option<&str> {
-    let prefix = raw.get(..7)?;
-    if prefix.eq_ignore_ascii_case("vmux://") {
-        raw.get(7..)
-    } else {
-        None
-    }
-}
+struct DeepLinkParser<'a>(&'a str);
 
-fn find_param(params: &[(String, String)], name: &str) -> Option<String> {
-    params
-        .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn validate_prompt(prompt: &str) -> Result<(), DeepLinkError> {
-    if prompt.len() > MAX_DEEP_LINK_PROMPT_BYTES {
-        return Err(DeepLinkError::PromptTooLong);
-    }
-    if prompt
-        .chars()
-        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
-    {
-        return Err(DeepLinkError::InvalidControlChar);
-    }
-    Ok(())
-}
-
-fn validate_identifier(value: &str) -> Result<String, DeepLinkError> {
-    if value.len() > 128 || value.chars().any(char::is_control) {
-        return Err(DeepLinkError::InvalidControlChar);
-    }
-    Ok(value.to_string())
-}
-
-fn validate_http_url(raw: &str) -> Result<String, DeepLinkError> {
-    if raw.len() > MAX_DEEP_LINK_URL_BYTES || raw.chars().any(char::is_control) {
-        return Err(DeepLinkError::InvalidTargetUrl);
-    }
-    let lowered = raw.to_ascii_lowercase();
-    let rest = if let Some(rest) = lowered.strip_prefix("https://") {
-        rest
-    } else if let Some(rest) = lowered.strip_prefix("http://") {
-        rest
-    } else {
-        return Err(DeepLinkError::InvalidTargetUrl);
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.is_empty() {
-        return Err(DeepLinkError::InvalidTargetUrl);
-    }
-    Ok(raw.to_string())
-}
-
-fn parse_query(query: &str) -> Vec<(String, String)> {
-    let query = query.split('#').next().unwrap_or(query);
-    let mut pairs = Vec::new();
-    for part in query.split('&') {
-        if part.is_empty() {
-            continue;
+impl<'a> DeepLinkParser<'a> {
+    fn strip_vmux_scheme(&self) -> Option<&'a str> {
+        let prefix = self.0.get(..7)?;
+        if prefix.eq_ignore_ascii_case("vmux://") {
+            self.0.get(7..)
+        } else {
+            None
         }
-        let (key, value) = match part.split_once('=') {
-            Some((k, v)) => (percent_decode(k), percent_decode(v)),
-            None => (percent_decode(part), String::new()),
-        };
-        pairs.push((key, value));
     }
-    pairs
-}
 
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'+' {
-            out.push(b' ');
-            i += 1;
-        } else if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_value(bytes[i + 1]), hex_value(bytes[i + 2]))
+    fn find_param(params: &[(String, String)], name: &str) -> Option<String> {
+        params
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    }
+
+    fn validate_prompt(&self) -> Result<(), DeepLinkError> {
+        if self.0.len() > MAX_DEEP_LINK_PROMPT_BYTES {
+            return Err(DeepLinkError::PromptTooLong);
+        }
+        if self
+            .0
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
         {
-            out.push((hi << 4) | lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
+            return Err(DeepLinkError::InvalidControlChar);
         }
+        Ok(())
     }
-    String::from_utf8_lossy(&out).into_owned()
+
+    fn validate_identifier(&self) -> Result<String, DeepLinkError> {
+        if self.0.len() > 128 || self.0.chars().any(char::is_control) {
+            return Err(DeepLinkError::InvalidControlChar);
+        }
+        Ok(self.0.to_string())
+    }
+
+    fn validate_http_url(&self) -> Result<String, DeepLinkError> {
+        if self.0.len() > MAX_DEEP_LINK_URL_BYTES || self.0.chars().any(char::is_control) {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        let lowered = self.0.to_ascii_lowercase();
+        let rest = if let Some(rest) = lowered.strip_prefix("https://") {
+            rest
+        } else if let Some(rest) = lowered.strip_prefix("http://") {
+            rest
+        } else {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        };
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if host.is_empty() {
+            return Err(DeepLinkError::InvalidTargetUrl);
+        }
+        Ok(self.0.to_string())
+    }
+
+    fn parse_query(&self) -> Vec<(String, String)> {
+        let query = self.0.split('#').next().unwrap_or(self.0);
+        let mut pairs = Vec::new();
+        for part in query.split('&') {
+            if part.is_empty() {
+                continue;
+            }
+            let (key, value) = match part.split_once('=') {
+                Some((k, v)) => (PercentCodec(k).decode(), PercentCodec(v).decode()),
+                None => (PercentCodec(part).decode(), String::new()),
+            };
+            pairs.push((key, value));
+        }
+        pairs
+    }
 }
 
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
+struct PercentCodec<'a>(&'a str);
 
-fn percent_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            let digits = b"0123456789ABCDEF";
-            out.push(digits[(byte >> 4) as usize] as char);
-            out.push(digits[(byte & 0x0f) as usize] as char);
+impl PercentCodec<'_> {
+    fn decode(&self) -> String {
+        let bytes = self.0.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'+' {
+                out.push(b' ');
+                i += 1;
+            } else if bytes[i] == b'%'
+                && i + 2 < bytes.len()
+                && let (Some(hi), Some(lo)) =
+                    (Self::hex_value(bytes[i + 1]), Self::hex_value(bytes[i + 2]))
+            {
+                out.push((hi << 4) | lo);
+                i += 3;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    fn hex_value(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
         }
     }
-    out
+
+    fn encode(&self) -> String {
+        let mut out = String::with_capacity(self.0.len());
+        for byte in self.0.bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                out.push(byte as char);
+            } else {
+                out.push('%');
+                let digits = b"0123456789ABCDEF";
+                out.push(digits[(byte >> 4) as usize] as char);
+                out.push(digits[(byte & 0x0f) as usize] as char);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
