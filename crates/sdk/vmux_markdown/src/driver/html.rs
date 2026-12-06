@@ -29,13 +29,10 @@ impl HtmlRenderer {
                     if end <= stable {
                         events.push(Event::Text(CowStr::Boxed(text.into_boxed_str())));
                     } else {
-                        let split = text.floor_char_boundary(
-                            stable.saturating_sub(visible_offset).min(text.len()),
-                        );
+                        let raw = stable.saturating_sub(visible_offset).min(text.len());
+                        let split = text.floor_char_boundary(raw);
                         if split > 0 {
-                            events.push(Event::Text(CowStr::Boxed(
-                                text[..split].to_string().into_boxed_str(),
-                            )));
+                            events.push(Event::Text(CowStr::Boxed(text[..split].into())));
                         }
                         Self::push_animated_words(&mut events, &text[split..], &mut word_index);
                     }
@@ -55,9 +52,8 @@ impl HtmlRenderer {
 
     pub fn plain_text(source: &str) -> String {
         let mut visible = String::new();
-        let events = Parser::new_ext(source, MarkdownParser::base_options())
-            .filter_map(MarkdownUrl::filter_event);
-        for event in events {
+        let opts = MarkdownParser::base_options();
+        for event in Parser::new_ext(source, opts).filter_map(MarkdownUrl::filter_event) {
             if let Event::Text(text) | Event::Code(text) = event {
                 visible.push_str(&text);
             }
