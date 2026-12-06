@@ -360,6 +360,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "ClipboardHandle",
         "FrameStream",
         "poll_once",
+        "McpClient",
         "cargo_packager_updater",
         "muda",
         "MenuEvent",

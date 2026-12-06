@@ -10996,6 +10996,7 @@ dependencies = [
  "base64",
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "dioxus-rsx",
  "filetime",
  "flate2",

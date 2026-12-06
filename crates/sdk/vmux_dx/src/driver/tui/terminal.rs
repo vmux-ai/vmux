@@ -143,9 +143,8 @@ impl LiveWriter {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         self.ticker_stop = Some(stop);
-        let _ = thread::Builder::new()
-            .name("vmux-tui-tick".into())
-            .spawn(move || {
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+            .spawn(async move {
                 while !flag.load(Ordering::Acquire) {
                     thread::sleep(Duration::from_millis(90));
                     if flag.load(Ordering::Acquire) {
@@ -153,7 +152,8 @@ impl LiveWriter {
                     }
                     wake.wake_by_ref();
                 }
-            });
+            })
+            .detach();
     }
 
     pub(crate) fn stop_ticker(&mut self) {
@@ -478,9 +478,8 @@ impl TerminalSession {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         self.poller_stop = Some(stop);
-        let _ = thread::Builder::new()
-            .name("vmux-tui-input".into())
-            .spawn(move || {
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+            .spawn(async move {
                 while !flag.load(Ordering::Acquire) {
                     let mut pfd = libc::pollfd {
                         fd: libc::STDIN_FILENO,
@@ -496,7 +495,8 @@ impl TerminalSession {
                         thread::sleep(Duration::from_millis(8));
                     }
                 }
-            });
+            })
+            .detach();
     }
 
     fn erase_lines(lines: usize) {

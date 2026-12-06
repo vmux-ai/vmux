@@ -43,7 +43,11 @@ impl Native {
                     .required("APPLE_IOS_CERTIFICATE_PASSWORD")?
                     .to_owned(),
             );
-            let path = keychain.install(&self.checkout.root, &self.environment)?;
+            let path = super::super::keychain::install_keychain(
+                &mut keychain,
+                &self.checkout.root,
+                &self.environment,
+            )?;
             self.environment.set("CODESIGN_KEYCHAIN", path.as_os_str());
         }
         Ok((team, provisioning, keychain))

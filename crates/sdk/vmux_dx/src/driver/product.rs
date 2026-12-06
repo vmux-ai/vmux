@@ -40,18 +40,16 @@ impl ProductMetadata {
                 "A custom host name cannot alias Vmux on a case-insensitive filesystem".into(),
             );
         }
-        let mut product = Self {
-            values: BTreeMap::new(),
-        };
-        product.parse_identity(input, &name, &namespace, custom)?;
-        product.parse_assets(root, input)?;
-        product.parse_endpoints(input, custom)?;
-        product.parse_capabilities(input, custom)?;
-        Ok(product)
+        let mut values = BTreeMap::new();
+        Self::parse_identity(&mut values, input, &name, &namespace, custom)?;
+        Self::parse_assets(&mut values, root, input)?;
+        Self { values }
+            .parse_endpoints(input, custom)?
+            .parse_capabilities(input, custom)
     }
 
     fn parse_identity(
-        &mut self,
+        values: &mut BTreeMap<&'static str, String>,
         input: &BTreeMap<String, String>,
         name: &str,
         namespace: &str,
@@ -110,15 +108,15 @@ impl ProductMetadata {
             ("VMUX_HOST_KEYCHAIN_LABEL", format!("{name} Safe Storage")),
         ] {
             Self::segment(&value)?;
-            self.values.insert(key, value);
+            values.insert(key, value);
         }
         if custom
-            && (self
-                .value("VMUX_HOST_DATA_NAME")
-                .eq_ignore_ascii_case("Vmux")
-                || self
-                    .value("VMUX_HOST_CONFIG_NAME")
-                    .eq_ignore_ascii_case(".vmux"))
+            && (values
+                .get("VMUX_HOST_DATA_NAME")
+                .is_some_and(|v| v.eq_ignore_ascii_case("Vmux"))
+                || values
+                    .get("VMUX_HOST_CONFIG_NAME")
+                    .is_some_and(|v| v.eq_ignore_ascii_case(".vmux")))
         {
             return Err(
                 "A custom host cannot share the Vmux data or configuration directory".into(),
@@ -128,7 +126,7 @@ impl ProductMetadata {
     }
 
     fn parse_assets(
-        &mut self,
+        values: &mut BTreeMap<&'static str, String>,
         root: &Path,
         input: &BTreeMap<String, String>,
     ) -> Result<(), String> {
@@ -171,16 +169,16 @@ impl ProductMetadata {
         ] {
             let path = Self::input(input, key, default);
             let path = Self::asset(root, &path)?;
-            self.values.insert(key, path);
+            values.insert(key, path);
         }
         Ok(())
     }
 
     fn parse_endpoints(
-        &mut self,
+        mut self,
         input: &BTreeMap<String, String>,
         custom: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Self, String> {
         for (key, default) in [
             ("VMUX_HOST_STABLE_ENDPOINT", "https://vmux.ai/updates.json"),
             (
@@ -196,14 +194,14 @@ impl ProductMetadata {
             }
             self.values.insert(key, endpoint);
         }
-        Ok(())
+        Ok(self)
     }
 
     fn parse_capabilities(
-        &mut self,
+        mut self,
         input: &BTreeMap<String, String>,
         custom: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Self, String> {
         for key in [
             "VMUX_HOST_CAMERA",
             "VMUX_HOST_MICROPHONE",
@@ -215,7 +213,7 @@ impl ProductMetadata {
             }
             self.values.insert(key, value);
         }
-        Ok(())
+        Ok(self)
     }
 
     pub fn value(&self, key: &str) -> &str {
