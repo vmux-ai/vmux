@@ -41,7 +41,7 @@ impl Plugin for DeepLinkPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ExternalUrlOpened>()
             .add_plugins(JsEmitEventPlugin::<BridgeDeepLinkRequest>::default())
-            .add_observer(receive_bridge_deep_link)
+            .add_observer(receive_bridge)
             .add_systems(Startup, read_launch_args);
         #[cfg(target_os = "macos")]
         {
@@ -101,7 +101,7 @@ fn drain_macos(
     }
 }
 
-fn receive_bridge_deep_link(
+fn receive_bridge(
     trigger: On<Receive<BridgeDeepLinkRequest>>,
     pages: Query<&PageMetadata>,
     origins: Query<&BridgeOrigin>,
