@@ -31,7 +31,7 @@ struct Pillar {
     title: &'static str,
     body: &'static str,
     steps: [PillarStep; 3],
-    links: &'static [(&'static str, &'static str)],
+    links: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const PILLARS: &[Pillar] = &[
@@ -61,10 +61,10 @@ const PILLARS: &[Pillar] = &[
             },
         ],
         links: &[
-            ("Browser", "browser"),
-            ("Start with Vmux", "getting-things-done"),
-            ("Bookmarks", "bookmarks"),
-            ("Knowledge", "knowledge"),
+            ("Browser", "browser", "/features#browser"),
+            ("Layout", "layout", "/features#layout"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
         ],
     },
     Pillar {
@@ -93,9 +93,9 @@ const PILLARS: &[Pillar] = &[
             },
         ],
         links: &[
-            ("Agents", "agents"),
-            ("Projects & Sessions", "workspace"),
-            ("Layout", "layout"),
+            ("Agents", "agents", "/features#agents"),
+            ("Projects & Sessions", "workspace", "/features#workspace"),
+            ("Layout", "layout", "/features#layout"),
         ],
     },
     Pillar {
@@ -124,10 +124,9 @@ const PILLARS: &[Pillar] = &[
             },
         ],
         links: &[
-            ("Code & Git", "code-and-git"),
-            ("Terminal", "terminal"),
-            ("VM & Docker", "containers"),
-            ("Remote access", "remote"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+            ("Terminal & VM", "containers", "/features#terminal-vm"),
+            ("Remote access", "remote", "/features#remote"),
         ],
     },
 ];
@@ -185,8 +184,8 @@ fn Hero() -> Element {
                     InstallCommand {}
                     Link {
                         class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm text-text-muted no-underline hover:bg-white/[0.05] hover:text-text active:scale-[0.97]",
-                        to: Route::DocsIndex {},
-                        "{t(\"hero-read-docs\")}"
+                        to: Route::FeaturesPage {},
+                        "{t(\"nav-features\")}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
@@ -358,7 +357,9 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     links: pillar
                                         .links
                                         .iter()
-                                        .map(|(text, slug)| (text.to_string(), slug.to_string()))
+                                        .map(|(text, slug, href)| {
+                                            (text.to_string(), slug.to_string(), href.to_string())
+                                        })
                                         .collect(),
                                     on_focus: move |_| active_chapter.set(idx),
                                 }
@@ -392,7 +393,7 @@ fn StoryChapter(
     title: String,
     body: String,
     steps: Vec<PillarStepData>,
-    links: Vec<(String, String)>,
+    links: Vec<(String, String, String)>,
     on_focus: EventHandler<()>,
 ) -> Element {
     let chapter_tone = if active {
@@ -419,10 +420,10 @@ fn StoryChapter(
                 AcpAgentLogos {}
             }
             div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                for (text, slug) in links {
-                    Link {
+                for (text, slug, href) in links {
+                    a {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::DocPage { slug: slug.clone() },
+                        href: "{href}",
                         DocIcon { slug }
                         "{text}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
@@ -570,9 +571,9 @@ fn FrameworkSection() -> Element {
                             to: Route::FrameworkPage {},
                             "Explore DX & Framework"
                         }
-                        Link {
+                        a {
                             class: "action-spring group inline-flex items-center gap-1.5 px-2 py-2 text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                            to: Route::DocPage { slug: "framework-quickstart".into() },
+                            href: "/framework#quickstart",
                             "Quickstart guide"
                             span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                         }

@@ -1,25 +1,22 @@
 # Knowledge
 
-Knowledge keeps notes you and an agent can find again: travel preferences, product comparisons, recipes, project decisions, or meeting notes.
+**Knowledge** is Vmux's local Markdown note store with 3-tier progressive indexing designed for both human editing and context-efficient agent recall.
 
-## Save a useful result
+## 3-Tier Agent Indexing
 
-After reviewing a result, ask the agent to save it. For example:
+- **Tier 0 — Compact Index (`list_knowledge`)**: Returns note paths, titles, tags, and short summaries without flooding agent context windows.
+- **Tier 1 — Heading Outline (`outline_knowledge`)**: Exposes frontmatter and section heading ranges before loading body text.
+- **Tier 2 — Section-Only Reads (`read_knowledge`)**: Fetches only the requested heading or section needed for the current step.
+- **Incremental Live Patching (`patch_knowledge`)**: Updates a single section in place and displays the note beside the active browser or Session pane.
 
-> Save this flight comparison and my baggage requirements in Knowledge under Lisbon weekend. Include the booking links.
+## Cross-Session Memory
 
-The Knowledge tool writes a Markdown note and opens it beside the conversation. Read it, correct missing details, and keep the sources you want to return to.
+- Notes persist locally as Markdown files and can be searched, outlined, and read permissionlessly by any ACP agent across future Sessions.
+- Notes support manual browsing, editing, and cross-linking directly inside the Knowledge page.
 
-## Reuse it in another Session
+## Knowledge vs. Bookmarks
 
-Tell the next agent what to look for:
+- **[Bookmarks](bookmarks.md)** keep links back to external sources.
+- **Knowledge** stores reusable summaries, structured comparison tables, preferences, and project decisions.
 
-> Read my Lisbon weekend note and use the confirmed flight times to plan the itinerary.
-
-Agents can search Knowledge, read a matching note, and use its contents in the task. You can also browse and edit notes through the Knowledge page. Link related notes when a trip, purchase, recipe, or project needs several pages.
-
-## Keep the right things
-
-Bookmarks bring you back to websites. Knowledge stores your own summary, preferences, decisions, and changes. For a recipe, keep both the source bookmark and a note with the portions and substitutions that worked for you.
-
-See [Find and book a flight](/use-cases#book-a-flight), [Buy something](/use-cases#shopping), [Cook dinner](/use-cases#cooking), and [Fix a bug and make a PR](/use-cases#make-a-pr).
+See [Browser](browser.md) and [Use cases](/use-cases).

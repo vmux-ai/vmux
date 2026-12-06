@@ -1,39 +1,34 @@
-# Start with Vmux
+# Vmux Overview
 
-Vmux is **Browser + Agent + Harness** in one window. Start like Chrome—open a website, search, follow links, and use Back and Forward—then bring an ACP agent and a harness built around your task (starting with programming tools like Code, Git, Terminal, and VMs, plus notes and bookmarks for travel, cooking, creative, and office work) beside those pages whenever you need them.
+Vmux combines **Browser + Agent + Harness** in one native Rust desktop workspace: a Chromium browser, provider-agnostic ACP agents, and integrated tools for software engineering and everyday work.
 
 ![Vmux Desktop combining Browser, Workspace Notes, and Git status in one window](/screenshots/workspace-overview.png)
 
-## Try a real task
+## Core Layers
 
-Choose the result you want on the [Use cases](/use-cases) page:
+- **Browser**: Real Chromium panes with independent navigation history, shared page context for agents, bookmarks, and an address-bar workflow menu.
+- **Agent**: Persistent ACP Sessions supporting Claude, Codex, Gemini, local models, or custom ACP providers with explicit tool-call approvals.
+- **Harness**: Native workspace tools—Code Editor, Git, Terminal, built-in Apple Silicon Linux VM & Docker, 3-tier Knowledge notes, and encrypted iOS Remote Access.
 
-- [Fix a bug and make a PR](/use-cases#make-a-pr): reproduce a problem, review a code change, and share it.
-- [Find and book a flight](/use-cases#book-a-flight): compare flights, check the booking, and keep the confirmation.
-- [Buy something](/use-cases#shopping): compare products against your needs and complete a purchase.
-- [Cook dinner](/use-cases#cooking): use what you have, choose a recipe, and make a shopping list.
+## Workspace Primitives
 
-Each example shows what to ask an agent, what to keep open, and what to check before moving on.
+- **Space**: A named working context holding tabs, split panes, and project bindings.
+- **Project**: A collection of related Sessions bound to a local folder or Git repository.
+- **Session**: A persistent agent conversation scoped to a task and working directory.
 
-## Keep the work together
+## Capabilities
 
-A **Project** keeps related work together. A **Session** is a conversation with an agent about a task. A **Space** is the workspace of pages you currently have on screen.
+| Capability | Provides | Reference |
+|---|---|---|
+| Layout | tmux-like Spaces, Tabs/Stacks, vertical & horizontal split panes, per-pane history, keyboard focus | [Layout](layout.md) |
+| Projects & Sessions | Project folder bindings, multi-Session isolation, archive/restore, Profile metadata sync | [Projects and Sessions](workspace.md) |
+| Browser | Chromium panes, shared DOM context, address-bar Agent Toolbar workflows | [Browser](browser.md) |
+| Bookmarks & Pins | Top-level quick-access Pins, nested Bookmark folders, agent bookmark tools | [Bookmarks](bookmarks.md) |
+| Knowledge | 3-tier indexed Markdown notes with section-level reads and live patching | [Knowledge](knowledge.md) |
+| Agents | Any ACP agent, explicit write/shell approvals, permissionless read-only memory | [Agents](agents.md) |
+| Code & Git | Native LSP editor, inline Git diffs, branches, isolated worktrees | [Code and Git](code-and-git.md) |
+| Terminal | Persistent local PTYs linked to Project directories and agent command runs | [Terminal](terminal.md) |
+| VM & Docker | Built-in Apple Silicon Linux VM, Compose groups, streaming logs, localhost port forwarding | [VM and Docker](containers.md) |
+| Remote Access | QR-paired iOS companion over an end-to-end encrypted QUIC relay | [Remote access](remote.md) |
 
-For a trip, one Project can have a flight Session and a hotel Session. For software, one Project can have a fix Session and a review Session. Keep a small task in one conversation; split a larger goal when parts can progress separately.
-
-Use the project-management tools to choose the Project and arrange its work. If an agent needs a local folder for a new Project, it can suggest one for you to approve.
-
-## Use the right tool for the next step
-
-| What you want to do | Use |
-|---|---|
-| Open sites, compare sources, or fill a website form | [Browser](browser.md) |
-| Keep useful sites available | Bookmark folders |
-| Save preferences, a comparison, or a recipe for later | [Knowledge](knowledge.md) |
-| Organize related work and conversations | [Projects and Sessions](workspace.md) |
-| Ask an assistant to research or carry out a task | [Agents](agents.md) |
-| Read or change local files | [Code and Git](code-and-git.md) |
-| Inspect a branch, commit, or code diff | [Code and Git](code-and-git.md) |
-| Run a command or follow its output | [Terminal](terminal.md) |
-
-You can use these pages yourself, or ask a connected agent to use the corresponding tools. Its actions and results stay visible beside the conversation. Return to the same Session when you want to correct or extend the result.
+Every capability is usable directly by the user or through connected agent tools, with all actions and results rendered side by side in the same window. See [Use cases](/use-cases) for end-to-end workflows.

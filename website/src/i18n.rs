@@ -162,7 +162,8 @@ fn lookup_in(source: &'static str, key: &str) -> Option<&'static str> {
 }
 
 pub fn provide_locale() -> Signal<Locale> {
-    let locale = use_context_provider(|| use_signal(|| Locale::EnUs));
+    let initial = use_signal(|| Locale::EnUs);
+    let locale = use_context_provider(move || initial);
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
         wasm::init_locale(locale);
