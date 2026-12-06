@@ -12,7 +12,7 @@ pub(crate) fn read_link_target(path: &Path) -> Option<PathBuf> {
 pub(crate) struct SymlinkResolver;
 
 impl SymlinkResolver {
-    pub(crate) fn resolve_through_existing_ancestor(path: &Path) -> Option<PathBuf> {
+    pub(crate) fn resolve_through_existing_ancestor(&self, path: &Path) -> Option<PathBuf> {
         if let Ok(canonical) = path.canonicalize() {
             return Some(canonical);
         }

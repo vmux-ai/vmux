@@ -87,7 +87,8 @@ impl PathIdentity {
     }
 
     fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
-        crate::driver::symlink::SymlinkResolver::resolve_through_existing_ancestor(path)
+        crate::driver::symlink::SymlinkResolver
+            .resolve_through_existing_ancestor(path)
             .map(Self)
             .ok_or(ScopedPathError::TooManySymlinks)
     }
