@@ -60,7 +60,10 @@ impl QuicPeer {
     }
 
     pub fn send_frame(&self, payload: Bytes) -> bool {
-        if self.is_closed() || u32::try_from(payload.len()).is_err() {
+        if self.is_closed()
+            || payload.len() > self.max_frame_bytes
+            || u32::try_from(payload.len()).is_err()
+        {
             return false;
         }
         let sent = match self.streams.lock() {
@@ -80,7 +83,10 @@ impl QuicPeer {
     }
 
     pub fn send_frame_on(&self, stream_id: u64, payload: Bytes) -> bool {
-        if self.is_closed() || u32::try_from(payload.len()).is_err() {
+        if self.is_closed()
+            || payload.len() > self.max_frame_bytes
+            || u32::try_from(payload.len()).is_err()
+        {
             return false;
         }
         match self.streams.lock() {

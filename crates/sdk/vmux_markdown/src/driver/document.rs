@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use builder::DocumentBuilder;
-use pulldown_cmark::{Options, Parser};
+use pulldown_cmark::{Alignment, Options, Parser};
 
 use super::frontmatter::FrontmatterMetadata;
 
@@ -15,6 +15,17 @@ pub enum TableAlign {
     Left,
     Center,
     Right,
+}
+
+impl From<Alignment> for TableAlign {
+    fn from(align: Alignment) -> Self {
+        match align {
+            Alignment::None => Self::None,
+            Alignment::Left => Self::Left,
+            Alignment::Center => Self::Center,
+            Alignment::Right => Self::Right,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,5 +454,41 @@ mod tests {
             (internal[1].destination_start, internal[1].destination_end),
             (internal[2].destination_start, internal[2].destination_end)
         );
+    }
+
+    #[test]
+    fn unicode_whitespace_lines_do_not_panic_during_anchor_extraction() {
+        for source in [
+            "  \u{3000}",
+            "# \u{3000}",
+            "- \u{3000}",
+            "> \u{3000}",
+            "  \u{00a0}",
+        ] {
+            let doc = MarkdownParser::parse_document(source);
+            assert!(doc.block_anchors.is_empty(), "source={source:?}");
+        }
+    }
+
+    #[test]
+    fn html_blocks_are_preserved_and_following_thematic_break_keeps_own_span() {
+        let source = "<div>\nhello\n</div>\n\n---\n";
+        let doc = MarkdownParser::parse_document(source);
+        assert_eq!(doc.blocks.len(), 2);
+        assert_eq!(
+            doc.blocks[0].block,
+            Block::Html {
+                raw: "<div>\nhello\n</div>\n".to_string(),
+            }
+        );
+        assert_eq!(doc.blocks[0].source, "<div>\nhello\n</div>\n");
+        assert_eq!(doc.blocks[1].block, Block::ThematicBreak);
+        assert_eq!(doc.blocks[1].source, "---\n");
+
+        let with_sink = "[^1]: note\n\n---\n";
+        let sink_doc = MarkdownParser::parse_document(with_sink);
+        assert_eq!(sink_doc.blocks.len(), 1);
+        assert_eq!(sink_doc.blocks[0].block, Block::ThematicBreak);
+        assert_eq!(sink_doc.blocks[0].source, "---\n");
     }
 }

@@ -70,44 +70,38 @@ struct Contents {
 fn close(
     mut requests: MessageReader<CloseDocument>,
     bindings: Query<&DocumentBinding>,
-    openings: Query<&OpenDocument>,
+    openings: Query<Ref<OpenDocument>>,
     documents: Query<(&DocumentPath, &Document)>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok(binding) = bindings.get(request.owner) else {
-            if openings
-                .get(request.owner)
-                .is_ok_and(|opening| opening.path == request.path)
-            {
+        let bound = bindings.get(request.owner).ok().and_then(|binding| {
+            let (path, document) = documents.get(binding.document()).ok()?;
+            (path.0 == request.path).then_some((binding.document(), document.version))
+        });
+        let matching_open = openings
+            .get(request.owner)
+            .ok()
+            .filter(|opening| opening.path == request.path);
+        let Some((document, version)) = bound else {
+            if matching_open.is_some() {
                 commands
                     .entity(request.owner)
                     .remove::<(OpenDocument, DocumentFailure)>();
             }
             continue;
         };
-        let Ok((path, document)) = documents.get(binding.document()) else {
-            continue;
-        };
-        if path.0 != request.path {
-            if openings
-                .get(request.owner)
-                .is_ok_and(|opening| opening.path == request.path)
-            {
-                commands
-                    .entity(request.owner)
-                    .remove::<(OpenDocument, DocumentFailure)>();
-            }
-            continue;
-        }
-        commands
-            .entity(request.owner)
+        let mut owner = commands.entity(request.owner);
+        owner
             .remove::<(DocumentBinding, DocumentFailure)>()
             .insert(DocumentApplied {
-                document: binding.document(),
-                version: document.version,
+                document,
+                version,
                 revision: None,
             });
+        if matching_open.is_some_and(|opening| !opening.is_added()) {
+            owner.remove::<OpenDocument>();
+        }
     }
 }
 

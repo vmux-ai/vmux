@@ -8,54 +8,98 @@ pub struct LengthPrefixed {
     max_frame_bytes: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct FrameLimit(usize);
+
+impl FrameLimit {
+    fn encode(self, length: usize) -> std::io::Result<[u8; 4]> {
+        if length > self.0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("frame of {length} bytes over the {} byte limit", self.0),
+            ));
+        }
+        u32::try_from(length).map(u32::to_le_bytes).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("frame of {length} bytes exceeds u32 length prefix"),
+            )
+        })
+    }
+
+    fn decode(self, prefix: [u8; 4]) -> std::io::Result<usize> {
+        let length = u32::from_le_bytes(prefix) as usize;
+        if length > self.0 {
+            return Err(std::io::Error::other(format!(
+                "frame of {length} bytes over the {} byte limit",
+                self.0
+            )));
+        }
+        Ok(length)
+    }
+
+    fn is_peer_gone(error: &std::io::Error) -> bool {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+        )
+    }
+}
+
 impl LengthPrefixed {
     pub const fn new(max_frame_bytes: usize) -> Self {
         Self { max_frame_bytes }
     }
 
-    pub async fn write<W>(self, writer: &mut W, body: &[u8]) -> std::io::Result<()>
-    where
-        W: AsyncWriteExt + Unpin,
-    {
-        writer.write_all(&(body.len() as u32).to_le_bytes()).await?;
+    pub async fn write<W: AsyncWriteExt + Unpin>(
+        self,
+        writer: &mut W,
+        body: &[u8],
+    ) -> std::io::Result<()> {
+        let prefix = FrameLimit(self.max_frame_bytes).encode(body.len())?;
+        writer.write_all(&prefix).await?;
         writer.write_all(body).await?;
         writer.flush().await
     }
 
-    pub async fn read<R>(self, reader: &mut R) -> std::io::Result<Option<Vec<u8>>>
-    where
-        R: AsyncReadExt + Unpin,
-    {
+    pub async fn read<R: AsyncReadExt + Unpin>(
+        self,
+        reader: &mut R,
+    ) -> std::io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
         if !Self::fill_or_end(reader, &mut length).await? {
             return Ok(None);
         }
-        let mut body = vec![0u8; self.length_of(length)?];
+        let mut body = vec![0u8; FrameLimit(self.max_frame_bytes).decode(length)?];
         reader.read_exact(&mut body).await?;
         Ok(Some(body))
     }
 
-    pub async fn read_into<R>(self, reader: &mut R, body: &mut Vec<u8>) -> std::io::Result<bool>
-    where
-        R: AsyncReadExt + Unpin,
-    {
+    pub async fn read_into<R: AsyncReadExt + Unpin>(
+        self,
+        reader: &mut R,
+        body: &mut Vec<u8>,
+    ) -> std::io::Result<bool> {
         let mut length = [0u8; 4];
         if !Self::fill_or_end(reader, &mut length).await? {
             return Ok(false);
         }
-        body.resize(self.length_of(length)?, 0);
+        body.resize(FrameLimit(self.max_frame_bytes).decode(length)?, 0);
         reader.read_exact(body).await?;
         Ok(true)
     }
 
-    async fn fill_or_end<R>(reader: &mut R, buffer: &mut [u8]) -> std::io::Result<bool>
-    where
-        R: AsyncReadExt + Unpin,
-    {
+    async fn fill_or_end<R: AsyncReadExt + Unpin>(
+        reader: &mut R,
+        buffer: &mut [u8],
+    ) -> std::io::Result<bool> {
         match reader.read(&mut buffer[..1]).await {
             Ok(0) => return Ok(false),
             Ok(_) => {}
-            Err(error) if Self::peer_gone(&error) => return Ok(false),
+            Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
             Err(error) => return Err(error),
         }
         reader.read_exact(&mut buffer[1..]).await?;
@@ -69,7 +113,7 @@ impl LengthPrefixed {
         match reader.read(&mut buffer[..1]) {
             Ok(0) => return Ok(false),
             Ok(_) => {}
-            Err(error) if Self::peer_gone(&error) => return Ok(false),
+            Err(error) if FrameLimit::is_peer_gone(&error) => return Ok(false),
             Err(error) => return Err(error),
         }
         reader.read_exact(&mut buffer[1..])?;
@@ -81,7 +125,8 @@ impl LengthPrefixed {
         writer: &mut W,
         body: &[u8],
     ) -> std::io::Result<()> {
-        writer.write_all(&(body.len() as u32).to_le_bytes())?;
+        let prefix = FrameLimit(self.max_frame_bytes).encode(body.len())?;
+        writer.write_all(&prefix)?;
         writer.write_all(body)?;
         writer.flush()
     }
@@ -94,30 +139,9 @@ impl LengthPrefixed {
         if !Self::fill_or_end_blocking(reader, &mut length)? {
             return Ok(None);
         }
-        let mut body = vec![0u8; self.length_of(length)?];
+        let mut body = vec![0u8; FrameLimit(self.max_frame_bytes).decode(length)?];
         reader.read_exact(&mut body)?;
         Ok(Some(body))
-    }
-
-    fn length_of(self, prefix: [u8; 4]) -> std::io::Result<usize> {
-        let length = u32::from_le_bytes(prefix) as usize;
-        if length > self.max_frame_bytes {
-            return Err(std::io::Error::other(format!(
-                "frame of {length} bytes over the {} byte limit",
-                self.max_frame_bytes
-            )));
-        }
-        Ok(length)
-    }
-
-    fn peer_gone(error: &std::io::Error) -> bool {
-        matches!(
-            error.kind(),
-            std::io::ErrorKind::UnexpectedEof
-                | std::io::ErrorKind::ConnectionReset
-                | std::io::ErrorKind::ConnectionAborted
-                | std::io::ErrorKind::BrokenPipe
-        )
     }
 }
 
@@ -251,6 +275,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
+        FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
         writer.write_all(&[FRAME_VERSION]).await?;
         self.send(writer, frame).await
     }
@@ -259,6 +284,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
+        FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
         writer
             .write_all(&frame.message_type.0.to_le_bytes())
             .await?;
@@ -570,5 +596,32 @@ mod tests {
             codec.read_blocking(&mut &whole[..whole.len() - 1]).is_err(),
             "a frame cut short must not read as a stream that ended"
         );
+    }
+
+    #[tokio::test]
+    async fn oversized_writes_fail_before_emitting_bytes() {
+        let tiny = LengthPrefixed::new(16);
+        let mut async_wire = Vec::new();
+        let async_err = tiny
+            .write(&mut async_wire, &[0u8; 17])
+            .await
+            .expect_err("async write over limit");
+        assert_eq!(async_err.kind(), ErrorKind::InvalidInput);
+        assert!(async_wire.is_empty());
+
+        let mut blocking_wire = Vec::new();
+        let blocking_err = tiny
+            .write_blocking(&mut blocking_wire, &[0u8; 17])
+            .expect_err("blocking write over limit");
+        assert_eq!(blocking_err.kind(), ErrorKind::InvalidInput);
+        assert!(blocking_wire.is_empty());
+
+        #[cfg(target_pointer_width = "64")]
+        {
+            let overflow_err = FrameLimit(usize::MAX)
+                .encode((u32::MAX as usize) + 1)
+                .expect_err("length exceeding u32::MAX must fail");
+            assert_eq!(overflow_err.kind(), ErrorKind::InvalidInput);
+        }
     }
 }

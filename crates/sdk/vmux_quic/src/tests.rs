@@ -482,3 +482,94 @@ fn missing_runtime_records_server_error() {
     let error = app.world().get::<QuicServerError>(server).unwrap();
     assert!(error.message().contains("tokio runtime"));
 }
+
+#[derive(Resource, Default)]
+struct OversizedSendChecks {
+    checked: bool,
+    oversized_on_stream: Option<bool>,
+    oversized_any_stream: Option<bool>,
+    within_limit: Option<bool>,
+}
+
+fn check_oversized_send(
+    mut frames: MessageReader<QuicFrameReceived>,
+    peers: Query<&QuicPeer>,
+    mut checks: ResMut<OversizedSendChecks>,
+) {
+    for frame in frames.read() {
+        let Ok(peer) = peers.get(frame.peer) else {
+            continue;
+        };
+        if !checks.checked {
+            checks.checked = true;
+            checks.oversized_on_stream =
+                Some(peer.send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])));
+            checks.oversized_any_stream = Some(peer.send_frame(Bytes::from(vec![b'x'; 17])));
+            checks.within_limit =
+                Some(peer.send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn peer_send_frame_enforces_max_frame_bytes() {
+    let identity = test_identity();
+    let server_spec = QuicServer::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        identity.server_config().unwrap(),
+    )
+    .with_max_frame_bytes(16);
+
+    let (addr_tx, addr_rx) = oneshot::channel();
+    let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
+    runner = runner.with_housekeeping_floor(Duration::from_secs(30));
+
+    let mut app = App::new();
+    app.add_plugins(QuicServerPlugin)
+        .insert_resource(QuicRuntime::new(Handle::current()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .init_resource::<OversizedSendChecks>()
+        .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            check_oversized_send
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        );
+    app.world_mut().spawn(server_spec);
+
+    struct ShutdownOnDrop(vmux_runner::RunnerHandle);
+
+    impl Drop for ShutdownOnDrop {
+        fn drop(&mut self) {
+            self.0.shutdown();
+        }
+    }
+
+    let client_identity = identity.clone();
+    let driver_handle = handle.clone();
+    let client_task = tokio::spawn(async move {
+        let _guard = ShutdownOnDrop(driver_handle);
+        let addr = addr_rx.await.unwrap();
+        let client = test_client(&client_identity, addr);
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        let codec = LengthPrefixed::new(64);
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        codec.write(&mut send, b"ping").await.unwrap();
+        let reply = codec.read(&mut recv).await.unwrap().unwrap();
+        assert_eq!(reply, b"0123456789abcdef");
+        conn.close(0u32.into(), b"done");
+        client.wait_idle().await;
+    });
+
+    let exit = tokio::time::timeout(Duration::from_secs(15), runner.run_async(&mut app))
+        .await
+        .expect("runner did not finish before timeout");
+    assert_eq!(exit, AppExit::Success);
+    client_task.await.unwrap();
+
+    let checks = app.world().resource::<OversizedSendChecks>();
+    assert_eq!(checks.oversized_on_stream, Some(false));
+    assert_eq!(checks.oversized_any_stream, Some(false));
+    assert_eq!(checks.within_limit, Some(true));
+}
