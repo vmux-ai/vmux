@@ -203,7 +203,9 @@ impl RemoteArtifact {
                 if attempt.previous().len() >= 5 {
                     return attempt.error("too many redirects");
                 }
-                if Self::trusted_url(attempt.url()) {
+                let allow_loopback =
+                    cfg!(test) && !attempt.previous().iter().any(|url| url.scheme() == "https");
+                if Self::trusted_url_for(attempt.url(), allow_loopback) {
                     attempt.follow()
                 } else {
                     attempt.error("redirect URL must use HTTPS")
@@ -222,8 +224,15 @@ impl RemoteArtifact {
     }
 
     fn trusted_url(url: &url::Url) -> bool {
+        Self::trusted_url_for(url, cfg!(test))
+    }
+
+    fn trusted_url_for(url: &url::Url, allow_loopback_http: bool) -> bool {
         if url.scheme() == "https" {
             return true;
+        }
+        if !allow_loopback_http {
+            return false;
         }
         let loopback = url.host_str().is_some_and(|host| {
             host.eq_ignore_ascii_case("localhost")
@@ -322,6 +331,24 @@ mod tests {
         assert!(RemoteArtifact::checked_url("http://localhost/file").is_ok());
         assert!(RemoteArtifact::checked_url("http://example.com/file").is_err());
         assert!(RemoteArtifact::checked_url("file:///tmp/file").is_err());
+    }
+
+    #[test]
+    fn production_policy_rejects_loopback_http_and_https_downgrade_redirects() {
+        let https = url::Url::parse("https://example.com/file").unwrap();
+        let https_cdn = url::Url::parse("https://cdn.example.com/file").unwrap();
+        let loopback_ip = url::Url::parse("http://127.0.0.1/file").unwrap();
+        let loopback_host = url::Url::parse("http://localhost/file").unwrap();
+        let plain = url::Url::parse("http://example.com/file").unwrap();
+
+        assert!(RemoteArtifact::trusted_url_for(&https, false));
+        assert!(!RemoteArtifact::trusted_url_for(&loopback_ip, false));
+        assert!(!RemoteArtifact::trusted_url_for(&loopback_host, false));
+        assert!(!RemoteArtifact::trusted_url_for(&plain, false));
+        assert!(RemoteArtifact::trusted_url_for(&https_cdn, false));
+        assert!(RemoteArtifact::trusted_url_for(&loopback_ip, true));
+        assert!(RemoteArtifact::trusted_url_for(&loopback_host, true));
+        assert!(!RemoteArtifact::trusted_url_for(&plain, true));
     }
 
     #[test]

@@ -3,15 +3,81 @@ pub use components::{Favicon, GlobeIcon};
 
 pub struct FaviconSource;
 
+struct ParsedAuthority<'a>(&'a str);
+
+impl<'a> ParsedAuthority<'a> {
+    fn host(&self) -> Option<&'a str> {
+        let authority = self.0.split(['/', '?', '#', '\\']).next()?;
+        let host_port = authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host);
+        if let Some(bracketed) = host_port.strip_prefix('[') {
+            let end = bracketed.find(']')?;
+            let tail = &bracketed[end + 1..];
+            if let Some(port) = tail.strip_prefix(':') {
+                if !port.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+            } else if !tail.is_empty() {
+                return None;
+            }
+            let inner = &bracketed[..end];
+            if inner.is_empty()
+                || !inner
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.')
+            {
+                return None;
+            }
+            return Some(&host_port[..end + 2]);
+        }
+        let (host, port) = match host_port.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (host_port, None),
+        };
+        if let Some(port) = port
+            && !port.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
+        let valid = !host.is_empty()
+            && host.chars().all(|ch| {
+                !ch.is_whitespace()
+                    && !ch.is_control()
+                    && !matches!(
+                        ch,
+                        '&' | '='
+                            | '%'
+                            | '?'
+                            | '#'
+                            | '/'
+                            | '\\'
+                            | '@'
+                            | ':'
+                            | '['
+                            | ']'
+                            | '<'
+                            | '>'
+                            | '"'
+                            | '\''
+                            | '`'
+                            | '{'
+                            | '}'
+                            | '|'
+                            | '^'
+                    )
+            });
+        valid.then_some(host)
+    }
+}
+
 impl FaviconSource {
     pub fn host(page_url: &str) -> Option<&str> {
         let source = page_url.trim();
         let rest = source
             .strip_prefix("https://")
             .or_else(|| source.strip_prefix("http://"))?;
-        rest.split(&['/', '?', '#'][..])
-            .next()
-            .filter(|host| !host.is_empty())
+        ParsedAuthority(rest).host()
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {
@@ -255,5 +321,42 @@ mod tests {
     #[test]
     fn agent_does_not_over_match_similar_ids() {
         assert_eq!(FaviconSource::agent("claudex"), None);
+    }
+
+    #[test]
+    fn host_strips_userinfo_and_port_and_preserves_ipv6() {
+        assert_eq!(
+            FaviconSource::host("https://user:pass@example.com/path"),
+            Some("example.com")
+        );
+        assert_eq!(
+            FaviconSource::host("https://user@corp:secret@example.com:8443/path"),
+            Some("example.com")
+        );
+        assert_eq!(
+            FaviconSource::host("https://example.com:8080/path"),
+            Some("example.com")
+        );
+        assert_eq!(
+            FaviconSource::host("https://user:pass@[::1]:8080/path"),
+            Some("[::1]")
+        );
+        assert_eq!(
+            FaviconSource::resolve("", "https://user:pass@example.com:8443/path"),
+            Some("https://www.google.com/s2/favicons?domain=example.com&sz=64".to_string())
+        );
+    }
+
+    #[test]
+    fn host_rejects_query_injection_and_malformed_authorities() {
+        assert_eq!(FaviconSource::host("https://evil.com&sz=128/path"), None);
+        assert_eq!(
+            FaviconSource::resolve("", "https://evil.com&sz=128/path"),
+            None
+        );
+        assert_eq!(FaviconSource::host("https://evil.com%26x=1/path"), None);
+        assert_eq!(FaviconSource::host("https://bad host.com/path"), None);
+        assert_eq!(FaviconSource::host("https://example.com:abc/path"), None);
+        assert_eq!(FaviconSource::host("https://user:pass@/path"), None);
     }
 }

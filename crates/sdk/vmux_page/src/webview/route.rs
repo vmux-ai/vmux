@@ -106,7 +106,10 @@ impl Route {
 
     fn host_of(url: &str) -> &str {
         let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
-        after_scheme.split('/').next().unwrap_or_default()
+        after_scheme
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default()
     }
 
     fn path_of(url: &str) -> &str {
@@ -280,5 +283,14 @@ mod tests {
         assert!(Route::Events.is_served_by("git://git/__events", &page));
         assert!(Route::Edits.is_served_by("git://git/__edits", &page));
         assert!(!Route::Events.is_served_by("vmux://git/__events", &page));
+    }
+
+    #[test]
+    fn custom_scheme_query_and_fragment_without_slash_resolve_host() {
+        let page = test_page();
+        assert_eq!(Route::host_of("vmux://layout?tab=1"), "layout");
+        assert_eq!(Route::host_of("vmux://layout#active"), "layout");
+        assert!(PageRoutes::serves_document("vmux://layout?tab=1", &page));
+        assert!(PageRoutes::serves_document("vmux://layout#active", &page));
     }
 }

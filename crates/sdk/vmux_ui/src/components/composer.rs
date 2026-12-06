@@ -177,12 +177,15 @@ pub fn PromptComposer(
                                         r#type: "button",
                                         title: "{remove_attachment_title}",
                                         onmousedown: move |event| event.prevent_default(),
-                                        onclick: move |_| {
-                                            if disabled {
-                                                return;
+                                        onclick: {
+                                            let input_id = input_id.clone();
+                                            move |_| {
+                                                if disabled {
+                                                    return;
+                                                }
+                                                on_remove_attachment.call(remove_index as usize);
+                                                PromptFocus::end(input_id.clone());
                                             }
-                                            on_remove_attachment.call(remove_index as usize);
-                                            PromptFocus::end(PROMPT_INPUT_ID);
                                         },
                                         LineIconView { icon: LineIcon::X, class: "h-3 w-3".to_string() }
                                     }

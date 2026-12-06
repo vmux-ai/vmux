@@ -144,9 +144,17 @@ impl PackageStore {
     }
 
     pub fn resolve_command(&self, command: &str) -> Resolution {
-        let managed = self.bin_dir().join(command);
-        if managed.is_file() || managed.is_symlink() {
-            return Resolution::Managed(managed);
+        let mut components = Path::new(command).components();
+        let is_bare_name = !command.contains(std::path::is_separator)
+            && matches!(
+                (components.next(), components.next()),
+                (Some(std::path::Component::Normal(_)), None)
+            );
+        if is_bare_name {
+            let managed = self.bin_dir().join(command);
+            if managed.is_file() {
+                return Resolution::Managed(managed);
+            }
         }
         if Executable::find(command).is_some() {
             return Resolution::OnPath;
@@ -268,5 +276,39 @@ mod tests {
         )
         .unwrap();
         assert!(store.read_receipt(&name).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_in_bin_dir_is_not_managed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = PackageStore::at(tmp.path());
+        std::fs::create_dir_all(store.bin_dir()).unwrap();
+        std::os::unix::fs::symlink(
+            tmp.path().join("missing-target"),
+            store.bin_dir().join("dangling-tool-zzz"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            store.resolve_command("dangling-tool-zzz"),
+            Resolution::Missing
+        );
+    }
+
+    #[test]
+    fn absolute_and_relative_paths_are_not_resolved_as_managed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = PackageStore::at(tmp.path());
+        let plain_file = tmp.path().join("plain-file");
+        std::fs::write(&plain_file, b"not-executable").unwrap();
+        assert!(!matches!(
+            store.resolve_command(plain_file.to_str().unwrap()),
+            Resolution::Managed(_)
+        ));
+        assert!(!matches!(
+            store.resolve_command("../plain-file"),
+            Resolution::Managed(_)
+        ));
     }
 }
