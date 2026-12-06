@@ -239,9 +239,7 @@ impl DiffParser {
             if raw.starts_with("\\ No newline") {
                 continue;
             }
-            if let Some((_, path)) = raw.split_once(" b/")
-                && raw.starts_with("diff --git")
-            {
+            if let Ok(parse_path) = DiffHeaderPath::try_from(raw) {
                 saw_hunk = false;
                 old_no = 0;
                 new_no = 0;
@@ -251,12 +249,9 @@ impl DiffParser {
                         old_no: None,
                         new_no: None,
                         hunk: None,
-                        spans: Self::spans(path, Self::HUNK),
+                        spans: Self::spans(&parse_path.0, Self::HUNK),
                     });
                 }
-                continue;
-            }
-            if raw.starts_with("index ") || raw.starts_with("--- ") || raw.starts_with("+++ ") {
                 continue;
             }
             if raw.starts_with("@@") {
@@ -410,6 +405,87 @@ impl HunkPatches {
 
     pub fn into_parts(self) -> (String, Vec<String>) {
         (self.header, self.hunks)
+    }
+}
+
+pub(crate) struct DiffHeaderPath(pub(crate) String);
+
+impl TryFrom<&str> for DiffHeaderPath {
+    type Error = ();
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let rest = raw.strip_prefix("diff --git ").ok_or(())?;
+        if rest.starts_with('"') || rest.ends_with('"') {
+            let bytes = rest.as_bytes();
+            let mut pos = 0;
+            let mut tokens = Vec::new();
+            while pos < bytes.len() {
+                while pos < bytes.len() && bytes[pos] == b' ' {
+                    pos += 1;
+                }
+                if pos >= bytes.len() {
+                    break;
+                }
+                if bytes[pos] == b'"' {
+                    pos += 1;
+                    let mut out = Vec::new();
+                    while pos < bytes.len() && bytes[pos] != b'"' {
+                        if bytes[pos] == b'\\' && pos + 1 < bytes.len() {
+                            pos += 1;
+                            match bytes[pos] {
+                                b'n' => out.push(b'\n'),
+                                b'r' => out.push(b'\r'),
+                                b't' => out.push(b'\t'),
+                                b'\\' => out.push(b'\\'),
+                                b'"' => out.push(b'"'),
+                                d @ b'0'..=b'7' => {
+                                    let mut val = u32::from(d - b'0');
+                                    for _ in 0..2 {
+                                        if pos + 1 < bytes.len()
+                                            && matches!(bytes[pos + 1], b'0'..=b'7')
+                                        {
+                                            pos += 1;
+                                            val = (val << 3) | u32::from(bytes[pos] - b'0');
+                                        }
+                                    }
+                                    out.push(val as u8);
+                                }
+                                other => out.push(other),
+                            }
+                        } else {
+                            out.push(bytes[pos]);
+                        }
+                        pos += 1;
+                    }
+                    if pos < bytes.len() && bytes[pos] == b'"' {
+                        pos += 1;
+                    }
+                    tokens.push(String::from_utf8_lossy(&out).into_owned());
+                } else {
+                    let start = pos;
+                    while pos < bytes.len() && bytes[pos] != b' ' {
+                        pos += 1;
+                    }
+                    tokens.push(rest[start..pos].to_string());
+                }
+            }
+            let second = tokens.get(1).ok_or(())?;
+            let path = second.strip_prefix("b/").unwrap_or(second);
+            return Ok(Self(path.to_string()));
+        }
+        if rest.len() > 1 && (rest.len() - 1).is_multiple_of(2) {
+            let mid = (rest.len() - 1) / 2;
+            if rest.is_char_boundary(mid)
+                && rest.as_bytes()[mid] == b' '
+                && let Some(a_path) = rest[..mid].strip_prefix("a/")
+                && let Some(b_path) = rest[mid + 1..].strip_prefix("b/")
+                && a_path == b_path
+            {
+                return Ok(Self(b_path.to_string()));
+            }
+        }
+        let (_, b_path) = rest.rsplit_once(" b/").ok_or(())?;
+        Ok(Self(b_path.to_string()))
     }
 }
 

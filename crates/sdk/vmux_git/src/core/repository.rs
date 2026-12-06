@@ -55,7 +55,7 @@ impl GitRepository {
 
     pub(crate) fn discover_with_worktree(file: &Path) -> Result<(Self, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
-            &Self::start_dir(file),
+            &start_dir(file),
             &[
                 "rev-parse",
                 "--path-format=absolute",
@@ -143,7 +143,7 @@ impl GitRepository {
     }
 
     pub fn has_repository(file: &Path) -> bool {
-        Self::start_dir(file)
+        start_dir(file)
             .ancestors()
             .any(|directory| directory.join(".git").exists())
     }
@@ -351,15 +351,6 @@ impl GitRepository {
         file.strip_prefix(&root).unwrap_or(&file).to_path_buf()
     }
 
-    fn start_dir(file: &Path) -> PathBuf {
-        if file.is_dir() {
-            return file.to_path_buf();
-        }
-        file.parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."))
-    }
-
     fn apply_patch(&self, patch: &str, reverse: bool) -> Result<(), GitError> {
         let mut args = vec!["apply"];
         if reverse {
@@ -380,7 +371,7 @@ impl GitRepository {
 
     fn file_operation(&self, file: &Path, verb: &[&str]) -> Result<(), GitError> {
         let target = self.relative_path(file);
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::literal(&self.0);
         command.args(verb).arg(&target);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {
@@ -485,6 +476,15 @@ impl GitBranchFileEntries {
             change,
         }
     }
+}
+
+fn start_dir(file: &Path) -> PathBuf {
+    if file.is_dir() {
+        return file.to_path_buf();
+    }
+    file.parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[cfg(test)]

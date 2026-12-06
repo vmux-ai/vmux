@@ -79,12 +79,20 @@ impl GitCommand {
             "-c",
             "core.fsmonitor=false",
             "-c",
+            "core.quotePath=false",
+            "-c",
             "protocol.ext.allow=never",
         ]);
         vmux_spawn::scrub_git_env(&mut command);
         for variable in Self::local_env_vars() {
             command.env_remove(variable);
         }
+        command
+    }
+
+    pub(crate) fn literal(root: &Path) -> Command {
+        let mut command = Self::command(root);
+        command.env("GIT_LITERAL_PATHSPECS", "1");
         command
     }
 

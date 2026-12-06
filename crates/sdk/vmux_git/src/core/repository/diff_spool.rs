@@ -39,7 +39,7 @@ impl GitRepository {
 
     fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::literal(&self.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -68,20 +68,27 @@ impl GitRepository {
         cached: bool,
     ) -> Result<Vec<parse::HunkRange>, GitError> {
         let file = self.diff_spool(target, cached, 0)?;
-        let reader = BufReader::new(
-            file.reopen()
-                .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?,
-        );
-        let mut ranges = Vec::new();
-        for (index, line) in reader.lines().enumerate() {
-            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
+        let opened = file
+            .reopen()
+            .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+        let (mut reader, mut ranges, mut buf, mut index) =
+            (BufReader::new(opened), Vec::new(), Vec::new(), 0usize);
+        loop {
+            if index.is_multiple_of(256) && vmux_job::blocking::BlockingCancellation::canceled() {
                 return Err(GitError("git command canceled".to_string()));
             }
-            let line =
-                line.map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
-            if let Some(range) = parse::HunkRange::parse(&line) {
+            buf.clear();
+            let read = reader
+                .read_until(b'\n', &mut buf)
+                .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            let line = String::from_utf8_lossy(&buf);
+            if let Some(range) = parse::HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
                 ranges.push(range);
             }
+            index += 1;
         }
         Ok(ranges)
     }

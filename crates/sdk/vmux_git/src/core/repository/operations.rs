@@ -25,7 +25,17 @@ impl GitRepository {
     }
 
     pub fn unstage(&self, file: &Path) -> Result<(), GitError> {
-        self.file_operation(file, &["restore", "--staged", "--"])
+        match self.file_operation(file, &["restore", "--staged", "--"]) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let (_, _, has_head) =
+                    crate::driver::GitCommand::read(&self.0, &["rev-parse", "--verify", "HEAD"])?;
+                if has_head {
+                    return Err(error);
+                }
+                self.file_operation(file, &["rm", "--cached", "--"])
+            }
+        }
     }
 
     pub fn discard(&self, file: &Path) -> Result<(), GitError> {
