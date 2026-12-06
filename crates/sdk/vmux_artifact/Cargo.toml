@@ -12,6 +12,7 @@ categories = ["filesystem", "network-programming"]
 
 [features]
 default = []
+test-loopback = []
 jobs = [
     "dep:bevy_app",
     "dep:bevy_ecs",
