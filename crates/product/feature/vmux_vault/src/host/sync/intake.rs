@@ -73,7 +73,7 @@ fn admit(
     let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -105,7 +105,7 @@ fn admit(
                 wake.clone(),
                 SyncPendingClaim,
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -137,7 +137,7 @@ fn admit_recovery_unlock(
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -172,7 +172,7 @@ fn admit_recovery_unlock(
                 RecoveryUnlockMode,
                 SyncPendingClaim,
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -200,7 +200,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(SyncCanceling);
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -227,8 +227,12 @@ fn claim_repo(
             root: storage.0.root().to_path_buf(),
             repository: storage.0.repository().to_path_buf(),
         };
-        if existing.iter().any(|other| claim.conflicts(other))
-            || newly_claimed.iter().any(|other| claim.conflicts(other))
+        if existing
+            .iter()
+            .any(|other| crate::driver::vault::RepoClaimCheck(&claim).conflicts(other))
+            || newly_claimed
+                .iter()
+                .any(|other| crate::driver::vault::RepoClaimCheck(&claim).conflicts(other))
         {
             continue;
         }
@@ -242,7 +246,7 @@ fn claim_repo(
         } else {
             commands.entity(entity).insert(SyncCheckRepo);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -260,7 +264,8 @@ fn submit_recovery_decrypt(
     for (entity, storage, request, wake) in &ops {
         let recovery = VaultRecovery::from_storage(&storage.0);
         let key_text = request.0.clone();
-        let task = wake.spawn(move || recovery.decrypt_for_unlock(&key_text));
+        let task = crate::driver::vault::VaultWakeHandle(wake)
+            .spawn(move || recovery.decrypt_for_unlock(&key_text));
         commands.entity(entity).insert(RecoveryDecryptTask(task));
     }
 }
@@ -286,7 +291,7 @@ fn drain_recovery_decrypt(
             .entity(entity)
             .remove::<(RecoveryDecryptTask, RecoveryDecrypt)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -317,7 +322,7 @@ fn drain_recovery_decrypt(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -335,7 +340,7 @@ fn drain_recovery_store(
             .entity(entity)
             .remove::<(SyncKeyRequest, RecoveryStoreKey)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &outcome.result {
@@ -356,6 +361,6 @@ fn drain_recovery_store(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

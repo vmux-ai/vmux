@@ -98,7 +98,7 @@ fn drain_checkout_branch(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckoutBranch)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -107,7 +107,7 @@ fn drain_checkout_branch(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -161,7 +161,7 @@ fn drain_set_upstream(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectSetUpstream)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -185,7 +185,7 @@ fn drain_set_upstream(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -203,7 +203,7 @@ fn submit_decode_remote(
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -234,7 +234,7 @@ fn drain_decode_remote(
             .entity(entity)
             .remove::<(SnapshotLoadTask, ConnectDecodeRemote)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -245,7 +245,7 @@ fn drain_decode_remote(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -262,7 +262,8 @@ fn submit_collect_before(
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        let task = wake.spawn(move || VaultSync::collect(&root));
+        let task =
+            crate::driver::vault::VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root));
         commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
@@ -292,7 +293,7 @@ fn drain_collect_before(
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectBefore)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -313,7 +314,7 @@ fn drain_collect_before(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -336,7 +337,7 @@ fn adopt_reconcile(
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<ConnectAwaitReconcile>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &done.0 {
@@ -345,7 +346,7 @@ fn adopt_reconcile(
             }
             Err(error) => failures.fail(entity, has_origin, error.clone()),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -362,7 +363,8 @@ fn submit_collect_after(
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        let task = wake.spawn(move || VaultSync::collect(&root));
+        let task =
+            crate::driver::vault::VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root));
         commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
@@ -389,7 +391,7 @@ fn drain_collect_after(
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectAfter)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -400,6 +402,6 @@ fn drain_collect_after(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

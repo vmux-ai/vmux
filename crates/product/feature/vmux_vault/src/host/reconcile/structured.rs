@@ -53,7 +53,7 @@ fn start_toml_merge(
         commands.entity(entry).remove::<TomlMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         };
         let baseline_bytes = baseline
@@ -89,7 +89,7 @@ fn start_toml_merge(
                 commands.entity(entry).insert(OpaqueConflict);
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -155,7 +155,7 @@ fn expand_toml_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -197,7 +197,7 @@ fn assemble_toml_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -233,7 +233,7 @@ fn finish_toml_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -259,7 +259,7 @@ fn start_json_merge(
         commands.entity(entry).remove::<JsonMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         };
         let baseline_bytes = match &baseline.0 {
@@ -288,7 +288,7 @@ fn start_json_merge(
                 commands.entity(entry).insert(OpaqueConflict);
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -354,7 +354,7 @@ fn expand_json_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -396,7 +396,7 @@ fn assemble_json_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -433,7 +433,7 @@ fn finish_json_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }

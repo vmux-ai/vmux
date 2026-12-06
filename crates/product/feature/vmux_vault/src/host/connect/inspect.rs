@@ -1,7 +1,7 @@
 use super::super::key::{
     AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
-use super::super::sync::SyncRemoteBranch;
+use super::super::sync::VaultRepoPath;
 use super::{
     ConnectAfterInitPush, ConnectCanceling, ConnectCheckRecipients, ConnectCheckoutBranch,
     ConnectCommitMessage, ConnectInitCheck, ConnectKeyError, ConnectKeyLoan, ConnectKeyRequest,
@@ -85,7 +85,7 @@ fn drain_list_remote_refs(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectListRemoteRefs)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let branches: Vec<String> = result
@@ -107,7 +107,7 @@ fn drain_list_remote_refs(
                 ConnectInitCheck,
             ));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -159,7 +159,7 @@ fn drain_validate_log(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectValidateLog)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -167,7 +167,7 @@ fn drain_validate_log(
                 let valid = entries
                     .lines()
                     .map(str::trim)
-                    .all(|entry| entry.is_empty() || SyncRemoteBranch::is_vault_path(entry));
+                    .all(|entry| entry.is_empty() || VaultRepoPath(entry).is_valid());
                 if valid {
                     commands.entity(entity).insert(ConnectReadRemoteManifest);
                 } else {
@@ -180,7 +180,7 @@ fn drain_validate_log(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -228,7 +228,7 @@ fn drain_read_remote_manifest(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectReadRemoteManifest)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let manifest = result
@@ -242,7 +242,7 @@ fn drain_read_remote_manifest(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -269,7 +269,7 @@ fn submit_remote_key_load(
             ))
             .id();
         commands.entity(entity).insert(ConnectKeyRequest(request));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -295,7 +295,7 @@ fn drain_remote_key_load(
             .entity(entity)
             .remove::<(ConnectKeyRequest, ConnectLoadRemoteKey)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &outcome.result {
@@ -315,7 +315,7 @@ fn drain_remote_key_load(
                     .insert((ConnectKeyError(error.clone()), ConnectCheckRecipients));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -369,7 +369,7 @@ fn drain_check_recipients(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckRecipients, ConnectKeyError)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -381,6 +381,6 @@ fn drain_check_recipients(
             Ok(_) => failures.fail(entity, has_origin, key_error.0.clone()),
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

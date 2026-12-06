@@ -51,7 +51,7 @@ fn submit_init_check(
 ) {
     for (entity, storage, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             let vault = VaultRepositoryPath::at(&repository);
             match vault.manifest() {
                 Ok(manifest) => Ok(Some(manifest)),
@@ -87,7 +87,7 @@ fn drain_init_check(
             .entity(entity)
             .remove::<(InitCheckTask, ConnectInitCheck)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -106,7 +106,7 @@ fn drain_init_check(
             },
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -153,7 +153,7 @@ fn submit_init_key(
                 .id()
         };
         commands.entity(entity).insert(ConnectKeyRequest(request));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -184,7 +184,7 @@ fn drain_init_key(
             commands
                 .entity(entity)
                 .remove::<(ConnectInitAcquireKey, ConnectInitCreateKey)>();
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &outcome.result {
@@ -209,7 +209,7 @@ fn drain_init_key(
             }
             Err(error) => {
                 let repository = storage.0.repository().to_path_buf();
-                let task = wake.spawn(move || {
+                let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
                     RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
                 });
                 commands
@@ -217,7 +217,7 @@ fn drain_init_key(
                     .insert((ConnectKeyError(error.clone()), RecoveryCheckTask(task)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -244,7 +244,7 @@ fn drain_init_recovery_check(
             .entity(entity)
             .remove::<(RecoveryCheckTask, ConnectKeyError, ConnectInitAcquireKey)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let message = if !has_recovery {
@@ -254,7 +254,7 @@ fn drain_init_recovery_check(
             error.0.clone()
         };
         failures.fail(entity, has_origin, message);
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -272,7 +272,7 @@ fn submit_init_load_previous(
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             let files = VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -303,7 +303,7 @@ fn drain_init_load_previous(
             .entity(entity)
             .remove::<(SnapshotLoadTask, ConnectInitLoadPrevious)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         if let Ok(files) = result
@@ -312,7 +312,7 @@ fn drain_init_load_previous(
             commands.entity(entity).insert(ConnectRemoteFiles(files));
         }
         commands.entity(entity).insert(ConnectCollectAfter);
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -341,7 +341,7 @@ fn submit_write_snapshot(
         let key = Zeroizing::new(loan.key.to_vec());
         let files = files.0.clone();
         let previous = previous.map(|p| p.0.clone());
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
                 &vault_id,
                 &key,
@@ -375,7 +375,7 @@ fn drain_write_snapshot(
             .entity(entity)
             .remove::<(SnapshotWriteTask, ConnectWriteSnapshot, ConnectLocalFiles)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -384,6 +384,6 @@ fn drain_write_snapshot(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

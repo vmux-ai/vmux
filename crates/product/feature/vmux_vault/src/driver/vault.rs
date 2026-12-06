@@ -14,9 +14,11 @@ pub(crate) struct RepoClaim {
     pub(crate) repository: PathBuf,
 }
 
-impl RepoClaim {
-    pub(crate) fn conflicts(&self, other: &Self) -> bool {
-        self.root == other.root || self.repository == other.repository
+pub(crate) struct RepoClaimCheck<'a>(pub(crate) &'a RepoClaim);
+
+impl RepoClaimCheck<'_> {
+    pub(crate) fn conflicts(&self, other: &RepoClaim) -> bool {
+        self.0.root == other.root || self.0.repository == other.repository
     }
 }
 
@@ -27,9 +29,13 @@ impl VaultWake {
     pub(crate) fn from_wake(wake: Option<&JobWake>) -> Self {
         Self(JobWake::optional_waker(wake))
     }
+}
 
+pub(crate) struct VaultWakeHandle<'a>(pub(crate) &'a VaultWake);
+
+impl VaultWakeHandle<'_> {
     pub(crate) fn notify(&self) {
-        if let Some(wake) = &self.0 {
+        if let Some(wake) = &self.0.0 {
             wake.wake_by_ref();
         }
     }
@@ -38,7 +44,7 @@ impl VaultWake {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Task<T> {
-        let wake = self.0.clone();
+        let wake = self.0.0.clone();
         IoTaskPool::get().spawn(async move {
             let result = work();
             if let Some(wake) = wake {
@@ -106,12 +112,26 @@ struct GitProcessIo;
 
 impl GitProcessIo {
     fn run_gh(directory: Option<PathBuf>, args: Vec<String>) -> Result<ProcessOutcome, String> {
-        let (executable, config_dir) =
-            GitProcessTask::find_gh().ok_or_else(|| "GitHub CLI is not installed".to_string())?;
+        let executable = vmux_path::Executable::find("gh")
+            .map(vmux_path::Executable::into_path)
+            .ok_or_else(|| "GitHub CLI is not installed".to_string())?;
+        let config_dir = vmux_profile::ProfilePaths::current()
+            .application_data()
+            .join("auth/github");
         std::fs::create_dir_all(&config_dir)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
         let mut command = Command::new(executable);
-        GitProcessTask::scrub_gh_env(&mut command);
+        for variable in [
+            "GH_CONFIG_DIR",
+            "GH_ENTERPRISE_TOKEN",
+            "GH_HOST",
+            "GH_PROMPT_DISABLED",
+            "GH_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+            "GITHUB_TOKEN",
+        ] {
+            command.env_remove(variable);
+        }
         command
             .env("GH_CONFIG_DIR", config_dir)
             .env("GH_NO_UPDATE_NOTIFIER", "1");
@@ -129,14 +149,28 @@ impl GitProcessIo {
         let mut command = Command::new("git");
         command.current_dir(directory);
         vmux_spawn::scrub_git_env(&mut command);
-        if let Some((executable, config_dir)) = GitProcessTask::find_gh() {
+        if let Some(executable) =
+            vmux_path::Executable::find("gh").map(vmux_path::Executable::into_path)
+        {
+            let config_dir = vmux_profile::ProfilePaths::current()
+                .application_data()
+                .join("auth/github");
             let quoted = format!("'{}'", executable.to_string_lossy().replace('\'', "'\\''"));
             let helper =
                 format!("credential.https://github.com.helper=!{quoted} auth git-credential");
             command
                 .args(["-c", "credential.https://github.com.helper=", "-c", &helper])
                 .env("GH_CONFIG_DIR", &config_dir);
-            GitProcessTask::scrub_gh_tokens(&mut command);
+            for variable in [
+                "GH_ENTERPRISE_TOKEN",
+                "GH_HOST",
+                "GH_PROMPT_DISABLED",
+                "GH_TOKEN",
+                "GITHUB_ENTERPRISE_TOKEN",
+                "GITHUB_TOKEN",
+            ] {
+                command.env_remove(variable);
+            }
         }
         command.args(args);
         let output = command
@@ -158,11 +192,11 @@ impl GitProcessIo {
 
 impl GitProcessTask {
     pub(crate) fn spawn(wake: &VaultWake, directory: PathBuf, args: Vec<String>) -> Self {
-        Self(wake.spawn(move || GitProcessIo::run_in(&directory, &args)))
+        Self(VaultWakeHandle(wake).spawn(move || GitProcessIo::run_in(&directory, &args)))
     }
 
     pub(crate) fn spawn_global(wake: &VaultWake, args: Vec<String>) -> Self {
-        Self(wake.spawn(move || GitProcessIo::run_global(&args)))
+        Self(VaultWakeHandle(wake).spawn(move || GitProcessIo::run_global(&args)))
     }
 
     pub(crate) fn spawn_gh(
@@ -170,32 +204,50 @@ impl GitProcessTask {
         directory: Option<PathBuf>,
         args: Vec<String>,
     ) -> Self {
-        Self(wake.spawn(move || GitProcessIo::run_gh(directory, args)))
+        Self(VaultWakeHandle(wake).spawn(move || GitProcessIo::run_gh(directory, args)))
     }
+}
 
-    fn find_gh() -> Option<(PathBuf, PathBuf)> {
-        let executable = vmux_path::Executable::find("gh")?.into_path();
-        let config_dir = vmux_profile::ProfilePaths::current()
-            .application_data()
-            .join("auth/github");
-        Some((executable, config_dir))
-    }
+pub(crate) struct CloudStorageIo;
 
-    fn scrub_gh_env(command: &mut Command) {
-        command.env_remove("GH_CONFIG_DIR");
-        Self::scrub_gh_tokens(command);
-    }
-
-    fn scrub_gh_tokens(command: &mut Command) {
-        for variable in [
-            "GH_ENTERPRISE_TOKEN",
-            "GH_HOST",
-            "GH_PROMPT_DISABLED",
-            "GH_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN",
-            "GITHUB_TOKEN",
-        ] {
-            command.env_remove(variable);
+impl CloudStorageIo {
+    pub(crate) fn roots(provider: &str) -> Vec<PathBuf> {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return Vec::new();
+        };
+        let prefixes: &[&str] = match provider {
+            "Google Drive" => &["GoogleDrive"],
+            "Dropbox" => &["Dropbox"],
+            "OneDrive" => &["OneDrive"],
+            _ => return Vec::new(),
+        };
+        let mut roots = std::fs::read_dir(home.join("Library/CloudStorage"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                prefixes.iter().any(|prefix| name.starts_with(prefix))
+            })
+            .map(|entry| {
+                let root = entry.path();
+                if provider == "Google Drive" && root.join("My Drive").is_dir() {
+                    root.join("My Drive")
+                } else {
+                    root
+                }
+            })
+            .collect::<Vec<_>>();
+        for fallback in prefixes.iter().map(|prefix| home.join(prefix)) {
+            if fallback.is_dir() {
+                roots.push(fallback);
+            }
         }
+        roots.sort();
+        roots.dedup();
+        roots
     }
 }

@@ -14,12 +14,14 @@ pub(crate) struct KeyPort {
     pub(crate) wake: Option<Waker>,
 }
 
-impl KeyPort {
-    pub(crate) fn new(origin: KeyOrigin, wake: Option<Waker>) -> (Self, KeyIngress) {
+pub(crate) struct KeyPortIo<'a>(pub(crate) &'a KeyPort);
+
+impl<'a> KeyPortIo<'a> {
+    pub(crate) fn open(origin: KeyOrigin, wake: Option<Waker>) -> (KeyPort, KeyIngress) {
         let (load, load_rx) = unbounded();
         let (observe, observe_rx) = unbounded();
         (
-            Self {
+            KeyPort {
                 origin,
                 load,
                 observe,
@@ -33,16 +35,17 @@ impl KeyPort {
     }
 
     fn notify(&self) {
-        if let Some(wake) = &self.wake {
+        if let Some(wake) = &self.0.wake {
             wake.wake_by_ref();
         }
     }
 
     pub(crate) fn observe(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         let (reply, response) = bounded(1);
-        self.observe
+        self.0
+            .observe
             .send(ObserveKeyRequest {
-                origin: self.origin,
+                origin: self.0.origin,
                 vault_id: vault_id.to_string(),
                 reply,
             })
@@ -52,14 +55,13 @@ impl KeyPort {
             .recv()
             .map_err(|_| "Vault key operation retired".to_string())?
     }
-}
 
-impl KeyPort {
     pub(crate) fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         let (reply, response) = bounded(1);
-        self.load
+        self.0
+            .load
             .send(LoadKeyRequest {
-                origin: self.origin,
+                origin: self.0.origin,
                 vault_id: vault_id.to_string(),
                 reply,
             })
@@ -68,6 +70,10 @@ impl KeyPort {
         response
             .recv()
             .map_err(|_| "Vault key operation retired".to_string())?
+    }
+
+    pub(crate) fn observation(&self) -> KeyObservation<'a> {
+        KeyObservation(self.0)
     }
 }
 
@@ -97,22 +103,16 @@ pub(crate) struct ObserveKeyRequest {
     pub(crate) reply: Sender<Result<Zeroizing<Vec<u8>>, String>>,
 }
 
-pub(crate) struct KeyObservation<'a>(&'a KeyPort);
-
-impl KeyPort {
-    pub(crate) fn observation(&self) -> KeyObservation<'_> {
-        KeyObservation(self)
-    }
-}
+pub(crate) struct KeyObservation<'a>(pub(crate) &'a KeyPort);
 
 impl KeyStore for KeyObservation<'_> {
     fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        self.0.observe(vault_id)
+        KeyPortIo(self.0).observe(vault_id)
     }
 }
 
 impl KeyStore for KeyPort {
     fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        KeyPort::load(self, vault_id)
+        KeyPortIo(self).load(vault_id)
     }
 }

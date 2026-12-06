@@ -1,7 +1,7 @@
 use super::OperationSet;
 use super::key::{KeyAuthoritySet, KeyCanceled, KeyNamespace, VaultKey, VaultNamespace};
 use super::reconcile::{ReconcileCounts, ReconcilePlugin, ReconcileSet};
-use crate::driver::vault::VaultWake;
+use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{
     LocalEntry, RecoveryEnvelope, RemoteManifest, VaultLocalState, VaultRepositoryPath, VaultSync,
 };
@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use vmux_ecs::{Generation, OperationTarget, OperationTargetRevision};
 use zeroize::Zeroizing;
+
+pub(super) use inspect::VaultRepoPath;
 
 mod inspect;
 mod intake;
@@ -213,7 +215,7 @@ struct RecoveryCheckTask(Task<bool>);
 
 impl RecoveryCheckTask {
     fn spawn(wake: &VaultWake, repository: PathBuf) -> Self {
-        Self(wake.spawn(move || {
+        Self(VaultWakeHandle(wake).spawn(move || {
             RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
         }))
     }
@@ -230,7 +232,7 @@ struct CollectFilesTask(Task<Result<BTreeMap<String, LocalEntry>, String>>);
 
 impl CollectFilesTask {
     fn spawn(wake: &VaultWake, root: PathBuf) -> Self {
-        Self(wake.spawn(move || VaultSync::collect(&root)))
+        Self(VaultWakeHandle(wake).spawn(move || VaultSync::collect(&root)))
     }
 }
 
@@ -246,7 +248,7 @@ impl SnapshotWriteTask {
         files: BTreeMap<String, LocalEntry>,
         remote: BTreeMap<String, LocalEntry>,
     ) -> Self {
-        Self(wake.spawn(move || {
+        Self(VaultWakeHandle(wake).spawn(move || {
             VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
                 &vault_id,
                 &key,
@@ -262,7 +264,7 @@ struct LocalStateWriteTask(Task<Result<(), String>>);
 
 impl LocalStateWriteTask {
     fn spawn(wake: &VaultWake, root: PathBuf, repository: PathBuf) -> Self {
-        Self(wake.spawn(move || VaultLocalState::write(&root, &repository)))
+        Self(VaultWakeHandle(wake).spawn(move || VaultLocalState::write(&root, &repository)))
     }
 }
 

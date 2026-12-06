@@ -12,6 +12,37 @@ use crate::storage::{
 pub(crate) struct ReconcileIo;
 
 impl ReconcileIo {
+    pub(crate) fn conflict_label() -> String {
+        let device = Command::new("/bin/hostname")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|device| !device.is_empty())
+            .unwrap_or_else(|| "device".to_string());
+        let cleaned = device
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                    character
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>();
+        let trimmed = cleaned.trim_matches('-');
+        let label_host = if trimmed.is_empty() {
+            "device"
+        } else {
+            trimmed
+        };
+        format!(
+            "{} {}",
+            label_host,
+            chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
+        )
+    }
+
     pub(crate) fn merge_text(
         baseline: &[u8],
         local: &[u8],

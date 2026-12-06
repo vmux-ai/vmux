@@ -54,7 +54,7 @@ fn submit_check_repo(
 ) {
     for (entity, storage, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             if !repository.join(".git").is_dir() {
                 return Err("Vault is not connected to Git".to_string());
             }
@@ -81,7 +81,7 @@ fn drain_check_repo(
             .entity(entity)
             .remove::<(ManifestReadTask, SyncCheckRepo)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -97,7 +97,7 @@ fn drain_check_repo(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -137,7 +137,7 @@ fn drain_check_origin(
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckOrigin)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let origin = result
@@ -154,7 +154,7 @@ fn drain_check_origin(
         } else {
             commands.entity(entity).insert(SyncCheckBranch);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -194,7 +194,7 @@ fn drain_check_branch(
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckBranch)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let branch = result.and_then(ProcessOutcome::text);
@@ -219,7 +219,7 @@ fn drain_check_branch(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -247,7 +247,7 @@ fn submit_key_load(
             ))
             .id();
         commands.entity(entity).insert(SyncKeyRequest(request));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -273,7 +273,7 @@ fn drain_key_load(
         commands.entity(entity).remove::<SyncKeyRequest>();
         if canceling {
             commands.entity(entity).remove::<SyncAcquireKey>();
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &outcome.result {
@@ -295,7 +295,7 @@ fn drain_key_load(
                     .insert((SyncKeyError(error.clone()), task));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -320,7 +320,7 @@ fn drain_recovery_check(
             .entity(entity)
             .remove::<(RecoveryCheckTask, SyncKeyError, SyncAcquireKey)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let message = if !has_recovery {
@@ -333,7 +333,7 @@ fn drain_recovery_check(
             .entity(entity)
             .remove::<RepoClaim>()
             .insert(VaultOperationOutcome(Err(message)));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -351,7 +351,7 @@ fn submit_baseline(
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             let files = VaultLocalState::baseline(&repository).unwrap_or_else(|_| {
                 VaultRepositoryPath::at(&repository)
                     .load_encrypted_snapshot(&key)
@@ -384,7 +384,7 @@ fn drain_baseline(
             .entity(entity)
             .remove::<(BaselineReadTask, SyncLoadBaseline)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -400,6 +400,6 @@ fn drain_baseline(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

@@ -11,14 +11,15 @@ use vmux_ecs::{
 };
 use vmux_window::dialog::FolderPickRequest;
 
+use crate::driver::vault::CloudStorageIo;
 use crate::state::{
     VaultAuthorization, VaultConnectCloudRequest, VaultConnectGithubRequest,
     VaultCreateRecoveryKeyRequest, VaultGenerateRecoveryKeyRequest,
 };
-use crate::storage::{GeneratedRecoveryKey, VaultRecovery, VaultStorage};
+use crate::storage::GeneratedRecoveryKey;
 
 use super::super::key::{
-    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyPermissions, KeyPort,
+    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyNamespacePort, KeyPermissions,
     VaultNamespace,
 };
 use super::super::{
@@ -70,7 +71,7 @@ fn connect_github(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -90,9 +91,18 @@ fn connect_github(
             }
         };
         let cancellation = move || worker_canceled.load(Ordering::Acquire);
-        let operation = connect_vault_github(worker_storage, progress, cancellation);
         let task = IoTaskPool::get().spawn(async move {
-            let result = operation.await;
+            let result = worker_storage
+                .connect_github_with_progress(
+                    |code| {
+                        progress(VaultAuthorization {
+                            code,
+                            url: "https://github.com/login/device".to_string(),
+                        });
+                    },
+                    cancellation,
+                )
+                .map(VaultOperationOutput::message);
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -126,27 +136,6 @@ fn connect_github(
     }
 }
 
-async fn connect_vault_github<F, C>(
-    storage: VaultStorage,
-    progress: F,
-    canceled: C,
-) -> Result<VaultOperationOutput, String>
-where
-    F: Fn(VaultAuthorization) + Send,
-    C: Fn() -> bool + Send,
-{
-    let message = storage.connect_github_with_progress(
-        |code| {
-            progress(VaultAuthorization {
-                code,
-                url: "https://github.com/login/device".to_string(),
-            });
-        },
-        canceled,
-    )?;
-    Ok(VaultOperationOutput::message(message))
-}
-
 fn generate_recovery_key(
     operations: Query<
         (
@@ -175,7 +164,7 @@ fn generate_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -185,9 +174,12 @@ fn generate_recovery_key(
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
-        let operation = generate_vault_recovery_key();
         let task = IoTaskPool::get().spawn(async move {
-            let result = operation.await;
+            let result = GeneratedRecoveryKey::generate().map(|key| VaultOperationOutput {
+                message: key.display().to_string(),
+                pending_upload: false,
+                generated_recovery_key: Some(key),
+            });
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -221,15 +213,6 @@ fn generate_recovery_key(
     }
 }
 
-async fn generate_vault_recovery_key() -> Result<VaultOperationOutput, String> {
-    let key = GeneratedRecoveryKey::generate()?;
-    Ok(VaultOperationOutput {
-        message: key.display().to_string(),
-        pending_upload: false,
-        generated_recovery_key: Some(key),
-    })
-}
-
 fn create_recovery_key(
     operations: Query<
         (
@@ -260,7 +243,7 @@ fn create_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -271,10 +254,17 @@ fn create_recovery_key(
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
-        let operation =
-            create_vault_recovery_key(worker_keys, recovery.service(), recovery.take_pending_key());
+        let recovery_service = recovery.service.clone();
+        let pending_key = recovery.pending_key.take();
         let task = IoTaskPool::get().spawn(async move {
-            let result = operation.await;
+            let result = pending_key
+                .ok_or_else(|| "No Recovery Key has been generated for this Vault".to_string())
+                .and_then(|key| recovery_service.create(key, &worker_keys))
+                .map(|result| VaultOperationOutput {
+                    message: String::new(),
+                    pending_upload: result.pending_upload,
+                    generated_recovery_key: None,
+                });
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -308,21 +298,6 @@ fn create_recovery_key(
     }
 }
 
-async fn create_vault_recovery_key(
-    keys: KeyPort,
-    recovery: VaultRecovery,
-    generated_recovery_key: Option<GeneratedRecoveryKey>,
-) -> Result<VaultOperationOutput, String> {
-    let key = generated_recovery_key
-        .ok_or_else(|| "No Recovery Key has been generated for this Vault".to_string())?;
-    let result = recovery.create(key, &keys)?;
-    Ok(VaultOperationOutput {
-        message: String::new(),
-        pending_upload: result.pending_upload,
-        generated_recovery_key: None,
-    })
-}
-
 fn connect_cloud(
     operations: Query<
         (Entity, &VaultOperationRequest<VaultConnectCloudRequest>),
@@ -348,7 +323,7 @@ fn connect_cloud(
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let wake = JobWake::optional_waker(wake.as_deref());
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -358,9 +333,12 @@ fn connect_cloud(
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
-        let operation = connect_vault_cloud(request.0.clone());
+        let provider = request.0.provider.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = operation.await;
+            let result = CloudStorageConnector(&provider)
+                .connect()
+                .await
+                .map(VaultOperationOutput::message);
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -394,80 +372,38 @@ fn connect_cloud(
     }
 }
 
-async fn connect_vault_cloud(
-    request: VaultConnectCloudRequest,
-) -> Result<VaultOperationOutput, String> {
-    let message = connect_cloud_storage(&request.provider).await?;
-    Ok(VaultOperationOutput::message(message))
-}
+struct CloudStorageConnector<'a>(&'a str);
 
-async fn connect_cloud_storage(provider: &str) -> Result<String, String> {
-    let roots = cloud_storage_roots(provider);
-    match roots.as_slice() {
-        [] => Err(format!("{provider} is not connected on this device")),
-        [root] => Ok(root.to_string_lossy().into_owned()),
-        roots => {
-            let initial = roots
-                .first()
-                .and_then(|root| root.parent())
-                .unwrap_or_else(|| roots[0].as_path());
-            let Some(folder) = vmux_window::dialog::NativeDialog::pick_folder(
-                FolderPickRequest::default().in_directory(initial),
-            )
-            .await
-            .ok()
-            .and_then(|result| result.0) else {
-                return Err(String::new());
-            };
-            let selected = folder.canonicalize().map_err(|error| error.to_string())?;
-            if roots.iter().any(|root| {
-                root.canonicalize()
-                    .is_ok_and(|root| selected == root || selected.starts_with(root))
-            }) {
-                Ok(selected.to_string_lossy().into_owned())
-            } else {
-                Err(format!("selected folder is not in {provider}"))
+impl CloudStorageConnector<'_> {
+    async fn connect(&self) -> Result<String, String> {
+        let provider = self.0;
+        let roots = CloudStorageIo::roots(provider);
+        match roots.as_slice() {
+            [] => Err(format!("{provider} is not connected on this device")),
+            [root] => Ok(root.to_string_lossy().into_owned()),
+            roots => {
+                let initial = roots
+                    .first()
+                    .and_then(|root| root.parent())
+                    .unwrap_or_else(|| roots[0].as_path());
+                let Some(folder) = vmux_window::dialog::NativeDialog::pick_folder(
+                    FolderPickRequest::default().in_directory(initial),
+                )
+                .await
+                .ok()
+                .and_then(|result| result.0) else {
+                    return Err(String::new());
+                };
+                let selected = folder.canonicalize().map_err(|error| error.to_string())?;
+                if roots.iter().any(|root| {
+                    root.canonicalize()
+                        .is_ok_and(|root| selected == root || selected.starts_with(root))
+                }) {
+                    Ok(selected.to_string_lossy().into_owned())
+                } else {
+                    Err(format!("selected folder is not in {provider}"))
+                }
             }
         }
     }
-}
-
-fn cloud_storage_roots(provider: &str) -> Vec<std::path::PathBuf> {
-    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
-        return Vec::new();
-    };
-    let prefixes: &[&str] = match provider {
-        "Google Drive" => &["GoogleDrive"],
-        "Dropbox" => &["Dropbox"],
-        "OneDrive" => &["OneDrive"],
-        _ => return Vec::new(),
-    };
-    let mut roots = std::fs::read_dir(home.join("Library/CloudStorage"))
-        .ok()
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            prefixes.iter().any(|prefix| name.starts_with(prefix))
-        })
-        .map(|entry| {
-            let root = entry.path();
-            if provider == "Google Drive" && root.join("My Drive").is_dir() {
-                root.join("My Drive")
-            } else {
-                root
-            }
-        })
-        .collect::<Vec<_>>();
-    for fallback in prefixes.iter().map(|prefix| home.join(prefix)) {
-        if fallback.is_dir() {
-            roots.push(fallback);
-        }
-    }
-    roots.sort();
-    roots.dedup();
-    roots
 }

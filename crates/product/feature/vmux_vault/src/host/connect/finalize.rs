@@ -94,7 +94,7 @@ fn drain_push(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectPush)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -103,7 +103,7 @@ fn drain_push(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -121,7 +121,8 @@ fn submit_local_state(
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
         let repository = storage.0.repository().to_path_buf();
-        let task = wake.spawn(move || VaultLocalState::write(&root, &repository));
+        let task = crate::driver::vault::VaultWakeHandle(wake)
+            .spawn(move || VaultLocalState::write(&root, &repository));
         commands.entity(entity).insert(LocalStateWriteTask(task));
     }
 }
@@ -150,7 +151,7 @@ fn drain_local_state(
             .entity(entity)
             .remove::<(LocalStateWriteTask, ConnectWriteLocalState)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -168,7 +169,7 @@ fn drain_local_state(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -241,7 +242,7 @@ fn drain_restore_origin_check(
                 )>()
                 .insert(VaultOperationOutcome(Err(error)));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -297,7 +298,7 @@ fn drain_restore_origin_apply(
                 ConnectPendingFailure,
             )>()
             .insert(VaultOperationOutcome(Err(error)));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -380,6 +381,6 @@ fn finish_canceled(
                     "Vault connection canceled".to_string()
                 )));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

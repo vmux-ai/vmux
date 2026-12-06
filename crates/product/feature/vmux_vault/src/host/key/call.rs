@@ -9,9 +9,9 @@ use zeroize::Zeroizing;
 use crate::storage::keys::KeyWriteReceipt;
 
 pub(crate) struct NativeCall<T: Send + 'static> {
-    task: Option<Task<Result<T, String>>>,
-    completed: Option<Result<T, String>>,
-    wake: Option<Waker>,
+    pub(crate) task: Option<Task<Result<T, String>>>,
+    pub(crate) completed: Option<Result<T, String>>,
+    pub(crate) wake: Option<Waker>,
 }
 
 impl<T: Send + 'static> NativeCall<T> {
@@ -44,25 +44,6 @@ impl<T: Send + 'static> NativeCall<T> {
             wake,
         }
     }
-}
-
-pub(crate) fn poll_call<T: Send + 'static>(call: &mut NativeCall<T>) -> Option<Result<T, String>> {
-    if let Some(result) = call.completed.take() {
-        return Some(result);
-    }
-    let task = call.task.as_mut()?;
-    let result = match call.wake.as_ref() {
-        Some(wake) => {
-            let mut context = Context::from_waker(wake);
-            match Pin::new(task).poll(&mut context) {
-                Poll::Ready(result) => result,
-                Poll::Pending => return None,
-            }
-        }
-        None => future::block_on(future::poll_once(task))?,
-    };
-    call.task = None;
-    Some(result)
 }
 
 impl<T: Send + 'static> Drop for NativeCall<T> {
@@ -150,11 +131,14 @@ mod tests {
         });
 
         entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(poll_call(&mut call).is_none());
+        assert!(crate::host::key::NativeCallPoll(&mut call).poll().is_none());
         assert_eq!(signal.wakes.load(Ordering::SeqCst), 0);
 
         release_tx.send(()).unwrap();
         assert!(signal.wait_for(1, Duration::from_secs(3)));
-        assert_eq!(poll_call(&mut call), Some(Ok(42)));
+        assert_eq!(
+            crate::host::key::NativeCallPoll(&mut call).poll(),
+            Some(Ok(42))
+        );
     }
 }

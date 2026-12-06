@@ -1,19 +1,24 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::tasks::futures_lite::future;
 use vmux_ecs::{EntityTarget, Generation, GenerationPlugin};
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
 pub(crate) use crate::storage::keys::port::KeyPort;
-use crate::storage::keys::port::{KeyIngress, KeyOrigin};
+use crate::storage::keys::port::{KeyIngress, KeyOrigin, KeyPortIo};
 use crate::storage::keys::{LOCKED, NativeKeyAccess};
+use call::NativeCall;
 
 mod admit;
+mod call;
 mod execute;
 #[cfg(test)]
 mod tests;
@@ -50,11 +55,36 @@ impl Plugin for KeyAuthorityPlugin {
     }
 }
 
+pub(crate) struct NativeCallPoll<'a, T: Send + 'static>(pub(crate) &'a mut NativeCall<T>);
+
+impl<T: Send + 'static> NativeCallPoll<'_, T> {
+    pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
+        if let Some(result) = self.0.completed.take() {
+            return Some(result);
+        }
+        let task = self.0.task.as_mut()?;
+        let result = match self.0.wake.as_ref() {
+            Some(wake) => {
+                let mut context = Context::from_waker(wake);
+                match Pin::new(task).poll(&mut context) {
+                    Poll::Ready(result) => result,
+                    Poll::Pending => return None,
+                }
+            }
+            None => future::block_on(future::poll_once(task))?,
+        };
+        self.0.task = None;
+        Some(result)
+    }
+}
+
 #[derive(Component)]
 pub(crate) struct KeyNamespace(pub(super) NativeKeyAccess);
 
-impl KeyNamespace {
-    pub(super) fn port(
+pub(super) struct KeyNamespacePort<'a>(pub(super) &'a KeyNamespace);
+
+impl KeyNamespacePort<'_> {
+    pub(super) fn open(
         &self,
         namespace: Entity,
         generation: u64,
@@ -62,8 +92,9 @@ impl KeyNamespace {
         operation: Entity,
         wake: Option<Waker>,
     ) -> (KeyPort, KeyIngress) {
+        let _ = &self.0;
         admission.0 = admission.0.wrapping_add(1).max(1);
-        KeyPort::new(
+        KeyPortIo::open(
             KeyOrigin {
                 operation,
                 namespace,
@@ -177,9 +208,11 @@ struct KeyIo {
     wake: Option<Waker>,
 }
 
-impl KeyIo {
+struct KeyIoWake<'a>(&'a KeyIo);
+
+impl KeyIoWake<'_> {
     fn notify(&self) {
-        if let Some(wake) = &self.wake {
+        if let Some(wake) = &self.0.wake {
             wake.wake_by_ref();
         }
     }

@@ -393,10 +393,3 @@ free_fn|vmux_ui::i18n::translate
 free_fn|vmux_ui::i18n::translate_humanized
 free_fn|vmux_ui::i18n::translate_with
 free_fn|vmux_ui::transport::event_listener::send
-free_fn|vmux_vault::driver::key::poll_call
-free_fn|vmux_vault::host::operation::dispatch::cloud_storage_roots
-free_fn|vmux_vault::host::operation::dispatch::connect_cloud_storage
-free_fn|vmux_vault::host::operation::dispatch::connect_vault_cloud
-free_fn|vmux_vault::host::operation::dispatch::connect_vault_github
-free_fn|vmux_vault::host::operation::dispatch::create_vault_recovery_key
-free_fn|vmux_vault::host::operation::dispatch::generate_vault_recovery_key

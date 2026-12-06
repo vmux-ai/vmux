@@ -6,7 +6,7 @@ use super::{
     ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField, VerifyFingerprintsTask,
 };
 use crate::driver::reconcile::ReconcileIo;
-use crate::driver::vault::VaultWake;
+use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{LocalEntry, LocalFingerprint, SnapshotPath};
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
@@ -67,7 +67,7 @@ fn advance_to_validate(
             .iter()
             .filter(|target| target.entity() == session)
             .count();
-        wake.notify();
+        VaultWakeHandle(wake).notify();
         commands
             .entity(session)
             .remove::<ReconcileMerging>()
@@ -143,7 +143,7 @@ fn validate_tree(
         } else {
             commands.entity(session).insert(ReconcileVerifying);
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -179,16 +179,11 @@ fn submit_verify_fingerprints(
             expected.push((path.0.clone(), fingerprint));
         }
         let root = root.0.clone();
-        let task = wake.spawn(move || VerifyFingerprintsTask::verify(&root, &expected));
+        let task =
+            VaultWakeHandle(wake).spawn(move || ReconcileIo::verify_fingerprints(&root, &expected));
         commands
             .entity(session)
             .insert(VerifyFingerprintsTask(task));
-    }
-}
-
-impl VerifyFingerprintsTask {
-    fn verify(root: &Path, expected: &[(String, Option<LocalFingerprint>)]) -> Result<(), String> {
-        ReconcileIo::verify_fingerprints(root, expected)
     }
 }
 
@@ -212,7 +207,7 @@ fn drain_verify_fingerprints(
             .entity(session)
             .remove::<(VerifyFingerprintsTask, ReconcileVerifying)>();
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -223,7 +218,7 @@ fn drain_verify_fingerprints(
                 commands.entity(session).insert(ReconcileDone(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -265,20 +260,15 @@ fn submit_apply_mutation(
                 .entity(session)
                 .remove::<ReconcileApplying>()
                 .insert(ReconcileDone(Ok(*counts)));
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         };
         let root = root.0.clone();
         let relative = relative.to_string();
         let entry = entry.clone();
-        let task = wake.spawn(move || ApplyMutationTask::apply(&root, &relative, entry.as_ref()));
+        let task = VaultWakeHandle(wake)
+            .spawn(move || ReconcileIo::apply_mutation(&root, &relative, entry.as_ref()));
         commands.entity(entity).insert(ApplyMutationTask(task));
-    }
-}
-
-impl ApplyMutationTask {
-    fn apply(root: &Path, relative: &str, entry: Option<&LocalEntry>) -> Result<(), String> {
-        ReconcileIo::apply_mutation(root, relative, entry)
     }
 }
 
@@ -296,7 +286,7 @@ fn drain_apply_mutation(
             continue;
         };
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -310,7 +300,7 @@ fn drain_apply_mutation(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -341,7 +331,7 @@ fn drain_canceled_session(
             .insert(ReconcileDone(Err(
                 "Vault reconciliation canceled".to_string()
             )));
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 

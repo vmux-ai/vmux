@@ -6,7 +6,8 @@ use vmux_ecs::OperationState;
 use vmux_window::dialog::FolderPickResult;
 
 use crate::driver::vault::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
+    GitProcessTask, ProcessOutcome, RepoClaim, RepoClaimCheck, VaultOperationOutcome, VaultWake,
+    VaultWakeHandle,
 };
 use crate::state::VaultChooseCloudFolderRequest;
 use crate::storage::VaultRepositoryPath;
@@ -71,8 +72,11 @@ fn claim_repo(
             root: storage.0.root().to_path_buf(),
             repository: storage.0.repository().to_path_buf(),
         };
-        if existing.iter().any(|other| claim.conflicts(other))
-            || newly_claimed.iter().any(|other| claim.conflicts(other))
+        let claim_check = RepoClaimCheck(&claim);
+        if existing
+            .iter()
+            .chain(&newly_claimed)
+            .any(|other| claim_check.conflicts(other))
         {
             continue;
         }
@@ -131,7 +135,7 @@ fn claim_repo(
                 commands.entity(entity).insert(ConnectEnsureRepo);
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -150,7 +154,7 @@ fn drain_folder_dialog(
         if canceling {
             commands.entity(dialog.0).try_despawn();
             commands.entity(entity).remove::<FolderDialogTask>();
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         let Ok((result, state)) = dialogs.get(dialog.0) else {
@@ -158,7 +162,7 @@ fn drain_folder_dialog(
                 .entity(entity)
                 .remove::<(FolderDialogTask, ConnectActive)>()
                 .insert(VaultOperationOutcome(Err(String::new())));
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         };
         let picked = match result {
@@ -190,7 +194,7 @@ fn drain_folder_dialog(
                     .insert(VaultOperationOutcome(Err(String::new())));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 fn submit_folder_bare_check(
@@ -239,7 +243,7 @@ fn drain_folder_bare_check(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderCheckBare)>();
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -266,7 +270,7 @@ fn drain_folder_bare_check(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -284,7 +288,7 @@ fn submit_folder_init_bare(
     for (entity, mode, remote, wake) in &ops {
         let folder = mode.folder.clone();
         let remote_arg = remote.0.to_string_lossy().into_owned();
-        let task = GitProcessTask(wake.spawn(move || {
+        let task = GitProcessTask(VaultWakeHandle(wake).spawn(move || {
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
             let output = std::process::Command::new("git")
                 .env("GIT_TERMINAL_PROMPT", "0")
@@ -325,7 +329,7 @@ fn drain_folder_init_bare(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFolderInitBare)>();
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -344,7 +348,7 @@ fn drain_folder_init_bare(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -361,7 +365,8 @@ fn submit_ensure_repo(
 ) {
     for (entity, storage, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
-        let task = wake.spawn(move || VaultRepositoryPath::at(&repository).ensure());
+        let task =
+            VaultWakeHandle(wake).spawn(move || VaultRepositoryPath::at(&repository).ensure());
         commands.entity(entity).insert(FsUnitTask(task));
     }
 }
@@ -388,7 +393,7 @@ fn drain_ensure_repo(
             .entity(entity)
             .remove::<(FsUnitTask, ConnectEnsureRepo)>();
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -406,7 +411,7 @@ fn drain_ensure_repo(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -436,7 +441,7 @@ fn submit_resolve_url(
                 .insert(VaultOperationOutcome(Err(
                     "invalid Vault repository specification".to_string(),
                 )));
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         if lower.starts_with("https://")
@@ -450,23 +455,16 @@ fn submit_resolve_url(
                     ConnectRemoteUrl(repository.to_string()),
                     ConnectReadPreviousOrigin,
                 ));
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
-        let task = GitProcessTask::spawn_gh(
-            wake,
-            None,
-            vec![
-                "repo".into(),
-                "view".into(),
-                "--json".into(),
-                "url".into(),
-                "--jq".into(),
-                ".url".into(),
-                "--".into(),
-                repository.to_string(),
-            ],
-        );
+        let args = [
+            "repo", "view", "--json", "url", "--jq", ".url", "--", repository,
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let task = GitProcessTask::spawn_gh(wake, None, args);
         commands.entity(entity).insert(task);
     }
 }
@@ -491,7 +489,7 @@ fn drain_resolve_url(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectResolveUrl)>();
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -507,6 +505,6 @@ fn drain_resolve_url(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }

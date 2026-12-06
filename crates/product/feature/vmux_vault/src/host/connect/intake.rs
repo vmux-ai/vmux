@@ -70,7 +70,7 @@ fn admit_create(
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -116,7 +116,7 @@ fn admit_create(
                 ConnectResultMessage(repository),
                 ConnectPendingClaim,
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -145,7 +145,7 @@ fn admit_remote(
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -177,7 +177,7 @@ fn admit_remote(
                 ConnectRemoteMode(request.0.repository.clone()),
                 ConnectPendingClaim,
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -209,7 +209,7 @@ fn admit_folder(
     let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -255,7 +255,7 @@ fn admit_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -287,7 +287,7 @@ fn admit_create_cloud_folder(
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -308,7 +308,7 @@ fn admit_create_cloud_folder(
                 .insert(VaultOperationOutcome(Err(
                     "invalid Vault cloud folder name or root".to_string(),
                 )));
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(&wake).notify();
             continue;
         }
         let folder = root_path.join(folder_name);
@@ -340,7 +340,7 @@ fn admit_create_cloud_folder(
                 },
                 ConnectPendingClaim,
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -372,7 +372,7 @@ fn admit_choose_cloud_folder(
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = access.port(
+        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
             namespace,
             generation.value(),
             &mut admission,
@@ -414,7 +414,7 @@ fn admit_choose_cloud_folder(
                 wake.clone(),
                 FolderDialogTask(dialog),
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(&wake).notify();
     }
 }
 
@@ -442,6 +442,6 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(ConnectCanceling);
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

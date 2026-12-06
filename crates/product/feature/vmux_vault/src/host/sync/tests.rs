@@ -159,7 +159,13 @@ impl VaultHarness {
         )>();
         let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         let gen_value = generation.value();
-        let (port, ingress) = access.port(self.namespace, gen_value, &mut admission, op, None);
+        let (port, ingress) = super::super::key::KeyNamespacePort(access).open(
+            self.namespace,
+            gen_value,
+            &mut admission,
+            op,
+            None,
+        );
         world
             .entity_mut(op)
             .insert((OperationTargetRevision(gen_value), port, ingress));

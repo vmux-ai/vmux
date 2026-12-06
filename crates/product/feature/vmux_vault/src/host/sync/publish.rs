@@ -76,7 +76,7 @@ fn drain_git_add(
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitAdd)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -90,7 +90,7 @@ fn drain_git_add(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -130,7 +130,7 @@ fn drain_git_status(
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitStatus)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let status = result
@@ -142,7 +142,7 @@ fn drain_git_status(
         } else {
             commands.entity(entity).insert(SyncGitCommit);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -188,7 +188,7 @@ fn drain_git_commit(
             .entity(entity)
             .remove::<(GitProcessTask, SyncGitCommit)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -202,7 +202,7 @@ fn drain_git_commit(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -260,7 +260,7 @@ fn drain_push(
             .entity(entity)
             .remove::<(GitProcessTask, SyncPush)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -301,7 +301,7 @@ fn drain_push(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -351,7 +351,7 @@ fn drain_local_state(
             SyncKeyLoan,
         )>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let outcome = match result {
@@ -359,7 +359,10 @@ fn drain_local_state(
                 let message = if recovery_unlock {
                     "Vault unlocked".to_string()
                 } else {
-                    counts.map_or_else(|| "Vault synced".to_string(), |counts| counts.0.message())
+                    counts.map_or_else(
+                        || "Vault synced".to_string(),
+                        |counts| String::from(counts.0),
+                    )
                 };
                 Ok(VaultOperationOutput::message(message))
             }
@@ -368,7 +371,7 @@ fn drain_local_state(
         commands
             .entity(entity)
             .insert(VaultOperationOutcome(outcome));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -434,6 +437,6 @@ fn finish_canceled(
             .insert(VaultOperationOutcome(
                 Err("Vault sync canceled".to_string()),
             ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

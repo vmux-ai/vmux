@@ -186,7 +186,7 @@ fn start_scan(
         ))
         .id();
     let wake = JobWake::optional_waker(wake.as_deref());
-    let (keys, ingress) = access.port(
+    let (keys, ingress) = super::key::KeyNamespacePort(access).open(
         namespace,
         namespace_generation.value(),
         &mut admission,
@@ -295,7 +295,7 @@ fn drain_scan(
         commands
             .entity(target.entity())
             .insert(super::key::KeyManifest(snapshot.vault_id.clone()));
-        state.publish(snapshot);
+        super::VaultRegistryState(&mut state).publish(snapshot);
         commands
             .entity(target.entity())
             .insert(super::VaultStatusProjection(status.snapshot()));
@@ -432,7 +432,7 @@ impl VaultSnapshot {
         load_repositories: bool,
         previous: Self,
     ) -> (Self, crate::storage::VaultStatus) {
-        let keys = keys.observation();
+        let keys = crate::storage::keys::port::KeyPortIo(keys).observation();
         let status = if load_repositories {
             crate::storage::VaultStatus::current_with_repositories(storage, &keys)
         } else {

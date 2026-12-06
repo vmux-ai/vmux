@@ -47,7 +47,7 @@ impl VaultOperationQueue<'_, '_> {
 
     fn begin(&mut self, target: Entity, operation_id: u64, kind: VaultOperationKind) {
         if let Ok(mut subscriber) = self.subscribers.get_mut(target) {
-            subscriber.begin_operation(operation_id, kind);
+            super::super::SubscriberState(&mut subscriber).begin_operation(operation_id, kind);
         } else {
             self.commands
                 .entity(target)

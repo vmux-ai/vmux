@@ -15,7 +15,8 @@ use crate::state::{
 };
 
 use super::{
-    OperationSet, VaultPlugin, VaultRegistry, VaultSubscriber, VaultWorkflow, WorkflowPlugin,
+    OperationSet, SubscriberState, VaultPlugin, VaultRegistry, VaultSubscriber, VaultWorkflow,
+    WorkflowPlugin,
 };
 
 mod actions;
@@ -65,10 +66,14 @@ impl VaultWorkflow {
             },
         }
     }
+}
 
+struct WorkflowProjection<'a>(&'a VaultWorkflow);
+
+impl WorkflowProjection<'_> {
     fn projected(&self, state: &VaultUiState, snapshot_changed: bool) -> VaultWorkflowState {
         let vault = &state.vault;
-        let mut projected = self.state.clone();
+        let mut projected = self.0.state.clone();
         if !vault.github_owner.is_empty()
             && (projected.selected_owner.is_empty()
                 || !vault.github_owners.contains(&projected.selected_owner))
@@ -79,8 +84,8 @@ impl VaultWorkflow {
             && vault.repositories_loaded
             && projected.repository_name == "vmux-vault"
         {
-            projected.repository_name =
-                Self::suggested_repository_name(&projected.selected_owner, &vault.repositories);
+            projected.repository_name = WorkflowHelpers(&projected.selected_owner)
+                .suggested_repository_name(&vault.repositories);
         }
         if vault.unlocked {
             projected.recovery_input.clear();
@@ -89,22 +94,21 @@ impl VaultWorkflow {
             projected.recovery_confirmation.clear();
         }
         projected.recovery_confirmation_complete =
-            Self::recovery_key_complete(&projected.recovery_confirmation);
-        projected.recovery_confirmation_matches = Self::recovery_keys_match(
-            &state.generated_recovery_key,
-            &projected.recovery_confirmation,
-        );
-        projected.recovery_input_complete = Self::recovery_key_complete(&projected.recovery_input);
+            WorkflowHelpers(&projected.recovery_confirmation).recovery_key_complete();
+        projected.recovery_confirmation_matches = WorkflowHelpers(&state.generated_recovery_key)
+            .recovery_keys_match(&projected.recovery_confirmation);
+        projected.recovery_input_complete =
+            WorkflowHelpers(&projected.recovery_input).recovery_key_complete();
         projected.owners = vault
             .github_owners
             .iter()
-            .map(|owner| {
-                let kind = if owner == &vault.github_owner {
+            .map(|owner| crate::state::VaultOwnerChoice {
+                value: owner.clone(),
+                kind: if owner == &vault.github_owner {
                     VaultOwnerKind::User
                 } else {
                     VaultOwnerKind::Organization
-                };
-                VaultWorkflow::owner_choice(owner.clone(), kind)
+                },
             })
             .collect();
         let owner_prefix = format!("{}/", projected.selected_owner);
@@ -154,7 +158,10 @@ impl VaultWorkflow {
         } else {
             VaultSyncStatus::Clean
         };
-        projected.notice = state.operation.as_ref().and_then(Self::notice);
+        projected.notice = state
+            .operation
+            .as_ref()
+            .and_then(|operation| WorkflowNotice(operation).notice());
         projected.github_device_code = state
             .operation
             .as_ref()
@@ -163,8 +170,13 @@ impl VaultWorkflow {
             .unwrap_or_default();
         projected
     }
+}
 
-    fn notice(operation: &VaultOperation) -> Option<VaultNotice> {
+struct WorkflowNotice<'a>(&'a VaultOperation);
+
+impl WorkflowNotice<'_> {
+    fn notice(&self) -> Option<VaultNotice> {
+        let operation = self.0;
         let completion = operation.completion()?;
         if completion.success
             && matches!(
@@ -210,9 +222,13 @@ impl VaultWorkflow {
             message_id: message_id.to_string(),
         })
     }
+}
 
-    fn suggested_repository_name(owner: &str, repositories: &[VaultRepository]) -> String {
-        let prefix = format!("{owner}/");
+pub(super) struct WorkflowHelpers<'a>(pub(super) &'a str);
+
+impl WorkflowHelpers<'_> {
+    pub(super) fn suggested_repository_name(&self, repositories: &[VaultRepository]) -> String {
+        let prefix = format!("{}/", self.0);
         let names = repositories
             .iter()
             .filter_map(|repository| repository.name.strip_prefix(&prefix))
@@ -226,8 +242,8 @@ impl VaultWorkflow {
             .unwrap()
     }
 
-    fn normalized_recovery_key(value: &str) -> String {
-        value
+    fn normalized_recovery_key(&self) -> String {
+        self.0
             .trim()
             .to_ascii_lowercase()
             .chars()
@@ -235,13 +251,14 @@ impl VaultWorkflow {
             .collect()
     }
 
-    fn recovery_key_complete(value: &str) -> bool {
-        Self::normalized_recovery_key(value).len() == 68
+    pub(super) fn recovery_key_complete(&self) -> bool {
+        self.normalized_recovery_key().len() == 68
     }
 
-    fn recovery_keys_match(expected: &str, actual: &str) -> bool {
-        Self::recovery_key_complete(actual)
-            && Self::normalized_recovery_key(expected) == Self::normalized_recovery_key(actual)
+    pub(super) fn recovery_keys_match(&self, actual: &str) -> bool {
+        let actual = WorkflowHelpers(actual);
+        actual.recovery_key_complete()
+            && self.normalized_recovery_key() == actual.normalized_recovery_key()
     }
 }
 
@@ -318,14 +335,16 @@ fn emit_state(
         return;
     };
     for (entity, mut subscriber, mut workflow) in &mut subscribers {
-        let snapshot_changed = subscriber.synchronize(state.revision, &state.snapshot);
-        let projected = workflow.projected(&subscriber.state, snapshot_changed);
+        let snapshot_changed =
+            SubscriberState(&mut subscriber).synchronize(state.revision, &state.snapshot);
+        let projected =
+            WorkflowProjection(&workflow).projected(&subscriber.state, snapshot_changed);
         if workflow.state != projected {
             workflow.state = projected;
         }
         if subscriber.state.workflow != workflow.state {
             subscriber.state.workflow.clone_from(&workflow.state);
-            subscriber.touch();
+            SubscriberState(&mut subscriber).touch();
         }
         if subscriber.emitted_revision == subscriber.revision {
             continue;
@@ -420,9 +439,9 @@ mod tests {
             },
             ..Default::default()
         };
-        let workflow = VaultWorkflow {
+        let workflow = WorkflowProjection(&VaultWorkflow {
             state: state.workflow.clone(),
-        }
+        })
         .projected(&state, true);
 
         assert_eq!(workflow.selected_owner, "jun");

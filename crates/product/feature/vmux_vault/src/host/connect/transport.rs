@@ -79,7 +79,7 @@ fn drain_read_previous_origin(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectReadPreviousOrigin)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let previous = result
@@ -93,7 +93,7 @@ fn drain_read_previous_origin(
             },
             ConnectInstallOrigin,
         ));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -151,7 +151,7 @@ fn drain_install_origin(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectInstallOrigin)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -165,7 +165,7 @@ fn drain_install_origin(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -212,7 +212,7 @@ fn drain_fetch(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectFetch)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -221,7 +221,7 @@ fn drain_fetch(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -273,7 +273,7 @@ fn drain_set_head(
         if !canceling {
             commands.entity(entity).insert(ConnectResolveRemoteHead);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -322,7 +322,7 @@ fn drain_remote_head(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectResolveRemoteHead)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let mut candidates = Vec::new();
@@ -340,7 +340,7 @@ fn drain_remote_head(
         commands
             .entity(entity)
             .insert(ConnectVerifyRemoteRef(candidates));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -362,7 +362,7 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<ConnectVerifyRemoteRef>()
                 .insert(ConnectListRemoteRefs);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         };
         let task = GitProcessTask::spawn(
@@ -391,7 +391,7 @@ fn drain_verify_remote_ref(
         commands.entity(entity).remove::<GitProcessTask>();
         if canceling {
             commands.entity(entity).remove::<ConnectVerifyRemoteRef>();
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let checked = if candidates.0.is_empty() {
@@ -410,6 +410,6 @@ fn drain_verify_remote_ref(
                 .remove::<ConnectVerifyRemoteRef>()
                 .insert(ConnectListRemoteRefs);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

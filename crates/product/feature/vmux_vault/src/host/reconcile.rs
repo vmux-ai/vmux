@@ -1,4 +1,4 @@
-use crate::driver::vault::VaultWake;
+use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{LocalEntry, RonMap};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -66,28 +66,28 @@ pub(super) struct ReconcileCounts {
     pub(super) conflict_copies: usize,
 }
 
-impl ReconcileCounts {
-    pub(super) fn message(self) -> String {
-        if self.conflict_copies > 0 {
-            let noun = if self.conflict_copies == 1 {
+impl From<ReconcileCounts> for String {
+    fn from(counts: ReconcileCounts) -> Self {
+        if counts.conflict_copies > 0 {
+            let noun = if counts.conflict_copies == 1 {
                 "copy"
             } else {
                 "copies"
             };
             return format!(
                 "Vault synced with {} conflicted {noun}",
-                self.conflict_copies
+                counts.conflict_copies
             );
         }
-        if self.automatic_merges > 0 {
-            let noun = if self.automatic_merges == 1 {
+        if counts.automatic_merges > 0 {
+            let noun = if counts.automatic_merges == 1 {
                 "merge"
             } else {
                 "merges"
             };
             return format!(
                 "Vault synced with {} automatic {noun}",
-                self.automatic_merges
+                counts.automatic_merges
             );
         }
         "Vault synced".to_string()
@@ -197,10 +197,12 @@ struct RonField {
     remote: Option<ron::Value>,
 }
 
-impl RonField {
-    fn options_equal(left: Option<&ron::Value>, right: Option<&ron::Value>) -> bool {
-        let (Some(left), Some(right)) = (left, right) else {
-            return left.is_none() && right.is_none();
+struct RonValueMatch<'a>(Option<&'a ron::Value>);
+
+impl RonValueMatch<'_> {
+    fn matches(&self, right: Option<&ron::Value>) -> bool {
+        let (Some(left), Some(right)) = (self.0, right) else {
+            return self.0.is_none() && right.is_none();
         };
         let mut stack = vec![(left, right)];
         while let Some((left, right)) = stack.pop() {
@@ -291,7 +293,7 @@ impl ReconcileLauncher<'_, '_> {
         wake: VaultWake,
         inputs: ReconcileInputs,
     ) -> Entity {
-        wake.notify();
+        VaultWakeHandle(&wake).notify();
         self.commands
             .spawn((
                 Operation::bundle("vault.reconcile").unwrap().running(),
