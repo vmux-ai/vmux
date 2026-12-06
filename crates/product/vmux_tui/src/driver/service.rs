@@ -1,20 +1,20 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc as std_mpsc};
+use std::sync::{Arc, Mutex};
 use std::task::Waker;
-use std::thread;
 use std::time::Duration;
 
 use bevy::prelude::App;
-use tokio::runtime::Runtime;
 use tokio::sync::mpsc as tokio_mpsc;
+use tokio::task::JoinHandle;
 use vmux_acp::AcpServicePlugin;
 use vmux_api::protocol::{
     AgentCommandResult, AgentRequest, AgentRequestId, AgentTuiWindowOpen, ClientMessage, ProcessId,
     ServiceMessage,
 };
 use vmux_api::session::ClientOpId;
+use vmux_ecs::TokioRuntime;
 use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessService};
 use vmux_transport::service::{
@@ -48,14 +48,14 @@ impl RemoteOperationStore for EmbeddedOperations {
 }
 
 pub(crate) struct ServiceDriver {
-    cmd_tx: Mutex<Option<std_mpsc::Sender<ClientMessage>>>,
+    cmd_tx: Mutex<Option<tokio_mpsc::UnboundedSender<ClientMessage>>>,
     msg_rx: Mutex<tokio_mpsc::UnboundedReceiver<ServiceMessage>>,
     waker: Arc<Mutex<Option<Waker>>>,
     stop: Arc<AtomicBool>,
     disconnected: Arc<AtomicBool>,
-    driver: Mutex<Option<thread::JoinHandle<()>>>,
-    worker: Mutex<Option<thread::JoinHandle<()>>>,
-    _runtime: Arc<Runtime>,
+    driver: Mutex<Option<JoinHandle<()>>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    _runtime: TokioRuntime,
 }
 
 impl Drop for ServiceDriver {
@@ -66,13 +66,21 @@ impl Drop for ServiceDriver {
         if let Ok(mut handle) = self.driver.lock()
             && let Some(driver) = handle.take()
         {
-            let _ = driver.join();
+            if tokio::runtime::Handle::try_current().is_ok() {
+                driver.abort();
+            } else {
+                let _ = self._runtime.handle().block_on(driver);
+            }
         }
         self.stop.store(true, Ordering::Release);
         if let Ok(mut handle) = self.worker.lock()
             && let Some(worker) = handle.take()
         {
-            let _ = worker.join();
+            if tokio::runtime::Handle::try_current().is_ok() {
+                worker.abort();
+            } else {
+                let _ = self._runtime.handle().block_on(worker);
+            }
         }
     }
 }
@@ -88,16 +96,13 @@ impl ServiceDriver {
         let anchor = std::env::var("VMUX_PROCESS_ID")
             .ok()
             .and_then(|v| v.parse::<ProcessId>().ok());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?;
+        let runtime = TokioRuntime::new();
         let payload = AgentTuiWindowOpen {
             cwd: Some(cwd.to_string_lossy().into_owned()),
             theme: theme.map(|preset| preset.id().to_owned()),
         };
         let request_id = AgentRequestId::new();
-        runtime.block_on(async move {
+        runtime.handle().block_on(async move {
             let conn =
                 tokio::time::timeout(Duration::from_millis(500), ServiceConnection::connect())
                     .await
@@ -133,14 +138,8 @@ impl ServiceDriver {
     }
 
     pub(crate) fn connect(prefer_daemon: bool) -> Result<Self, String> {
-        let runtime = Arc::new(
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .map_err(|error| error.to_string())?,
-        );
-        if prefer_daemon && let Some(driver) = Self::connect_daemon(Arc::clone(&runtime)) {
+        let runtime = TokioRuntime::new();
+        if prefer_daemon && let Some(driver) = Self::connect_daemon(runtime.clone()) {
             return Ok(driver);
         }
         Self::start_embedded(runtime)
@@ -192,61 +191,46 @@ impl ServiceDriver {
         }
     }
 
-    fn connect_daemon(runtime: Arc<Runtime>) -> Option<Self> {
+    fn connect_daemon(runtime: TokioRuntime) -> Option<Self> {
         if !vmux_profile::ServicePaths::current().socket().exists() {
             return None;
         }
-        let (tx, rx) = std_mpsc::channel();
-        let rt = Arc::clone(&runtime);
-        let _ = thread::Builder::new()
-            .name("vmux-tui-connect".into())
-            .spawn(move || {
-                let result = rt.block_on(ServiceConnection::connect());
-                let _ = tx.send(result);
-            });
-        let connection = match rx.recv_timeout(Duration::from_millis(120)) {
-            Ok(Ok(conn)) => Arc::new(conn),
-            _ => return None,
-        };
-        let (cmd_tx, cmd_rx) = std_mpsc::channel::<ClientMessage>();
+        let connection = runtime.handle().block_on(async {
+            tokio::time::timeout(Duration::from_millis(120), ServiceConnection::connect())
+                .await
+                .ok()?
+                .ok()
+                .map(Arc::new)
+        })?;
+        let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let waker = Arc::new(Mutex::new(None::<Waker>));
         let disconnected = Arc::new(AtomicBool::new(false));
         let read_conn = Arc::clone(&connection);
-        let read_rt = Arc::clone(&runtime);
         let read_disconnected = Arc::clone(&disconnected);
         let read_waker = Arc::clone(&waker);
-        let _ = thread::Builder::new()
-            .name("vmux-tui-read".into())
-            .spawn(move || {
-                read_rt.block_on(async move {
-                    while let Ok(Some(message)) = read_conn.recv().await {
-                        if msg_tx.send(message).is_err() {
-                            break;
-                        }
-                        Self::notify(&read_waker);
-                    }
-                    read_disconnected.store(true, Ordering::Release);
-                    Self::notify(&read_waker);
-                });
-            });
+        runtime.handle().spawn(async move {
+            while let Ok(Some(message)) = read_conn.recv().await {
+                if msg_tx.send(message).is_err() {
+                    break;
+                }
+                Self::notify(&read_waker);
+            }
+            read_disconnected.store(true, Ordering::Release);
+            Self::notify(&read_waker);
+        });
         let write_conn = Arc::clone(&connection);
-        let write_rt = Arc::clone(&runtime);
         let write_disconnected = Arc::clone(&disconnected);
         let write_waker = Arc::clone(&waker);
-        let _ = thread::Builder::new()
-            .name("vmux-tui-write".into())
-            .spawn(move || {
-                write_rt.block_on(async move {
-                    while let Ok(message) = cmd_rx.recv() {
-                        if write_conn.send(&message).await.is_err() {
-                            write_disconnected.store(true, Ordering::Release);
-                            Self::notify(&write_waker);
-                            break;
-                        }
-                    }
-                });
-            });
+        runtime.handle().spawn(async move {
+            while let Some(message) = cmd_rx.recv().await {
+                if write_conn.send(&message).await.is_err() {
+                    write_disconnected.store(true, Ordering::Release);
+                    Self::notify(&write_waker);
+                    break;
+                }
+            }
+        });
         Some(Self {
             cmd_tx: Mutex::new(Some(cmd_tx)),
             msg_rx: Mutex::new(msg_rx),
@@ -259,16 +243,16 @@ impl ServiceDriver {
         })
     }
 
-    fn start_embedded(runtime: Arc<Runtime>) -> Result<Self, String> {
+    fn start_embedded(runtime: TokioRuntime) -> Result<Self, String> {
         let (wake_tx, wake_rx) = tokio_mpsc::unbounded_channel::<()>();
         let (process_runtime, bundle) = ProcessRuntime::new(wake_tx.clone());
-        let (cmd_tx, cmd_rx) = std_mpsc::channel::<ClientMessage>();
+        let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let waker = Arc::new(Mutex::new(None::<Waker>));
         let stop = Arc::new(AtomicBool::new(false));
         let (worker, registered_protocols) = Self::spawn_embedded_worker(
-            Arc::clone(&runtime),
+            runtime.clone(),
             Arc::clone(&stop),
             wake_tx,
             wake_rx,
@@ -276,7 +260,7 @@ impl ServiceDriver {
             bundle,
         )?;
         let forward_waker = Arc::clone(&waker);
-        runtime.spawn(async move {
+        runtime.handle().spawn(async move {
             while let Some(message) = raw_rx.recv().await {
                 if msg_tx.send(message).is_err() {
                     break;
@@ -285,21 +269,13 @@ impl ServiceDriver {
             }
         });
         let driver = Self::spawn_embedded_bridge(
-            Arc::clone(&runtime),
+            runtime.clone(),
             Arc::clone(&stop),
             process_runtime,
             registered_protocols,
             cmd_rx,
             raw_tx,
         );
-        let driver = match driver {
-            Ok(handle) => handle,
-            Err(error) => {
-                stop.store(true, Ordering::Release);
-                let _ = worker.join();
-                return Err(error);
-            }
-        };
         Ok(Self {
             cmd_tx: Mutex::new(Some(cmd_tx)),
             msg_rx: Mutex::new(msg_rx),
@@ -313,93 +289,85 @@ impl ServiceDriver {
     }
 
     fn spawn_embedded_worker(
-        runtime: Arc<Runtime>,
+        runtime: TokioRuntime,
         stop: Arc<AtomicBool>,
         wake_tx: tokio_mpsc::UnboundedSender<()>,
         mut wake_rx: tokio_mpsc::UnboundedReceiver<()>,
         process_runtime: ProcessRuntime,
         bundle: impl bevy::prelude::Bundle,
-    ) -> Result<(thread::JoinHandle<()>, ProtocolList), String> {
-        let (proto_tx, proto_rx) = std_mpsc::channel::<ProtocolList>();
-        let worker = thread::Builder::new()
-            .name("vmux-tui-process-ecs".into())
-            .spawn(move || {
-                let mut app = App::new();
-                app.add_plugins((ProcessPlugin, AcpServicePlugin));
-                let server = app
-                    .world_mut()
-                    .spawn((
-                        Executor(runtime.handle().clone()),
-                        Wake(wake_tx),
-                        process_runtime,
-                        Operations(Arc::new(EmbeddedOperations::default())),
-                        Protocols::default(),
-                        Remote::default(),
-                        bundle,
-                    ))
-                    .id();
-                app.finish();
-                app.cleanup();
+    ) -> Result<(JoinHandle<()>, ProtocolList), String> {
+        let (proto_tx, proto_rx) = tokio::sync::oneshot::channel::<ProtocolList>();
+        let handle = runtime.handle().clone();
+        let worker = runtime.handle().spawn_blocking(move || {
+            let mut app = App::new();
+            app.add_plugins((ProcessPlugin, AcpServicePlugin));
+            let server = app
+                .world_mut()
+                .spawn((
+                    Executor(handle.clone()),
+                    Wake(wake_tx),
+                    process_runtime,
+                    Operations(Arc::new(EmbeddedOperations::default())),
+                    Protocols::default(),
+                    Remote::default(),
+                    bundle,
+                ))
+                .id();
+            app.finish();
+            app.cleanup();
+            app.update();
+            let protocols = app
+                .world()
+                .get::<Protocols>(server)
+                .map(|registered| registered.0.clone())
+                .unwrap_or_default();
+            let _ = proto_tx.send(protocols);
+            while !stop.load(Ordering::Acquire) {
                 app.update();
-                let protocols = app
-                    .world()
-                    .get::<Protocols>(server)
-                    .map(|registered| registered.0.clone())
-                    .unwrap_or_default();
-                let _ = proto_tx.send(protocols);
-                while !stop.load(Ordering::Acquire) {
-                    app.update();
-                    match runtime.block_on(async {
-                        tokio::time::timeout(Duration::from_millis(16), wake_rx.recv()).await
-                    }) {
-                        Ok(Some(())) => while wake_rx.try_recv().is_ok() {},
-                        Ok(None) => break,
-                        Err(_) => {}
-                    }
+                match handle.block_on(async {
+                    tokio::time::timeout(Duration::from_millis(16), wake_rx.recv()).await
+                }) {
+                    Ok(Some(())) => while wake_rx.try_recv().is_ok() {},
+                    Ok(None) => break,
+                    Err(_) => {}
                 }
-            })
-            .map_err(|error| error.to_string())?;
-        let protocols = proto_rx.recv().unwrap_or_default();
+            }
+        });
+        let protocols = runtime.handle().block_on(proto_rx).unwrap_or_default();
         Ok((worker, protocols))
     }
 
     fn spawn_embedded_bridge(
-        runtime: Arc<Runtime>,
+        runtime: TokioRuntime,
         stop: Arc<AtomicBool>,
         process_runtime: ProcessRuntime,
         registered_protocols: ProtocolList,
-        cmd_rx: std_mpsc::Receiver<ClientMessage>,
+        mut cmd_rx: tokio_mpsc::UnboundedReceiver<ClientMessage>,
         raw_tx: tokio_mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Result<thread::JoinHandle<()>, String> {
-        thread::Builder::new()
-            .name("vmux-tui-embedded-bridge".into())
-            .spawn(move || {
-                runtime.block_on(async move {
-                    let process_service = ProcessService::new(process_runtime.clone());
-                    let mut connections: Vec<Box<dyn ServiceProtocolConnection>> =
-                        registered_protocols
-                            .iter()
-                            .map(|driver| driver.connect(raw_tx.clone()))
-                            .collect();
-                    connections.push(process_service.connect(raw_tx));
-                    while let Ok(command) = cmd_rx.recv() {
-                        let mut pending = Some(command);
-                        for connection in &mut connections {
-                            let Some(message) = pending.take() else {
-                                break;
-                            };
-                            if let Err(unhandled) = connection.dispatch(message).await {
-                                pending = Some(unhandled);
-                            }
-                        }
+    ) -> JoinHandle<()> {
+        runtime.handle().spawn(async move {
+            let process_service = ProcessService::new(process_runtime.clone());
+            let mut connections: Vec<Box<dyn ServiceProtocolConnection>> = registered_protocols
+                .iter()
+                .map(|driver| driver.connect(raw_tx.clone()))
+                .collect();
+            connections.push(process_service.connect(raw_tx));
+            while let Some(command) = cmd_rx.recv().await {
+                let mut pending = Some(command);
+                for connection in &mut connections {
+                    let Some(message) = pending.take() else {
+                        break;
+                    };
+                    if let Err(unhandled) = connection.dispatch(message).await {
+                        pending = Some(unhandled);
                     }
-                    for connection in &mut connections {
-                        connection.disconnect().await;
-                    }
-                    let _ = process_runtime.shutdown().await;
-                    stop.store(true, Ordering::Release);
-                });
-            })
-            .map_err(|error| error.to_string())
+                }
+            }
+            for connection in &mut connections {
+                connection.disconnect().await;
+            }
+            let _ = process_runtime.shutdown().await;
+            stop.store(true, Ordering::Release);
+        })
     }
 }

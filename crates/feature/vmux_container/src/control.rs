@@ -169,7 +169,7 @@ pub(crate) struct RemoveContainers {
 
 impl Start {
     fn execute(&self, helper: &Path, owner: &Owner) -> io::Result<Started> {
-        let mut client = EngineClient::new(self.target.settings.clone());
+        let client = EngineClient::new(self.target.settings.clone());
         let status = match self.ownership {
             Ownership::Independent => client.start(helper)?,
             Ownership::Application => client.start_owned(helper, owner)?,

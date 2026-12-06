@@ -230,9 +230,9 @@ fn collect(
         .collect::<Vec<_>>();
     let held = renderer.active.len();
     for entity in stale {
-        renderer.retire(entity, now, proxy.as_deref());
+        super::renderer::retire_page(&mut renderer, entity, now, proxy.as_deref());
     }
-    renderer.collect_retired(now, proxy.as_deref());
+    super::renderer::collect_retired(&mut renderer, now, proxy.as_deref());
     for entity in &histories {
         if !renderer.active.contains_key(&entity) {
             commands.entity(entity).try_remove::<SurfaceHistory>();
@@ -417,7 +417,8 @@ fn confirm(
         && (handoff.is_none() || paint_ready)
         && matches!(applied.presentation, SurfacePresentation::Visible { .. })
     {
-        renderer.commit_replacement(entity, std::time::Instant::now(), proxy.as_deref());
+        let now = std::time::Instant::now();
+        super::renderer::commit_replacement(&mut renderer, entity, now, proxy.as_deref());
     }
 }
 

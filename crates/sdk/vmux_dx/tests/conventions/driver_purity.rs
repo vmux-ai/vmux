@@ -354,6 +354,8 @@ fn text_has_external_boundary(text: &str) -> bool {
         "bevy_cef",
         "bevy_tasks",
         "bevy_winit",
+        "EventLoopProxy",
+        "PageRenderer",
         "cargo_packager_updater",
         "muda",
         "MenuEvent",

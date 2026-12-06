@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 use bevy::prelude::error;
 use vmux_page::AssetReply;
@@ -37,32 +37,17 @@ impl SimulatorFrameProxy {
             })
             .unwrap_or_default();
         let id = previous.wrapping_add(1).max(1);
-        let pending = Arc::new(Mutex::new(Some(SimulatorFrameJob {
+        let job = SimulatorFrameJob {
             id,
             current: self.current_job.clone(),
             request,
             reply,
-        })));
-        let running = pending.clone();
-        let spawned = std::thread::Builder::new()
-            .name("vmux-simulator-frame-proxy".into())
-            .spawn(move || {
-                let Ok(mut pending) = running.lock() else {
-                    return;
-                };
-                let Some(job) = pending.take() else {
-                    return;
-                };
-                drop(pending);
+        };
+        bevy::tasks::IoTaskPool::get()
+            .spawn(async move {
                 job.run();
-            });
-        if let Err(error) = spawned
-            && let Ok(mut pending) = pending.lock()
-            && let Some(job) = pending.take()
-        {
-            job.reply
-                .fail(&format!("could not start simulator frame proxy: {error}"));
-        }
+            })
+            .detach();
     }
 }
 

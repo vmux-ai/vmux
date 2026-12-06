@@ -1,14 +1,8 @@
 driver_spawn|vmux_acp::driver::conversation::process::ProcessReader::spawn
-driver_spawn|vmux_browser::<driver::macos::embedder::PageAssets as vmux_page::Assets>::fetch
-driver_spawn|vmux_browser::driver::macos::renderer::PageRenderer::schedule_retirement_wake
-driver_spawn|vmux_browser::driver::macos::simulator_frame::SimulatorFrameProxy::fetch
-driver_spawn|vmux_cli::driver::CliRuntime::block_on
-driver_spawn|vmux_desktop::driver::macos_input::InputMonitor::wake_throttle
 driver_spawn|vmux_dx::<driver::debug::CleanupQueue as std::default::Default>::default
 driver_spawn|vmux_dx::driver::tui::terminal::LiveWriter::start_ticker
 driver_spawn|vmux_dx::driver::tui::terminal::TerminalSession::start_poller
 driver_spawn|vmux_page::driver::reactor::PageReactorDriver::reactor
-driver_spawn|vmux_process::driver::pty_reader::PtyReader::spawn_unix
 driver_spawn|vmux_service::driver::service::ServiceFsIo::single_worker_runtime
 driver_spawn|vmux_session::driver::video::Server::start
 driver_spawn|vmux_simulator::driver::hid::HidBroker::start
@@ -26,12 +20,6 @@ driver_spawn|vmux_tool::driver::mcp_gateway::transport::ExternalConnection::spaw
 driver_spawn|vmux_tool::driver::mcp_proxy::McpProxy::relay_sse
 driver_spawn|vmux_tool::driver::proxy::ProxyTransport::relay_stdio
 driver_spawn|vmux_transport::driver::runtime::SingleWorkerRuntime::new
-driver_spawn|vmux_tui::driver::service::ServiceDriver::connect
-driver_spawn|vmux_tui::driver::service::ServiceDriver::connect_daemon
-driver_spawn|vmux_tui::driver::service::ServiceDriver::request_open_tui_window
-driver_spawn|vmux_tui::driver::service::ServiceDriver::spawn_embedded_bridge
-driver_spawn|vmux_tui::driver::service::ServiceDriver::spawn_embedded_worker
-driver_spawn|vmux_tui::driver::service::ServiceDriver::start_embedded
 driver_spawn|vmux_vault::driver::key::NativeCall::<T>::spawn
 driver_spawn|vmux_vault::storage::connect::GitHubAuthorization::run
 driver_spawn|vmux_vault::storage::connect::GitHubAuthorization::spawn_line_reader
@@ -43,8 +31,6 @@ driver_spawn|vmux_workflow::driver::WorkflowIo::spawn_dag_run
 driver_state|vmux_acp::driver::catalog::CatalogBudget
 driver_state|vmux_acp::driver::conversation::process::ProcessReader
 driver_state|vmux_acp::driver::service_connection::AcpServiceConnection
-driver_state|vmux_browser::driver::macos::renderer::PageRenderer
-driver_state|vmux_desktop::macos::NativeInputHandles
 driver_state|vmux_dx::driver::debug::CleanupRoute
 driver_state|vmux_dx::driver::native::Native
 driver_state|vmux_dx::driver::native::keychain::Keychain
@@ -68,14 +54,12 @@ driver_state|vmux_tool::driver::mcp_gateway::handle::McpGatewayHandle
 driver_state|vmux_tool::driver::mcp_gateway::transport::StdioConnection
 driver_state|vmux_tool::driver::mcp_proxy::McpProxy
 driver_state|vmux_transport::driver::runtime::SingleWorkerRuntime
-driver_state|vmux_tui::driver::service::ServiceDriver
 driver_state|vmux_tui::driver::window_host::TuiWindowHost
 driver_state|vmux_tui_dom::driver::dom::TuiDom
 driver_state|vmux_tui_dom::driver::dom::tree::TuiDomTree
 driver_state|vmux_vault::driver::key::NativeCall
 driver_state|vmux_vault::storage::keys::port::LoadKeyRequest
 driver_state|vmux_vault::storage::keys::port::ObserveKeyRequest
-driver_state|vmux_vm::driver::client::EngineClient
 impl|tui::TuiPane
 impl|vmux_account::catalog::Root
 impl|vmux_account::cloud::transport::LocalCertificate

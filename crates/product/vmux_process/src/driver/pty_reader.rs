@@ -3,23 +3,40 @@ use std::io;
 use std::io::Read;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::OnceLock;
 #[cfg(unix)]
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::TokioRuntime;
 
 pub(crate) struct PtyReader;
 
 impl PtyReader {
+    pub(crate) fn join(handle: JoinHandle<()>) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !handle.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn blocking_handle() -> tokio::runtime::Handle {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            return handle;
+        }
+        static FALLBACK: OnceLock<TokioRuntime> = OnceLock::new();
+        FALLBACK.get_or_init(TokioRuntime::new).handle().clone()
+    }
+
     #[cfg(unix)]
     pub(crate) fn spawn_unix(
-        id: ProcessId,
+        _id: ProcessId,
         reader: Box<dyn Read + Send>,
         reader_fd: RawFd,
         pty_tx: mpsc::UnboundedSender<Vec<u8>>,
@@ -45,20 +62,17 @@ impl PtyReader {
         }
         let in_flight = Arc::new(AtomicBool::new(false));
         let thread_in_flight = Arc::clone(&in_flight);
-        let handle = std::thread::Builder::new()
-            .name(format!("pty-reader-{}", &id.to_string()[..8]))
-            .spawn(move || {
-                Self::run_unix(
-                    reader,
-                    reader_fd,
-                    stop_rx,
-                    pty_tx,
-                    wake_tx,
-                    thread_in_flight,
-                    send_delay,
-                );
-            })
-            .map_err(|error| format!("failed to spawn PTY reader: {error}"))?;
+        let handle = Self::blocking_handle().spawn_blocking(move || {
+            Self::run_unix(
+                reader,
+                reader_fd,
+                stop_rx,
+                pty_tx,
+                wake_tx,
+                thread_in_flight,
+                send_delay,
+            );
+        });
         Ok((in_flight, stop_tx, handle))
     }
 
@@ -129,33 +143,30 @@ impl PtyReader {
 
     #[cfg(not(unix))]
     pub(crate) fn spawn_fallback(
-        id: ProcessId,
+        _id: ProcessId,
         mut reader: Box<dyn Read + Send>,
         pty_tx: mpsc::UnboundedSender<Vec<u8>>,
         wake_tx: mpsc::UnboundedSender<()>,
         send_delay: Duration,
     ) -> Result<JoinHandle<()>, String> {
-        std::thread::Builder::new()
-            .name(format!("pty-reader-{}", &id.to_string()[..8]))
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            if !send_delay.is_zero() {
-                                std::thread::sleep(send_delay);
-                            }
-                            if pty_tx.send(buf[..n].to_vec()).is_err() {
-                                break;
-                            }
-                            let _ = wake_tx.send(());
+        Ok(Self::blocking_handle().spawn_blocking(move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if !send_delay.is_zero() {
+                            std::thread::sleep(send_delay);
                         }
-                        Err(_) => break,
+                        if pty_tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                        let _ = wake_tx.send(());
                     }
+                    Err(_) => break,
                 }
-                let _ = wake_tx.send(());
-            })
-            .map_err(|error| format!("failed to spawn PTY reader: {error}"))
+            }
+            let _ = wake_tx.send(());
+        }))
     }
 }

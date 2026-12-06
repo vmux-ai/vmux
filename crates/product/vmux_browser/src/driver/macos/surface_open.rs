@@ -369,9 +369,13 @@ fn build_hosted_surface(
                 "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
                 page.url
             );
-            state
-                .p1()
-                .install(entity, surface, std::time::Instant::now(), proxy);
+            super::renderer::install_page(
+                &mut state.p1(),
+                entity,
+                surface,
+                std::time::Instant::now(),
+                proxy,
+            );
             commands.entity(entity).insert((
                 HostedSurface {
                     placement,
@@ -414,7 +418,7 @@ fn retire_released_surfaces(
     }
     let now = std::time::Instant::now();
     for entity in &released {
-        renderer.retire(*entity, now, proxy.as_deref());
+        super::renderer::retire_page(&mut renderer, *entity, now, proxy.as_deref());
         browsers.unset_externally_hosted(*entity);
     }
     for entity in released {
