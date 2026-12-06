@@ -1,6 +1,7 @@
 pub use app::{App, Route};
 
 pub mod app;
+pub mod demos;
 pub mod feature_catalog;
 pub mod features;
 pub mod framework;
@@ -13,3 +14,5 @@ pub mod legal;
 pub mod markdown;
 pub mod site;
 pub mod use_cases;
+pub mod video_hooks;
+pub mod video_player;

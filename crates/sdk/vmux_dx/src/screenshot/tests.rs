@@ -377,6 +377,8 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
 
     for slug in [
         "usecase-make-a-pr",
+        "usecase-containers",
+        "usecase-extend-vmux",
         "usecase-flight",
         "usecase-shopping",
         "usecase-cooking",
@@ -388,6 +390,24 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
             AgentChoice::Random,
             "{slug}"
         );
+    }
+
+    for preset in &catalog.presets {
+        for page in &preset.pages {
+            assert!(
+                !page.url.to_ascii_lowercase().contains("vmux.ai"),
+                "preset '{}' must not stage self-referential vmux.ai URL '{}'",
+                preset.name,
+                page.url
+            );
+        }
+        if let Some(conversation) = &preset.conversation {
+            assert!(
+                !conversation.prompt.to_ascii_lowercase().contains("vmux.ai"),
+                "preset '{}' prompt must not use self-referential vmux.ai content",
+                preset.name
+            );
+        }
     }
 
     let step = StudioScreenshotStep::from_invocation(&invocation(&[

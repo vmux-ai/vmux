@@ -237,6 +237,11 @@ mod tests {
             );
         }
 
+        let use_cases_html = render_route("/use-cases");
+        assert!(use_cases_html.contains("Chapter timeline"));
+        assert!(use_cases_html.contains("Filter workflows or tags..."));
+        assert!(use_cases_html.contains("Start Session"));
+
         let features_html = render_route("/features");
         assert!(features_html.contains("tmux-like"));
         assert!(features_html.contains("Split horizontal"));
