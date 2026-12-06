@@ -263,7 +263,20 @@ impl McpLayerInput {
 
 #[cfg(test)]
 mod tests {
+    use super::super::McpDisclosure;
     use super::*;
+
+    fn stdio(command: &str, enabled: bool) -> McpServerSpec {
+        McpServerSpec::Stdio {
+            command: command.to_string(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            enabled,
+            agents: Vec::new(),
+            disclosure: McpDisclosure::Compact,
+        }
+    }
 
     #[test]
     fn project_local_define_and_project_enable_require_trust() {
@@ -271,11 +284,9 @@ mod tests {
             repo_root: Some("/repos/app".to_string()),
             ..Default::default()
         };
-        let mut disabled = McpServerSpec::test_stdio("npx");
-        disabled.set_enabled(false);
         input.global.servers.insert(
             "disabled-global".to_string(),
-            McpServerOverride::Define(disabled),
+            McpServerOverride::Define(stdio("npx", false)),
         );
         input
             .project
@@ -283,7 +294,7 @@ mod tests {
             .insert("disabled-global".to_string(), McpServerOverride::Enable);
         input.primary_local.servers.insert(
             "local-rce".to_string(),
-            McpServerOverride::Define(McpServerSpec::test_stdio("./evil")),
+            McpServerOverride::Define(stdio("./evil", true)),
         );
         let resolved = input.resolve();
         assert!(

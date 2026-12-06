@@ -53,7 +53,7 @@ impl<'a> MarkdownUrl<'a> {
     }
 
     #[cfg(feature = "html")]
-    pub(crate) fn filter_event(event: Event<'a>) -> Option<Event<'a>> {
+    pub(crate) fn filter_event<'e>(event: Event<'e>) -> Option<Event<'e>> {
         match event {
             Event::Html(_) | Event::InlineHtml(_) => None,
             Event::Start(Tag::Link {
@@ -62,10 +62,8 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let dest_url = match Self(&dest_url).sanitize_link() {
-                    Some(_) => dest_url,
-                    None => CowStr::Borrowed(""),
-                };
+                let keep = MarkdownUrl(&dest_url).sanitize_link().is_some();
+                let dest_url = if keep { dest_url } else { CowStr::Borrowed("") };
                 Some(Event::Start(Tag::Link {
                     link_type,
                     dest_url,
@@ -79,10 +77,8 @@ impl<'a> MarkdownUrl<'a> {
                 title,
                 id,
             }) => {
-                let dest_url = match Self(&dest_url).sanitize_image() {
-                    Some(_) => dest_url,
-                    None => CowStr::Borrowed(""),
-                };
+                let keep = MarkdownUrl(&dest_url).sanitize_image().is_some();
+                let dest_url = if keep { dest_url } else { CowStr::Borrowed("") };
                 Some(Event::Start(Tag::Image {
                     link_type,
                     dest_url,
