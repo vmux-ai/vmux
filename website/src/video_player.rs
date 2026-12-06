@@ -84,7 +84,7 @@ pub fn ChapterVideoPlayer(
             id: "{container_id}",
             tabindex: "0",
             aria_label: "{entry.title} chaptered demo video",
-            class: "overflow-hidden rounded-xl border border-border-strong bg-surface focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+            class: "focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
             onkeydown: move |event| match event.key() {
                 Key::ArrowLeft => {
                     let prev = current.saturating_sub(1);
@@ -118,11 +118,11 @@ pub fn ChapterVideoPlayer(
                 _ => {}
             },
 
-            div { class: "group relative w-full bg-bg",
+            div { class: "group relative w-full overflow-hidden rounded-xl border border-border",
                 if mounted {
                     video {
                         id: "{video_id}",
-                        class: "block h-auto w-full cursor-pointer bg-bg",
+                        class: "block h-auto w-full cursor-pointer",
                         src: "{video_src}",
                         poster: "{poster_src}",
                         autoplay: true,
@@ -133,11 +133,11 @@ pub fn ChapterVideoPlayer(
                         aria_label: "{entry.alt}",
                         onclick: move |_| toggle_play(&video_id),
                     }
-                    div { class: "pointer-events-none absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-white/10 bg-bg/75 px-1.5 py-1 font-mono text-[11px] text-text-muted opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100",
+                    div { class: "pointer-events-none absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-border bg-bg/80 px-1.5 py-1 font-mono text-[11px] text-text-muted opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100",
                         button {
                             r#type: "button",
                             aria_label: if playing() { t("ui-pause") } else { t("ui-play") },
-                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text hover:bg-white/[0.1]",
+                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text hover:bg-text/[0.1]",
                             onclick: move |event| {
                                 event.stop_propagation();
                                 toggle_play(&video_id_play);
@@ -150,7 +150,7 @@ pub fn ChapterVideoPlayer(
                         button {
                             r#type: "button",
                             aria_label: "Change playback speed",
-                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text-muted hover:bg-white/[0.1] hover:text-text",
+                            class: "pointer-events-auto cursor-pointer rounded-full px-2 py-0.5 text-text-muted hover:bg-text/[0.1] hover:text-text",
                             onclick: move |event| {
                                 event.stop_propagation();
                                 let next_idx = (rate_idx() + 1) % PLAYBACK_RATES.len();
@@ -163,7 +163,7 @@ pub fn ChapterVideoPlayer(
                 } else {
                     button {
                         r#type: "button",
-                        class: "relative block w-full cursor-pointer border-0 bg-bg p-0 text-left",
+                        class: "relative block w-full cursor-pointer border-0 p-0 text-left",
                         onclick: move |_| {
                             user_activated.set(true);
                             playing.set(true);
@@ -174,7 +174,7 @@ pub fn ChapterVideoPlayer(
                             loading: "lazy",
                             class: "block h-auto w-full opacity-95 transition-opacity duration-200 group-hover:opacity-100",
                         }
-                        span { class: "absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-bg/80 px-3 py-1 font-mono text-[11px] text-text backdrop-blur-md",
+                        span { class: "absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-border bg-bg/80 px-3 py-1 font-mono text-[11px] text-text backdrop-blur-md",
                             "▶ {format_timecode(total)}"
                         }
                     }
@@ -184,7 +184,7 @@ pub fn ChapterVideoPlayer(
             div {
                 role: "group",
                 aria_label: "Chapter timeline",
-                class: "scrollbar-hidden flex overflow-x-auto divide-x divide-border border-t border-border",
+                class: "scrollbar-hidden mt-3 flex overflow-x-auto divide-x divide-border border-t border-border",
                 for (idx, chapter) in entry.chapters.iter().enumerate() {
                     {
                         let (start, end) = chapter_bounds(&entry.chapters, idx, total);
@@ -214,9 +214,9 @@ pub fn ChapterVideoPlayer(
                                 r#type: "button",
                                 aria_pressed: if idx == current { "true" } else { "false" },
                                 class: if idx == current {
-                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-white/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-text/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
                                 } else {
-                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-text/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
                                 },
                                 onclick: move |_| {
                                     user_activated.set(true);
