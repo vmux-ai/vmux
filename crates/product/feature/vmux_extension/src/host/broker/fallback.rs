@@ -11,7 +11,8 @@ impl BrokerRecords<'_, '_> {
         request: &ApiRequest,
     ) -> BridgeServerMessage {
         let member = format!("{}.{}", request.namespace, request.method);
-        let Some(capability) = CapabilityIndex(matrix).lookup(
+        let index = CapabilityIndex(matrix);
+        let Some(capability) = index.lookup(
             ExtensionEnvironment::platform(),
             &request.namespace,
             &request.method,

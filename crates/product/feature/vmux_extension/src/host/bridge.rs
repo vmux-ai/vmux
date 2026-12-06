@@ -15,7 +15,7 @@ use crate::protocol::{
     BRIDGE_MAX_FRAME_SIZE, BridgeClientMessage, BridgeServerMessage, ExtensionContextKind,
 };
 
-use connection::{BridgeAcceptLoop, CounterGuard};
+use connection::BridgeAcceptLoop;
 
 mod auth;
 mod connection;
