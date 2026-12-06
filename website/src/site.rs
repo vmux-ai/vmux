@@ -34,10 +34,8 @@ pub fn BrandMark() -> Element {
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let use_cases_active = matches!(route, Route::UseCasesPage {});
-    let features_active = matches!(
-        route,
-        Route::FeaturesPage {} | Route::DxPage {} | Route::FrameworkPage {}
-    );
+    let features_active = matches!(route, Route::FeaturesPage {});
+    let framework_active = matches!(route, Route::FrameworkPage {} | Route::DxPage {});
     let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
     let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
@@ -66,6 +64,11 @@ pub fn SiteNav() -> Element {
                             "{t(\"nav-features\")}"
                         }
                         Link {
+                            class: if framework_active { active_pill } else { idle_pill },
+                            to: Route::FrameworkPage {},
+                            "{t(\"nav-framework\")}"
+                        }
+                        Link {
                             class: if docs_active { active_pill } else { idle_pill },
                             to: Route::DocsIndex {},
                             "{t(\"nav-docs\")}"
@@ -89,6 +92,11 @@ pub fn SiteNav() -> Element {
                         class: if features_active { mobile_active } else { mobile_idle },
                         to: Route::FeaturesPage {},
                         "{t(\"nav-features\")}"
+                    }
+                    Link {
+                        class: if framework_active { mobile_active } else { mobile_idle },
+                        to: Route::FrameworkPage {},
+                        "{t(\"nav-framework\")}"
                     }
                     Link {
                         class: if docs_active { mobile_active } else { mobile_idle },
@@ -343,7 +351,7 @@ pub fn SiteFooter() -> Element {
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::FrameworkPage {}, "{t(\"nav-framework\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "{t(\"dx-get-started\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "architecture".into() }, "How Vmux works" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "code-and-git".into() }, "Code & Git" } }

@@ -567,7 +567,7 @@ fn FrameworkSection() -> Element {
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
                             class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
-                            to: Route::FeaturesPage {},
+                            to: Route::FrameworkPage {},
                             "Explore DX & Framework"
                         }
                         Link {

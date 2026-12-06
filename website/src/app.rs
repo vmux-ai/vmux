@@ -1,20 +1,23 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, icons, landing, legal, markdown, site, use_cases};
+use crate::{docs, features, framework, icons, landing, legal, markdown, site, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Get sh*t done";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — How Vmux works";
-const FEATURES_DESCRIPTION: &str = "Layout, Chromium browser, 3-tier Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, and the MIT / Apache-2.0 Vmux Framework SDK.";
+const FEATURES_DESCRIPTION: &str = "Layout, Chromium browser, 3-tier Knowledge notes, any ACP agent, native Code & Git, and built-in Linux VM.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
+const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
 const SITE_URL: &str = "https://vmux.ai/";
 const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
 const FEATURES_URL: &str = "https://vmux.ai/features";
+const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
 const DOCS_URL: &str = "https://vmux.ai/docs";
 const PRIVACY_URL: &str = "https://vmux.ai/privacy";
 const SUPPORT_URL: &str = "https://vmux.ai/support";
@@ -149,8 +152,21 @@ fn FeaturesPage() -> Element {
         Metadata {
             title: FEATURES_TITLE.to_string(),
             description: FEATURES_DESCRIPTION.to_string(),
-            keywords: "vmux features, layout, spaces, browser, knowledge notes, ACP agents, code editor, linux vm, rust sdk".to_string(),
+            keywords: "vmux features, layout, spaces, browser, knowledge notes, ACP agents, code editor, linux vm".to_string(),
             url: FEATURES_URL.to_string(),
+        }
+        features::Features {}
+    }
+}
+
+#[component]
+fn FrameworkPage() -> Element {
+    rsx! {
+        Metadata {
+            title: FRAMEWORK_TITLE.to_string(),
+            description: FRAMEWORK_DESCRIPTION.to_string(),
+            keywords: "vmux framework, rust gui, bevy ecs, dioxus, cross-platform, MIT, Apache-2.0".to_string(),
+            url: FRAMEWORK_URL.to_string(),
         }
         framework::Framework {}
     }
@@ -158,12 +174,7 @@ fn FeaturesPage() -> Element {
 
 #[component]
 fn DxPage() -> Element {
-    rsx! { FeaturesPage {} }
-}
-
-#[component]
-fn FrameworkPage() -> Element {
-    rsx! { FeaturesPage {} }
+    rsx! { FrameworkPage {} }
 }
 
 #[component]
