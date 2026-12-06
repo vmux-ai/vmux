@@ -254,6 +254,12 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
     let locale = i18n::use_locale();
     let mut open = use_signal(|| false);
+    let root_id = if compact {
+        "lang-picker-nav"
+    } else {
+        "lang-picker-footer"
+    };
+    crate::hooks::use_outside_click(root_id, open);
     let current = locale();
     let popover_pos = if compact {
         "right-0 top-10"
@@ -263,6 +269,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
 
     rsx! {
         div {
+            id: "{root_id}",
             class: "relative inline-flex items-center",
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
@@ -299,10 +306,6 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
             }
 
             if open() {
-                div {
-                    class: "fixed inset-0 z-40",
-                    onclick: move |_| open.set(false),
-                }
                 div { class: "animate-panel-reveal absolute {popover_pos} z-50 w-52 rounded-xl border border-border-strong bg-surface/95 p-2 shadow-2xl backdrop-blur-xl",
                     p { class: "px-2 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-text-faint",
                         "{t(\"nav-language\")}"

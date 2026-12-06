@@ -92,8 +92,8 @@ features-group-agents = エージェント
 features-group-tools = ツール
 nav-framework = Framework
 fw-kicker = Framework
-fw-title = クロスプラットフォーム Rust を、もっとシンプルに。
-fw-subtitle = Desktop・Web・TUI・Mobile・Service をひとつの Bevy ECS + Dioxus コアで。MIT / Apache-2.0。
+fw-title = ひとつの Rust で、あらゆる環境へ。
+fw-subtitle = Desktop・Web・TUI・Mobile・Service を、ひとつの Bevy ECS + Dioxus コアで。MIT / Apache-2.0。
 
 ui-copy = コピー
 ui-copied = コピーしました
