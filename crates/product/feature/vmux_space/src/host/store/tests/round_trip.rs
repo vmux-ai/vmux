@@ -374,7 +374,10 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
         "schema version should be written next to custom store"
     );
     assert!(
-        !RestoreFailure::store_version(&ProfilePaths::current().store().join("store.ron")).exists(),
+        !super::super::hydration::store_version_path(
+            &ProfilePaths::current().store().join("store.ron")
+        )
+        .exists(),
         "custom save must not write default store.version"
     );
 }

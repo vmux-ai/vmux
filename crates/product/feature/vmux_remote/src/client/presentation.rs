@@ -81,33 +81,18 @@ pub(crate) struct RepublishMobileSession;
 #[derive(Component, Default)]
 pub(crate) struct PublishedConnectionState(Option<u64>);
 
-impl PublishedConnectionState {
-    fn should_emit(&mut self, bytes: &[u8], force: bool) -> bool {
-        let mut hasher = DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        let digest = hasher.finish();
-        if !force && self.0 == Some(digest) {
-            return false;
-        }
-        self.0 = Some(digest);
-        true
-    }
-}
-
 #[derive(Component, Default)]
 pub(crate) struct PublishedSessionState(Option<u64>);
 
-impl PublishedSessionState {
-    fn should_emit(&mut self, bytes: &[u8], force: bool) -> bool {
-        let mut hasher = DefaultHasher::new();
-        bytes.hash(&mut hasher);
-        let digest = hasher.finish();
-        if !force && self.0 == Some(digest) {
-            return false;
-        }
-        self.0 = Some(digest);
-        true
+fn should_emit_digest(slot: &mut Option<u64>, bytes: &[u8], force: bool) -> bool {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let digest = hasher.finish();
+    if !force && *slot == Some(digest) {
+        return false;
     }
+    *slot = Some(digest);
+    true
 }
 
 fn project_connection(
@@ -146,7 +131,7 @@ fn project_connection(
     let Some(emit) = UiStateEmit::from_state(&next) else {
         return;
     };
-    if published.should_emit(&emit.bytes, force) {
+    if should_emit_digest(&mut published.0, &emit.bytes, force) {
         emits.write(emit);
     }
 }
@@ -182,7 +167,7 @@ fn project_session(
     let Some(emit) = UiStateEmit::from_state(&next) else {
         return;
     };
-    if published.should_emit(&emit.bytes, force) {
+    if should_emit_digest(&mut published.0, &emit.bytes, force) {
         emits.write(emit);
     }
 }

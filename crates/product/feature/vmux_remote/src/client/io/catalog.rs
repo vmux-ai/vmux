@@ -244,7 +244,7 @@ fn submit_read_stream_event(
             };
             let frame = tokio::select! {
                 biased;
-                _ = cancel.wait() => {
+                _ = super::wait_stream_cancel(&cancel) => {
                     handle.stop();
                     return ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Canceled,

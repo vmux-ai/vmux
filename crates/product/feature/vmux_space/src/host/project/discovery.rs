@@ -192,20 +192,10 @@ impl SpaceOfTab<'_, '_> {
 #[derive(Component, Default)]
 struct RepoRoots(HashMap<String, Option<String>>);
 
-impl RepoRoots {
-    fn cached(&self, dir: &str) -> Option<Option<String>> {
-        self.0.get(dir).cloned()
-    }
-
-    fn remember(&mut self, dir: String, root: Option<String>) {
-        self.0.insert(dir, root);
-    }
-
-    fn read(dir: &str) -> Option<String> {
-        let root = LinkedRepoRoot::find(Path::new(dir))?;
-        let root = root.to_string_lossy().into_owned();
-        (root != dir && !root.is_empty()).then_some(root)
-    }
+fn read_repo_root(dir: &str) -> Option<String> {
+    let root = LinkedRepoRoot::find(Path::new(dir))?;
+    let root = root.to_string_lossy().into_owned();
+    (root != dir && !root.is_empty()).then_some(root)
 }
 
 #[derive(Component, Clone)]
@@ -269,7 +259,7 @@ fn remember(
                 SpaceProject::checked_out(&worktree.repo_root, checkout)
             }
             _ => {
-                let Some(root) = roots.cached(dir) else {
+                let Some(root) = roots.0.get(dir).cloned() else {
                     commands
                         .entity(tab_entity)
                         .remove::<RepoRootTask>()
@@ -304,7 +294,7 @@ fn start_repo_root_resolutions(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let dir = pending.dir.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || RepoRoots::read(&dir)) else {
+        let Some(task) = runtime.spawn(wake.clone(), move || read_repo_root(&dir)) else {
             break;
         };
         commands.entity(entity).insert(RepoRootTask(task));
@@ -330,7 +320,7 @@ fn finish_repo_root_resolutions(
             commands.entity(entity).remove::<RepoRootTask>();
             continue;
         };
-        roots.remember(pending.dir.clone(), root.clone());
+        roots.0.insert(pending.dir.clone(), root.clone());
         let current = workspaces
             .get(entity)
             .is_ok_and(|workspace| workspace.project_dir.trim() == pending.dir)

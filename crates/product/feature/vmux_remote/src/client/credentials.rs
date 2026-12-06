@@ -14,47 +14,39 @@ pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
 
 impl Default for CredentialsPath {
     fn default() -> Self {
-        Self(Self::default_path())
+        Self(RemoteAppPaths::current().map(|paths| paths.pairing_file()))
     }
 }
 
-impl CredentialsPath {
-    #[cfg(test)]
-    pub(crate) fn at(path: PathBuf) -> Self {
-        Self(Some(path))
-    }
+pub(crate) fn load_credentials(path: &CredentialsPath) -> Result<Option<Credentials>, String> {
+    let Some(path) = path.0.as_ref() else {
+        return Ok(None);
+    };
+    let Some(raw) = CredentialsFile::read(path)? else {
+        return Ok(None);
+    };
+    serde_json::from_str(&raw)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
 
-    pub(crate) fn load(&self) -> Result<Option<Credentials>, String> {
-        let Some(path) = self.0.as_ref() else {
-            return Ok(None);
-        };
-        let Some(raw) = CredentialsFile::read(path)? else {
-            return Ok(None);
-        };
-        serde_json::from_str(&raw)
-            .map(Some)
-            .map_err(|error| error.to_string())
-    }
+pub(crate) fn save_credentials(
+    path: &CredentialsPath,
+    credentials: &Credentials,
+) -> Result<(), String> {
+    let path = path
+        .0
+        .as_ref()
+        .ok_or_else(|| "credentials path unavailable".to_string())?;
+    let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
+    CredentialsFile::write(path, body.as_bytes())
+}
 
-    pub(crate) fn save(&self, credentials: &Credentials) -> Result<(), String> {
-        let path = self
-            .0
-            .as_ref()
-            .ok_or_else(|| "credentials path unavailable".to_string())?;
-        let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-        CredentialsFile::write(path, body.as_bytes())
-    }
-
-    pub(crate) fn remove(&self) -> Result<(), String> {
-        let Some(path) = self.0.as_ref() else {
-            return Ok(());
-        };
-        CredentialsFile::remove(path)
-    }
-
-    fn default_path() -> Option<PathBuf> {
-        RemoteAppPaths::current().map(|paths| paths.pairing_file())
-    }
+pub(crate) fn remove_credentials(path: &CredentialsPath) -> Result<(), String> {
+    let Some(path) = path.0.as_ref() else {
+        return Ok(());
+    };
+    CredentialsFile::remove(path)
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -242,7 +234,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let directory_target = root.join("as-dir");
         std::fs::create_dir_all(&directory_target).unwrap();
-        let storage = CredentialsPath::at(directory_target);
+        let storage = CredentialsPath(Some(directory_target));
         let credentials = Credentials {
             base_url: "https://mac.example.ts.net".to_string(),
             relay_token: "relay".to_string(),
@@ -252,8 +244,8 @@ mod tests {
             device: "mac-1".to_string(),
         };
 
-        assert!(storage.save(&credentials).is_err());
-        assert!(storage.remove().is_err());
+        assert!(save_credentials(&storage, &credentials).is_err());
+        assert!(remove_credentials(&storage).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -132,8 +132,8 @@ pub(crate) struct ReadModelsReceipt {
     pub(crate) error: Option<ApiError>,
 }
 
-impl ReadModelsReceipt {
-    pub(crate) fn from_result(result: Result<RemoteModelState, ApiError>) -> Self {
+impl From<Result<RemoteModelState, ApiError>> for ReadModelsReceipt {
+    fn from(result: Result<RemoteModelState, ApiError>) -> Self {
         match result {
             Ok(state) => Self {
                 models: state.models,
@@ -151,13 +151,15 @@ impl ReadModelsReceipt {
             },
         }
     }
+}
 
-    pub(crate) fn to_state(&self) -> RemoteModelState {
-        RemoteModelState {
-            models: self.models.clone(),
-            selected_id: self.selected_id.clone(),
-            effort_levels: self.effort_levels.clone(),
-            effort: self.effort.clone(),
+impl From<&ReadModelsReceipt> for RemoteModelState {
+    fn from(receipt: &ReadModelsReceipt) -> Self {
+        Self {
+            models: receipt.models.clone(),
+            selected_id: receipt.selected_id.clone(),
+            effort_levels: receipt.effort_levels.clone(),
+            effort: receipt.effort.clone(),
         }
     }
 }
@@ -339,7 +341,7 @@ fn submit_read_models(jobs: Query<(Entity, &ReadModelsJob)>, mut commands: Comma
                 Ok(api) => api.models(&sid).await,
                 Err(error) => Err(error),
             };
-            ReadModelsReceipt::from_result(result)
+            ReadModelsReceipt::from(result)
         });
         commands
             .entity(entity)

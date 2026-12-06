@@ -68,10 +68,8 @@ pub(super) struct ServiceObservation {
     revision: u64,
 }
 
-impl ServiceObservation {
-    pub(super) fn known(observation: Option<&Self>) -> bool {
-        observation.is_some_and(|observation| !observation.epoch.is_nil())
-    }
+pub(super) fn service_observation_known(observation: Option<&ServiceObservation>) -> bool {
+    observation.is_some_and(|observation| !observation.epoch.is_nil())
 }
 
 fn sync_account_credential(

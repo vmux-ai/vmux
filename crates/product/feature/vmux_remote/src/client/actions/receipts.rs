@@ -219,7 +219,7 @@ fn adopt_models(
         match &receipt.error {
             None => {
                 poll.completed = true;
-                models_writer.write(Models(receipt.to_state()));
+                models_writer.write(Models(vmux_api::session::RemoteModelState::from(receipt)));
                 commands.entity(entity).insert(OperationState::Succeeded);
             }
             Some(ApiError::Unauthorized) => {

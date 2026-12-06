@@ -179,7 +179,7 @@ fn admit_submit(
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(effect) = revision.clear_effect(&mut draft) {
+        if let Some(effect) = super::clear_composer_effect(&mut revision, &mut draft) {
             effects.write(PublishComposerEffect(effect));
         }
         submitted.write(Submitted);
@@ -193,7 +193,7 @@ fn admit_submit(
             SendPromptJob {
                 handle: handle.clone(),
                 sid: selected.session_id.clone(),
-                client_op_id: sequence.next(),
+                client_op_id: crate::client::connection::next_client_op_id(&mut sequence),
                 text: intent.text.clone(),
                 attachments,
             },
@@ -257,7 +257,7 @@ fn admit_escape(
     let running = chats
         .single()
         .is_ok_and(|conversation| matches!(conversation.status, RemoteStatus::Streaming));
-    if !running && let Some(effect) = revision.clear_effect(&mut draft) {
+    if !running && let Some(effect) = super::clear_composer_effect(&mut revision, &mut draft) {
         effects.write(PublishComposerEffect(effect));
     }
     let Ok(active_handle) = sources.single() else {

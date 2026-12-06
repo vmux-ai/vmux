@@ -237,7 +237,7 @@ fn restore_failed(
         "Workspace restore failed for {:?}: {}",
         request.path, request.error
     );
-    let failure = RestoreFailure::preserve(&request.path);
+    let failure = preserve_restore_failure(&request.path);
     match &failure.backup {
         Some(backup) => {
             commands.queue(Warning {
@@ -276,57 +276,55 @@ pub(super) struct RestoreFailure {
     pub(super) backup: Option<PathBuf>,
 }
 
-impl RestoreFailure {
-    fn preserve(path: &Path) -> Self {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let backup = path.with_extension(format!("ron.restore-failed-{stamp}"));
-        match Self::copy(path, &backup) {
-            Ok(()) => {
-                warn!("Preserved failed workspace restore at {backup:?}");
-                Self {
-                    backup: Some(backup),
-                }
-            }
-            Err(error) => {
-                warn!("Unable to back up failed workspace restore from {path:?}: {error}");
-                Self { backup: None }
+fn preserve_restore_failure(path: &Path) -> RestoreFailure {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let backup = path.with_extension(format!("ron.restore-failed-{stamp}"));
+    match copy_restore_backup(path, &backup) {
+        Ok(()) => {
+            warn!("Preserved failed workspace restore at {backup:?}");
+            RestoreFailure {
+                backup: Some(backup),
             }
         }
-    }
-
-    fn copy(path: &Path, backup: &Path) -> std::io::Result<()> {
-        let body = SpaceFsIo::read(path)?;
-        AtomicFile::write(backup, &body)?;
-        let version = Self::store_version(path);
-        match SpaceFsIo::read(&version) {
-            Ok(version) => AtomicFile::write(Self::version(backup), &version),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
+        Err(error) => {
+            warn!("Unable to back up failed workspace restore from {path:?}: {error}");
+            RestoreFailure { backup: None }
         }
     }
+}
 
-    pub(super) fn version(backup: &Path) -> PathBuf {
-        let mut path = backup.as_os_str().to_os_string();
-        path.push(".version");
-        PathBuf::from(path)
+fn copy_restore_backup(path: &Path, backup: &Path) -> std::io::Result<()> {
+    let body = SpaceFsIo::read(path)?;
+    AtomicFile::write(backup, &body)?;
+    let version = store_version_path(path);
+    match SpaceFsIo::read(&version) {
+        Ok(version) => AtomicFile::write(backup_version_path(backup), &version),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
+}
 
-    pub(super) fn store_version(path: &Path) -> PathBuf {
-        path.parent()
-            .map(|parent| parent.join("store.version"))
-            .unwrap_or_else(|| PathBuf::from("store.version"))
-    }
+pub(super) fn backup_version_path(backup: &Path) -> PathBuf {
+    let mut path = backup.as_os_str().to_os_string();
+    path.push(".version");
+    PathBuf::from(path)
+}
 
-    pub(super) fn schema_version(path: &Path) -> Option<u32> {
-        SpaceFsIo::read_to_string(&Self::store_version(path))
-            .ok()
-            .and_then(|value| value.trim().parse::<u32>().ok())
-    }
+pub(super) fn store_version_path(path: &Path) -> PathBuf {
+    path.parent()
+        .map(|parent| parent.join("store.version"))
+        .unwrap_or_else(|| PathBuf::from("store.version"))
+}
 
-    pub(super) fn backup_for_reset(path: &Path) -> std::io::Result<PathBuf> {
-        SpaceFsIo::backup_for_reset(path, &Self::store_version(path), STORE_SCHEMA_VERSION)
-    }
+pub(super) fn store_schema_version(path: &Path) -> Option<u32> {
+    SpaceFsIo::read_to_string(&store_version_path(path))
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+}
+
+pub(super) fn backup_store_for_reset(path: &Path) -> std::io::Result<PathBuf> {
+    SpaceFsIo::backup_for_reset(path, &store_version_path(path), STORE_SCHEMA_VERSION)
 }

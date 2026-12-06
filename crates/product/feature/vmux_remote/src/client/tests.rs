@@ -698,9 +698,12 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
         .build()
         .unwrap();
     let notified = rt.block_on(async {
-        tokio::time::timeout(Duration::from_millis(50), cancel_a.wait())
-            .await
-            .is_ok()
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            crate::client::io::wait_stream_cancel(&cancel_a),
+        )
+        .await
+        .is_ok()
     });
     assert!(notified, "switching sessions must trigger old StreamCancel");
 
@@ -718,12 +721,13 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
                 }),
                 stream: Some(StreamHandle::fake()),
             });
-        world.entity_mut(models_a).remove::<ReadModelsJob>().insert(
-            ReadModelsReceipt::from_result(Ok(RemoteModelState {
+        world
+            .entity_mut(models_a)
+            .remove::<ReadModelsJob>()
+            .insert(ReadModelsReceipt::from(Ok(RemoteModelState {
                 selected_id: "stale-model".to_string(),
                 ..RemoteModelState::default()
-            })),
-        );
+            })));
         world
             .entity_mut(media_a)
             .remove::<ReadMediaJob>()

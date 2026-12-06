@@ -51,11 +51,11 @@ fn tree_toggle(
     }
     let path = &trigger.event().payload.path;
     if let Ok(mut dirs) = expanded.get_mut(space) {
-        dirs.toggle(path);
+        toggle_expanded_dir(&mut dirs, path);
         return;
     }
     let mut dirs = ExpandedProjectDirs::default();
-    dirs.toggle(path);
+    toggle_expanded_dir(&mut dirs, path);
     commands.entity(space).insert(dirs);
 }
 
@@ -84,8 +84,8 @@ fn publish_roots(projects: SpaceProjects, mut roots: Single<&mut CommandBarProje
 #[derive(Component, Default)]
 struct GitProjectsProjection(Vec<ProjectRow>);
 
-impl GitProjectsProjection {
-    fn from_rows(rows: &[ProjectRow]) -> Self {
+impl From<&[ProjectRow]> for GitProjectsProjection {
+    fn from(rows: &[ProjectRow]) -> Self {
         Self(
             rows.iter()
                 .filter(|row| {
@@ -113,7 +113,7 @@ fn publish_git_projects(
             continue;
         }
         let rows = projection.get_or_insert_with(|| {
-            GitProjectsProjection::from_rows(&projects.active_repository_rows())
+            GitProjectsProjection::from(projects.active_repository_rows().as_slice())
         });
         if current.is_some_and(|current| current.0.as_slice() == rows.0.as_slice()) {
             continue;
@@ -170,71 +170,88 @@ fn publish_navigation(
 #[require(Save)]
 pub struct ExpandedProjectDirs(pub(super) Vec<String>);
 
-impl ExpandedProjectDirs {
-    const UNLISTED_DIRS: &[&str] = &[
-        ".git",
-        "DerivedData",
-        "Pods",
-        "__pycache__",
-        "build",
-        "dist",
-        "node_modules",
-        "target",
-        "vendor",
-        "venv",
-    ];
+const UNLISTED_DIRS: &[&str] = &[
+    ".git",
+    "DerivedData",
+    "Pods",
+    "__pycache__",
+    "build",
+    "dist",
+    "node_modules",
+    "target",
+    "vendor",
+    "venv",
+];
 
-    fn toggle(&mut self, path: &str) {
-        if let Some(index) = self.0.iter().position(|held| held == path) {
-            self.0.remove(index);
-            return;
-        }
-        self.0.push(path.to_string());
+fn toggle_expanded_dir(dirs: &mut ExpandedProjectDirs, path: &str) {
+    if let Some(index) = dirs.0.iter().position(|held| held == path) {
+        dirs.0.remove(index);
+        return;
     }
+    dirs.0.push(path.to_string());
+}
 
-    pub(super) fn holds(&self, path: &str) -> bool {
-        self.0.iter().any(|held| held == path)
-    }
-
-    pub(super) fn children_of(&self, dir: &Path, depth: u32) -> Vec<ProjectRow> {
-        let mut rows = Vec::new();
-        for (name, entry_path, is_dir) in SpaceFsIo::read_dir_entries(dir) {
-            if Self::UNLISTED_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            let path = entry_path.to_string_lossy().into_owned();
-            rows.push(ProjectRow {
-                label: name,
-                identity: String::new(),
-                display_path: path.clone(),
-                depth,
-                kind: match is_dir {
-                    true => ProjectRowKind::Directory,
-                    false => ProjectRowKind::File,
-                },
-                expanded: is_dir && self.holds(&path),
-                path,
-                is_active: false,
-                is_worktree: false,
-                missing: false,
-                branch: String::new(),
-            });
+pub(super) fn expand_project_rows(
+    listed: Vec<ProjectRow>,
+    expanded: &ExpandedProjectDirs,
+) -> Vec<ProjectRow> {
+    let mut rows = Vec::new();
+    for mut project in listed {
+        let open =
+            !project.missing && (project.is_active || expanded_dirs_hold(expanded, &project.path));
+        project.expanded = open;
+        let path = project.path.clone();
+        let depth = project.depth;
+        rows.push(project);
+        if open {
+            rows.extend(expanded_dir_children(expanded, Path::new(&path), depth + 1));
         }
-        rows.sort_by(|a, b| {
-            let b_opens = matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-            let a_opens = matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-            let folder_first = b_opens.cmp(&a_opens);
-            folder_first.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+    }
+    rows
+}
+
+fn expanded_dirs_hold(dirs: &ExpandedProjectDirs, path: &str) -> bool {
+    dirs.0.iter().any(|held| held == path)
+}
+
+fn expanded_dir_children(dirs: &ExpandedProjectDirs, dir: &Path, depth: u32) -> Vec<ProjectRow> {
+    let mut rows = Vec::new();
+    for (name, entry_path, is_dir) in SpaceFsIo::read_dir_entries(dir) {
+        if UNLISTED_DIRS.contains(&name.as_str()) {
+            continue;
+        }
+        let path = entry_path.to_string_lossy().into_owned();
+        rows.push(ProjectRow {
+            label: name,
+            identity: String::new(),
+            display_path: path.clone(),
+            depth,
+            kind: match is_dir {
+                true => ProjectRowKind::Directory,
+                false => ProjectRowKind::File,
+            },
+            expanded: is_dir && expanded_dirs_hold(dirs, &path),
+            path,
+            is_active: false,
+            is_worktree: false,
+            missing: false,
+            branch: String::new(),
         });
-        let mut out = Vec::new();
-        for row in rows {
-            let descend = row.expanded;
-            let path = row.path.clone();
-            out.push(row);
-            if descend {
-                out.extend(self.children_of(Path::new(&path), depth + 1));
-            }
-        }
-        out
     }
+    rows.sort_by(|a, b| {
+        let b_opens = matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+        let a_opens = matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+        let folder_first = b_opens.cmp(&a_opens);
+        folder_first.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+    });
+    let mut out = Vec::new();
+    for row in rows {
+        let descend = row.expanded;
+        let path = row.path.clone();
+        out.push(row);
+        if descend {
+            out.extend(expanded_dir_children(dirs, Path::new(&path), depth + 1));
+        }
+    }
+    out
 }

@@ -328,17 +328,6 @@ impl SpaceProjects<'_, '_> {
         let expanded = space
             .and_then(|space| self.expanded.get(space).ok())
             .unwrap_or(&fallback);
-        let mut rows = Vec::new();
-        for mut project in listed {
-            let open = !project.missing && (project.is_active || expanded.holds(&project.path));
-            project.expanded = open;
-            let path = project.path.clone();
-            let depth = project.depth;
-            rows.push(project);
-            if open {
-                rows.extend(expanded.children_of(std::path::Path::new(&path), depth + 1));
-            }
-        }
-        rows
+        outline::expand_project_rows(listed, expanded)
     }
 }
