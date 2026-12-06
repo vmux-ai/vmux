@@ -13,8 +13,10 @@ use vmux_layout::NewTabRequest;
 use vmux_tool::ToolQueryRequest;
 
 use crate::{
-    DebugRoute, InspectorAgentActionRequest, InspectorOpenSourceRequest, InspectorPlugin,
-    InspectorSnapshotCaptureRequest, InspectorSnapshotDiffRequest, InspectorUiState,
+    DebugRoute, InspectorAgentActionRequest, InspectorMutateComponentRequest,
+    InspectorMutationUnlockRequest, InspectorOpenSourceRequest, InspectorPlugin,
+    InspectorRollbackMutationRequest, InspectorSnapshotCaptureRequest,
+    InspectorSnapshotDiffRequest, InspectorUiState,
 };
 
 use super::InspectorSession;
@@ -212,4 +214,69 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
             if result.request_id == request_id && !result.is_error && result.content.contains("plugins")
     )));
     assert_eq!(AgentInspectGraph::NAME, "agent_inspect_graph");
+}
+
+#[test]
+fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
+    let mut app = build_inspector_app();
+    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    app.update();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorAgentActionRequest {
+            kind: AgentPromptKind::ModifyPlugin,
+            target_label: "InspectorPlugin".to_string(),
+        },
+    });
+    app.update();
+    let tabs: Vec<NewTabRequest> = app
+        .world_mut()
+        .resource_mut::<bevy::ecs::message::Messages<NewTabRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(tabs.len(), 1);
+    let prompt = tabs[0].pending_prompt.as_deref().unwrap_or_default();
+    assert!(prompt.contains("VMX-222"));
+    assert!(prompt.contains("worktree"));
+    assert!(prompt.contains("approval"));
+    assert!(prompt.contains("rollback"));
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorMutationUnlockRequest { unlocked: true },
+    });
+    app.update();
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .mutation_unlocked
+    );
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorMutateComponentRequest {
+            entity: page.to_bits(),
+            component_name: "NonExistent".to_string(),
+            field_path: String::new(),
+            new_value_json: "{}".to_string(),
+            actor: vmux_api::inspect::MutationActor::Human,
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorRollbackMutationRequest {
+            mutation_id: "mut-missing".to_string(),
+            actor: vmux_api::inspect::MutationActor::Human,
+        },
+    });
+    app.update();
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .status_error
+            .is_some()
+    );
 }

@@ -17,6 +17,11 @@ pub use graph::{
     InspectGraphRequest, InspectGraphResponse, InspectRuntimesRequest, InspectRuntimesResponse,
     source_for_crate, source_for_type_name,
 };
+pub use mutation::{
+    INSPECT_MUTATE_PERMISSION, InspectMutateComponentRequest, InspectMutateComponentResponse,
+    InspectMutationUnlockRequest, InspectMutationUnlockResponse, InspectRollbackMutationRequest,
+    InspectRollbackMutationResponse, MutationPolicy, MutationRollbackEntry, mutation_build_enabled,
+};
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
 pub use redaction::RedactionRegistry;
 pub use snapshot::{
@@ -35,6 +40,8 @@ pub use world::{InspectWorldRequest, InspectWorldResponse};
 mod detail;
 pub mod diff;
 mod graph;
+mod mutate_value;
+mod mutation;
 mod post_mortem;
 mod redaction;
 mod reflect;
@@ -62,6 +69,7 @@ impl Plugin for InspectProbePlugin {
                 world::WorldProbePlugin,
                 detail::DetailProbePlugin,
                 snapshot::SnapshotProbePlugin,
+                mutation::MutationProbePlugin,
                 TraceTapPlugin,
             ));
         if app

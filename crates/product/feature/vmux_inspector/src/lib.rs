@@ -1,9 +1,9 @@
 #[cfg(all(host, feature = "host"))]
 pub use host::InspectorPlugin;
 use vmux_api::inspect::{
-    AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, PluginGraphSnapshot,
-    ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary, TraceBoundary, TracePage,
-    WorldPage,
+    AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationActor,
+    MutationRecord, PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff,
+    SnapshotSummary, TraceBoundary, TracePage, WorldPage,
 };
 
 #[cfg(all(host, feature = "host"))]
@@ -89,6 +89,9 @@ pub struct InspectorUiState {
     pub trace_from_seq: Option<u64>,
     pub trace_to_seq: Option<u64>,
     pub selected_trace_seq: Option<u64>,
+    pub mutation_build_enabled: bool,
+    pub mutation_unlocked: bool,
+    pub mutations: Vec<MutationRecord>,
     pub status_error: Option<String>,
     pub last_updated_ms: i64,
     pub effect: InspectorEffect,
@@ -197,4 +200,24 @@ pub struct InspectorSelectTraceRequest {
 #[vmux_api::ui_event]
 pub struct InspectorLoadSnapshotFileRequest {
     pub path: String,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorMutationUnlockRequest {
+    pub unlocked: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorMutateComponentRequest {
+    pub entity: u64,
+    pub component_name: String,
+    pub field_path: String,
+    pub new_value_json: String,
+    pub actor: MutationActor,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorRollbackMutationRequest {
+    pub mutation_id: String,
+    pub actor: MutationActor,
 }
