@@ -11,7 +11,9 @@ pub const MAX_PADDING: u32 = 400;
 pub const DEFAULT_SETTLE_MS: u64 = 300;
 pub const DEFAULT_STAGED_SETTLE_MS: u64 = 1_200;
 pub const MAX_SETTLE_MS: u64 = 10_000;
+pub const DEFAULT_CONVERSATION_TIMEOUT_MS: u64 = 120_000;
 pub const DEFAULT_APP: &str = "Vmux";
+pub const DEFAULT_PROFILE: &str = "gregor";
 pub const DEFAULT_PRESETS_PATH: &str = "website/screenshots.ron";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -129,6 +131,87 @@ impl StagePage {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum AgentChoice {
+    #[default]
+    Random,
+    Named(String),
+}
+
+impl fmt::Display for AgentChoice {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Random => formatter.write_str("random"),
+            Self::Named(agent) => formatter.write_str(agent),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum CaptureTrigger {
+    #[default]
+    Complete,
+    AwaitingApproval,
+}
+
+impl fmt::Display for CaptureTrigger {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Complete => formatter.write_str("complete"),
+            Self::AwaitingApproval => formatter.write_str("awaiting-approval"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConversationStage {
+    #[serde(default)]
+    pub agent: AgentChoice,
+    pub prompt: String,
+    #[serde(default)]
+    pub capture_on: CaptureTrigger,
+    #[serde(default = "ConversationStage::default_timeout_ms")]
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+}
+
+impl ConversationStage {
+    fn default_timeout_ms() -> u64 {
+        DEFAULT_CONVERSATION_TIMEOUT_MS
+    }
+
+    pub fn resolve_agent(
+        &self,
+        override_agent: Option<&str>,
+        available: &[String],
+        seed: u64,
+        index: usize,
+    ) -> Result<String> {
+        if let Some(explicit) = override_agent
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return Ok(explicit.to_owned());
+        }
+        match &self.agent {
+            AgentChoice::Named(agent) if !agent.trim().is_empty() => Ok(agent.trim().to_owned()),
+            AgentChoice::Named(_) => Err("Conversation preset agent name must not be empty".into()),
+            AgentChoice::Random => {
+                if available.is_empty() {
+                    return Err("No ACP agents available for random selection".into());
+                }
+                let mixed = seed
+                    .wrapping_add((index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                    .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                let pick = ((mixed ^ (mixed >> 31)) as usize) % available.len();
+                Ok(available[pick].clone())
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ScreenshotPreset {
     pub name: String,
@@ -137,6 +220,8 @@ pub struct ScreenshotPreset {
     pub theme: BackdropTheme,
     #[serde(default)]
     pub pages: Vec<StagePage>,
+    #[serde(default)]
+    pub conversation: Option<ConversationStage>,
     #[serde(default)]
     pub batch: bool,
     #[serde(default)]
@@ -187,22 +272,28 @@ impl ScreenshotCatalog {
     pub fn format_catalog(&self) -> String {
         let mut output = String::new();
         for preset in &self.presets {
-            let pages_desc = if preset.pages.is_empty() {
-                "current-window".to_owned()
+            let source_desc = if let Some(conversation) = &preset.conversation {
+                format!(
+                    "conversation={}/{}",
+                    conversation.agent, conversation.capture_on
+                )
+            } else if preset.pages.is_empty() {
+                "pages=[current-window]".to_owned()
             } else {
-                preset
+                let urls = preset
                     .pages
                     .iter()
                     .map(|page| page.url.as_str())
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", ");
+                format!("pages=[{urls}]")
             };
             output.push_str(&format!(
-                "{:<20} {:<52} backdrop=os theme={} pages=[{}]\n",
+                "{:<20} {:<52} backdrop=os theme={} {}\n",
                 preset.name,
                 preset.output.display(),
                 preset.theme,
-                pages_desc
+                source_desc
             ));
         }
         output

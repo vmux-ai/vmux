@@ -21,7 +21,7 @@ use vmux_session::{AgentId, CreateRequest, Created, QueuedPrompts, Route};
 
 #[cfg(host)]
 use agent::AgentProjectionPlugin;
-pub(crate) use agent::AgentRequestUserChoice;
+pub(crate) use agent::{AgentRequestUserChoice, AgentSessionStatus, AgentStartSession};
 pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
     ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,

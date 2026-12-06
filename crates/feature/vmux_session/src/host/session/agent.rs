@@ -1,17 +1,21 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use serde_json::json;
 use vmux_api::ProcessId;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentContinuationRequest, AgentRequestAppExt, AgentRequestMessage,
     AgentRequestRouteSet, AgentSessionRoot,
 };
-use vmux_ecs::{Description, EntityTarget};
-use vmux_session::{Session, SessionId};
+use vmux_ecs::{Description, EntityTarget, PageOpenTarget};
+use vmux_session::{AgentId, Route, Session, SessionId};
 
 use super::projections::{ChatSynced, SessionView};
+use super::start::StartRequest;
 
 #[vmux_api::agent]
 pub(crate) struct AgentRequestUserChoice {
@@ -20,17 +24,32 @@ pub(crate) struct AgentRequestUserChoice {
     pub options: Vec<String>,
 }
 
+#[vmux_api::agent]
+pub(crate) struct AgentStartSession {
+    pub prompt: String,
+    pub agent: String,
+    pub cwd: Option<String>,
+}
+
+#[vmux_api::agent]
+pub(crate) struct AgentSessionStatus {
+    pub sid: String,
+}
+
 pub(super) struct AgentProjectionPlugin;
 
 impl Plugin for AgentProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_agent_request::<AgentRequestUserChoice>()
+            .add_agent_request::<AgentStartSession>()
             .add_message::<AgentContinuationRequest>()
+            .add_message::<StartRequest>()
             .add_observer(resume_choice)
             .add_systems(
                 Update,
                 (
                     request_user_choice.after(AgentRequestRouteSet),
+                    start_session.after(AgentRequestRouteSet),
                     finalize_conversation_title,
                 ),
             );
@@ -68,6 +87,50 @@ impl AgentChatTarget<'_, '_> {
         self.session_roots
             .contains(session)
             .then_some((agent, session))
+    }
+}
+
+fn start_session(
+    mut requests: MessageReader<AgentRequestMessage<AgentStartSession>>,
+    mut starts: MessageWriter<StartRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for request in requests.read() {
+        let prompt = request.payload.prompt.trim();
+        let agent = request.payload.agent.trim();
+        let result = if prompt.is_empty() {
+            AgentCommandResult::Error("start_session.prompt is empty".to_string())
+        } else if agent.is_empty() {
+            AgentCommandResult::Error("start_session.agent is empty".to_string())
+        } else {
+            let cwd = request
+                .payload
+                .cwd
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
+            let start = StartRequest::from_prompt(
+                prompt,
+                cwd,
+                AgentId(agent.to_string()),
+                PageOpenTarget::NewStack,
+                Vec::new(),
+            );
+            let id = start.id().clone();
+            let url = Route::Session(id.clone()).url();
+            starts.write(start);
+            AgentCommandResult::Text(
+                json!({
+                    "sid": id.0,
+                    "agent": agent,
+                    "url": url,
+                })
+                .to_string(),
+            )
+        };
+        responses.write(request.reply.response(result));
     }
 }
 

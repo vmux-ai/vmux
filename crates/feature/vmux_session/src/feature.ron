@@ -113,6 +113,34 @@
                     },
                 ),
             ),
+            (
+                name: "start_session",
+                description: r#"Start a new ACP agent conversation tab with an initial prompt. Returns JSON containing the created session id, chosen agent id, and vmux://sessions/ route URL."#,
+                disclosure: Lazy,
+                group: Some("session"),
+                input_schema: (
+                    type: Object,
+                    required: ["prompt", "agent"],
+                    properties: {
+                        "prompt": (type: String),
+                        "agent": (type: String),
+                        "cwd": (type: String),
+                    },
+                ),
+            ),
+            (
+                name: "session_status",
+                description: r#"Read the canonical runtime status and transcript counters of a Vmux session by session id."#,
+                disclosure: Lazy,
+                group: Some("session"),
+                input_schema: (
+                    type: Object,
+                    required: ["sid"],
+                    properties: {
+                        "sid": (type: String),
+                    },
+                ),
+            ),
     ],
     commands: [
           (

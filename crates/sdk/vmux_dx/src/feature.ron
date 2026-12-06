@@ -178,6 +178,9 @@
                 (id: "app", long: Some("app"), value_name: Some("NAME"), help: Some("Target window owner or process substring (default matches Vmux)")),
                 (id: "pid", long: Some("pid"), value_name: Some("PID"), help: Some("Optional target process ID to disambiguate multiple windows")),
                 (id: "settle-ms", long: Some("settle-ms"), value_name: Some("MS"), help: Some("Wait time in ms before capture (default 300 unstaged, 1200 when staging pages)")),
+                (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile to target for MCP staging and ACP conversations (default: gregor or VMUX_PROFILE)")),
+                (id: "agent", long: Some("agent"), value_name: Some("AGENT"), help: Some("Override ACP agent id for conversation-first presets instead of random selection")),
+                (id: "seed", long: Some("seed"), value_name: Some("SEED"), help: Some("Optional integer seed for reproducible random ACP agent selection")),
                 (id: "list-presets", long: Some("list-presets"), flag: true, help: Some("List presets from the catalog file without capturing")),
             ]),
         ])
