@@ -66,11 +66,9 @@ pub(crate) enum AuthStage {
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct SourceEpoch(pub(crate) u64);
 
-impl SourceEpoch {
-    pub(crate) fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
+pub(crate) fn advance_source_epoch(epoch: &mut SourceEpoch) -> u64 {
+    epoch.0 = epoch.0.wrapping_add(1).max(1);
+    epoch.0
 }
 
 #[derive(Component, Default)]
@@ -107,11 +105,9 @@ pub(crate) struct ActiveConnectionHandle(pub(crate) Option<ConnectionHandle>);
 #[derive(Component, Default)]
 pub(crate) struct ScanGeneration(pub(crate) u64);
 
-impl ScanGeneration {
-    fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
+pub(super) fn advance_scan_generation(generation: &mut ScanGeneration) -> u64 {
+    generation.0 = generation.0.wrapping_add(1).max(1);
+    generation.0
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -139,15 +135,13 @@ pub(crate) struct ActiveScan(pub(crate) Option<ScanTicket>);
 #[derive(Component, Default)]
 pub(crate) struct ClientOperationSequence(u64);
 
-impl ClientOperationSequence {
-    pub(crate) fn next(&mut self) -> ClientOpId {
-        self.0 = self.0.wrapping_add(1).max(1);
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        ClientOpId::new(format!("mobile:{timestamp}:{}", self.0))
-    }
+pub(crate) fn next_client_op_id(sequence: &mut ClientOperationSequence) -> ClientOpId {
+    sequence.0 = sequence.0.wrapping_add(1).max(1);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    ClientOpId::new(format!("mobile:{timestamp}:{}", sequence.0))
 }
 
 #[derive(Message)]

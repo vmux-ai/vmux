@@ -62,11 +62,9 @@ pub(crate) struct SelectedSession {
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct SessionGeneration(pub(crate) u64);
 
-impl SessionGeneration {
-    pub(crate) fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
+pub(crate) fn advance_session_generation(generation: &mut SessionGeneration) -> u64 {
+    generation.0 = generation.0.wrapping_add(1).max(1);
+    generation.0
 }
 
 #[derive(Component, Default)]

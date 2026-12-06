@@ -95,7 +95,7 @@ fn admit_start_chat(
         if text.is_empty() {
             continue;
         }
-        let client_op_id = sequence.next();
+        let client_op_id = crate::client::connection::next_client_op_id(&mut sequence);
         commands.spawn((
             Operation::bundle("mobile.session.create")
                 .unwrap()

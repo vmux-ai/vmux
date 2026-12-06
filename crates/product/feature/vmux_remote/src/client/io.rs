@@ -109,24 +109,18 @@ pub(crate) struct StreamCancel {
     notify: Arc<Notify>,
 }
 
-impl StreamCancel {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
+pub(crate) fn cancel_stream(cancel: &StreamCancel) {
+    cancel.canceled.store(true, Ordering::Release);
+    cancel.notify.notify_waiters();
+}
 
-    pub(crate) fn cancel(&self) {
-        self.canceled.store(true, Ordering::Release);
-        self.notify.notify_waiters();
-    }
-
-    pub(crate) async fn wait(&self) {
-        loop {
-            let notified = self.notify.notified();
-            if self.canceled.load(Ordering::Acquire) {
-                return;
-            }
-            notified.await;
+pub(crate) async fn wait_stream_cancel(cancel: &StreamCancel) {
+    loop {
+        let notified = cancel.notify.notified();
+        if cancel.canceled.load(Ordering::Acquire) {
+            return;
         }
+        notified.await;
     }
 }
 

@@ -204,18 +204,9 @@ fn delete(
     }
 }
 
-impl SelectProjectTool {
-    fn trimmed_path(&self) -> Option<String> {
-        let value = self.path.as_deref()?.trim();
-        (!value.is_empty()).then(|| value.to_string())
-    }
-}
-
-impl CreateWorktreeTool {
-    fn trimmed(value: Option<&str>) -> Option<String> {
-        let value = value?.trim();
-        (!value.is_empty()).then(|| value.to_string())
-    }
+fn trimmed_opt(value: Option<&str>) -> Option<String> {
+    let value = value?.trim();
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 fn select_project(
@@ -227,7 +218,9 @@ fn select_project(
 ) {
     for (entity, name, anchor, args) in &requests {
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| match args
-            .trimmed_path()
+            .path
+            .as_deref()
+            .and_then(|v| trimmed_opt(Some(v)))
         {
             Some(path) => AgentRequest::encode(&AgentChooseWorkspaceAtPath { anchor, path }),
             None => AgentRequest::encode(&AgentChooseWorkspace { anchor }),
@@ -245,7 +238,7 @@ fn create_worktree(
 ) {
     for (entity, name, anchor, args) in &requests {
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            if let Some(branch) = CreateWorktreeTool::trimmed(args.branch.as_deref()) {
+            if let Some(branch) = trimmed_opt(args.branch.as_deref()) {
                 AgentRequest::encode(&AgentCreateWorktreeOnBranch {
                     anchor,
                     branch,
@@ -254,8 +247,8 @@ fn create_worktree(
             } else {
                 AgentRequest::encode(&AgentPrepareWorktree {
                     anchor,
-                    path: CreateWorktreeTool::trimmed(args.path.as_deref()),
-                    task: CreateWorktreeTool::trimmed(args.task.as_deref()),
+                    path: trimmed_opt(args.path.as_deref()),
+                    task: trimmed_opt(args.task.as_deref()),
                     create: args.create,
                 })
             }

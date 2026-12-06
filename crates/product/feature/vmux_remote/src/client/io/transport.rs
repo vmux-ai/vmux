@@ -111,7 +111,8 @@ struct ResetConnectionTask(Task<()>);
 fn submit_load_credentials(jobs: Query<(Entity, &LoadCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let path = job.path.clone();
-        let task = io_pool().spawn(async move { path.load() });
+        let task =
+            io_pool().spawn(async move { crate::client::credentials::load_credentials(&path) });
         commands
             .entity(entity)
             .remove::<LoadCredentialsJob>()
@@ -141,7 +142,9 @@ fn submit_persist_credentials(
     for (entity, job) in &jobs {
         let path = job.path.clone();
         let credentials = job.credentials.clone();
-        let task = io_pool().spawn(async move { path.save(&credentials) });
+        let task = io_pool().spawn(async move {
+            crate::client::credentials::save_credentials(&path, &credentials)
+        });
         commands
             .entity(entity)
             .remove::<PersistCredentialsJob>()
@@ -167,7 +170,8 @@ fn collect_persist_credentials(
 fn submit_remove_credentials(jobs: Query<(Entity, &RemoveCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let path = job.path.clone();
-        let task = io_pool().spawn(async move { path.remove() });
+        let task =
+            io_pool().spawn(async move { crate::client::credentials::remove_credentials(&path) });
         commands
             .entity(entity)
             .remove::<RemoveCredentialsJob>()

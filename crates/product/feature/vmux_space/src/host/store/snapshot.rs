@@ -18,7 +18,7 @@ use vmux_layout::window::WindowHierarchy;
 use vmux_path::AtomicFile;
 
 use super::commit::SnapshotCaptured;
-use super::hydration::RestoreFailure;
+use super::hydration::store_version_path;
 #[cfg(test)]
 use super::persistence::WorkspacePersistencePlugin;
 use super::persistence::{AutoSnapshot, Captured, DirectCompleted, ImmediateSave, Orphaned};
@@ -134,31 +134,30 @@ pub(super) struct PendingWrite {
     pub(super) result: Option<Mutex<mpsc::Receiver<Result<(), String>>>>,
 }
 
-impl PendingWrite {
-    pub(super) fn poll(&mut self) -> Option<Result<(), String>> {
-        let result = self.result.as_mut()?.get_mut().unwrap().try_recv();
-        match result {
-            Ok(result) => {
-                self.result = None;
-                Some(result)
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.result = None;
-                Some(Err("Workspace writer stopped before completion".to_string()))
-            }
+pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
+    let result = write.result.as_mut()?.get_mut().unwrap().try_recv();
+    match result {
+        Ok(result) => {
+            write.result = None;
+            Some(result)
+        }
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => {
+            write.result = None;
+            Some(Err("Workspace writer stopped before completion".to_string()))
         }
     }
+}
 
-    pub(super) fn finish(&mut self) -> Result<(), String> {
-        self.result
-            .take()
-            .ok_or("workspace writer result already consumed")?
-            .into_inner()
-            .unwrap()
-            .recv()
-            .map_err(|error| error.to_string())?
-    }
+pub(super) fn finish_pending_write(write: &mut PendingWrite) -> Result<(), String> {
+    write
+        .result
+        .take()
+        .ok_or("workspace writer result already consumed")?
+        .into_inner()
+        .unwrap()
+        .recv()
+        .map_err(|error| error.to_string())?
 }
 
 pub(super) struct SnapshotWriter {
@@ -185,7 +184,7 @@ impl SnapshotWriter {
 
     pub(super) fn write_schema_version(path: &Path) -> std::io::Result<()> {
         AtomicFile::write(
-            RestoreFailure::store_version(path),
+            store_version_path(path),
             STORE_SCHEMA_VERSION.to_string().as_bytes(),
         )
     }

@@ -121,7 +121,7 @@ fn cancel_stale(
         }
         for (read, cancel) in &reads {
             if read.owner == entity {
-                cancel.cancel();
+                crate::client::io::cancel_stream(cancel);
             }
         }
         commands.entity(entity).despawn();
@@ -238,7 +238,7 @@ fn advance(
                 handle.0 = Some(stream_handle);
                 continue;
             }
-            let cancel = StreamCancel::new();
+            let cancel = StreamCancel::default();
             commands.spawn((
                 Operation::bundle("mobile.stream.read").unwrap().running(),
                 OperationRetained,

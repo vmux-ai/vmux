@@ -268,32 +268,34 @@ struct HierarchyState {
     children: Vec<Entity>,
 }
 
-impl HierarchyState {
-    fn matches(
-        &self,
-        name: Option<&Name>,
-        parent: Option<&ChildOf>,
-        children: Option<&Children>,
-    ) -> bool {
-        if self.name.as_deref() != name.map(Name::as_str)
-            || self.parent != parent.map(ChildOf::parent)
-        {
-            return false;
-        }
-        match children {
-            Some(children) => children.iter().eq(self.children.iter().copied()),
-            None => self.children.is_empty(),
-        }
+fn hierarchy_matches(
+    state: &HierarchyState,
+    name: Option<&Name>,
+    parent: Option<&ChildOf>,
+    children: Option<&Children>,
+) -> bool {
+    if state.name.as_deref() != name.map(Name::as_str)
+        || state.parent != parent.map(ChildOf::parent)
+    {
+        return false;
     }
+    match children {
+        Some(children) => children.iter().eq(state.children.iter().copied()),
+        None => state.children.is_empty(),
+    }
+}
 
-    fn of(name: Option<&Name>, parent: Option<&ChildOf>, children: Option<&Children>) -> Self {
-        Self {
-            name: name.map(|name| name.as_str().to_string()),
-            parent: parent.map(ChildOf::parent),
-            children: children
-                .map(|children| children.iter().collect())
-                .unwrap_or_default(),
-        }
+fn hierarchy_state_of(
+    name: Option<&Name>,
+    parent: Option<&ChildOf>,
+    children: Option<&Children>,
+) -> HierarchyState {
+    HierarchyState {
+        name: name.map(|name| name.as_str().to_string()),
+        parent: parent.map(ChildOf::parent),
+        children: children
+            .map(|children| children.iter().collect())
+            .unwrap_or_default(),
     }
 }
 
@@ -345,13 +347,13 @@ fn track_hierarchy(
         if !removed.contains(&entity)
             && previous
                 .get(entity)
-                .is_ok_and(|previous| previous.matches(name, parent, children))
+                .is_ok_and(|previous| hierarchy_matches(previous, name, parent, children))
         {
             continue;
         }
         commands
             .entity(entity)
-            .insert(HierarchyState::of(name, parent, children));
+            .insert(hierarchy_state_of(name, parent, children));
         dirty = true;
     }
     if dirty {

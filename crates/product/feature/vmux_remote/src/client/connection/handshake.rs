@@ -68,7 +68,7 @@ fn adopt_loaded_credentials(
         match &receipt.0 {
             Ok(Some(credentials)) => {
                 draft.0 = credentials.pairing_url();
-                let next_epoch = epoch.advance();
+                let next_epoch = super::advance_source_epoch(&mut epoch);
                 ops_cmd.spawn_attempt(
                     op.source,
                     next_epoch,

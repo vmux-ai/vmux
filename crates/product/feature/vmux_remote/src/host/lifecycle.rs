@@ -68,7 +68,7 @@ fn reconcile(
                 state.enabled = false;
                 let _ = RemoteExposure::clear();
             }
-            if !ServiceObservation::known(service) {
+            if !super::observe::service_observation_known(service) {
                 state.phase = if !account.signed_in() {
                     RemotePhase::Disabled
                 } else {
@@ -81,7 +81,7 @@ fn reconcile(
             continue;
         }
         state.reconcile_on_startup = false;
-        if !ServiceObservation::known(service) {
+        if !super::observe::service_observation_known(service) {
             state.phase = if state.enabled {
                 RemotePhase::Starting
             } else {
@@ -133,7 +133,7 @@ fn request(
         return;
     }
     state.enabled = enabled;
-    if !ServiceObservation::known(service) {
+    if !super::observe::service_observation_known(service) {
         state.phase = if enabled {
             RemotePhase::Starting
         } else {
@@ -217,12 +217,12 @@ fn disable(
             .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
         visibility.0 = None;
         if let Err(error) = RemoteExposure::clear() {
-            if !ServiceObservation::known(service) {
+            if !super::observe::service_observation_known(service) {
                 state.phase = RemotePhase::Error;
             }
             state.error = format!("Remote is off, but its state could not be saved: {error}");
         } else {
-            if !ServiceObservation::known(service) {
+            if !super::observe::service_observation_known(service) {
                 state.phase = RemotePhase::Disabled;
             }
             state.error.clear();
@@ -263,7 +263,7 @@ fn poll_enable(
                 commands
                     .entity(operation.target)
                     .remove::<(RemotePairingInfo, RemotePairingRegistration)>();
-                if !ServiceObservation::known(service) {
+                if !super::observe::service_observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = error;
@@ -294,7 +294,7 @@ fn poll_registration(
             .pairing(&registration.relay_token, &registration.pairing_token)
         {
             Ok(Some(pairing)) => {
-                if !ServiceObservation::known(service) {
+                if !super::observe::service_observation_known(service) {
                     state.phase = RemotePhase::Enabled;
                 }
                 state.error.clear();
@@ -312,7 +312,7 @@ fn poll_registration(
                     .remove::<RemotePairingRegistration>();
             }
             Ok(None) if now >= registration.deadline => {
-                if !ServiceObservation::known(service) {
+                if !super::observe::service_observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = format!(
@@ -325,7 +325,7 @@ fn poll_registration(
             }
             Ok(None) => {}
             Err(error) => {
-                if !ServiceObservation::known(service) {
+                if !super::observe::service_observation_known(service) {
                     state.phase = RemotePhase::Error;
                 }
                 state.error = error;

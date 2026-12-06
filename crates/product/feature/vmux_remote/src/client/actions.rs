@@ -129,19 +129,20 @@ pub(crate) struct ComposerDraft(pub(crate) String);
 #[derive(Component, Default)]
 pub(crate) struct ComposerEffectRevision(pub(crate) u64);
 
-impl ComposerEffectRevision {
-    fn clear_effect(&mut self, draft: &mut ComposerDraft) -> Option<ChatComposerEffect> {
-        if draft.0.is_empty() {
-            return None;
-        }
-        self.0 = self.0.wrapping_add(1).max(1);
-        draft.0.clear();
-        Some(ChatComposerEffect {
-            revision: self.0,
-            draft: String::new(),
-            focus: true,
-        })
+fn clear_composer_effect(
+    revision: &mut ComposerEffectRevision,
+    draft: &mut ComposerDraft,
+) -> Option<ChatComposerEffect> {
+    if draft.0.is_empty() {
+        return None;
     }
+    revision.0 = revision.0.wrapping_add(1).max(1);
+    draft.0.clear();
+    Some(ChatComposerEffect {
+        revision: revision.0,
+        draft: String::new(),
+        focus: true,
+    })
 }
 
 #[derive(Component, Default)]

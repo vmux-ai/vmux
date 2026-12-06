@@ -202,7 +202,10 @@ fn open(
         let mut matched = None;
         for (entity, parent, id, name, cwd, created, details) in &catalog {
             if parent.parent() == source && id == target_sid {
-                matched = Some((entity, details.to_wire(id, name, cwd, created)));
+                matched = Some((
+                    entity,
+                    crate::client::catalog::session_to_wire(details, id, name, cwd, created),
+                ));
                 break;
             }
         }
@@ -210,7 +213,7 @@ fn open(
             continue;
         };
         opened.write(SessionOpened(target_sid.clone()));
-        generation.advance();
+        super::advance_session_generation(&mut generation);
         connected.0 = false;
         *route = MobileRoute::Session;
         commands
@@ -259,7 +262,7 @@ fn leave(
         return;
     };
     let had_selected = selected.is_some();
-    generation.advance();
+    super::advance_session_generation(&mut generation);
     connected.0 = false;
     *route = MobileRoute::Start;
     commands
@@ -305,7 +308,7 @@ fn restart(
     if active_handle.0.is_none() {
         return;
     }
-    generation.advance();
+    super::advance_session_generation(&mut generation);
     connected.0 = false;
     commands.entity(root).insert(StreamRestartPending);
 }

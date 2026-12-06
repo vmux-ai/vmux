@@ -48,8 +48,8 @@ pub(crate) struct RemoteSessionDetails {
     pub(crate) approval: Option<RemoteApproval>,
 }
 
-impl RemoteSessionDetails {
-    pub(crate) fn from_wire(session: &RemoteSession) -> Self {
+impl From<&RemoteSession> for RemoteSessionDetails {
+    fn from(session: &RemoteSession) -> Self {
         Self {
             url: session.url.clone(),
             title: session.title.clone(),
@@ -59,26 +59,26 @@ impl RemoteSessionDetails {
             approval: session.approval.clone(),
         }
     }
+}
 
-    pub(crate) fn to_wire(
-        &self,
-        id: &SessionId,
-        name: &Name,
-        cwd: &Cwd,
-        created_at: &CreatedAt,
-    ) -> RemoteSession {
-        RemoteSession {
-            id: id.clone(),
-            url: self.url.clone(),
-            title: self.title.clone(),
-            name: name.as_str().to_string(),
-            runtime: self.runtime.clone(),
-            model: self.model.clone(),
-            cwd: cwd.0.to_string_lossy().into_owned(),
-            status: self.status.clone(),
-            approval: self.approval.clone(),
-            created_at_ms: u64::try_from(created_at.0).unwrap_or(0),
-        }
+pub(crate) fn session_to_wire(
+    details: &RemoteSessionDetails,
+    id: &SessionId,
+    name: &Name,
+    cwd: &Cwd,
+    created_at: &CreatedAt,
+) -> RemoteSession {
+    RemoteSession {
+        id: id.clone(),
+        url: details.url.clone(),
+        title: details.title.clone(),
+        name: name.as_str().to_string(),
+        runtime: details.runtime.clone(),
+        model: details.model.clone(),
+        cwd: cwd.0.to_string_lossy().into_owned(),
+        status: details.status.clone(),
+        approval: details.approval.clone(),
+        created_at_ms: u64::try_from(created_at.0).unwrap_or(0),
     }
 }
 
@@ -185,7 +185,7 @@ fn reconcile_sessions(
         let mut seen = HashSet::with_capacity(event.sessions.len());
         for (index, session) in event.sessions.iter().enumerate() {
             seen.insert(session.id.clone());
-            let details = RemoteSessionDetails::from_wire(session);
+            let details = RemoteSessionDetails::from(session);
             let order = Order(index as u32);
             let cwd_path = std::path::PathBuf::from(&session.cwd);
             let created_ms = i64::try_from(session.created_at_ms).unwrap_or(i64::MAX);
@@ -329,7 +329,7 @@ fn update_session(
             if created.0 != created_ms {
                 created.0 = created_ms;
             }
-            let updated = RemoteSessionDetails::from_wire(&event.session);
+            let updated = RemoteSessionDetails::from(&event.session);
             if *details != updated {
                 *details = updated;
             }
@@ -383,7 +383,7 @@ fn project(
     let mut ordered_sessions = Vec::new();
     for (parent, order, id, name, cwd, created, details) in &sessions_query {
         if parent.parent() == source {
-            ordered_sessions.push((order.0, details.to_wire(id, name, cwd, created)));
+            ordered_sessions.push((order.0, session_to_wire(details, id, name, cwd, created)));
         }
     }
     ordered_sessions.sort_unstable_by_key(|(order, _)| *order);

@@ -44,17 +44,15 @@ pub(super) struct Commit {
     revision: u64,
 }
 
-impl Commit {
-    fn completed(&self, result: Result<(), String>) -> WorkspaceCommitCompleted {
-        WorkspaceCommitCompleted {
-            request_id: self.request.request_id.clone(),
-            requester: self.request.requester,
-            profile: self.request.profile,
-            store: self.store,
-            path: self.request.path.clone(),
-            revision: self.revision,
-            result,
-        }
+fn commit_completed(commit: &Commit, result: Result<(), String>) -> WorkspaceCommitCompleted {
+    WorkspaceCommitCompleted {
+        request_id: commit.request.request_id.clone(),
+        requester: commit.request.requester,
+        profile: commit.request.profile,
+        store: commit.store,
+        path: commit.request.path.clone(),
+        revision: commit.revision,
+        result,
     }
 }
 
@@ -103,16 +101,14 @@ fn admit(
             });
         if let Some(previous) = previous {
             if previous != request {
-                replies.write(
-                    Commit {
+                replies.write(commit_completed(
+                    &Commit {
                         request: request.clone(),
                         store: Entity::PLACEHOLDER,
                         revision: 0,
-                    }
-                    .completed(Err(
-                        "Commit request identity was reused for different work".into(),
-                    )),
-                );
+                    },
+                    Err("Commit request identity was reused for different work".into()),
+                ));
             }
             continue;
         }
@@ -120,14 +116,14 @@ fn admit(
         let store = match admission.source(request) {
             Ok(store) => store,
             Err(error) => {
-                replies.write(
-                    Commit {
+                replies.write(commit_completed(
+                    &Commit {
                         request: request.clone(),
                         store: Entity::PLACEHOLDER,
                         revision: 0,
-                    }
-                    .completed(Err(error)),
-                );
+                    },
+                    Err(error),
+                ));
                 continue;
             }
         };
@@ -143,14 +139,14 @@ fn admit(
                 .map(|_| ()),
         };
         if let Err(error) = result {
-            replies.write(
-                Commit {
+            replies.write(commit_completed(
+                &Commit {
                     request: request.clone(),
                     store,
                     revision: 0,
-                }
-                .completed(Err(error)),
-            );
+                },
+                Err(error),
+            ));
             continue;
         }
         state.advance();
@@ -395,7 +391,7 @@ fn settle(
         {
             result = Err("Workspace commit delivery owner retired".into());
         }
-        replies.write(commit.completed(result.clone()));
+        replies.write(commit_completed(commit, result.clone()));
         commands.trigger(OperationCompleted { entity, result });
         commands
             .entity(entity)
