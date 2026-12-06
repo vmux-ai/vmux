@@ -269,7 +269,7 @@ impl NativePty {
         }
         self.pty_rx.close();
         drop(self.master.take());
-        self.reader_thread.take().map(PtyReader::join);
+        PtyReader::join(self.reader_thread.take());
     }
 
     #[cfg(test)]

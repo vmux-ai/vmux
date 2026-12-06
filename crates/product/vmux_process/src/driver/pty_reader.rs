@@ -19,7 +19,10 @@ use vmux_ecs::TokioRuntime;
 pub(crate) struct PtyReader;
 
 impl PtyReader {
-    pub(crate) fn join(handle: JoinHandle<()>) {
+    pub(crate) fn join(handle: Option<JoinHandle<()>>) {
+        let Some(handle) = handle else {
+            return;
+        };
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while !handle.is_finished() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
