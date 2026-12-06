@@ -280,3 +280,333 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
             .is_some()
     );
 }
+
+#[test]
+fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes() {
+    use vmux_api::inspect::{
+        ConnectionStatus, EntitySummaryRow, PluginGraphSnapshot, PostMortemSnapshot, RuntimeKind,
+        RuntimeTargetRow, SnapshotComponentEntry, SnapshotData, SnapshotDiff, SnapshotEntityEntry,
+        SnapshotResourceEntry, TracePage,
+    };
+    use vmux_inspect::{PostMortemArchive, SnapshotRecord, TraceSession};
+
+    let mut app = build_inspector_app();
+    let page = app
+        .world_mut()
+        .spawn((
+            PageMetadata {
+                url: "vmux://debug/ecs".to_string(),
+                title: "Debug".to_string(),
+                ..Default::default()
+            },
+            UiIpcGeneration(1),
+            UiIpcNavigationRevision(1),
+            UiIpcEpoch(1),
+            InspectorSession::default(),
+        ))
+        .id();
+    app.update();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorMutationUnlockRequest { unlocked: true },
+    });
+    app.update();
+    {
+        let mut session = app.world_mut().get_mut::<InspectorSession>(page).unwrap();
+        session.selected_entity = Some(999);
+        session.selected_resource = Some("StaleRes".into());
+        session.compare_before = Some("snap-a".into());
+        session.compare_after = Some("snap-b".into());
+        session.diff = Some(SnapshotDiff::default());
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cli.snapshot.bin");
+    let archive = PostMortemArchive(PostMortemSnapshot {
+        runtime: RuntimeTargetRow {
+            id: "cli-42".into(),
+            kind: RuntimeKind::Cli,
+            label: "CLI".into(),
+            target_profile: "cli".into(),
+            sdk_revision: "0.0.35".into(),
+            pid: 42,
+            status: ConnectionStatus::OfflineSnapshot,
+            read_only: true,
+        },
+        graph: PluginGraphSnapshot::default(),
+        snapshot: SnapshotData {
+            id: "snap-offline".into(),
+            trace_sequence: 3,
+            entities: vec![SnapshotEntityEntry {
+                key: "e-7".into(),
+                entity: 77,
+                name: "OfflineEntity".into(),
+                components: vec![SnapshotComponentEntry {
+                    name: "my_crate::Counter".into(),
+                    value_json: "{\"count\":4}".into(),
+                }],
+                summary: EntitySummaryRow {
+                    entity: 77,
+                    name: "OfflineEntity".into(),
+                    component_count: 1,
+                    components: vec!["Counter".into()],
+                    parent: None,
+                    child_count: 0,
+                },
+            }],
+            resources: vec![SnapshotResourceEntry {
+                name: "my_crate::Settings".into(),
+                value_json: "{\"mode\":\"fast\"}".into(),
+            }],
+            byte_size: 128,
+        },
+        trace: TracePage::default(),
+    });
+    crate::driver::InspectSocketIo::save_post_mortem(&path, &archive).unwrap();
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorLoadSnapshotFileRequest {
+            path: path.to_string_lossy().into_owned(),
+        },
+    });
+    app.update();
+
+    let session = app.world().get::<InspectorSession>(page).unwrap();
+    assert_eq!(session.active_runtime, "cli-42");
+    assert!(session.selected_entity.is_none());
+    assert!(session.selected_resource.is_none());
+    assert!(session.entity_detail.is_none());
+    assert!(session.resource_detail.is_none());
+    assert!(session.diff.is_none());
+    assert!(session.compare_before.is_none());
+    assert!(session.compare_after.is_none());
+    assert_eq!(session.world.resources.len(), 1);
+    let projected = app
+        .world()
+        .get::<UiState<InspectorUiState>>(page)
+        .and_then(UiState::current)
+        .expect("projected ui state");
+    assert!(!projected.mutation_unlocked);
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSelectEntityRequest { entity: Some(77) },
+    });
+    app.update();
+    let entity_detail = app
+        .world()
+        .get::<InspectorSession>(page)
+        .unwrap()
+        .entity_detail
+        .clone()
+        .expect("offline entity detail should populate");
+    assert_eq!(entity_detail.name, "OfflineEntity");
+    assert_eq!(entity_detail.components[0].short_name, "Counter");
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSelectResourceRequest {
+            resource_name: Some("my_crate::Settings".into()),
+        },
+    });
+    app.update();
+    let resource_detail = app
+        .world()
+        .get::<InspectorSession>(page)
+        .unwrap()
+        .resource_detail
+        .clone()
+        .expect("offline resource detail should populate");
+    assert_eq!(resource_detail.short_name, "Settings");
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorMutateComponentRequest {
+            entity: page.to_bits(),
+            component_name: "Name".into(),
+            field_path: String::new(),
+            new_value_json: "\"hijack\"".into(),
+            actor: vmux_api::inspect::MutationActor::Human,
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorRollbackMutationRequest {
+            mutation_id: "mut-1".into(),
+            actor: vmux_api::inspect::MutationActor::Human,
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorTraceToggleRequest { recording: true },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorSnapshotCaptureRequest {
+            label: "should-not-capture".into(),
+        },
+    });
+    app.update();
+
+    assert!(!app.world().resource::<TraceSession>().recording);
+    let local_snapshots = app
+        .world_mut()
+        .query::<&SnapshotRecord>()
+        .iter(app.world())
+        .count();
+    assert_eq!(local_snapshots, 0);
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .status_error
+            .is_some()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
+    use std::io::{BufRead, BufReader, Write};
+    use vmux_api::inspect::{
+        ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
+        PluginGraphSnapshot, RuntimeKind, RuntimeTargetRow, TracePage, WorldPage, WorldSummary,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let sock_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
+    let listener = crate::driver::InspectSocketIo::bind_private(&sock_path).unwrap();
+    listener.set_nonblocking(false).unwrap();
+    let pid = std::process::id();
+    let server_thread = std::thread::spawn(move || {
+        for _ in 0..5 {
+            let Ok((stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            let req: InspectRemoteRequest = serde_json::from_str(line.trim()).unwrap();
+            let resp = match req {
+                InspectRemoteRequest::Runtimes => {
+                    InspectRemoteResponse::Runtimes(vec![RuntimeTargetRow {
+                        id: "cli-live".into(),
+                        kind: RuntimeKind::Cli,
+                        label: "CLI".into(),
+                        target_profile: "cli".into(),
+                        sdk_revision: "0.0.35".into(),
+                        pid,
+                        status: ConnectionStatus::Connected,
+                        read_only: true,
+                    }])
+                }
+                InspectRemoteRequest::Graph => InspectRemoteResponse::Graph(PluginGraphSnapshot {
+                    runtime_id: "cli-live".into(),
+                    ..Default::default()
+                }),
+                InspectRemoteRequest::World(_) => InspectRemoteResponse::World(WorldPage {
+                    summary: WorldSummary {
+                        entity_count: 12,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+                InspectRemoteRequest::Trace(_) => InspectRemoteResponse::Trace(TracePage {
+                    total_recorded: 5,
+                    ..Default::default()
+                }),
+                InspectRemoteRequest::Entity(bits) => {
+                    InspectRemoteResponse::Entity(Some(EntityDetail {
+                        entity: bits,
+                        name: "RemoteCliEntity".into(),
+                        ..Default::default()
+                    }))
+                }
+                _ => InspectRemoteResponse::Runtimes(Vec::new()),
+            };
+            let mut out = serde_json::to_vec(&resp).unwrap();
+            out.push(b'\n');
+            let mut writer = stream;
+            let _ = writer.write_all(&out);
+        }
+    });
+
+    let mut app = build_inspector_app();
+    app.world_mut()
+        .resource_mut::<super::socket_bridge::ExternalRuntimeCatalog>()
+        .sockets_dir = Some(dir.path().to_path_buf());
+    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    let discover_until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        if app
+            .world()
+            .resource::<super::socket_bridge::ExternalRuntimeCatalog>()
+            .sockets
+            .contains_key("cli-live")
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < discover_until,
+            "async socket discovery job did not complete"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSelectRuntimeRequest {
+            runtime_id: "cli-live".into(),
+        },
+    });
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::InspectorSelectEntityRequest { entity: Some(88) },
+    });
+
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        let session = app.world().get::<InspectorSession>(page).unwrap();
+        if session.world.summary.entity_count == 12 && session.entity_detail.is_some() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "async socket query job did not complete"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    let session = app.world().get::<InspectorSession>(page).unwrap();
+    assert_eq!(session.graph.runtime_id, "cli-live");
+    assert_eq!(session.trace.total_recorded, 5);
+    assert_eq!(
+        session.entity_detail.as_ref().unwrap().name,
+        "RemoteCliEntity"
+    );
+
+    app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: InspectorMutateComponentRequest {
+            entity: 88,
+            component_name: "Name".into(),
+            field_path: String::new(),
+            new_value_json: "\"nope\"".into(),
+            actor: vmux_api::inspect::MutationActor::Human,
+        },
+    });
+    app.update();
+    assert!(
+        app.world()
+            .get::<InspectorSession>(page)
+            .unwrap()
+            .status_error
+            .as_deref()
+            .is_some_and(|err| err.contains("local dev runtime"))
+    );
+    let _ = server_thread.join();
+}

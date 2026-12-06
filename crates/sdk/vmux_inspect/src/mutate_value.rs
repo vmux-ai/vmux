@@ -1,4 +1,5 @@
 use std::any::TypeId;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use bevy_reflect::{
@@ -37,6 +38,7 @@ impl Default for MutationPolicy {
 pub struct MutationRollbackEntry {
     pub record: MutationRecord,
     pub component_type_id: TypeId,
+    pub previous_value: Arc<dyn PartialReflect>,
 }
 
 #[derive(Message, Clone, Debug)]

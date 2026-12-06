@@ -99,8 +99,11 @@ fn withdrawn(
         match value {
             Ok(Ok(reply)) if captured.accepts(&reply) => {
                 delivery.applied = false;
+                delivery.generation = delivery.generation.saturating_add(1);
                 delivery.revision = captured.revision;
                 delivery.operation = None;
+                delivery.operation_revision = 0;
+                delivery.operation_withdrawing = false;
             }
             _ => {
                 commands
@@ -133,13 +136,16 @@ fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) 
             delivery.source = Some(source);
             delivery.revision = 0;
             delivery.operation = None;
+            delivery.operation_revision = 0;
+            delivery.operation_withdrawing = false;
         }
         if delivery.applied && delivery.revision == revision {
             continue;
         }
-        if delivery.operation_revision != revision {
+        if delivery.operation_revision != revision || delivery.operation_withdrawing {
             delivery.operation = None;
             delivery.operation_revision = revision;
+            delivery.operation_withdrawing = false;
         }
         let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
         delivery.operation = Some(operation_id);
@@ -189,9 +195,14 @@ fn withdraw(mut channels: ReadyChannels, current: Current, mut commands: Command
         if !delivery.applied {
             continue;
         }
+        let revision = delivery.revision.saturating_add(1);
+        if !delivery.operation_withdrawing || delivery.operation_revision != revision {
+            delivery.operation = None;
+            delivery.operation_revision = revision;
+            delivery.operation_withdrawing = true;
+        }
         let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
         delivery.operation = Some(operation_id);
-        let revision = delivery.revision.saturating_add(1);
         let request = CredentialWithdraw {
             operation_id,
             version: 1,

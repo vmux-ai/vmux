@@ -219,4 +219,31 @@ mod tests {
             assert!(strict.invocation().flag("no-build"));
         }
     }
+
+    #[test]
+    fn inspect_snapshot_flag_parses_cleanly_with_subcommands() {
+        let before = Parsed::new(&[
+            "vmux",
+            "--inspect-snapshot",
+            "/tmp/s.bin",
+            "desktop",
+            "main",
+        ]);
+        assert_eq!(before.invocation().command, "dx.desktop");
+        assert_eq!(before.invocation().value("branch"), Some("main"));
+
+        let equals = Parsed::new(&["vmux", "--inspect-snapshot=/tmp/s.bin", "desktop", "main"]);
+        assert_eq!(equals.invocation().command, "dx.desktop");
+        assert_eq!(equals.invocation().value("branch"), Some("main"));
+
+        let after = Parsed::new(&[
+            "vmux",
+            "desktop",
+            "main",
+            "--inspect-snapshot",
+            "/tmp/s.bin",
+        ]);
+        assert_eq!(after.invocation().command, "dx.desktop");
+        assert_eq!(after.invocation().value("branch"), Some("main"));
+    }
 }

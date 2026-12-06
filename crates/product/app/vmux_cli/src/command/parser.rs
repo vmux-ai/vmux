@@ -23,7 +23,15 @@ impl<'a> CliParser<'a> {
     ) -> Result<CliInvocation, clap::Error> {
         let mut command = Command::new("vmux")
             .version(env!("CARGO_PKG_VERSION"))
-            .about("Vmux command-line interface");
+            .about("Vmux command-line interface")
+            .arg(
+                Arg::new("inspect-snapshot")
+                    .long("inspect-snapshot")
+                    .value_name("PATH")
+                    .value_parser(OsStringValueParser::new())
+                    .global(true)
+                    .hide(true),
+            );
         for child in &self.catalog.commands {
             command = command.subcommand(build_command(child));
         }

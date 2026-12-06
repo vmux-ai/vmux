@@ -10,7 +10,7 @@ use vmux_inspect::{
 };
 
 use super::InspectorSession;
-use super::service_bridge::ServiceRuntimeCatalog;
+use super::service_bridge::RuntimeScope;
 use super::session::InspectorSessions;
 use crate::{
     InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
@@ -71,7 +71,7 @@ fn on_unlock(
 
 fn on_mutate(
     event: On<UiInput<InspectorMutateComponentRequest>>,
-    catalog: Res<ServiceRuntimeCatalog>,
+    scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectMutateComponentRequest>,
@@ -85,7 +85,7 @@ fn on_mutate(
         session.dirty = true;
         return;
     }
-    if InspectorSessions::is_remote(&session, &catalog) {
+    if scope.is_external(&session) {
         session.status_error =
             Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;
@@ -106,6 +106,7 @@ fn on_mutate(
 
 fn on_rollback(
     event: On<UiInput<InspectorRollbackMutationRequest>>,
+    scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,
     mut requests: MessageWriter<InspectRollbackMutationRequest>,
@@ -116,6 +117,12 @@ fn on_rollback(
     };
     if !mutation_build_enabled() {
         session.status_error = Some("ECS mutation is disabled in release builds".to_string());
+        session.dirty = true;
+        return;
+    }
+    if scope.is_external(&session) {
+        session.status_error =
+            Some("Live ECS mutation is restricted to the local dev runtime".to_string());
         session.dirty = true;
         return;
     }

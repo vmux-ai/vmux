@@ -263,21 +263,36 @@ impl InnerEndpoint {
         liveness: watch::Receiver<bool>,
         control: quinn::Connection,
     ) {
+        let mut connections = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
-                _ = control.closed() => return,
+                _ = RemoteState::stopped(liveness.clone()) => {
+                    control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                    self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                    break;
+                }
+                _ = control.closed() => {
+                    self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"control closed");
+                    break;
+                }
                 incoming = self.0.accept() => {
-                    let Some(incoming) = incoming else { return };
+                    let Some(incoming) = incoming else { break };
                     let state = state.clone();
                     let liveness = liveness.clone();
-                    tokio::spawn(async move {
-                        match incoming.await {
-                            Ok(connection) => RemoteConnection::new(connection, state, liveness).serve().await,
-                            Err(error) => tracing::debug!(%error, "remote quic: handshake failed"),
+                    connections.spawn(async move {
+                        let stopped = liveness.clone();
+                        tokio::select! {
+                            connected = incoming => match connected {
+                                Ok(connection) => RemoteConnection::new(connection, state, liveness).serve().await,
+                                Err(error) => tracing::debug!(%error, "remote quic: handshake failed"),
+                            },
+                            _ = RemoteState::stopped(stopped) => {}
                         }
                     });
                 }
+                _ = connections.join_next(), if !connections.is_empty() => {}
             }
         }
+        while connections.join_next().await.is_some() {}
     }
 }

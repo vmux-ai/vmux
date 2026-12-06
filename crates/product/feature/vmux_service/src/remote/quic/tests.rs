@@ -513,6 +513,86 @@ pub(crate) mod live {
         );
         harness.stop().await;
     }
+
+    #[tokio::test]
+    async fn inner_endpoint_accept_exits_and_closes_control_when_liveness_stops() {
+        let identity = SelfSignedIdentity::generate(vec!["localhost".into()]).expect("self-signed");
+        let server = identity
+            .listen((Ipv4Addr::LOCALHOST, 0).into())
+            .expect("listen");
+        let address = server.local_addr().expect("local addr");
+        let fingerprint = identity.fingerprint.clone();
+
+        let (peer_tx, peer_rx) = tokio::sync::oneshot::channel();
+        let server_task = tokio::spawn(async move {
+            let incoming = server.accept().await.expect("incoming");
+            let connection = incoming.await.expect("connect");
+            let _ = peer_tx.send(connection);
+        });
+
+        let client = Trust::Desktop { fingerprint }
+            .endpoint(address)
+            .expect("client");
+        let control = client
+            .connect(address, "localhost")
+            .expect("dial")
+            .await
+            .expect("connect");
+        let peer_control = peer_rx.await.expect("peer control");
+        server_task.await.expect("server task");
+
+        let socket = vmux_transport::quic::tunnel::TunnelSocket::new(control.clone());
+        let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
+        let directory = tempfile::tempdir().expect("tempdir");
+        let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
+        store.ensure().expect("ensure store");
+        let (wake, _wakes) = mpsc::unbounded_channel();
+        let (authorizations, _runtime) = RemoteAuthorizations::with_store(store, wake);
+        let (sessions, _channels) = SessionPublisher::channel();
+        let state = RemoteState {
+            device_id: DeviceId::new("desk-stop-test"),
+            relay_token: Arc::from("a1.1111.2222"),
+            authorizations,
+            remote: Arc::new(ClosedRemote),
+            sessions: sessions.clone(),
+        };
+        let (liveness_tx, liveness_rx) = watch::channel(true);
+
+        let accept_task = tokio::spawn(async move {
+            let _lease = state.sessions.registration();
+            inner.accept(state, liveness_rx, control).await;
+        });
+
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while !sessions.registered() {
+            assert!(
+                std::time::Instant::now() < until,
+                "registration lease was not acquired"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        liveness_tx.send_replace(false);
+        tokio::time::timeout(Duration::from_secs(2), accept_task)
+            .await
+            .expect("InnerEndpoint::accept hung after liveness stopped")
+            .expect("accept task panicked");
+        assert!(
+            !sessions.registered(),
+            "registration lease must drop when accept exits"
+        );
+
+        let closed = tokio::time::timeout(Duration::from_secs(2), peer_control.closed())
+            .await
+            .expect("peer control connection was not closed");
+        let quinn::ConnectionError::ApplicationClosed(frame) = closed else {
+            panic!("expected application close on control connection, got {closed:?}");
+        };
+        assert_eq!(
+            frame.error_code.into_inner(),
+            CloseCode::RemoteDisabled.as_u32() as u64
+        );
+    }
 }
 
 #[test]

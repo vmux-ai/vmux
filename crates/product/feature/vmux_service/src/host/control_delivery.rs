@@ -116,6 +116,7 @@ struct Delivery {
     applied: bool,
     operation: Option<Uuid>,
     operation_revision: u64,
+    operation_withdrawing: bool,
 }
 
 #[derive(Component)]

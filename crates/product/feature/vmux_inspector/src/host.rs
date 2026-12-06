@@ -28,6 +28,7 @@ mod socket_bridge;
 #[cfg(test)]
 mod tests;
 mod tool;
+mod trace;
 
 #[vmux_page::page]
 pub struct InspectorPlugin;
@@ -63,6 +64,7 @@ impl Plugin for InspectorPlugin {
                 InspectorLoadSnapshotFileRequest,
             )>::default(),
             session::SessionPlugin,
+            trace::TraceHostPlugin,
             service_bridge::ServiceInspectPlugin,
             socket_bridge::SocketInspectPlugin,
             mutation::MutationHostPlugin,

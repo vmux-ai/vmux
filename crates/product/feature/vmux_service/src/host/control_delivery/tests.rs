@@ -179,3 +179,66 @@ async fn the_desktop_source_reaches_an_independent_signed_daemon_and_unlink_with
     fixture.settle(false).await;
     fixture.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reoffering_after_withdrawal_at_next_revision_applies_without_stale_disconnect() {
+    let mut fixture = Fixture::new().await;
+    fixture.settle(true).await;
+    let initial_nonce = {
+        let world = fixture.sender.world_mut();
+        world
+            .query_filtered::<&Nonce, With<Channel>>()
+            .single(world)
+            .unwrap()
+            .0
+    };
+    fixture
+        .sender
+        .world_mut()
+        .entity_mut(fixture.source)
+        .remove::<Credential>();
+    fixture.settle(false).await;
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let rotated = Credential::new(
+        "fixture-reoffered-credential".into(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        "development".into(),
+        now + 120,
+    )
+    .unwrap();
+    let expected = rotated.lease();
+    fixture
+        .sender
+        .world_mut()
+        .entity_mut(fixture.source)
+        .insert((rotated, Revision(2)));
+
+    let started = Instant::now();
+    fixture.settle(true).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "re-offer after withdrawal hit stale disconnect / reconnect backoff: {:?}",
+        started.elapsed()
+    );
+    let after_nonce = {
+        let world = fixture.sender.world_mut();
+        world
+            .query_filtered::<&Nonce, With<Channel>>()
+            .single(world)
+            .unwrap()
+            .0
+    };
+    assert_eq!(after_nonce, initial_nonce);
+    let world = fixture.daemon.world_mut();
+    assert_eq!(
+        world.query::<&Credential>().single(world).unwrap().lease(),
+        expected
+    );
+    fixture.stop().await;
+}

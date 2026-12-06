@@ -39,6 +39,38 @@ pub(super) struct ServiceRuntimeCatalog {
     pub(super) probed: bool,
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct RuntimeScope<'w, 's> {
+    pub(super) service: Res<'w, ServiceRuntimeCatalog>,
+    pub(super) external: Res<'w, super::socket_bridge::ExternalRuntimeCatalog>,
+    local: Query<'w, 's, &'static vmux_inspect::RuntimeIdentity>,
+}
+
+impl RuntimeScope<'_, '_> {
+    pub(super) fn is_service(&self, session: &InspectorSession) -> bool {
+        self.service.target.as_ref().is_some_and(|row| {
+            !session.active_runtime.is_empty() && row.id == session.active_runtime
+        })
+    }
+
+    pub(super) fn is_external(&self, session: &InspectorSession) -> bool {
+        if session.active_runtime.is_empty() {
+            return false;
+        }
+        if super::session::is_external(session, &self.service, &self.external) {
+            return true;
+        }
+        let mut has_local = false;
+        for identity in self.local.iter() {
+            has_local = true;
+            if identity.id == session.active_runtime {
+                return false;
+            }
+        }
+        has_local
+    }
+}
+
 #[derive(Resource, Default)]
 struct RemoteInspectSeq(u64);
 
