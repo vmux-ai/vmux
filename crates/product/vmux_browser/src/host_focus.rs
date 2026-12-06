@@ -48,10 +48,6 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-fn page_owns_escape(terminal_focused: bool, overlay_open: bool) -> bool {
-    terminal_focused || overlay_open
-}
-
 fn sync_keyboard_context(
     terminal_focus_q: Query<(), (With<Terminal>, With<KeyboardOwner>)>,
     overlay: Overlay,
@@ -59,7 +55,7 @@ fn sync_keyboard_context(
 ) {
     let overlay_owns_input = overlay.owns_input();
     **context = KeyboardContext {
-        page_owns_escape: page_owns_escape(!terminal_focus_q.is_empty(), overlay_owns_input),
+        page_owns_escape: !terminal_focus_q.is_empty() || overlay_owns_input,
         text_entry_owns_keys: overlay_owns_input,
     };
 }
@@ -108,6 +104,14 @@ impl HostFocusIntent {
         }
     }
 
+    fn for_active(active_webview: Option<Entity>, is_hosted: bool) -> Self {
+        match active_webview {
+            Some(webview) if is_hosted => Self::hosted_pane(webview),
+            Some(webview) => Self::windowed(webview),
+            None => Self::winit_host(),
+        }
+    }
+
     pub fn kind(self) -> HostFocusTarget {
         self.kind
     }
@@ -130,14 +134,6 @@ impl HostFocusIntent {
 
     pub fn is_layout_view(self) -> bool {
         self.kind == HostFocusTarget::LayoutView
-    }
-}
-
-fn host_focus_intent(active_webview: Option<Entity>, is_hosted: bool) -> HostFocusIntent {
-    match active_webview {
-        Some(webview) if is_hosted => HostFocusIntent::hosted_pane(webview),
-        Some(webview) => HostFocusIntent::windowed(webview),
-        None => HostFocusIntent::winit_host(),
     }
 }
 
@@ -206,14 +202,10 @@ fn compute_intent(
             })
         });
         let is_hosted = active.is_some_and(|webview| hosted.contains(webview));
-        host_focus_intent(active, is_hosted)
+        HostFocusIntent::for_active(active, is_hosted)
     };
-    set_intent(&mut intent, next);
-}
-
-fn set_intent(intent: &mut HostFocusIntent, next: HostFocusIntent) {
-    if *intent != next {
-        *intent = next;
+    if **intent != next {
+        **intent = next;
     }
 }
 

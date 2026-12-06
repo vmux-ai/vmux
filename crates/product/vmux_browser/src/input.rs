@@ -81,11 +81,88 @@ fn initialize(
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct ButtonForwarder<'w, 's> {
+    effects: MessageWriter<'w, PointerDispatch>,
+    commands: Commands<'w, 's>,
+}
+
+impl ButtonForwarder<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn forward(
+        &mut self,
+        event: &PointerUpdated,
+        layout: Entity,
+        position: Vec2,
+        in_region: bool,
+        inside: bool,
+        suppressed: bool,
+        dismisses: bool,
+        capture: &mut PointerCaptureMut<'_>,
+        revision: &mut LayoutOverlayDismissRevision,
+    ) {
+        for (button, native, before, after) in [
+            (
+                MouseButton::Left,
+                PointerButton::Primary,
+                event.previous_buttons.left,
+                event.buttons.left,
+            ),
+            (
+                MouseButton::Right,
+                PointerButton::Secondary,
+                event.previous_buttons.right,
+                event.buttons.right,
+            ),
+            (
+                MouseButton::Middle,
+                PointerButton::Middle,
+                event.previous_buttons.middle,
+                event.buttons.middle,
+            ),
+        ] {
+            if before == after {
+                continue;
+            }
+            if after && !suppressed && dismisses && !in_region {
+                self.commands.trigger(
+                    vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
+                        layout,
+                        &revision.next_effect(),
+                    ),
+                );
+            }
+            if after && inside {
+                capture.claim(layout, button);
+            }
+            if inside
+                || capture.owner() == Some(layout)
+                || (event.cancelled && event.capture_owner == Some(layout))
+            {
+                self.effects.write(PointerDispatch(PointerEffect::Move {
+                    target: layout,
+                    buttons: event.buttons,
+                    position,
+                    leave: !inside,
+                }));
+                self.effects.write(PointerDispatch(PointerEffect::Button {
+                    target: layout,
+                    position,
+                    button: native,
+                    released: !after,
+                }));
+            }
+            if !after {
+                capture.release(button);
+            }
+        }
+    }
+}
+
 fn forward(
     mut events: MessageReader<PointerUpdated>,
     mut windows: Query<(&Window, &mut PointerCapture)>,
     suppress: Res<CefSuppressPointerInput>,
-    mut effects: MessageWriter<PointerDispatch>,
     mut layouts: Query<
         (
             Entity,
@@ -98,7 +175,7 @@ fn forward(
     overlays: Query<&LayoutOverlayActive>,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     regions: CefPointerRegions,
-    mut commands: Commands,
+    mut forwarder: ButtonForwarder,
 ) {
     for event in events.read() {
         let Ok((window, mut capture)) = windows.get_mut(event.window) else {
@@ -127,12 +204,14 @@ fn forward(
             && !event.cancelled
             && (capture.owner() == Some(layout) || captures.contains(layout) || in_region);
         if (event.motion || (event.cancelled && hover.inside)) && (inside || hover.inside) {
-            effects.write(PointerDispatch(PointerEffect::Move {
-                target: layout,
-                buttons: event.buttons,
-                position,
-                leave: !inside,
-            }));
+            forwarder
+                .effects
+                .write(PointerDispatch(PointerEffect::Move {
+                    target: layout,
+                    buttons: event.buttons,
+                    position,
+                    leave: !inside,
+                }));
             hover.position = Some(position);
         }
         hover.inside = inside;
@@ -142,7 +221,7 @@ fn forward(
         let dismisses = overlays
             .get(layout)
             .is_ok_and(LayoutOverlayActive::dismisses_background_click);
-        forward_buttons(
+        forwarder.forward(
             event,
             layout,
             position,
@@ -152,82 +231,9 @@ fn forward(
             dismisses,
             &mut capture,
             &mut revision,
-            &mut effects,
-            &mut commands,
         );
         if suppress.0 || event.cancelled {
             capture.clear();
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn forward_buttons(
-    event: &PointerUpdated,
-    layout: Entity,
-    position: Vec2,
-    in_region: bool,
-    inside: bool,
-    suppressed: bool,
-    dismisses: bool,
-    capture: &mut PointerCaptureMut<'_>,
-    revision: &mut LayoutOverlayDismissRevision,
-    effects: &mut MessageWriter<PointerDispatch>,
-    commands: &mut Commands,
-) {
-    for (button, native, before, after) in [
-        (
-            MouseButton::Left,
-            PointerButton::Primary,
-            event.previous_buttons.left,
-            event.buttons.left,
-        ),
-        (
-            MouseButton::Right,
-            PointerButton::Secondary,
-            event.previous_buttons.right,
-            event.buttons.right,
-        ),
-        (
-            MouseButton::Middle,
-            PointerButton::Middle,
-            event.previous_buttons.middle,
-            event.buttons.middle,
-        ),
-    ] {
-        if before == after {
-            continue;
-        }
-        if after && !suppressed && dismisses && !in_region {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(
-                    layout,
-                    &revision.next_effect(),
-                ),
-            );
-        }
-        if after && inside {
-            capture.claim(layout, button);
-        }
-        if inside
-            || capture.owner() == Some(layout)
-            || (event.cancelled && event.capture_owner == Some(layout))
-        {
-            effects.write(PointerDispatch(PointerEffect::Move {
-                target: layout,
-                buttons: event.buttons,
-                position,
-                leave: !inside,
-            }));
-            effects.write(PointerDispatch(PointerEffect::Button {
-                target: layout,
-                position,
-                button: native,
-                released: !after,
-            }));
-        }
-        if !after {
-            capture.release(button);
         }
     }
 }

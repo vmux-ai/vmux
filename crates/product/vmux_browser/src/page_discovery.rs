@@ -258,7 +258,7 @@ fn discover_claims(
     mut scratch: ResMut<OpenScratch>,
     mut commands: Commands,
 ) {
-    let full_scan = collect_candidates(&mut state, &mut changes, &mut scratch, &mut commands);
+    let full_scan = changes.collect_candidates(&mut state, &mut scratch, &mut commands);
     if scratch.page_candidates.is_empty() {
         return;
     }
@@ -339,95 +339,98 @@ fn discover_claims(
     }
 }
 
-fn collect_candidates(
-    state: &mut ParamSet<(
-        PageClaims,
-        Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
-        Query<
-            EntityRef,
-            (
-                Or<(With<HostsPage>, With<LayoutCef>)>,
-                Without<bevy::ecs::resource::IsResource>,
-            ),
-        >,
-        Query<
-            Entity,
-            Or<(
-                Changed<PageMetadata>,
-                Changed<vmux_layout::hosted_page::SurfaceHandoff>,
-            )>,
-        >,
-    )>,
-    changes: &mut OpenChanges,
-    scratch: &mut OpenScratch,
-    commands: &mut Commands,
-) -> bool {
-    let OpenScratch {
-        initialized,
-        discovery,
-        page_candidates,
-        tree,
-        seen,
-        forced,
-        current_active,
-        ..
-    } = scratch;
-    let registration_removed = changes.removed_registrations.read().count() > 0;
-    let registrations_changed = !*initialized
-        || changes
-            .registrations
-            .iter()
-            .any(|registration| registration.is_changed())
-        || registration_removed;
-    if registrations_changed {
-        discovery.refresh_registrations(changes.registrations.iter().map(|value| *value));
-    }
-    let presentation_changed = changes.presentations.iter().next().is_some();
-    let host_tree_removed = changes.removed_host_windows.read().count() > 0
-        || changes.removed_parents.read().count() > 0;
-    let full_scan =
-        !*initialized || registrations_changed || presentation_changed || host_tree_removed;
-    *initialized = true;
-    discovery.wanted.clear();
-    discovery.released.clear();
-    page_candidates.clear();
-    tree.clear();
-    seen.clear();
-    forced.clear();
-    current_active.clear();
-    tree.extend(changes.host_tree.iter());
-    if !tree.is_empty() {
-        let entities = state.p0();
-        while let Some(entity) = tree.pop() {
-            if discovery.candidates.contains(&entity) {
-                page_candidates.push(entity);
-                forced.insert(entity);
+impl OpenChanges<'_, '_> {
+    #[allow(clippy::type_complexity)]
+    fn collect_candidates(
+        &mut self,
+        state: &mut ParamSet<(
+            PageClaims,
+            Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
+            Query<
+                EntityRef,
+                (
+                    Or<(With<HostsPage>, With<LayoutCef>)>,
+                    Without<bevy::ecs::resource::IsResource>,
+                ),
+            >,
+            Query<
+                Entity,
+                Or<(
+                    Changed<PageMetadata>,
+                    Changed<vmux_layout::hosted_page::SurfaceHandoff>,
+                )>,
+            >,
+        )>,
+        scratch: &mut OpenScratch,
+        commands: &mut Commands,
+    ) -> bool {
+        let OpenScratch {
+            initialized,
+            discovery,
+            page_candidates,
+            tree,
+            seen,
+            forced,
+            current_active,
+            ..
+        } = scratch;
+        let registration_removed = self.removed_registrations.read().count() > 0;
+        let registrations_changed = !*initialized
+            || self
+                .registrations
+                .iter()
+                .any(|registration| registration.is_changed())
+            || registration_removed;
+        if registrations_changed {
+            discovery.refresh_registrations(self.registrations.iter().map(|value| *value));
+        }
+        let presentation_changed = self.presentations.iter().next().is_some();
+        let host_tree_removed =
+            self.removed_host_windows.read().count() > 0 || self.removed_parents.read().count() > 0;
+        let full_scan =
+            !*initialized || registrations_changed || presentation_changed || host_tree_removed;
+        *initialized = true;
+        discovery.wanted.clear();
+        discovery.released.clear();
+        page_candidates.clear();
+        tree.clear();
+        seen.clear();
+        forced.clear();
+        current_active.clear();
+        tree.extend(self.host_tree.iter());
+        if !tree.is_empty() {
+            let entities = state.p0();
+            while let Some(entity) = tree.pop() {
+                if discovery.candidates.contains(&entity) {
+                    page_candidates.push(entity);
+                    forced.insert(entity);
+                }
+                let Ok(entity) = entities.get(entity) else {
+                    continue;
+                };
+                if let Some(children) = entity.get::<Children>() {
+                    tree.extend(children.iter());
+                }
             }
-            let Ok(entity) = entities.get(entity) else {
-                continue;
-            };
-            if let Some(children) = entity.get::<Children>() {
-                tree.extend(children.iter());
+        }
+        if full_scan {
+            let candidates = state.p2();
+            page_candidates.extend(candidates.iter().map(|candidate| candidate.id()));
+            if presentation_changed || host_tree_removed {
+                forced.extend(page_candidates.iter().copied());
+            }
+        } else {
+            page_candidates.extend(discovery.retry.drain());
+            page_candidates.extend(state.p3().iter());
+            page_candidates.extend(self.dirty.iter());
+        }
+        page_candidates.extend(self.removed_hosted.read());
+        page_candidates.extend(self.removed_layout.read());
+        for entity in self.dirty.iter() {
+            if let Ok(mut entity) = commands.get_entity(entity) {
+                entity.try_remove::<PageClaimDirty>();
             }
         }
+        full_scan
     }
-    if full_scan {
-        let candidates = state.p2();
-        page_candidates.extend(candidates.iter().map(|candidate| candidate.id()));
-        if presentation_changed || host_tree_removed {
-            forced.extend(page_candidates.iter().copied());
-        }
-    } else {
-        page_candidates.extend(discovery.retry.drain());
-        page_candidates.extend(state.p3().iter());
-        page_candidates.extend(changes.dirty.iter());
-    }
-    page_candidates.extend(changes.removed_hosted.read());
-    page_candidates.extend(changes.removed_layout.read());
-    for entity in changes.dirty.iter() {
-        if let Ok(mut entity) = commands.get_entity(entity) {
-            entity.try_remove::<PageClaimDirty>();
-        }
-    }
-    full_scan
 }

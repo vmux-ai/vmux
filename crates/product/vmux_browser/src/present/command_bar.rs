@@ -105,8 +105,90 @@ impl CommandBarWindowedFrame {
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct CommandBarWindowedSync<'w> {
+    browsers: NonSend<'w, Browsers>,
+    memory: ResMut<'w, FrameSyncMemory>,
+}
+
+impl CommandBarWindowedSync<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn sync_view(
+        &mut self,
+        entity: Entity,
+        window: &Window,
+        scale: f32,
+        owns_input: bool,
+        render_hidden: bool,
+        native_size: Option<&CommandBarNativeSize>,
+        size_changed: bool,
+    ) {
+        let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
+        let Some(frame) = CommandBarWindowedFrame::compute(
+            window.resolution.physical_width() as f32,
+            window.resolution.physical_height() as f32,
+            scale,
+            measured,
+            NativeBridge::windowed_page_bounds(),
+        ) else {
+            CommandBarWindowedFrame::publish_route(owns_input, None, scale);
+            self.browsers.set_windowed_hidden(&entity, true);
+            return;
+        };
+        if render_hidden {
+            CommandBarWindowedFrame::publish_route(owns_input, None, scale);
+            if !owns_input {
+                self.browsers.set_windowed_focus(&entity, false);
+            }
+            self.browsers.resize(
+                &entity,
+                Vec2::new(frame.width_px / scale, frame.height_px / scale),
+                scale,
+            );
+            self.browsers.set_windowed_frame(
+                &entity,
+                -frame.width_px - 16.0 * scale,
+                -frame.height_px - 16.0 * scale,
+                frame.width_px,
+                frame.height_px,
+                scale,
+            );
+            self.browsers.set_windowed_hidden(&entity, false);
+            self.memory.command_bar_open = false;
+            return;
+        }
+        CommandBarWindowedFrame::publish_route(owns_input, Some(frame), scale);
+        self.browsers.set_windowed_frame(
+            &entity,
+            frame.left_px,
+            frame.top_px,
+            frame.width_px,
+            frame.height_px,
+            scale,
+        );
+        self.browsers.resize(
+            &entity,
+            Vec2::new(frame.width_px / scale, frame.height_px / scale),
+            scale,
+        );
+        self.browsers.set_windowed_corner_radius(
+            &entity,
+            CommandBarWindowedFrame::NATIVE_RADIUS_PX * scale,
+            scale,
+            true,
+        );
+        self.browsers.set_windowed_hidden(&entity, false);
+        self.browsers.raise_windowed_to_front(&entity);
+        self.browsers.set_windowed_focus(&entity, true);
+        if !self.memory.command_bar_open || size_changed {
+            self.browsers.nudge_windowed_repaint(&entity);
+            self.memory.command_bar_open = true;
+        }
+    }
+}
+
 fn sync_windowed(
-    browsers: NonSend<Browsers>,
+    mut sync: CommandBarWindowedSync,
     modal_q: Query<
         (
             Entity,
@@ -123,7 +205,6 @@ fn sync_windowed(
     native_size_changed: Query<(), Changed<CommandBarNativeSize>>,
     windows: Query<&Window>,
     focused_window: vmux_layout::window::FocusedWindow,
-    mut memory: ResMut<FrameSyncMemory>,
 ) {
     let Ok((
         entity,
@@ -137,16 +218,16 @@ fn sync_windowed(
     )) = modal_q.single()
     else {
         CommandBarWindowedFrame::publish_route(false, None, 1.0);
-        memory.command_bar_open = false;
+        sync.memory.command_bar_open = false;
         return;
     };
     if shown_inline {
         CommandBarWindowedFrame::publish_route(false, None, 1.0);
         if is_windowed {
-            browsers.set_windowed_focus(&entity, false);
-            browsers.set_windowed_hidden(&entity, true);
+            sync.browsers.set_windowed_focus(&entity, false);
+            sync.browsers.set_windowed_hidden(&entity, true);
         }
-        memory.command_bar_open = false;
+        sync.memory.command_bar_open = false;
         return;
     }
     let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
@@ -156,13 +237,13 @@ fn sync_windowed(
     if !open && !render_hidden {
         CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
         if is_windowed {
-            browsers.set_windowed_focus(&entity, false);
-            browsers.set_windowed_hidden(&entity, true);
+            sync.browsers.set_windowed_focus(&entity, false);
+            sync.browsers.set_windowed_hidden(&entity, true);
         }
-        memory.command_bar_open = false;
+        sync.memory.command_bar_open = false;
         return;
     }
-    if !browsers.has_browser(entity) {
+    if !sync.browsers.has_browser(entity) {
         CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
         return;
     }
@@ -170,7 +251,7 @@ fn sync_windowed(
     let Some(window) = window_entity.and_then(|entity| windows.get(entity).ok()) else {
         CommandBarWindowedFrame::publish_route(owns_input, None, 1.0);
         if is_windowed {
-            browsers.set_windowed_hidden(&entity, true);
+            sync.browsers.set_windowed_hidden(&entity, true);
         }
         return;
     };
@@ -186,11 +267,10 @@ fn sync_windowed(
                 height_px: size.shell_height * scale,
             });
         CommandBarWindowedFrame::publish_route(owns_input, frame, scale);
-        memory.command_bar_open = open;
+        sync.memory.command_bar_open = open;
         return;
     }
-    sync_windowed_view(
-        &browsers,
+    sync.sync_view(
         entity,
         window,
         scale,
@@ -198,83 +278,7 @@ fn sync_windowed(
         render_hidden,
         native_size,
         native_size_changed.contains(entity),
-        &mut memory.command_bar_open,
     );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn sync_windowed_view(
-    browsers: &Browsers,
-    entity: Entity,
-    window: &Window,
-    scale: f32,
-    owns_input: bool,
-    render_hidden: bool,
-    native_size: Option<&CommandBarNativeSize>,
-    size_changed: bool,
-    was_open: &mut bool,
-) {
-    let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
-    let Some(frame) = CommandBarWindowedFrame::compute(
-        window.resolution.physical_width() as f32,
-        window.resolution.physical_height() as f32,
-        scale,
-        measured,
-        NativeBridge::windowed_page_bounds(),
-    ) else {
-        CommandBarWindowedFrame::publish_route(owns_input, None, scale);
-        browsers.set_windowed_hidden(&entity, true);
-        return;
-    };
-    if render_hidden {
-        CommandBarWindowedFrame::publish_route(owns_input, None, scale);
-        if !owns_input {
-            browsers.set_windowed_focus(&entity, false);
-        }
-        browsers.resize(
-            &entity,
-            Vec2::new(frame.width_px / scale, frame.height_px / scale),
-            scale,
-        );
-        browsers.set_windowed_frame(
-            &entity,
-            -frame.width_px - 16.0 * scale,
-            -frame.height_px - 16.0 * scale,
-            frame.width_px,
-            frame.height_px,
-            scale,
-        );
-        browsers.set_windowed_hidden(&entity, false);
-        *was_open = false;
-        return;
-    }
-    CommandBarWindowedFrame::publish_route(owns_input, Some(frame), scale);
-    browsers.set_windowed_frame(
-        &entity,
-        frame.left_px,
-        frame.top_px,
-        frame.width_px,
-        frame.height_px,
-        scale,
-    );
-    browsers.resize(
-        &entity,
-        Vec2::new(frame.width_px / scale, frame.height_px / scale),
-        scale,
-    );
-    browsers.set_windowed_corner_radius(
-        &entity,
-        CommandBarWindowedFrame::NATIVE_RADIUS_PX * scale,
-        scale,
-        true,
-    );
-    browsers.set_windowed_hidden(&entity, false);
-    browsers.raise_windowed_to_front(&entity);
-    browsers.set_windowed_focus(&entity, true);
-    if !*was_open || size_changed {
-        browsers.nudge_windowed_repaint(&entity);
-        *was_open = true;
-    }
 }
 
 fn flush_pointer(

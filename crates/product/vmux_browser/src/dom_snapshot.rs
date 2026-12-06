@@ -146,8 +146,8 @@ impl PageDigest {
             if node.bounds[2] <= 0 || node.bounds[3] <= 0 {
                 continue;
             }
-            let text = normalize_whitespace(&node.text);
-            if let Some(level) = heading_level(&node.tag) {
+            let text = Self::normalize_whitespace(&node.text);
+            if let Some(level) = Self::heading_level(&node.tag) {
                 if !text.is_empty() && !self.headings.iter().any(|item| item.text == text) {
                     self.headings.push(PageHeading { level, text });
                 }
@@ -195,22 +195,21 @@ impl PageDigest {
             }
         }
     }
-}
-
-fn heading_level(tag: &str) -> Option<u8> {
-    match tag {
-        "h1" => Some(1),
-        "h2" => Some(2),
-        "h3" => Some(3),
-        "h4" => Some(4),
-        "h5" => Some(5),
-        "h6" => Some(6),
-        _ => None,
+    fn heading_level(tag: &str) -> Option<u8> {
+        match tag {
+            "h1" => Some(1),
+            "h2" => Some(2),
+            "h3" => Some(3),
+            "h4" => Some(4),
+            "h5" => Some(5),
+            "h6" => Some(6),
+            _ => None,
+        }
     }
-}
 
-fn normalize_whitespace(raw: &str) -> String {
-    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    fn normalize_whitespace(raw: &str) -> String {
+        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
 }
 
 impl From<RawSnapshot> for Snapshot {

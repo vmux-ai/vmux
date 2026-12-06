@@ -60,6 +60,38 @@ impl WindowedFrameRect {
     pub(crate) fn bottom(self) -> f32 {
         self.top + self.height
     }
+
+    pub(super) fn needs_reveal(
+        became_visible: bool,
+        browser_ready: bool,
+        was_raised: bool,
+    ) -> bool {
+        became_visible || (browser_ready && !was_raised)
+    }
+
+    pub(super) fn is_visible(
+        renderable: bool,
+        tab_active: bool,
+        stack_active: bool,
+        stack_previous: bool,
+    ) -> bool {
+        renderable && tab_active && (stack_active || stack_previous)
+    }
+
+    pub(super) fn z_position(
+        layout_captures_pointer: bool,
+        presentation: vmux_layout::presentation::Layer,
+    ) -> f64 {
+        if layout_captures_pointer {
+            return 0.0;
+        }
+        match presentation {
+            vmux_layout::presentation::Layer::Retained => 600.0,
+            vmux_layout::presentation::Layer::Incoming => 400.0,
+            vmux_layout::presentation::Layer::Current => 500.0,
+            vmux_layout::presentation::Layer::Hidden => 0.0,
+        }
+    }
 }
 
 #[derive(Resource, Default)]

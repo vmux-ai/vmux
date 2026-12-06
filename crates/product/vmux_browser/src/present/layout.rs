@@ -233,7 +233,7 @@ fn sync_children_to_ui(
     >,
     queries: WindowFrameQueries,
     roots: Query<(Entity, &HostWindow, &ComputedNode), With<VmuxWindow>>,
-    mut commands: Commands,
+    mut child_sync: ChildTransformSync,
 ) {
     for (
         browser,
@@ -263,7 +263,10 @@ fn sync_children_to_ui(
             glass.filter(|(_, _, size)| size.x > 0.0 && size.y > 0.0)
         else {
             if presented {
-                commands.entity(browser).remove::<PagePresented>();
+                child_sync
+                    .commands
+                    .entity(browser)
+                    .remove::<PagePresented>();
             }
             continue;
         };
@@ -287,12 +290,15 @@ fn sync_children_to_ui(
                 webview_size.0 = Vec2::ONE;
             }
             if presented {
-                commands.entity(browser).remove::<PagePresented>();
+                child_sync
+                    .commands
+                    .entity(browser)
+                    .remove::<PagePresented>();
             }
             continue;
         }
         let readiness = readiness.get(browser).unwrap_or((false, false, false));
-        sync_child_transform(
+        child_sync.sync(
             browser,
             parent,
             glass_entity,
@@ -309,99 +315,106 @@ fn sync_children_to_ui(
             pending_reveal,
             (is_layout_cef, is_windowed, presented),
             readiness,
-            &mut commands,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn sync_child_transform(
-    browser: Entity,
-    parent: Entity,
-    glass_entity: Entity,
-    glass_rect: ComputedNode,
-    glass_size_px: Vec2,
-    computed: &ComputedNode,
-    tf: &mut Transform,
-    webview_size: &mut WebviewSize,
-    branch_presentation: PresentationLayer,
-    under_inactive_tab: bool,
-    is_cef_ui: bool,
-    surface_roles: (bool, bool, bool),
-    history_swipe_visual: Option<&HistorySwipeVisualOffset>,
-    pending_reveal: bool,
-    flags: (bool, bool, bool),
-    readiness: (bool, bool, bool),
-    commands: &mut Commands,
-) {
-    let (is_status, is_side_sheet, is_modal) = surface_roles;
-    let (is_layout_cef, is_windowed, presented) = flags;
-    let (ready, hosted, presentation_ready) = readiness;
-    let size_px = computed.size;
-    let is_active_stack = matches!(
-        branch_presentation,
-        PresentationLayer::Current | PresentationLayer::Incoming
-    );
-    let is_inactive_stack =
-        parent != glass_entity && !is_cef_ui && branch_presentation == PresentationLayer::Hidden;
-    let is_inactive_tab = under_inactive_tab;
-    let should_present = !pending_reveal && !is_inactive_stack && !is_inactive_tab;
-    if should_present {
-        if !presented {
-            commands.entity(browser).insert(PagePresented);
+#[derive(bevy::ecs::system::SystemParam)]
+struct ChildTransformSync<'w, 's> {
+    commands: Commands<'w, 's>,
+}
+
+impl ChildTransformSync<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn sync(
+        &mut self,
+        browser: Entity,
+        parent: Entity,
+        glass_entity: Entity,
+        glass_rect: ComputedNode,
+        glass_size_px: Vec2,
+        computed: &ComputedNode,
+        tf: &mut Transform,
+        webview_size: &mut WebviewSize,
+        branch_presentation: PresentationLayer,
+        under_inactive_tab: bool,
+        is_cef_ui: bool,
+        surface_roles: (bool, bool, bool),
+        history_swipe_visual: Option<&HistorySwipeVisualOffset>,
+        pending_reveal: bool,
+        flags: (bool, bool, bool),
+        readiness: (bool, bool, bool),
+    ) {
+        let (is_status, is_side_sheet, is_modal) = surface_roles;
+        let (is_layout_cef, is_windowed, presented) = flags;
+        let (ready, hosted, presentation_ready) = readiness;
+        let size_px = computed.size;
+        let is_active_stack = matches!(
+            branch_presentation,
+            PresentationLayer::Current | PresentationLayer::Incoming
+        );
+        let is_inactive_stack = parent != glass_entity
+            && !is_cef_ui
+            && branch_presentation == PresentationLayer::Hidden;
+        let is_inactive_tab = under_inactive_tab;
+        let should_present = !pending_reveal && !is_inactive_stack && !is_inactive_tab;
+        if should_present {
+            if !presented {
+                self.commands.entity(browser).insert(PagePresented);
+            }
+            if ready && !hosted && !is_windowed && !presentation_ready {
+                self.commands
+                    .entity(browser)
+                    .insert(vmux_layout::hosted_page::SurfacePresentationReady);
+            }
+        } else if presented {
+            self.commands.entity(browser).remove::<PagePresented>();
         }
-        if ready && !hosted && !is_windowed && !presentation_ready {
-            commands
-                .entity(browser)
-                .insert(vmux_layout::hosted_page::SurfacePresentationReady);
-        }
-    } else if presented {
-        commands.entity(browser).remove::<PagePresented>();
-    }
-    let sx = size_px.x / glass_size_px.x;
-    let sy = size_px.y / glass_size_px.y;
-    let new_scale = if pending_reveal || is_inactive_stack || is_inactive_tab {
-        Vec3::splat(1e-6)
-    } else {
-        Vec3::new(sx, sy, 1.0)
-    };
-    if tf.scale != new_scale {
-        tf.scale = new_scale;
-    }
-    let delta_px = computed.center - glass_rect.center;
-    let tx = delta_px.x / glass_size_px.x;
-    let ty = -delta_px.y / glass_size_px.y;
-    let z = if is_modal {
-        VmuxWindow::WEBVIEW_Z_MODAL
-    } else if is_layout_cef || is_status {
-        VmuxWindow::WEBVIEW_Z_HEADER
-    } else if is_side_sheet {
-        VmuxWindow::WEBVIEW_Z_SIDE_SHEET
-    } else if parent != glass_entity {
-        if is_active_stack {
-            VmuxWindow::WEBVIEW_Z_MAIN
+        let sx = size_px.x / glass_size_px.x;
+        let sy = size_px.y / glass_size_px.y;
+        let new_scale = if pending_reveal || is_inactive_stack || is_inactive_tab {
+            Vec3::splat(1e-6)
         } else {
-            VmuxWindow::WEBVIEW_Z_MAIN - 0.01
+            Vec3::new(sx, sy, 1.0)
+        };
+        if tf.scale != new_scale {
+            tf.scale = new_scale;
         }
-    } else {
-        VmuxWindow::WEBVIEW_Z_BASE
-    };
-    let history_swipe_tx = if parent != glass_entity && !is_cef_ui {
-        history_swipe_visual
-            .map(|visual| visual.offset_px / glass_size_px.x)
-            .unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    let translation = Vec3::new(tx + history_swipe_tx, ty, z);
-    if tf.translation != translation {
-        tf.translation = translation;
-    }
-    if is_modal && is_windowed {
-        return;
-    }
-    let dip = (size_px * computed.inverse_scale_factor).max(Vec2::splat(1.0));
-    if webview_size.0 != dip {
-        webview_size.0 = dip;
+        let delta_px = computed.center - glass_rect.center;
+        let tx = delta_px.x / glass_size_px.x;
+        let ty = -delta_px.y / glass_size_px.y;
+        let z = if is_modal {
+            VmuxWindow::WEBVIEW_Z_MODAL
+        } else if is_layout_cef || is_status {
+            VmuxWindow::WEBVIEW_Z_HEADER
+        } else if is_side_sheet {
+            VmuxWindow::WEBVIEW_Z_SIDE_SHEET
+        } else if parent != glass_entity {
+            if is_active_stack {
+                VmuxWindow::WEBVIEW_Z_MAIN
+            } else {
+                VmuxWindow::WEBVIEW_Z_MAIN - 0.01
+            }
+        } else {
+            VmuxWindow::WEBVIEW_Z_BASE
+        };
+        let history_swipe_tx = if parent != glass_entity && !is_cef_ui {
+            history_swipe_visual
+                .map(|visual| visual.offset_px / glass_size_px.x)
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let translation = Vec3::new(tx + history_swipe_tx, ty, z);
+        if tf.translation != translation {
+            tf.translation = translation;
+        }
+        if is_modal && is_windowed {
+            return;
+        }
+        let dip = (size_px * computed.inverse_scale_factor).max(Vec2::splat(1.0));
+        if webview_size.0 != dip {
+            webview_size.0 = dip;
+        }
     }
 }

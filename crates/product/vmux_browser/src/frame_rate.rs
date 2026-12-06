@@ -219,19 +219,23 @@ fn request_layout_frame_burst(
     }
 }
 
-fn layout_frame_rate(
-    now: std::time::Instant,
+#[derive(Clone, Copy)]
+struct LayoutFrameRatePolicy {
     last_input: Option<std::time::Instant>,
     dragging: bool,
-) -> i32 {
-    if dragging
-        || last_input.is_some_and(|last| {
-            now.saturating_duration_since(last) < LayoutFrameRateState::INPUT_BURST
-        })
-    {
-        LayoutFrameRateState::LAYOUT_ACTIVE
-    } else {
-        LayoutFrameRateState::LAYOUT_IDLE
+}
+
+impl LayoutFrameRatePolicy {
+    fn rate(self, now: std::time::Instant) -> i32 {
+        if self.dragging
+            || self.last_input.is_some_and(|last| {
+                now.saturating_duration_since(last) < LayoutFrameRateState::INPUT_BURST
+            })
+        {
+            LayoutFrameRateState::LAYOUT_ACTIVE
+        } else {
+            LayoutFrameRateState::LAYOUT_IDLE
+        }
     }
 }
 
@@ -302,11 +306,11 @@ fn sync_layout_cef(
             state.dragging_layout = false;
         }
         let target = if focused {
-            layout_frame_rate(
-                now,
-                state.last_input.max(state.last_emit),
-                state.dragging_layout,
-            )
+            LayoutFrameRatePolicy {
+                last_input: state.last_input.max(state.last_emit),
+                dragging: state.dragging_layout,
+            }
+            .rate(now)
         } else {
             LayoutFrameRateState::LAYOUT_IDLE
         };
@@ -328,19 +332,35 @@ mod tests {
     fn layout_frame_rate_bursts_after_input() {
         let now = std::time::Instant::now();
         assert_eq!(
-            layout_frame_rate(now, None, false),
+            LayoutFrameRatePolicy {
+                last_input: None,
+                dragging: false,
+            }
+            .rate(now),
             LayoutFrameRateState::LAYOUT_IDLE
         );
         assert_eq!(
-            layout_frame_rate(now, Some(now), false),
+            LayoutFrameRatePolicy {
+                last_input: Some(now),
+                dragging: false,
+            }
+            .rate(now),
             LayoutFrameRateState::LAYOUT_ACTIVE
         );
         assert_eq!(
-            layout_frame_rate(now, None, true),
+            LayoutFrameRatePolicy {
+                last_input: None,
+                dragging: true,
+            }
+            .rate(now),
             LayoutFrameRateState::LAYOUT_ACTIVE
         );
         assert_eq!(
-            layout_frame_rate(now, Some(now - LayoutFrameRateState::INPUT_BURST), false),
+            LayoutFrameRatePolicy {
+                last_input: Some(now - LayoutFrameRateState::INPUT_BURST),
+                dragging: false,
+            }
+            .rate(now),
             LayoutFrameRateState::LAYOUT_IDLE
         );
     }
