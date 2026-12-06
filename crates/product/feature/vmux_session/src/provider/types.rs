@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(feature = "app")]
 use std::path::PathBuf;
 use std::time::Instant;
 

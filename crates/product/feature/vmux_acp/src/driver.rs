@@ -10,7 +10,7 @@ pub(crate) mod catalog;
 pub(crate) mod codex;
 #[cfg(all(host, feature = "app"))]
 pub(crate) mod conversation;
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(host, any(feature = "app", feature = "service")))]
 pub(crate) mod fs;
 #[cfg(all(host, feature = "app"))]
 pub(crate) mod mcp;
