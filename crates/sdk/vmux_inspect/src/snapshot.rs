@@ -296,8 +296,12 @@ fn capture_data(world: &World, id: String, redaction: &RedactionRegistry) -> Sna
         });
     }
 
+    let trace_sequence = world
+        .get_resource::<crate::TraceSession>()
+        .map_or(0, |session| session.next_sequence);
     SnapshotData {
         id,
+        trace_sequence,
         entities,
         resources,
         byte_size,
@@ -440,6 +444,7 @@ fn commit_snapshot(
         resource_count: data.resources.len() as u64,
         byte_size: data.byte_size,
         pinned: false,
+        trace_sequence: data.trace_sequence,
     };
     let summary = record.summary(created_at);
     world.spawn((

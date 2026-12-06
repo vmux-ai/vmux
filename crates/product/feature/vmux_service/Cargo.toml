@@ -42,6 +42,7 @@ chrono = { workspace = true }
 crossbeam-channel = "0.5"
 ring = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["headless-host", "product"] }
+vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }

@@ -4,7 +4,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepared, InspectEntityResponse, InspectGraphResponse, InspectProbeUpdateSet,
     InspectResourceResponse, InspectRuntimesResponse, InspectSnapshotCaptured,
-    InspectSnapshotsListed, InspectWorldResponse, diff as inspect_diff,
+    InspectSnapshotsListed, InspectTraceQueryResponse, InspectWorldResponse, diff as inspect_diff,
 };
 
 use super::PendingToolReply;
@@ -24,6 +24,7 @@ impl Plugin for ToolAnswerPlugin {
                 snapshot_capture,
                 snapshot_list,
                 diff,
+                trace,
             )
                 .after(InspectProbeUpdateSet),
         );
@@ -210,6 +211,27 @@ fn diff(
                 let result = inspect_diff::compute(before, after);
                 serde_json::to_string(&result).map_err(|error| error.to_string())
             });
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(reply.request_id, payload),
+        )));
+        commands.entity(entity).try_despawn();
+    }
+}
+
+fn trace(
+    mut responses: MessageReader<InspectTraceQueryResponse>,
+    pending: Query<(Entity, &PendingToolReply)>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    for resp in responses.read() {
+        let Some((entity, reply)) = pending
+            .iter()
+            .find(|(_, item)| item.correlation_id == resp.correlation_id)
+        else {
+            continue;
+        };
+        let payload = serde_json::to_string(&resp.page).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(reply.request_id, payload),
         )));

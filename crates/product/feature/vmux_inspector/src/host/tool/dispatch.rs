@@ -2,13 +2,13 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::Deserialize;
 use vmux_api::BinEvent;
-use vmux_api::inspect::WorldInspectQuery;
+use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
-    InspectWorldRequest,
+    InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
 use vmux_tool::{
     AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
@@ -22,11 +22,16 @@ impl Plugin for ToolDispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (runtimes, graph, world, entity, snapshot, diff).in_set(ToolDispatchSet),
+            (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolDispatchSet),
         )
         .add_systems(
             Update,
-            (route_world_queries, route_snapshot_queries).in_set(ToolQueryRouteSet),
+            (
+                route_world_queries,
+                route_snapshot_queries,
+                route_trace_queries,
+            )
+                .in_set(ToolQueryRouteSet),
         );
     }
 }
@@ -76,6 +81,20 @@ pub(super) struct InspectDiffTool {
     after: Option<String>,
 }
 
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InspectTraceTool {
+    recording: Option<bool>,
+    clear: Option<bool>,
+    boundary: Option<String>,
+    search: Option<String>,
+    entity: Option<u64>,
+    from_seq: Option<u64>,
+    to_seq: Option<u64>,
+    limit: Option<u32>,
+}
+
 #[vmux_api::agent]
 struct AgentInspectRuntimes;
 
@@ -109,6 +128,18 @@ struct AgentInspectDiff {
     after: Option<String>,
 }
 
+#[vmux_api::agent]
+struct AgentInspectTrace {
+    recording: Option<bool>,
+    clear: bool,
+    boundary: Option<String>,
+    search: String,
+    entity: Option<u64>,
+    from_seq: Option<u64>,
+    to_seq: Option<u64>,
+    limit: u32,
+}
+
 #[derive(SystemParam)]
 pub(super) struct ProbeRouter<'w, 's> {
     handled: MessageWriter<'w, ToolQueryHandled>,
@@ -123,6 +154,8 @@ pub(super) struct ProbeRouter<'w, 's> {
     captures: MessageWriter<'w, InspectSnapshotCaptureRequest>,
     lists: MessageWriter<'w, InspectSnapshotsListRequest>,
     diffs: MessageWriter<'w, InspectDiffPrepareRequest>,
+    trace_queries: MessageWriter<'w, InspectTraceQueryRequest>,
+    trace_controls: MessageWriter<'w, InspectTraceControlRequest>,
 }
 
 impl ProbeRouter<'_, '_> {
@@ -214,6 +247,26 @@ fn diff(
             .insert(ToolQuery(AgentRequest::encode(&AgentInspectDiff {
                 before: args.before.clone(),
                 after: args.after.clone(),
+            })));
+    }
+}
+
+fn trace(
+    mut commands: Commands,
+    calls: Query<(Entity, &InspectTraceTool), AddedTool<InspectTraceTool>>,
+) {
+    for (entity, args) in &calls {
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(&AgentInspectTrace {
+                recording: args.recording,
+                clear: args.clear.unwrap_or(false),
+                boundary: args.boundary.clone(),
+                search: args.search.clone().unwrap_or_default(),
+                entity: args.entity,
+                from_seq: args.from_seq,
+                to_seq: args.to_seq,
+                limit: args.limit.unwrap_or(200),
             })));
     }
 }
@@ -329,6 +382,48 @@ fn route_snapshot_queries(mut queries: MessageReader<ToolQueryRequest>, mut rout
                 Ok(None) => {}
                 Err(error) => router.fail(request.request_id, error),
             }
+        }
+    }
+}
+
+fn route_trace_queries(mut queries: MessageReader<ToolQueryRequest>, mut router: ProbeRouter) {
+    for request in queries.read() {
+        if request.query.id.as_str() != AgentInspectTrace::id() {
+            continue;
+        }
+        router.handled.write(ToolQueryHandled(request.request_id));
+        match request.query.decode::<AgentInspectTrace>() {
+            Ok(Some(args)) => {
+                if args.recording.is_some() || args.clear {
+                    router.trace_controls.write(InspectTraceControlRequest {
+                        correlation_id: 0,
+                        recording: args.recording,
+                        clear: args.clear,
+                    });
+                }
+                let boundary = args.boundary.as_deref().and_then(|raw| match raw {
+                    "ui_to_host" | "UiToHost" => Some(TraceBoundary::UiToHost),
+                    "host_to_ui" | "HostToUi" => Some(TraceBoundary::HostToUi),
+                    "ecs" | "EcsMessage" => Some(TraceBoundary::EcsMessage),
+                    "job" | "process_job" | "ProcessJob" => Some(TraceBoundary::ProcessJob),
+                    "service" | "service_ipc" | "ServiceIpc" => Some(TraceBoundary::ServiceIpc),
+                    _ => None,
+                });
+                let correlation_id = router.claim(request.request_id);
+                router.trace_queries.write(InspectTraceQueryRequest {
+                    correlation_id,
+                    query: TraceQuery {
+                        boundary,
+                        search: args.search,
+                        entity: args.entity,
+                        from_seq: args.from_seq,
+                        to_seq: args.to_seq,
+                        limit: args.limit,
+                    },
+                });
+            }
+            Ok(None) => {}
+            Err(error) => router.fail(request.request_id, error),
         }
     }
 }

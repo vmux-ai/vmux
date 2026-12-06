@@ -85,6 +85,7 @@ impl Plugin for ServiceDaemonPlugin {
             vmux_process::ProcessServicePlugin,
             crate::remote::RemotePlugin,
             super::control::ControlPlugin,
+            super::inspect::DaemonInspectPlugin,
         ))
         .configure_sets(Update, (Register, Launch).chain())
         .add_systems(Startup, prepare)

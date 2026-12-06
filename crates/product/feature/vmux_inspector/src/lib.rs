@@ -2,7 +2,8 @@
 pub use host::InspectorPlugin;
 use vmux_api::inspect::{
     AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, PluginGraphSnapshot,
-    ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary, WorldPage,
+    ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary, TraceBoundary, TracePage,
+    WorldPage,
 };
 
 #[cfg(all(host, feature = "host"))]
@@ -79,6 +80,13 @@ pub struct InspectorUiState {
     pub snapshots: Vec<SnapshotSummary>,
     pub diff: Option<SnapshotDiff>,
     pub diff_pending: bool,
+    pub trace: TracePage,
+    pub trace_boundary: Option<TraceBoundary>,
+    pub trace_search: String,
+    pub trace_entity: Option<u64>,
+    pub trace_from_seq: Option<u64>,
+    pub trace_to_seq: Option<u64>,
+    pub selected_trace_seq: Option<u64>,
     pub status_error: Option<String>,
     pub last_updated_ms: i64,
     pub effect: InspectorEffect,
@@ -155,4 +163,31 @@ pub struct InspectorOpenSourceRequest {
 pub struct InspectorAgentActionRequest {
     pub kind: AgentPromptKind,
     pub target_label: String,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectRuntimeRequest {
+    pub runtime_id: String,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceToggleRequest {
+    pub recording: bool,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceClearRequest;
+
+#[vmux_api::ui_event]
+pub struct InspectorTraceFilterRequest {
+    pub boundary: Option<TraceBoundary>,
+    pub search: String,
+    pub entity: Option<u64>,
+    pub from_seq: Option<u64>,
+    pub to_seq: Option<u64>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorSelectTraceRequest {
+    pub sequence: Option<u64>,
 }
