@@ -12,7 +12,7 @@ pub(super) struct Observation {
 
 impl Observation {
     pub fn pauses_following(&self) -> bool {
-        !self.initial && self.distance > 0 && self.top < self.previous
+        !self.initial && self.distance > 1 && self.top < self.previous
     }
 }
 
@@ -138,13 +138,15 @@ mod tests {
     #[test]
     fn shrinking_content_at_the_bottom_does_not_cancel_following() {
         for initial in [true, false] {
-            let observed = Observation {
-                top: 8020,
-                previous: 8193,
-                distance: 0,
-                initial,
-            };
-            assert!(!observed.pauses_following());
+            for distance in [0, 1] {
+                let observed = Observation {
+                    top: 8020,
+                    previous: 8193,
+                    distance,
+                    initial,
+                };
+                assert!(!observed.pauses_following());
+            }
         }
     }
 

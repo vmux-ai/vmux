@@ -29,7 +29,7 @@ impl Transcript {
         if *self.initial_follow.peek() {
             return;
         }
-        if distance <= 0 && !*self.at_bottom.peek() {
+        if distance <= 1 && !*self.at_bottom.peek() {
             let mut at_bottom = self.at_bottom;
             at_bottom.set(true);
         }
@@ -40,7 +40,7 @@ impl Transcript {
                 viewport: crate::event::ChatViewport {
                     top: top.max(0),
                     loaded_start,
-                    following: distance <= 0,
+                    following: distance <= 1,
                 },
             });
         }
@@ -50,8 +50,12 @@ impl Transcript {
         if event.client_height() <= 0 {
             return;
         }
-        let top = event.scroll_top() as i32;
-        let distance = event.scroll_height() - top - event.client_height();
+        let scroll_top = event.scroll_top();
+        let top = scroll_top.round() as i32;
+        let distance =
+            (f64::from(event.scroll_height()) - scroll_top - f64::from(event.client_height()))
+                .round()
+                .max(0.0) as i32;
         self.observe_scroll(top, distance, event.client_height());
         if vmux_ui::scroll::ScrollPreload::HISTORY.reached_start(event) {
             self.request_history();

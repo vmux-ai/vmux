@@ -10,10 +10,16 @@ use super::state::Chat;
 use super::transcript::HandoffDivider;
 
 #[component]
-pub(super) fn Section(turn: Turn, latest_index: usize, chat: Chat) -> Element {
+pub(super) fn Section(
+    turn: Turn,
+    latest_index: usize,
+    #[props(default)] latest_turn: bool,
+    chat: Chat,
+) -> Element {
     let prompt = turn.prompt();
     let has_header = prompt.is_some();
     let start = turn.start;
+    let turn_key = turn.key();
     let handoff_source = chat.handoff.source();
     let handoff_truncated = chat.handoff.truncated();
     let icon = chat.identity.icon();
@@ -24,7 +30,10 @@ pub(super) fn Section(turn: Turn, latest_index: usize, chat: Chat) -> Element {
     let user_name = chat.user.name();
     let user_color = chat.user.color();
     rsx! {
-        section { class: "relative", "data-vmux-sticky-section": "",
+        section {
+            class: "relative",
+            "data-vmux-sticky-section": "",
+            "data-vmux-latest-turn": latest_turn.then_some(turn_key),
             div { class: "pointer-events-none absolute inset-x-0 top-0 h-px", "data-vmux-sticky-sentinel": "", aria_hidden: true }
             if has_header {
                 header { class: "pointer-events-none sticky top-0 z-30 h-12", "data-vmux-sticky-header": "", inert: true, aria_hidden: true,

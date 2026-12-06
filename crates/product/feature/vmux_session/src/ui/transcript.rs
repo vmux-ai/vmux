@@ -106,7 +106,18 @@ pub(super) fn ChatTranscript(
             },
             class: "relative z-10 flex-1 overflow-y-auto overscroll-contain scroll-pt-12 px-3 {bottom_padding} {toggle_space} outline-none sm:px-4 md:px-6",
             tabindex: "0",
-            onwheel: move |_| chat.transcript.scroll_input(),
+            onkeydown: move |event| {
+                if matches!(event.key(), Key::ArrowUp | Key::PageUp | Key::Home) {
+                    chat.transcript.note_scroll_input();
+                }
+            },
+            onwheel: move |event| {
+                if event.delta().strip_units().y < 0.0 {
+                    chat.transcript.scroll_input();
+                } else {
+                    chat.transcript.note_scroll_input();
+                }
+            },
             ontouchmove: move |_| chat.transcript.scroll_input(),
             onscroll: move |event: Event<ScrollData>| chat.transcript.scrolled(&event),
             onscrollend: move |event: Event<ScrollData>| chat.transcript.scrolled(&event),
@@ -129,8 +140,19 @@ pub(super) fn ChatTranscript(
                     ReadyIntro { chat }
                 }
                 if !transcript_loading {
-                    for turn in turns {
-                        Section { key: "{turn.key()}", turn, latest_index, chat }
+                    {
+                        let turn_count = turns.len();
+                        rsx! {
+                            for (idx, turn) in turns.into_iter().enumerate() {
+                                Section {
+                                    key: "{turn.key()}",
+                                    turn,
+                                    latest_index,
+                                    latest_turn: turn_count > 1 && idx + 1 == turn_count,
+                                    chat,
+                                }
+                            }
+                        }
                     }
                 }
                 div {

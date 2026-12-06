@@ -113,9 +113,6 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
             style: "--agent-accent:{accent.css};",
             tabindex: "-1",
             onkeydown: move |event| {
-                if matches!(event.key(), Key::ArrowUp | Key::PageUp | Key::Home) {
-                    chat.transcript.note_scroll_input();
-                }
                 keys.on_root_keydown(event);
             },
             style { dangerous_inner_html: MD_CSS }
