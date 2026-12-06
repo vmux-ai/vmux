@@ -60,7 +60,9 @@ flowchart LR
 - **Reactive wake**: async tasks, watchers, and sockets wake the event loop via a runner-agnostic `Waker` (never busy polling).
 - **Persistent work**: closing a page does not kill its Session or Terminal process; reopening reattaches to the same canonical entity.
 
-## ECS ownership boundaries
+## Ownership
+
+### ECS ownership boundaries
 
 Every piece of state and behavior has one clear owner:
 
