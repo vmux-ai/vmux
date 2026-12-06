@@ -26,7 +26,10 @@ impl PromptHistoryDirection {
                 _ => None,
             };
         }
-        let caret = selection_start.min(value.len());
+        let mut caret = selection_start.min(value.len());
+        while caret > 0 && !value.is_char_boundary(caret) {
+            caret -= 1;
+        }
         match key {
             "ArrowUp" if !value[..caret].contains('\n') => Some(Self::Older),
             "ArrowDown" if !value[caret..].contains('\n') => Some(Self::Newer),
@@ -88,6 +91,14 @@ mod tests {
         assert_eq!(
             PromptHistoryDirection::from_key("n", true, "first\nsecond", 2, 4),
             None
+        );
+        assert_eq!(
+            PromptHistoryDirection::from_key("ArrowUp", false, "日本語", 1, 1),
+            Some(PromptHistoryDirection::Older)
+        );
+        assert_eq!(
+            PromptHistoryDirection::from_key("ArrowDown", false, "日本語", 1, 1),
+            Some(PromptHistoryDirection::Newer)
         );
     }
 

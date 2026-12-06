@@ -605,3 +605,53 @@ fn hidden_tab_geometry_cannot_receive_pointer_focus() {
     assert_eq!(fixture.focused().tab, Some(fixture.tab));
     assert_eq!(fixture.focused().stack, Some(fixture.left_stack));
 }
+
+#[test]
+fn directional_focus_reaches_middle_pane_in_three_pane_row_regardless_of_mru() {
+    let mut fixture = FocusFixture::selection();
+    let tab = fixture
+        .app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let row = fixture
+        .app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let left = fixture.pane(row, Vec2::new(200.0, 450.0), Vec2::new(392.0, 892.0));
+    let middle = fixture.pane(row, Vec2::new(600.0, 450.0), Vec2::new(392.0, 892.0));
+    let right = fixture.pane(row, Vec2::new(1000.0, 450.0), Vec2::new(392.0, 892.0));
+
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(middle)
+        .insert(LastActivatedAt(1));
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(right)
+        .insert(LastActivatedAt(10));
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(left)
+        .insert(LastActivatedAt(20));
+
+    fixture.select(PaneDirection::Right);
+    let selected = fixture
+        .app
+        .world_mut()
+        .resource_mut::<Messages<crate::SelectRequest>>()
+        .drain()
+        .map(|req| req.pane)
+        .collect::<Vec<_>>();
+    assert_eq!(selected, vec![middle]);
+}

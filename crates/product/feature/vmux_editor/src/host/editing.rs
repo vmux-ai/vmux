@@ -490,8 +490,8 @@ fn file_find_request(
         });
     } else {
         let pattern = match request.regex {
-            true => crate::edit::search::Search::translate(&request.query),
-            false => regex::escape(&request.query),
+            true => request.query.clone(),
+            false => format!("\\V{}", request.query),
         };
         edit.core.set_search(pattern, request.forward);
     }
