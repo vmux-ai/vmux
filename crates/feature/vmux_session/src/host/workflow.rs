@@ -26,9 +26,9 @@ impl Plugin for WorkflowRunPlugin {
                 OpenWorkflowSessionRequest,
             )>::default())
             .add_systems(Startup, spawn_active_projection)
-            .add_observer(run_workflow)
-            .add_observer(cancel_workflow)
-            .add_observer(open_workflow_session)
+            .add_observer(run)
+            .add_observer(cancel)
+            .add_observer(open)
             .add_systems(
                 Update,
                 (
@@ -132,7 +132,7 @@ fn compose_prompt(
     prompt
 }
 
-fn run_workflow(
+fn run(
     trigger: On<UiInput<RunWorkflowRequest>>,
     manifests: Query<&FeatureManifest>,
     contributed_pages: ContributedPages,
@@ -310,7 +310,7 @@ fn sync_active_runs(
     }
 }
 
-fn cancel_workflow(
+fn cancel(
     trigger: On<UiInput<CancelWorkflowRunRequest>>,
     runs: Query<(Entity, &WorkflowRun)>,
     mut active_runs: Query<&mut ActiveWorkflowRun>,
@@ -329,7 +329,7 @@ fn cancel_workflow(
     }
 }
 
-fn open_workflow_session(
+fn open(
     trigger: On<UiInput<OpenWorkflowSessionRequest>>,
     runs: Query<&WorkflowRun>,
     mut opens: MessageWriter<PageOpenRequest>,
