@@ -13,6 +13,7 @@ use vmux_tray::TrayIconUpdate;
 use vmux_tray::{TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet};
 use vmux_ui::i18n::Locale;
 
+const ITEM_BUILD_INFO: &str = "build_info";
 const ITEM_TOGGLE: &str = "toggle";
 const ITEM_QUIT: &str = "quit";
 #[cfg(feature = "recording")]
@@ -88,18 +89,44 @@ impl DesktopTrayState {
 
 fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     let locale = locale.0.clone();
-    let config = TrayConfig::new(vmux_profile::Product::name())
-        .with_icon(DesktopTrayState::product_icon(), true);
+    let non_release = env!("VMUX_BUILD_PROFILE") != "release";
+    let branch_or_hash = if env!("VMUX_GIT_BRANCH").is_empty() {
+        env!("VMUX_GIT_HASH")
+    } else {
+        env!("VMUX_GIT_BRANCH")
+    };
+    let profile_id = vmux_profile::Profile::current().id().to_owned();
+    let build_label = if profile_id == "personal" {
+        env!("VMUX_BUILD_TITLE").to_string()
+    } else {
+        format!("{} · {profile_id}", env!("VMUX_BUILD_TITLE"))
+    };
+    let tooltip = if non_release {
+        build_label.clone()
+    } else {
+        vmux_profile::Product::name().to_string()
+    };
+    let mut config = TrayConfig::new(tooltip).with_icon(DesktopTrayState::product_icon(), true);
+    if non_release {
+        config = config.with_title(branch_or_hash);
+    }
     commands.insert_resource(config);
-    commands.spawn((
-        Name::new("Tray item toggle"),
-        TrayItem::new(
-            ITEM_TOGGLE,
-            DesktopTrayState::toggle_label(true, &locale),
-            true,
-            0,
-        ),
-    ));
+    if non_release {
+        commands.spawn((
+            Name::new("Tray item build info"),
+            TrayItem::new(ITEM_BUILD_INFO, build_label, false, 0),
+        ));
+    }
+    let mut toggle = TrayItem::new(
+        ITEM_TOGGLE,
+        DesktopTrayState::toggle_label(true, &locale),
+        true,
+        1,
+    );
+    if non_release {
+        toggle = toggle.with_separator_before();
+    }
+    commands.spawn((Name::new("Tray item toggle"), toggle));
     #[cfg(feature = "recording")]
     {
         commands.spawn((
@@ -108,7 +135,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 ITEM_PAUSE,
                 locale.translate("tray-pause-recording"),
                 false,
-                1,
+                2,
             )
             .with_separator_before(),
         ));
@@ -118,7 +145,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 ITEM_RESUME,
                 locale.translate("tray-resume-recording"),
                 false,
-                2,
+                3,
             ),
         ));
         commands.spawn((
@@ -127,13 +154,13 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 ITEM_FINISH,
                 locale.translate("tray-finish-recording"),
                 false,
-                3,
+                4,
             ),
         ));
     }
     commands.spawn((
         Name::new("Tray item quit"),
-        TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 4).with_separator_before(),
+        TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 5).with_separator_before(),
     ));
     commands.spawn((
         Name::new("Desktop tray state"),
@@ -313,5 +340,36 @@ mod tests {
         assert!(updates.iter().any(|update| {
             update.id == ITEM_QUIT && update.label.as_deref() == Some("Custom Quit")
         }));
+    }
+
+    #[test]
+    fn configure_sets_branch_title_and_build_info_for_non_release_builds() {
+        let mut app = App::new();
+        app.insert_resource(ResolvedLocale(Locale::from("en-US")))
+            .add_systems(Startup, configure);
+        app.update();
+
+        let config = app.world().resource::<TrayConfig>();
+        let mut items = app.world_mut().query::<&TrayItem>();
+        let items: Vec<&TrayItem> = items.iter(app.world()).collect();
+        let build_info = items.iter().find(|item| item.id == ITEM_BUILD_INFO);
+        let toggle = items.iter().find(|item| item.id == ITEM_TOGGLE).unwrap();
+
+        if env!("VMUX_BUILD_PROFILE") == "release" {
+            assert_eq!(config.title, None);
+            assert!(build_info.is_none());
+            assert!(!toggle.separator_before);
+        } else {
+            let expected_title = if env!("VMUX_GIT_BRANCH").is_empty() {
+                env!("VMUX_GIT_HASH")
+            } else {
+                env!("VMUX_GIT_BRANCH")
+            };
+            assert_eq!(config.title.as_deref(), Some(expected_title));
+            let info = build_info.expect("non-release tray must include build info header");
+            assert!(!info.enabled);
+            assert!(info.label.contains(env!("VMUX_BUILD_TITLE")));
+            assert!(toggle.separator_before);
+        }
     }
 }

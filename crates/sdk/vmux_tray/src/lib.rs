@@ -84,6 +84,7 @@ impl TrayIconData {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayConfig {
     pub tooltip: String,
+    pub title: Option<String>,
     pub icon: TrayIconData,
     pub icon_as_template: bool,
 }
@@ -94,6 +95,11 @@ impl TrayConfig {
             tooltip: tooltip.into(),
             ..Self::default()
         }
+    }
+
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
     }
 
     pub fn with_icon(mut self, icon: TrayIconData, as_template: bool) -> Self {
