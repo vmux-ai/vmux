@@ -642,3 +642,59 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
             .is_none()
     );
 }
+
+#[test]
+fn tab_capture_release_persists_until_focus_leaves_and_returns() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<BinIpcEventRawBuffer>()
+        .add_plugins(ShortcutPlugin);
+    let window = app
+        .world_mut()
+        .spawn(Window {
+            focused: true,
+            visible: true,
+            ..default()
+        })
+        .id();
+    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let stack = app.world_mut().spawn(ChildOf(root)).id();
+    let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
+    app.world_mut().spawn(
+        ActiveStack {
+            stack: Some(stack),
+            ..default()
+        }
+        .local_bundle(),
+    );
+
+    app.update();
+    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
+
+    app.world_mut()
+        .resource_mut::<Messages<NativeKeyInput>>()
+        .write(NativeKeyInput {
+            key: Some(KeyCode::Tab),
+            native_code: 0x30,
+            text: "\t".to_string(),
+            modifiers: KeyModifiers::default(),
+            repeat: false,
+            captured: true,
+            claim: None,
+            pressed_at_ms: 1,
+        });
+    app.update();
+    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
+
+    app.update();
+    app.update();
+    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
+
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    app.update();
+    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
+
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    app.update();
+    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
+}

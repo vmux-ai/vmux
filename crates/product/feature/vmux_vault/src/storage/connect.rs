@@ -3,7 +3,6 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
 
@@ -99,39 +98,40 @@ impl GitHubAuthorization {
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
         let (sender, receiver) = unbounded();
-        let stdout_reader = Self::spawn_line_reader(stdout, sender.clone());
-        let stderr_reader = Self::spawn_line_reader(stderr, sender);
         let mut lines = Vec::new();
         let mut reported_code = false;
-        let status = loop {
-            if canceled() {
-                let _ = child.kill();
-                let _ = child.wait();
-                future::block_on(stdout_reader);
-                future::block_on(stderr_reader);
-                return Err("GitHub authorization canceled".to_string());
-            }
-            match receiver.recv_timeout(Duration::from_millis(50)) {
-                Ok(line) => {
-                    if !reported_code && let Some(code) = Self::device_code(&line) {
-                        progress(code);
-                        reported_code = true;
-                    }
-                    lines.push(line);
+        let status = std::thread::scope(|scope| {
+            let stdout_sender = sender.clone();
+            scope.spawn(move || Self::read_lines(stdout, stdout_sender));
+            scope.spawn(move || Self::read_lines(stderr, sender));
+            loop {
+                if canceled() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("GitHub authorization canceled".to_string());
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {}
+                match receiver.recv_timeout(Duration::from_millis(50)) {
+                    Ok(line) => {
+                        if !reported_code && let Some(code) = Self::device_code(&line) {
+                            progress(code);
+                            reported_code = true;
+                        }
+                        lines.push(line);
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => {}
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => return Ok(status),
+                    Ok(None) => continue,
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(format!("failed to wait for gh: {error}"));
+                    }
+                }
             }
-            match child
-                .try_wait()
-                .map_err(|error| format!("failed to wait for gh: {error}"))?
-            {
-                Some(status) => break status,
-                None => continue,
-            }
-        };
-        future::block_on(stdout_reader);
-        future::block_on(stderr_reader);
+        })?;
         for line in receiver.try_iter() {
             if !reported_code && let Some(code) = Self::device_code(&line) {
                 progress(code);
@@ -164,17 +164,12 @@ impl GitHubAuthorization {
             .map(str::to_string)
     }
 
-    fn spawn_line_reader<R>(reader: R, sender: Sender<String>) -> Task<()>
-    where
-        R: Read + Send + 'static,
-    {
-        IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
-            for line in BufReader::new(reader).lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    break;
-                }
+    fn read_lines<R: Read>(reader: R, sender: Sender<String>) {
+        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if sender.send(line).is_err() {
+                break;
             }
-        })
+        }
     }
 }
 

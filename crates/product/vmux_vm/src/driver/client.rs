@@ -331,7 +331,13 @@ impl EngineClient {
 
     pub fn stop_owned(&self, owner: &Owner) -> io::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(75);
-        let _start = self.wait_start(deadline)?;
+        let _start = match self.wait_start(deadline) {
+            Ok(lock) => lock,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !self.status().running => {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         let bytes = match std::fs::read(self.settings.directory.join("engine-state.json")) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),

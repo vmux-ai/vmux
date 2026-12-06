@@ -51,7 +51,9 @@ fn arm_or_close(arm: &mut CloseArm, input: &NativeKeyInput) -> bool {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct ShortcutCapture;
+pub(super) struct ShortcutCapture {
+    released: bool,
+}
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShortcutCaptureSet;
@@ -89,12 +91,21 @@ impl ShortcutCaptureFocus<'_, '_> {
 
 fn sync_capture(
     focus: ShortcutCaptureFocus,
-    mut captures: Query<(Entity, Has<NativeKeyCapture>, &mut CloseArm), With<ShortcutCapture>>,
+    mut captures: Query<(
+        Entity,
+        Has<NativeKeyCapture>,
+        &mut ShortcutCapture,
+        &mut CloseArm,
+    )>,
     mut commands: Commands,
 ) {
     let next = focus.active();
-    for (entity, active, mut close_arm) in &mut captures {
-        let should_capture = next == Some(entity);
+    for (entity, active, mut capture, mut close_arm) in &mut captures {
+        let focused = next == Some(entity);
+        if !focused {
+            capture.released = false;
+        }
+        let should_capture = focused && !capture.released;
         if active == should_capture {
             continue;
         }
@@ -112,13 +123,14 @@ type NativeCaptures<'w, 's> = Query<
     's,
     (
         Entity,
+        &'static mut ShortcutCapture,
         &'static mut CloseArm,
         &'static mut ProbeSequence,
         &'static mut ProbeMatch,
         &'static mut ProbePendingAt,
         &'static ChildOf,
     ),
-    (With<ShortcutCapture>, With<NativeKeyCapture>),
+    With<NativeKeyCapture>,
 >;
 
 fn capture_native_keys(
@@ -128,7 +140,7 @@ fn capture_native_keys(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Some((target, mut close_arm, mut sequence, mut phase, mut pending_at, parent)) =
+    let Some((target, mut capture, mut close_arm, mut sequence, mut phase, mut pending_at, parent)) =
         captures.iter_mut().next()
     else {
         inputs.clear();
@@ -140,8 +152,9 @@ fn capture_native_keys(
         }
         if input.releases_capture() {
             close_arm.0 = None;
+            capture.released = true;
             commands.entity(target).remove::<NativeKeyCapture>();
-            continue;
+            break;
         }
         if arm_or_close(&mut close_arm, input) {
             sequence.0.clear();

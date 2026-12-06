@@ -171,13 +171,14 @@ impl RecordingState {
     }
 
     fn finish_writer(self: Arc<Self>, stream_error: Option<String>) {
-        let appended = {
+        let (appended, writer) = {
             let mut encode = self.encode.lock().unwrap();
+            encode.finished = true;
             encode.gif_tx = None;
             if encode.appended > 0 {
                 unsafe { encode.input.0.markAsFinished() };
             }
-            encode.appended
+            (encode.appended, encode.writer.0.clone())
         };
         let gif_error = self
             .gif_join
@@ -185,7 +186,6 @@ impl RecordingState {
             .unwrap()
             .take()
             .and_then(|task| future::block_on(task).err());
-        let writer = self.encode.lock().unwrap().writer.0.clone();
         if appended == 0 {
             unsafe { writer.cancelWriting() };
             self.deliver(Err(

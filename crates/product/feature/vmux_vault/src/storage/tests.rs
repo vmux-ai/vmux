@@ -334,6 +334,40 @@ fn github_auth_can_be_canceled() {
 }
 
 #[test]
+fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
+    let pool = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+    let workers = pool.thread_num().max(1);
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers + 1));
+    let (release_tx, release_rx) = crossbeam_channel::bounded::<()>(0);
+    let mut blockers = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let barrier = barrier.clone();
+        let release_rx = release_rx.clone();
+        blockers.push(pool.spawn(async move {
+            barrier.wait();
+            let _ = release_rx.recv();
+        }));
+    }
+    barrier.wait();
+
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "i=0; while [ $i -lt 2000 ]; do printf 'padding-line-0123456789abcdef0123456789abcdef0123456789abcdef\\n'; i=$((i + 1)); done; printf 'One-time code (ABCD-1234) copied to clipboard\\n' >&2",
+    ]);
+    let mut codes = Vec::new();
+    let result = GitHubAuthorization::run(&mut command, &mut |code| codes.push(code), &|| false);
+
+    drop(release_tx);
+    for blocker in blockers {
+        bevy_tasks::futures_lite::future::block_on(blocker);
+    }
+
+    assert_eq!(result, Ok(()));
+    assert_eq!(codes, vec!["ABCD-1234"]);
+}
+
+#[test]
 fn encrypted_data_rejects_wrong_keys_and_tampering() {
     let key = vec![7; KEY_LEN];
     let wrong_key = vec![8; KEY_LEN];
