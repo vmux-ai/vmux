@@ -193,7 +193,9 @@ fn SupportPage() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use dioxus::router::{MemoryHistory, RouterConfig};
+    use std::rc::Rc;
+
+    use dioxus::history::{History, MemoryHistory, provide_history_context};
 
     use super::*;
 
@@ -204,16 +206,13 @@ mod tests {
 
     #[component]
     fn Harness(props: HarnessProps) -> Element {
+        provide_history_context(
+            Rc::new(MemoryHistory::with_initial_path(props.path)) as Rc<dyn History>
+        );
         let _ = crate::i18n::provide_locale();
-        let path = props.path;
         rsx! {
             ToastProvider {
-                Router::<Route> {
-                    config: move || {
-                        RouterConfig::default()
-                            .history(MemoryHistory::with_initial_path(path.to_string()))
-                    },
-                }
+                Router::<Route> {}
             }
         }
     }
