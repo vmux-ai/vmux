@@ -8,6 +8,7 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::mutation_modal::{ComponentMutationControls, MutationHistoryPanel};
 use crate::{
     InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
     InspectorSelectEntityRequest, InspectorSelectResourceRequest, InspectorUiState,
@@ -35,15 +36,22 @@ pub(super) fn WorldView(state: InspectorUiState) -> Element {
                         EcsSection::Observers => rsx! { ObserversList { state: state.clone() } },
                     }
                 }
-                aside { class: "min-w-0 @3xl/inspector:sticky @3xl/inspector:top-0",
+                aside { class: "min-w-0 space-y-3 @3xl/inspector:sticky @3xl/inspector:top-0",
                     if let Some(detail) = &state.entity_detail {
-                        EntityDetailPanel { detail: detail.clone() }
+                        EntityDetailPanel {
+                            detail: detail.clone(),
+                            runtime_label: state.active_runtime.clone(),
+                            mutation_unlocked: state.mutation_build_enabled && state.mutation_unlocked,
+                        }
                     } else if let Some(detail) = &state.resource_detail {
                         ResourceDetailPanel { detail: detail.clone() }
                     } else {
                         div { class: "rounded-xl bg-foreground/[0.025] p-5 text-xs text-muted-foreground",
                             {translate("inspector-select-prompt")}
                         }
+                    }
+                    if state.mutation_build_enabled && !state.mutations.is_empty() {
+                        MutationHistoryPanel { mutations: state.mutations.clone() }
                     }
                 }
             }
@@ -270,10 +278,16 @@ fn ObserversList(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn EntityDetailPanel(detail: EntityDetail) -> Element {
+fn EntityDetailPanel(
+    detail: EntityDetail,
+    runtime_label: String,
+    mutation_unlocked: bool,
+) -> Element {
     let source = detail.source_file.clone();
     let explain_name = detail.name.clone();
     let diagnose_name = detail.name.clone();
+    let entity_bits = detail.entity;
+    let entity_name = detail.name.clone();
     rsx! {
         div { class: "space-y-3 rounded-xl bg-foreground/[0.025] p-4 text-xs",
             header { class: "space-y-1",
@@ -341,7 +355,14 @@ fn EntityDetailPanel(detail: EntityDetail) -> Element {
             }
             div { class: "space-y-1.5",
                 for comp in detail.components {
-                    ComponentCard { key: "{comp.id}", comp }
+                    ComponentCard {
+                        key: "{comp.id}",
+                        comp,
+                        runtime_label: runtime_label.clone(),
+                        entity_bits,
+                        entity_name: entity_name.clone(),
+                        mutation_unlocked,
+                    }
                 }
             }
         }
@@ -349,7 +370,13 @@ fn EntityDetailPanel(detail: EntityDetail) -> Element {
 }
 
 #[component]
-fn ComponentCard(comp: ComponentValueRow) -> Element {
+fn ComponentCard(
+    comp: ComponentValueRow,
+    runtime_label: String,
+    entity_bits: u64,
+    entity_name: String,
+    mutation_unlocked: bool,
+) -> Element {
     rsx! {
         details { class: "rounded-lg bg-foreground/[0.03] px-3 py-2", open: comp.reflected,
             summary { class: "flex cursor-pointer items-center justify-between gap-2",
@@ -374,6 +401,14 @@ fn ComponentCard(comp: ComponentValueRow) -> Element {
             if !comp.value_json.is_empty() {
                 pre { class: "mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/[0.03] p-2 font-mono text-[10px] leading-4 text-foreground/90",
                     "{comp.value_json}"
+                }
+            }
+            if mutation_unlocked {
+                ComponentMutationControls {
+                    runtime_label,
+                    entity_bits,
+                    entity_name,
+                    comp: comp.clone(),
                 }
             }
         }

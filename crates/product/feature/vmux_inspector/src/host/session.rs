@@ -5,14 +5,14 @@ use bevy::prelude::{
 use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
-    EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView,
+    EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView, MutationRecord,
     PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary,
     TraceBoundary, TracePage, TraceQuery, WorldInspectQuery, WorldPage,
 };
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite, UnixMillis};
 use vmux_inspect::{
     InspectProbeSet, InspectProjection, InspectSubscription, InspectTraceControlRequest,
-    InspectWatchers,
+    InspectWatchers, mutation_build_enabled,
 };
 
 use super::service_bridge::{ServiceInspectControlRequest, ServiceRuntimeCatalog};
@@ -90,6 +90,8 @@ pub(crate) struct InspectorSession {
     pub(crate) trace_from_seq: Option<u64>,
     pub(crate) trace_to_seq: Option<u64>,
     pub(crate) selected_trace_seq: Option<u64>,
+    pub(crate) mutation_unlocked: bool,
+    pub(crate) mutations: Vec<MutationRecord>,
     pub(crate) status_error: Option<String>,
     pub(crate) last_updated_ms: i64,
     pub(crate) effect: InspectorEffect,
@@ -191,6 +193,9 @@ impl InspectorSession {
             trace_from_seq: self.trace_from_seq,
             trace_to_seq: self.trace_to_seq,
             selected_trace_seq: self.selected_trace_seq,
+            mutation_build_enabled: mutation_build_enabled(),
+            mutation_unlocked: mutation_build_enabled() && self.mutation_unlocked,
+            mutations: self.mutations.clone(),
             status_error: self.status_error.clone(),
             last_updated_ms: self.last_updated_ms,
             effect: self.effect.clone(),

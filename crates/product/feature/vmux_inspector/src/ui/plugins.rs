@@ -136,6 +136,7 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
     let crate_name = plugin.crate_name.clone();
     let explain_label = plugin.name.clone();
     let diagnose_label = plugin.name.clone();
+    let modify_label = plugin.name.clone();
 
     rsx! {
         div { class: "space-y-4 rounded-xl bg-foreground/[0.025] p-4 text-xs",
@@ -196,6 +197,17 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
                         });
                     },
                     {translate("inspector-agent-diagnose")}
+                }
+                Button {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Xs,
+                    onclick: move |_| {
+                        let _ = send(&InspectorAgentActionRequest {
+                            kind: AgentPromptKind::ModifyPlugin,
+                            target_label: modify_label.clone(),
+                        });
+                    },
+                    {translate("inspector-agent-modify-plugin")}
                 }
             }
             PluginMetaList {

@@ -27,6 +27,9 @@ const MAX_CAPTURED_ENTITIES: usize = 2000;
 
 pub(crate) struct SnapshotProbePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SnapshotApplySet;
+
 impl Plugin for SnapshotProbePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<InspectSnapshotCaptureRequest>()
@@ -39,7 +42,10 @@ impl Plugin for SnapshotProbePlugin {
             .add_message::<InspectSnapshotsListed>()
             .add_message::<InspectDiffPrepareRequest>()
             .add_message::<InspectDiffPrepared>()
-            .add_systems(Update, apply.in_set(InspectProbeUpdateSet))
+            .add_systems(
+                Update,
+                apply.in_set(SnapshotApplySet).in_set(InspectProbeUpdateSet),
+            )
             .add_systems(Last, finish.in_set(InspectProbeSet::Finish));
     }
 }

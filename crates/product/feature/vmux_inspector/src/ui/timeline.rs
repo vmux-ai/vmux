@@ -32,13 +32,17 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
         })
         .cloned();
 
-    let boundaries: [(Option<TraceBoundary>, &str); 6] = [
+    let boundaries: [(Option<TraceBoundary>, &str); 7] = [
         (None, "inspector-trace-all"),
         (Some(TraceBoundary::UiToHost), "inspector-trace-ui-to-host"),
         (Some(TraceBoundary::HostToUi), "inspector-trace-host-to-ui"),
         (Some(TraceBoundary::EcsMessage), "inspector-trace-ecs"),
         (Some(TraceBoundary::ProcessJob), "inspector-trace-job"),
         (Some(TraceBoundary::ServiceIpc), "inspector-trace-service"),
+        (
+            Some(TraceBoundary::InspectorMutation),
+            "inspector-trace-mutation",
+        ),
     ];
 
     rsx! {
@@ -160,6 +164,7 @@ fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
         TraceBoundary::EcsMessage => "ECS",
         TraceBoundary::ProcessJob => "Job",
         TraceBoundary::ServiceIpc => "Service",
+        TraceBoundary::InspectorMutation => "Mutation",
     };
     let cls = if selected {
         "flex w-full cursor-pointer items-center justify-between gap-2 bg-foreground/[0.08] px-3 py-2 text-left text-xs"

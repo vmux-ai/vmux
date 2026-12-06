@@ -13,8 +13,14 @@ use crate::{
     InspectorSnapshotPinRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
     InspectorTraceToggleRequest,
 };
+#[cfg(debug_assertions)]
+use crate::{
+    InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
+    InspectorRollbackMutationRequest,
+};
 
 mod actions;
+mod mutation;
 mod service_bridge;
 mod session;
 mod snapshot;
@@ -59,10 +65,17 @@ impl Plugin for InspectorPlugin {
             session::SessionPlugin,
             service_bridge::ServiceInspectPlugin,
             socket_bridge::SocketInspectPlugin,
+            mutation::MutationHostPlugin,
             snapshot::SnapshotPlugin,
             actions::ActionsPlugin,
             tool::InspectToolPlugin,
         ));
+        #[cfg(debug_assertions)]
+        app.add_plugins(UiEventPlugin::<(
+            InspectorMutationUnlockRequest,
+            InspectorMutateComponentRequest,
+            InspectorRollbackMutationRequest,
+        )>::default());
         #[cfg(ui)]
         app.add_plugins(crate::ui::InspectorPage::plugin());
     }

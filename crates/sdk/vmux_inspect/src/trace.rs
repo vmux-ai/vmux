@@ -20,6 +20,7 @@ impl Plugin for TraceTapPlugin {
         app.init_resource::<TraceSession>()
             .init_resource::<TraceRing>()
             .add_message::<TraceRecordRequest>()
+            .add_message::<TraceAuditRequest>()
             .add_message::<InspectTraceControlRequest>()
             .add_message::<InspectTraceControlResponse>()
             .add_message::<InspectTraceQueryRequest>()
@@ -35,7 +36,12 @@ impl Plugin for TraceTapPlugin {
                     .chain()
                     .in_set(InspectProbeUpdateSet),
             )
-            .add_systems(Last, project_traces.in_set(InspectProbeSet::Collect));
+            .add_systems(
+                Last,
+                (ingest_audits, project_traces)
+                    .chain()
+                    .in_set(InspectProbeSet::Collect),
+            );
     }
 }
 
@@ -149,6 +155,9 @@ pub struct TraceRecordRequest {
 }
 
 #[derive(Message, Clone, Debug)]
+pub struct TraceAuditRequest(pub TraceRecordRequest);
+
+#[derive(Message, Clone, Debug)]
 pub struct InspectTraceControlRequest {
     pub correlation_id: u64,
     pub recording: Option<bool>,
@@ -206,6 +215,18 @@ fn ingest_records(
     let now = UnixMillis::now().0;
     for req in requests.read() {
         record_entry(&mut session, &mut ring, &redaction, now, req);
+    }
+}
+
+fn ingest_audits(
+    mut requests: MessageReader<TraceAuditRequest>,
+    mut session: ResMut<TraceSession>,
+    mut ring: ResMut<TraceRing>,
+    redaction: Res<RedactionRegistry>,
+) {
+    let now = UnixMillis::now().0;
+    for req in requests.read() {
+        record_entry(&mut session, &mut ring, &redaction, now, &req.0);
     }
 }
 

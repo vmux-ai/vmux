@@ -59,7 +59,31 @@ pub enum InspectorEffectKind {
     OpenedSource,
     StartedAgent,
     CapturedSnapshot,
+    MutatedComponent,
+    RolledBackMutation,
     Error,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum MutationActor {
+    #[default]
+    Human,
+    Agent,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct MutationRecord {
+    pub mutation_id: String,
+    pub runtime_id: String,
+    pub entity: u64,
+    pub component_name: String,
+    pub short_name: String,
+    pub before_json: String,
+    pub after_json: String,
+    pub actor: MutationActor,
+    pub snapshot_id: String,
+    pub rolled_back: bool,
+    pub applied_at_ms: i64,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -329,6 +353,7 @@ pub enum TraceBoundary {
     HostToUi,
     ProcessJob,
     ServiceIpc,
+    InspectorMutation,
 }
 
 #[vmux_api::contract(Default, Eq)]

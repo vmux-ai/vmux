@@ -15,15 +15,16 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use crate::{
-    InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectPluginRequest,
-    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectViewRequest,
-    InspectorSnapshotCaptureRequest, InspectorUiState,
+    InspectorFilterRequest, InspectorMutationUnlockRequest, InspectorRefreshRequest,
+    InspectorSelectPluginRequest, InspectorSelectRuntimeRequest, InspectorSelectSectionRequest,
+    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorUiState,
 };
 use plugins::PluginsView;
 use snapshots::SnapshotsView;
 use timeline::TimelineView;
 use world::WorldView;
 
+mod mutation_modal;
 mod plugins;
 mod snapshots;
 mod timeline;
@@ -148,8 +149,35 @@ pub fn Page() -> Element {
                                     "{rev}"
                                 }
                             }
-                            Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
-                                {translate("inspector-read-only")}
+                            if current.mutation_build_enabled && current.mutation_unlocked {
+                                Badge { class: "rounded-md bg-amber-500/15 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-amber-500",
+                                    {translate("inspector-mutation-unlocked")}
+                                }
+                            } else {
+                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                                    {translate("inspector-read-only")}
+                                }
+                            }
+                            if current.mutation_build_enabled {
+                                {
+                                    let unlocked = current.mutation_unlocked;
+                                    rsx! {
+                                        Button {
+                                            variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Xs,
+                                            onclick: move |_| {
+                                                let _ = send(&InspectorMutationUnlockRequest {
+                                                    unlocked: !unlocked,
+                                                });
+                                            },
+                                            {translate(if unlocked {
+                                                "inspector-mutation-lock"
+                                            } else {
+                                                "inspector-mutation-unlock"
+                                            })}
+                                        }
+                                    }
+                                }
                             }
                             SegmentedControl {
                                 active: active_tab,
@@ -183,6 +211,22 @@ pub fn Page() -> Element {
                                     });
                                 },
                                 {translate("inspector-capture-snapshot")}
+                            }
+                        }
+                    }
+
+                    if current.mutation_build_enabled && current.mutation_unlocked {
+                        div {
+                            role: "status",
+                            class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-xs text-amber-500",
+                            span { {translate("inspector-mutation-banner")} }
+                            Button {
+                                variant: ButtonVariant::Secondary,
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                    let _ = send(&InspectorMutationUnlockRequest { unlocked: false });
+                                },
+                                {translate("inspector-mutation-lock")}
                             }
                         }
                     }

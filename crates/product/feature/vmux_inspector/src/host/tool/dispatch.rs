@@ -407,6 +407,9 @@ fn route_trace_queries(mut queries: MessageReader<ToolQueryRequest>, mut router:
                     "ecs" | "EcsMessage" => Some(TraceBoundary::EcsMessage),
                     "job" | "process_job" | "ProcessJob" => Some(TraceBoundary::ProcessJob),
                     "service" | "service_ipc" | "ServiceIpc" => Some(TraceBoundary::ServiceIpc),
+                    "mutation" | "inspector_mutation" | "InspectorMutation" => {
+                        Some(TraceBoundary::InspectorMutation)
+                    }
                     _ => None,
                 });
                 let correlation_id = router.claim(request.request_id);

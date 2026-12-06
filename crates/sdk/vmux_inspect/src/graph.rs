@@ -181,13 +181,23 @@ fn read_graph(world: &World, runtimes: &[RuntimeTargetRow]) -> PluginGraphSnapsh
 }
 
 fn find_profile(world: &World) -> CompositionProfileView {
+    let allow_mutate = crate::mutation_build_enabled()
+        && world
+            .get_resource::<crate::MutationPolicy>()
+            .is_none_or(|policy| policy.build_enabled);
     for archetype in world.archetypes().iter() {
         for entry in archetype.entities() {
             if let Some(profile) = world.get::<Profile>(entry.id()) {
+                let mut capabilities = profile.capabilities().to_vec();
+                let mut permissions = profile.permissions().to_vec();
+                if !allow_mutate {
+                    capabilities.retain(|cap| cap != crate::INSPECT_MUTATE_PERMISSION);
+                    permissions.retain(|perm| perm != crate::INSPECT_MUTATE_PERMISSION);
+                }
                 return CompositionProfileView {
                     target: profile.target().to_string(),
-                    capabilities: profile.capabilities().to_vec(),
-                    permissions: profile.permissions().to_vec(),
+                    capabilities,
+                    permissions,
                 };
             }
         }

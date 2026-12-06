@@ -2,20 +2,29 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
-use vmux_api::inspect::WorldInspectQuery;
+use vmux_api::inspect::{MutationActor, TraceBoundary, WorldInspectQuery};
 use vmux_ecs::Uuid;
 use vmux_feature::manifest::{CompositionPlugin, FeatureManifestSource, FeaturePlugin, Profile};
 
 use crate::{
-    DeclaredPlugin, InspectDiffPrepareRequest, InspectDiffPrepared, InspectEntityRequest,
-    InspectEntityResponse, InspectGraphRequest, InspectGraphResponse, InspectProbePlugin,
-    InspectProjection, InspectResourceRequest, InspectResourceResponse,
+    DeclaredPlugin, INSPECT_MUTATE_PERMISSION, InspectDiffPrepareRequest, InspectDiffPrepared,
+    InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
+    InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
+    InspectMutationUnlockResponse, InspectProbePlugin, InspectProjection, InspectResourceRequest,
+    InspectResourceResponse, InspectRollbackMutationRequest, InspectRollbackMutationResponse,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotPinRequest,
     InspectSnapshotsListRequest, InspectSnapshotsListed, InspectSubscription,
     InspectTraceControlRequest, InspectWatchers, InspectWorldRequest, InspectWorldResponse,
-    MAX_SNAPSHOTS, MAX_TRACE_ENTRIES, PluginGraphCatalog, TraceRecordRequest, TraceRing,
-    TraceSession, diff,
+    MAX_SNAPSHOTS, MAX_TRACE_ENTRIES, MutationPolicy, PluginGraphCatalog, SnapshotRecord,
+    TraceRecordRequest, TraceRing, TraceSession, diff,
 };
+
+#[derive(Component, Reflect)]
+#[reflect(Component)]
+struct EditableCounter {
+    label: String,
+    count: u32,
+}
 
 #[derive(Component, Reflect)]
 #[reflect(Component)]
@@ -67,6 +76,7 @@ fn build_app() -> App {
         let mut registry = app.world().resource::<AppTypeRegistry>().write();
         registry.register::<PublicNote>();
         registry.register::<AccountCredential>();
+        registry.register::<EditableCounter>();
         registry.register::<SampleSettings>();
         registry.register::<Name>();
     }
@@ -409,7 +419,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
 fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     let mut app = build_app();
     app.world_mut().write_message(TraceRecordRequest {
-        boundary: vmux_api::inspect::TraceBoundary::UiToHost,
+        boundary: TraceBoundary::UiToHost,
         type_name: "TestEvent".into(),
         summary: "ignored while off".into(),
         entity: None,
@@ -429,7 +439,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     app.update();
 
     app.world_mut().write_message(TraceRecordRequest {
-        boundary: vmux_api::inspect::TraceBoundary::EcsMessage,
+        boundary: TraceBoundary::EcsMessage,
         type_name: "AccountSecretToken".into(),
         summary: "raw secret value".into(),
         entity: Some(42),
@@ -439,7 +449,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
         byte_size: 32,
     });
     app.world_mut().write_message(TraceRecordRequest {
-        boundary: vmux_api::inspect::TraceBoundary::ServiceIpc,
+        boundary: TraceBoundary::ServiceIpc,
         type_name: "ClientMessage::Status".into(),
         summary: "status ping".into(),
         entity: None,
@@ -466,7 +476,7 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
 
     for idx in 0..(MAX_TRACE_ENTRIES + 50) {
         app.world_mut().write_message(TraceRecordRequest {
-            boundary: vmux_api::inspect::TraceBoundary::EcsMessage,
+            boundary: TraceBoundary::EcsMessage,
             type_name: "Tick".into(),
             summary: format!("tick {idx}"),
             entity: None,
@@ -483,4 +493,230 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
         crate::trace::query_trace_ring(ring, session, &vmux_api::inspect::TraceQuery::default());
     assert_eq!(ring.entries.len(), MAX_TRACE_ENTRIES);
     assert!(bounded.dropped_count >= 50);
+}
+
+#[test]
+fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
+    let mut app = App::new();
+    app.add_plugins((
+        InspectProbePlugin,
+        CompositionPlugin(
+            Profile::new("desktop")
+                .permission("inspect.read")
+                .permission(INSPECT_MUTATE_PERMISSION)
+                .capability(INSPECT_MUTATE_PERMISSION),
+        ),
+    ));
+    app.init_resource::<AppTypeRegistry>();
+    app.world()
+        .resource::<AppTypeRegistry>()
+        .write()
+        .register::<EditableCounter>();
+    app.finish();
+    app.cleanup();
+
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("Counter"),
+            EditableCounter {
+                label: "init".into(),
+                count: 1,
+            },
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<MutationPolicy>()
+        .build_enabled = false;
+    app.world_mut()
+        .write_message(InspectGraphRequest { correlation_id: 1 });
+    app.world_mut().write_message(InspectMutationUnlockRequest {
+        correlation_id: 2,
+        unlocked: true,
+        actor: MutationActor::Human,
+    });
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 3,
+            entity: entity.to_bits(),
+            component_name: "EditableCounter".into(),
+            field_path: String::new(),
+            new_value_json: r#"{"label":"hack","count":9}"#.into(),
+            actor: MutationActor::Agent,
+        });
+    app.update();
+
+    let graph = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectGraphResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .graph;
+    assert!(
+        !graph
+            .profile
+            .permissions
+            .contains(&INSPECT_MUTATE_PERMISSION.to_string())
+    );
+    assert!(
+        !graph
+            .profile
+            .capabilities
+            .contains(&INSPECT_MUTATE_PERMISSION.to_string())
+    );
+
+    let unlock = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectMutationUnlockResponse>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert!(!unlock.unlocked);
+    assert!(!unlock.allowed);
+
+    let mutated = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert!(mutated.result.is_err());
+    assert_eq!(app.world().get::<EditableCounter>(entity).unwrap().count, 1);
+
+    app.world_mut()
+        .resource_mut::<MutationPolicy>()
+        .build_enabled = true;
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 4,
+            entity: entity.to_bits(),
+            component_name: "EditableCounter".into(),
+            field_path: String::new(),
+            new_value_json: r#"{"count":2}"#.into(),
+            actor: MutationActor::Human,
+        });
+    app.update();
+    let locked_resp = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert!(locked_resp.result.is_err());
+
+    let audits: Vec<_> = app
+        .world()
+        .resource::<TraceRing>()
+        .entries
+        .iter()
+        .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
+        .collect();
+    assert_eq!(audits.len(), 3);
+}
+
+#[test]
+fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
+    let mut app = build_app();
+    let entity = app
+        .world_mut()
+        .spawn((
+            Name::new("Mutable"),
+            EditableCounter {
+                label: "before".into(),
+                count: 10,
+            },
+            PublicNote {
+                title: "note".into(),
+                token_count: 1,
+                api_key: "sk-secret".into(),
+            },
+        ))
+        .id();
+
+    app.world_mut().write_message(InspectMutationUnlockRequest {
+        correlation_id: 1,
+        unlocked: true,
+        actor: MutationActor::Human,
+    });
+    app.update();
+
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 2,
+            entity: entity.to_bits(),
+            component_name: "PublicNote".into(),
+            field_path: String::new(),
+            new_value_json: r#"{"title":"nope"}"#.into(),
+            actor: MutationActor::Human,
+        });
+    app.world_mut()
+        .write_message(InspectMutateComponentRequest {
+            correlation_id: 3,
+            entity: entity.to_bits(),
+            component_name: "EditableCounter".into(),
+            field_path: String::new(),
+            new_value_json: r#"{"label":"after","count":42}"#.into(),
+            actor: MutationActor::Human,
+        });
+    app.update();
+
+    let responses: Vec<_> = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentResponse>>()
+        .drain()
+        .collect();
+    assert!(responses[0].result.is_err());
+    let record = responses[1]
+        .result
+        .as_ref()
+        .expect("mutation should succeed");
+    assert_eq!(
+        app.world().get::<EditableCounter>(entity).unwrap().label,
+        "after"
+    );
+    assert_eq!(
+        app.world().get::<EditableCounter>(entity).unwrap().count,
+        42
+    );
+
+    let has_snapshot = app
+        .world_mut()
+        .query::<&SnapshotRecord>()
+        .iter(app.world())
+        .any(|snap| snap.id == record.snapshot_id);
+    assert!(has_snapshot);
+
+    app.world_mut()
+        .write_message(InspectRollbackMutationRequest {
+            correlation_id: 4,
+            mutation_id: record.mutation_id.clone(),
+            actor: MutationActor::Human,
+        });
+    app.update();
+    let rollback = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectRollbackMutationResponse>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert!(rollback.result.is_ok());
+    assert_eq!(
+        app.world().get::<EditableCounter>(entity).unwrap().label,
+        "before"
+    );
+    assert_eq!(
+        app.world().get::<EditableCounter>(entity).unwrap().count,
+        10
+    );
+
+    let audit_count = app
+        .world()
+        .resource::<TraceRing>()
+        .entries
+        .iter()
+        .filter(|e| e.boundary == TraceBoundary::InspectorMutation)
+        .count();
+    assert_eq!(audit_count, 4);
 }
