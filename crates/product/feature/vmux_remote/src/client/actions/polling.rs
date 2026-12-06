@@ -7,7 +7,6 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
-use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
 use vmux_team::roster::Members;
@@ -114,7 +113,19 @@ fn adopt_media(
                     commands.entity(offer).despawn();
                 }
                 for entry in entries {
-                    spawn_media_offer(&mut commands, root, op.session_generation, entry);
+                    commands.spawn((
+                        ChildOf(root),
+                        MediaOfferItem,
+                        MediaOfferGeneration(op.session_generation),
+                        MediaOfferPath(entry.path.clone()),
+                        MediaOfferDetails {
+                            name: entry.name.clone(),
+                            mime_type: entry.mime_type.clone(),
+                            size: entry.size,
+                            is_dir: entry.is_dir,
+                            preview_data_url: entry.preview_data_url.clone(),
+                        },
+                    ));
                 }
                 browsed.write(Browsed {
                     request_id: op.request_id,
@@ -128,27 +139,6 @@ fn adopt_media(
             }
         }
     }
-}
-
-fn spawn_media_offer(
-    commands: &mut Commands,
-    root: Entity,
-    session_generation: u64,
-    entry: &RemoteMediaEntry,
-) {
-    commands.spawn((
-        ChildOf(root),
-        MediaOfferItem,
-        MediaOfferGeneration(session_generation),
-        MediaOfferPath(entry.path.clone()),
-        MediaOfferDetails {
-            name: entry.name.clone(),
-            mime_type: entry.mime_type.clone(),
-            size: entry.size,
-            is_dir: entry.is_dir,
-            preview_data_url: entry.preview_data_url.clone(),
-        },
-    ));
 }
 
 fn poll_team(

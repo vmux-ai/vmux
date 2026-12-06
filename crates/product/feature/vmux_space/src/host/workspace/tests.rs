@@ -42,9 +42,10 @@ impl TestRepository {
 
 #[test]
 fn workspace_selection_continuations_resume_original_request() {
-    let ready = super::selection::git_ready_continuation(Path::new("/repo/dashboard"));
-    let plain = super::selection::plain_ready_continuation(Path::new("/tmp/demo"));
-    let cancelled = super::selection::failed_continuation("The user cancelled project selection");
+    let ready = super::selection::SelectionContinuation(Path::new("/repo/dashboard")).git_ready();
+    let plain = super::selection::SelectionContinuation(Path::new("/tmp/demo")).plain_ready();
+    let cancelled =
+        super::selection::SelectionContinuation::failed("The user cancelled project selection");
 
     assert!(ready.contains("same conversation"));
     assert!(ready.contains("Git project /repo/dashboard is ready"));

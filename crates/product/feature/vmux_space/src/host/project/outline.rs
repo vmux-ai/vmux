@@ -51,12 +51,16 @@ fn tree_toggle(
     }
     let path = &trigger.event().payload.path;
     if let Ok(mut dirs) = expanded.get_mut(space) {
-        toggle_expanded_dir(&mut dirs, path);
+        if let Some(index) = dirs.0.iter().position(|held| held == path) {
+            dirs.0.remove(index);
+        } else {
+            dirs.0.push(path.to_string());
+        }
         return;
     }
-    let mut dirs = ExpandedProjectDirs::default();
-    toggle_expanded_dir(&mut dirs, path);
-    commands.entity(space).insert(dirs);
+    commands
+        .entity(space)
+        .insert(ExpandedProjectDirs(vec![path.to_string()]));
 }
 
 fn publish_roots(projects: SpaceProjects, mut roots: Single<&mut CommandBarProjectRoots>) {
@@ -183,75 +187,68 @@ const UNLISTED_DIRS: &[&str] = &[
     "venv",
 ];
 
-fn toggle_expanded_dir(dirs: &mut ExpandedProjectDirs, path: &str) {
-    if let Some(index) = dirs.0.iter().position(|held| held == path) {
-        dirs.0.remove(index);
-        return;
-    }
-    dirs.0.push(path.to_string());
-}
+pub(super) struct ProjectOutline<'a>(pub(super) Option<&'a ExpandedProjectDirs>);
 
-pub(super) fn expand_project_rows(
-    listed: Vec<ProjectRow>,
-    expanded: &ExpandedProjectDirs,
-) -> Vec<ProjectRow> {
-    let mut rows = Vec::new();
-    for mut project in listed {
-        let open =
-            !project.missing && (project.is_active || expanded_dirs_hold(expanded, &project.path));
-        project.expanded = open;
-        let path = project.path.clone();
-        let depth = project.depth;
-        rows.push(project);
-        if open {
-            rows.extend(expanded_dir_children(expanded, Path::new(&path), depth + 1));
+impl ProjectOutline<'_> {
+    pub(super) fn expand_rows(&self, listed: Vec<ProjectRow>) -> Vec<ProjectRow> {
+        let mut rows = Vec::new();
+        for mut project in listed {
+            let open = !project.missing && (project.is_active || self.holds(&project.path));
+            project.expanded = open;
+            let path = project.path.clone();
+            let depth = project.depth;
+            rows.push(project);
+            if open {
+                rows.extend(self.dir_children(Path::new(&path), depth + 1));
+            }
         }
+        rows
     }
-    rows
-}
 
-fn expanded_dirs_hold(dirs: &ExpandedProjectDirs, path: &str) -> bool {
-    dirs.0.iter().any(|held| held == path)
-}
+    fn holds(&self, path: &str) -> bool {
+        self.0
+            .is_some_and(|dirs| dirs.0.iter().any(|held| held == path))
+    }
 
-fn expanded_dir_children(dirs: &ExpandedProjectDirs, dir: &Path, depth: u32) -> Vec<ProjectRow> {
-    let mut rows = Vec::new();
-    for (name, entry_path, is_dir) in SpaceFsIo::read_dir_entries(dir) {
-        if UNLISTED_DIRS.contains(&name.as_str()) {
-            continue;
+    fn dir_children(&self, dir: &Path, depth: u32) -> Vec<ProjectRow> {
+        let mut rows = Vec::new();
+        for (name, entry_path, is_dir) in SpaceFsIo::read_dir_entries(dir) {
+            if UNLISTED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let path = entry_path.to_string_lossy().into_owned();
+            rows.push(ProjectRow {
+                label: name,
+                identity: String::new(),
+                display_path: path.clone(),
+                depth,
+                kind: match is_dir {
+                    true => ProjectRowKind::Directory,
+                    false => ProjectRowKind::File,
+                },
+                expanded: is_dir && self.holds(&path),
+                path,
+                is_active: false,
+                is_worktree: false,
+                missing: false,
+                branch: String::new(),
+            });
         }
-        let path = entry_path.to_string_lossy().into_owned();
-        rows.push(ProjectRow {
-            label: name,
-            identity: String::new(),
-            display_path: path.clone(),
-            depth,
-            kind: match is_dir {
-                true => ProjectRowKind::Directory,
-                false => ProjectRowKind::File,
-            },
-            expanded: is_dir && expanded_dirs_hold(dirs, &path),
-            path,
-            is_active: false,
-            is_worktree: false,
-            missing: false,
-            branch: String::new(),
+        rows.sort_by(|a, b| {
+            let b_opens = matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+            let a_opens = matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+            let folder_first = b_opens.cmp(&a_opens);
+            folder_first.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
         });
-    }
-    rows.sort_by(|a, b| {
-        let b_opens = matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-        let a_opens = matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-        let folder_first = b_opens.cmp(&a_opens);
-        folder_first.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
-    });
-    let mut out = Vec::new();
-    for row in rows {
-        let descend = row.expanded;
-        let path = row.path.clone();
-        out.push(row);
-        if descend {
-            out.extend(expanded_dir_children(dirs, Path::new(&path), depth + 1));
+        let mut out = Vec::new();
+        for row in rows {
+            let descend = row.expanded;
+            let path = row.path.clone();
+            out.push(row);
+            if descend {
+                out.extend(self.dir_children(Path::new(&path), depth + 1));
+            }
         }
+        out
     }
-    out
 }

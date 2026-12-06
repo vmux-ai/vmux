@@ -11,7 +11,7 @@ use vmux_api::session::{
 };
 use vmux_api::team::TeamMemberRow;
 
-use super::{ConnectionHandle, io_pool, poll_task};
+use super::{ConnectionHandle, StreamHandle};
 use crate::client::{CollectSet, SubmitSet};
 use crate::driver::remote::ApiError;
 
@@ -200,8 +200,8 @@ fn submit_send_prompt(jobs: Query<(Entity, &SendPromptJob)>, mut commands: Comma
             text: job.text.clone(),
             attachments: job.attachments.clone(),
         };
-        let task =
-            io_pool().spawn(async move { handle.require_api()?.send_prompt(&sid, &request).await });
+        let task = StreamHandle::io_pool()
+            .spawn(async move { handle.require_api()?.send_prompt(&sid, &request).await });
         commands
             .entity(entity)
             .remove::<SendPromptJob>()
@@ -211,7 +211,7 @@ fn submit_send_prompt(jobs: Query<(Entity, &SendPromptJob)>, mut commands: Comma
 
 fn collect_send_prompt(mut tasks: Query<(Entity, &mut SendPromptTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -225,7 +225,8 @@ fn submit_cancel_chat(jobs: Query<(Entity, &CancelChatJob)>, mut commands: Comma
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = io_pool().spawn(async move { handle.require_api()?.cancel(&sid).await });
+        let task =
+            StreamHandle::io_pool().spawn(async move { handle.require_api()?.cancel(&sid).await });
         commands
             .entity(entity)
             .remove::<CancelChatJob>()
@@ -235,7 +236,7 @@ fn submit_cancel_chat(jobs: Query<(Entity, &CancelChatJob)>, mut commands: Comma
 
 fn collect_cancel_chat(mut tasks: Query<(Entity, &mut CancelChatTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -253,8 +254,8 @@ fn submit_approve_call(jobs: Query<(Entity, &ApproveCallJob)>, mut commands: Com
             call_id: job.call_id.clone(),
             decision: job.decision,
         };
-        let task =
-            io_pool().spawn(async move { handle.require_api()?.approve(&sid, &request).await });
+        let task = StreamHandle::io_pool()
+            .spawn(async move { handle.require_api()?.approve(&sid, &request).await });
         commands
             .entity(entity)
             .remove::<ApproveCallJob>()
@@ -264,7 +265,7 @@ fn submit_approve_call(jobs: Query<(Entity, &ApproveCallJob)>, mut commands: Com
 
 fn collect_approve_call(mut tasks: Query<(Entity, &mut ApproveCallTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -279,7 +280,7 @@ fn submit_select_model(jobs: Query<(Entity, &SelectRemoteModelJob)>, mut command
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let model_id = job.model_id.clone();
-        let task = io_pool()
+        let task = StreamHandle::io_pool()
             .spawn(async move { handle.require_api()?.select_model(&sid, &model_id).await });
         commands
             .entity(entity)
@@ -293,7 +294,7 @@ fn collect_select_model(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -308,8 +309,8 @@ fn submit_set_effort(jobs: Query<(Entity, &SetRemoteEffortJob)>, mut commands: C
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let level = job.level.clone();
-        let task =
-            io_pool().spawn(async move { handle.require_api()?.set_effort(&sid, &level).await });
+        let task = StreamHandle::io_pool()
+            .spawn(async move { handle.require_api()?.set_effort(&sid, &level).await });
         commands
             .entity(entity)
             .remove::<SetRemoteEffortJob>()
@@ -322,7 +323,7 @@ fn collect_set_effort(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -336,7 +337,7 @@ fn submit_read_models(jobs: Query<(Entity, &ReadModelsJob)>, mut commands: Comma
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             let result = match handle.require_api() {
                 Ok(api) => api.models(&sid).await,
                 Err(error) => Err(error),
@@ -352,7 +353,7 @@ fn submit_read_models(jobs: Query<(Entity, &ReadModelsJob)>, mut commands: Comma
 
 fn collect_read_models(mut tasks: Query<(Entity, &mut ReadModelsTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(receipt) = poll_task(&mut task.0) else {
+        let Some(receipt) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -367,7 +368,8 @@ fn submit_read_media(jobs: Query<(Entity, &ReadMediaJob)>, mut commands: Command
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let query = job.query.clone();
-        let task = io_pool().spawn(async move { handle.require_api()?.media(&sid, &query).await });
+        let task = StreamHandle::io_pool()
+            .spawn(async move { handle.require_api()?.media(&sid, &query).await });
         commands
             .entity(entity)
             .remove::<ReadMediaJob>()
@@ -377,7 +379,7 @@ fn submit_read_media(jobs: Query<(Entity, &ReadMediaJob)>, mut commands: Command
 
 fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -390,7 +392,7 @@ fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut comman
 fn submit_read_team(jobs: Query<(Entity, &ReadTeamJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = io_pool().spawn(async move { handle.require_api()?.team().await });
+        let task = StreamHandle::io_pool().spawn(async move { handle.require_api()?.team().await });
         commands
             .entity(entity)
             .remove::<ReadTeamJob>()
@@ -400,7 +402,7 @@ fn submit_read_team(jobs: Query<(Entity, &ReadTeamJob)>, mut commands: Commands)
 
 fn collect_read_team(mut tasks: Query<(Entity, &mut ReadTeamTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands

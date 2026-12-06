@@ -7,7 +7,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use bevy_tasks::Task;
 
-use super::{ConnectionHandle, io_pool, poll_task};
+use super::{ConnectionHandle, StreamHandle};
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::{CollectSet, SubmitSet};
 use crate::driver::remote::{Api, ApiError};
@@ -113,8 +113,7 @@ struct ResetConnectionTask(Task<()>);
 fn submit_load_credentials(jobs: Query<(Entity, &LoadCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
-        let task =
-            io_pool().spawn(async move { crate::client::credentials::load_credentials(&path) });
+        let task = StreamHandle::io_pool().spawn(async move { Credentials::load(&path) });
         commands
             .entity(entity)
             .remove::<LoadCredentialsJob>()
@@ -127,7 +126,7 @@ fn collect_load_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -144,9 +143,8 @@ fn submit_persist_credentials(
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
         let credentials = job.credentials.clone();
-        let task = io_pool().spawn(async move {
-            crate::client::credentials::save_credentials(&path, &credentials)
-        });
+        let task =
+            StreamHandle::io_pool().spawn(async move { Credentials::save(&path, &credentials) });
         commands
             .entity(entity)
             .remove::<PersistCredentialsJob>()
@@ -159,7 +157,7 @@ fn collect_persist_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -172,8 +170,7 @@ fn collect_persist_credentials(
 fn submit_remove_credentials(jobs: Query<(Entity, &RemoveCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
-        let task =
-            io_pool().spawn(async move { crate::client::credentials::remove_credentials(&path) });
+        let task = StreamHandle::io_pool().spawn(async move { Credentials::remove(&path) });
         commands
             .entity(entity)
             .remove::<RemoveCredentialsJob>()
@@ -186,7 +183,7 @@ fn collect_remove_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -199,7 +196,7 @@ fn collect_remove_credentials(
 fn submit_open_connection(jobs: Query<(Entity, &OpenConnectionJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let credentials = job.credentials.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             let api = Api::new(credentials)?;
             Ok(ConnectionHandle::live(api))
         });
@@ -215,7 +212,7 @@ fn collect_open_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poll_task(&mut task.0) else {
+        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
             continue;
         };
         commands
@@ -229,7 +226,7 @@ fn submit_close_connection(jobs: Query<(Entity, &CloseConnectionJob)>, mut comma
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         handle.seal();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             if let Some(api) = handle.api {
                 api.close_and_drain().await;
             }
@@ -246,7 +243,7 @@ fn collect_close_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        if poll_task(&mut task.0).is_none() {
+        if StreamHandle::poll_task(&mut task.0).is_none() {
             continue;
         }
         commands
@@ -259,7 +256,7 @@ fn collect_close_connection(
 fn submit_reset_connection(jobs: Query<(Entity, &ResetConnectionJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = io_pool().spawn(async move {
+        let task = StreamHandle::io_pool().spawn(async move {
             if let Some(api) = handle.api {
                 api.reset_transport().await;
             }
@@ -276,7 +273,7 @@ fn collect_reset_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        if poll_task(&mut task.0).is_none() {
+        if StreamHandle::poll_task(&mut task.0).is_none() {
             continue;
         }
         commands

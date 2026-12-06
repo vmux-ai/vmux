@@ -192,12 +192,6 @@ impl SpaceOfTab<'_, '_> {
 #[derive(Component, Default)]
 struct RepoRoots(HashMap<String, Option<String>>);
 
-fn read_repo_root(dir: &str) -> Option<String> {
-    let root = LinkedRepoRoot::find(Path::new(dir))?;
-    let root = root.to_string_lossy().into_owned();
-    (root != dir && !root.is_empty()).then_some(root)
-}
-
 #[derive(Component, Clone)]
 pub(super) struct PendingRepoRoot {
     space_id: String,
@@ -294,7 +288,11 @@ fn start_repo_root_resolutions(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let dir = pending.dir.clone();
-        let Some(task) = runtime.spawn(wake.clone(), move || read_repo_root(&dir)) else {
+        let Some(task) = runtime.spawn(wake.clone(), move || {
+            let root = LinkedRepoRoot::find(Path::new(&dir))?;
+            let root = root.to_string_lossy().into_owned();
+            (root != dir && !root.is_empty()).then_some(root)
+        }) else {
             break;
         };
         commands.entity(entity).insert(RepoRootTask(task));

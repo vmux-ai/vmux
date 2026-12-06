@@ -98,8 +98,31 @@ impl StreamHandle {
 
     pub(crate) fn stop(&mut self) {
         if let Some(subscription) = &mut self.subscription {
-            crate::driver::quic::stop_subscription(subscription);
+            crate::driver::quic::QuicApi::stop_subscription(subscription);
         }
+    }
+
+    pub(crate) fn cancel_stream(cancel: &StreamCancel) {
+        cancel.canceled.store(true, Ordering::Release);
+        cancel.notify.notify_waiters();
+    }
+
+    pub(crate) async fn wait_stream_cancel(cancel: &StreamCancel) {
+        loop {
+            let notified = cancel.notify.notified();
+            if cancel.canceled.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub(super) fn io_pool() -> &'static IoTaskPool {
+        IoTaskPool::get_or_init(TaskPool::default)
+    }
+
+    pub(super) fn poll_task<T>(task: &mut Task<T>) -> Option<T> {
+        future::block_on(future::poll_once(task))
     }
 }
 
@@ -109,21 +132,6 @@ pub(crate) struct StreamCancel {
     notify: Arc<Notify>,
 }
 
-pub(crate) fn cancel_stream(cancel: &StreamCancel) {
-    cancel.canceled.store(true, Ordering::Release);
-    cancel.notify.notify_waiters();
-}
-
-pub(crate) async fn wait_stream_cancel(cancel: &StreamCancel) {
-    loop {
-        let notified = cancel.notify.notified();
-        if cancel.canceled.load(Ordering::Acquire) {
-            return;
-        }
-        notified.await;
-    }
-}
-
 #[derive(Debug)]
 pub(crate) enum StreamReadOutcome {
     Event(RemoteEvent),
@@ -131,12 +139,4 @@ pub(crate) enum StreamReadOutcome {
     Ended,
     Refused(ApiError),
     Canceled,
-}
-
-fn io_pool() -> &'static IoTaskPool {
-    IoTaskPool::get_or_init(TaskPool::default)
-}
-
-fn poll_task<T>(task: &mut Task<T>) -> Option<T> {
-    future::block_on(future::poll_once(task))
 }

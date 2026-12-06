@@ -204,7 +204,14 @@ fn open(
             if parent.parent() == source && id == target_sid {
                 matched = Some((
                     entity,
-                    crate::client::catalog::session_to_wire(details, id, name, cwd, created),
+                    crate::client::catalog::SessionWire {
+                        details,
+                        id,
+                        name,
+                        cwd,
+                        created_at: created,
+                    }
+                    .build(),
                 ));
                 break;
             }
@@ -213,7 +220,7 @@ fn open(
             continue;
         };
         opened.write(SessionOpened(target_sid.clone()));
-        super::advance_session_generation(&mut generation);
+        generation.0 = generation.0.wrapping_add(1).max(1);
         connected.0 = false;
         *route = MobileRoute::Session;
         commands
@@ -262,7 +269,7 @@ fn leave(
         return;
     };
     let had_selected = selected.is_some();
-    super::advance_session_generation(&mut generation);
+    generation.0 = generation.0.wrapping_add(1).max(1);
     connected.0 = false;
     *route = MobileRoute::Start;
     commands
@@ -308,7 +315,7 @@ fn restart(
     if active_handle.0.is_none() {
         return;
     }
-    super::advance_session_generation(&mut generation);
+    generation.0 = generation.0.wrapping_add(1).max(1);
     connected.0 = false;
     commands.entity(root).insert(StreamRestartPending);
 }

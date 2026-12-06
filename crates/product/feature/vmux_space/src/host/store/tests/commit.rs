@@ -469,7 +469,7 @@ fn workspace_commit_store_retirement_keeps_orphan_custody_and_original_path() {
 #[test]
 fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
     let mut fixture = CommitFixture::new();
-    let version = super::super::hydration::store_version_path(&fixture.path);
+    let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
     std::fs::create_dir_all(&version).unwrap();
     let request = fixture.request();
     fixture.app.update();
@@ -499,7 +499,7 @@ fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
 #[test]
 fn workspace_commit_a_receipt_from_a_failed_capture_cannot_complete_its_retry() {
     let mut fixture = CommitFixture::new();
-    let version = super::super::hydration::store_version_path(&fixture.path);
+    let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
     std::fs::create_dir_all(&version).unwrap();
     let request = fixture.request();
     fixture.app.update();

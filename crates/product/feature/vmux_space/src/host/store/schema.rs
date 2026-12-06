@@ -99,20 +99,20 @@ impl WorkspaceStoreSource<'_> {
         }
         None
     }
-}
 
-pub(super) fn space_has_unregistered_types(body: &str, registry: &TypeRegistry) -> bool {
-    component_type_path_keys(body).any(|path| registry.get_with_type_path(path).is_none())
-}
+    pub(super) fn has_unregistered_types(body: &str, registry: &TypeRegistry) -> bool {
+        Self::component_type_path_keys(body).any(|path| registry.get_with_type_path(path).is_none())
+    }
 
-fn component_type_path_keys(body: &str) -> impl Iterator<Item = &str> {
-    body.lines().filter_map(|line| {
-        let rest = line.trim_start().strip_prefix('"')?;
-        let (key, after) = rest.split_once('"')?;
-        if key.contains("::") && after.trim_start().starts_with(':') {
-            Some(key)
-        } else {
-            None
-        }
-    })
+    fn component_type_path_keys(body: &str) -> impl Iterator<Item = &str> {
+        body.lines().filter_map(|line| {
+            let rest = line.trim_start().strip_prefix('"')?;
+            let (key, after) = rest.split_once('"')?;
+            if key.contains("::") && after.trim_start().starts_with(':') {
+                Some(key)
+            } else {
+                None
+            }
+        })
+    }
 }

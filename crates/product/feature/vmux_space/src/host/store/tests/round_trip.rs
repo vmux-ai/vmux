@@ -15,7 +15,7 @@ use vmux_layout::side_sheet::SideSheetSectionsExpanded;
 use vmux_layout::space::SpaceId;
 use vmux_layout::window::WindowGeometry;
 
-use super::super::schema::{WorkspaceStoreSource, space_has_unregistered_types};
+use super::super::schema::WorkspaceStoreSource;
 use super::super::snapshot::save_space_to_path;
 use super::super::*;
 use super::{HomeEnvGuard, registry_app, store_body_with_key};
@@ -374,10 +374,9 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
         "schema version should be written next to custom store"
     );
     assert!(
-        !super::super::hydration::store_version_path(
-            &ProfilePaths::current().store().join("store.ron")
-        )
-        .exists(),
+        !super::super::hydration::StoreFiles(&ProfilePaths::current().store().join("store.ron"))
+            .version_path()
+            .exists(),
         "custom save must not write default store.version"
     );
 }
@@ -478,7 +477,9 @@ fn store_with_unregistered_component_type_is_incompatible() {
     let app = registry_app();
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let body = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
-    assert!(space_has_unregistered_types(&body, &registry));
+    assert!(WorkspaceStoreSource::has_unregistered_types(
+        &body, &registry
+    ));
 }
 
 #[test]
@@ -487,7 +488,9 @@ fn store_with_registered_component_types_is_compatible() {
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let key = <PageMetadata as TypePath>::type_path();
     let body = store_body_with_key(key);
-    assert!(!space_has_unregistered_types(&body, &registry));
+    assert!(!WorkspaceStoreSource::has_unregistered_types(
+        &body, &registry
+    ));
 }
 
 #[test]

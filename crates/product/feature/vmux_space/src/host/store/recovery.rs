@@ -20,7 +20,7 @@ use vmux_window::dialog::{DialogLevel, MessageDialogRequest};
 
 use super::LoadStoreSet;
 use super::hydration::DecodeSnapshot;
-use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource, space_has_unregistered_types};
+use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -210,7 +210,7 @@ fn load_on_startup(
         return;
     }
     let path = &path.0;
-    let version = super::hydration::store_schema_version(path);
+    let version = super::hydration::StoreFiles(path).schema_version();
     if path.exists() && version.is_some_and(|version| version > STORE_SCHEMA_VERSION) {
         error!(
             "Refusing newer workspace {:?}; the original store is unchanged.",
@@ -229,9 +229,9 @@ fn load_on_startup(
         let registry = registry.read();
         if version != Some(STORE_SCHEMA_VERSION)
             || validators.rejected_by(&body).is_some()
-            || space_has_unregistered_types(&body, &registry)
+            || WorkspaceStoreSource::has_unregistered_types(&body, &registry)
         {
-            match super::hydration::backup_store_for_reset(path) {
+            match super::hydration::StoreFiles(path).backup_for_reset() {
                 Ok(backup) => {
                     warn!(
                         ?backup,

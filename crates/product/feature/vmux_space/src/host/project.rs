@@ -323,11 +323,7 @@ impl SpaceProjects<'_, '_> {
     }
 
     fn rows_of(&self, space_id: &str, space: Option<Entity>) -> Vec<ProjectRow> {
-        let listed = self.projects_of(space_id);
-        let fallback = ExpandedProjectDirs::default();
-        let expanded = space
-            .and_then(|space| self.expanded.get(space).ok())
-            .unwrap_or(&fallback);
-        outline::expand_project_rows(listed, expanded)
+        let expanded = space.and_then(|space| self.expanded.get(space).ok());
+        outline::ProjectOutline(expanded).expand_rows(self.projects_of(space_id))
     }
 }

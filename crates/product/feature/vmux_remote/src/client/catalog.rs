@@ -61,24 +61,28 @@ impl From<&RemoteSession> for RemoteSessionDetails {
     }
 }
 
-pub(crate) fn session_to_wire(
-    details: &RemoteSessionDetails,
-    id: &SessionId,
-    name: &Name,
-    cwd: &Cwd,
-    created_at: &CreatedAt,
-) -> RemoteSession {
-    RemoteSession {
-        id: id.clone(),
-        url: details.url.clone(),
-        title: details.title.clone(),
-        name: name.as_str().to_string(),
-        runtime: details.runtime.clone(),
-        model: details.model.clone(),
-        cwd: cwd.0.to_string_lossy().into_owned(),
-        status: details.status.clone(),
-        approval: details.approval.clone(),
-        created_at_ms: u64::try_from(created_at.0).unwrap_or(0),
+pub(crate) struct SessionWire<'a> {
+    pub(crate) details: &'a RemoteSessionDetails,
+    pub(crate) id: &'a SessionId,
+    pub(crate) name: &'a Name,
+    pub(crate) cwd: &'a Cwd,
+    pub(crate) created_at: &'a CreatedAt,
+}
+
+impl SessionWire<'_> {
+    pub(crate) fn build(&self) -> RemoteSession {
+        RemoteSession {
+            id: self.id.clone(),
+            url: self.details.url.clone(),
+            title: self.details.title.clone(),
+            name: self.name.as_str().to_string(),
+            runtime: self.details.runtime.clone(),
+            model: self.details.model.clone(),
+            cwd: self.cwd.0.to_string_lossy().into_owned(),
+            status: self.details.status.clone(),
+            approval: self.details.approval.clone(),
+            created_at_ms: u64::try_from(self.created_at.0).unwrap_or(0),
+        }
     }
 }
 
@@ -383,7 +387,17 @@ fn project(
     let mut ordered_sessions = Vec::new();
     for (parent, order, id, name, cwd, created, details) in &sessions_query {
         if parent.parent() == source {
-            ordered_sessions.push((order.0, session_to_wire(details, id, name, cwd, created)));
+            ordered_sessions.push((
+                order.0,
+                SessionWire {
+                    details,
+                    id,
+                    name,
+                    cwd,
+                    created_at: created,
+                }
+                .build(),
+            ));
         }
     }
     ordered_sessions.sort_unstable_by_key(|(order, _)| *order);

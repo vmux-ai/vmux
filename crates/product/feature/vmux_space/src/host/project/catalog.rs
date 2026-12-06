@@ -152,20 +152,24 @@ pub(super) struct PendingProjectPicker {
     pane_id: Option<u64>,
 }
 
-pub(super) fn initial_picker_directory(path: &str, projects: &Path) -> PathBuf {
-    let mut current = if path.trim().is_empty() {
-        projects.to_path_buf()
-    } else {
-        PathBuf::from(path.trim())
-    };
-    while !current.is_dir() && current.pop() {}
-    if current.is_dir() {
-        return current;
+pub(super) struct PickerDirectory<'a>(pub(super) &'a Path);
+
+impl PickerDirectory<'_> {
+    pub(super) fn initial(&self, path: &str) -> PathBuf {
+        let mut current = if path.trim().is_empty() {
+            self.0.to_path_buf()
+        } else {
+            PathBuf::from(path.trim())
+        };
+        while !current.is_dir() && current.pop() {}
+        if current.is_dir() {
+            return current;
+        }
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|home| home.is_dir())
+            .unwrap_or_else(|| PathBuf::from("/"))
     }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_dir())
-        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn pick(
@@ -179,7 +183,7 @@ fn pick(
         return;
     }
     let projects = catalog.path().map(PathBuf::from).unwrap_or_default();
-    let initial = initial_picker_directory(&event.payload.current_dir, &projects);
+    let initial = PickerDirectory(&projects).initial(&event.payload.current_dir);
     commands.spawn((
         OperationBundle::named("space.project_picker"),
         OperationTarget::new(event.webview),

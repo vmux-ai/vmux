@@ -121,7 +121,7 @@ fn cancel_stale(
         }
         for (read, cancel) in &reads {
             if read.owner == entity {
-                crate::client::io::cancel_stream(cancel);
+                StreamHandle::cancel_stream(cancel);
             }
         }
         commands.entity(entity).despawn();

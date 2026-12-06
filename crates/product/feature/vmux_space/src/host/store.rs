@@ -268,37 +268,6 @@ struct HierarchyState {
     children: Vec<Entity>,
 }
 
-fn hierarchy_matches(
-    state: &HierarchyState,
-    name: Option<&Name>,
-    parent: Option<&ChildOf>,
-    children: Option<&Children>,
-) -> bool {
-    if state.name.as_deref() != name.map(Name::as_str)
-        || state.parent != parent.map(ChildOf::parent)
-    {
-        return false;
-    }
-    match children {
-        Some(children) => children.iter().eq(state.children.iter().copied()),
-        None => state.children.is_empty(),
-    }
-}
-
-fn hierarchy_state_of(
-    name: Option<&Name>,
-    parent: Option<&ChildOf>,
-    children: Option<&Children>,
-) -> HierarchyState {
-    HierarchyState {
-        name: name.map(|name| name.as_str().to_string()),
-        parent: parent.map(ChildOf::parent),
-        children: children
-            .map(|children| children.iter().collect())
-            .unwrap_or_default(),
-    }
-}
-
 fn track_hierarchy(
     changed: Query<
         Entity,
@@ -345,15 +314,24 @@ fn track_hierarchy(
             continue;
         };
         if !removed.contains(&entity)
-            && previous
-                .get(entity)
-                .is_ok_and(|previous| hierarchy_matches(previous, name, parent, children))
+            && previous.get(entity).is_ok_and(|previous| {
+                previous.name.as_deref() == name.map(Name::as_str)
+                    && previous.parent == parent.map(ChildOf::parent)
+                    && match children {
+                        Some(children) => children.iter().eq(previous.children.iter().copied()),
+                        None => previous.children.is_empty(),
+                    }
+            })
         {
             continue;
         }
-        commands
-            .entity(entity)
-            .insert(hierarchy_state_of(name, parent, children));
+        commands.entity(entity).insert(HierarchyState {
+            name: name.map(|name| name.as_str().to_string()),
+            parent: parent.map(ChildOf::parent),
+            children: children
+                .map(|children| children.iter().collect())
+                .unwrap_or_default(),
+        });
         dirty = true;
     }
     if dirty {

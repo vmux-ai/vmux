@@ -226,7 +226,7 @@ fn accept(
             continue;
         };
         let request = &pending.0;
-        let Some(anchor) = workspace_request_anchor(request) else {
+        let Some(anchor) = WorkspaceChoice::request_anchor(request) else {
             continue;
         };
         let sid = match &request.origin {
@@ -292,26 +292,26 @@ fn cancel_queued(
     }
 }
 
-fn workspace_request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
-    if let Ok(Some(command)) = request.decode::<AgentCreateWorktree>() {
-        Some(command.anchor)
-    } else if let Some(command) = WorkspaceChoice::decode(request) {
-        Some(command.anchor)
-    } else if let Ok(Some(command)) = request.decode::<AgentPrepareWorktree>() {
-        Some(command.anchor)
-    } else if let Ok(Some(command)) = request.decode::<AgentCreateWorktreeOnBranch>() {
-        Some(command.anchor)
-    } else {
-        None
-    }
-}
-
 struct WorkspaceChoice {
     anchor: ProcessId,
     path: Option<String>,
 }
 
 impl WorkspaceChoice {
+    fn request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
+        if let Ok(Some(command)) = request.decode::<AgentCreateWorktree>() {
+            Some(command.anchor)
+        } else if let Some(command) = Self::decode(request) {
+            Some(command.anchor)
+        } else if let Ok(Some(command)) = request.decode::<AgentPrepareWorktree>() {
+            Some(command.anchor)
+        } else if let Ok(Some(command)) = request.decode::<AgentCreateWorktreeOnBranch>() {
+            Some(command.anchor)
+        } else {
+            None
+        }
+    }
+
     fn decode(request: &AgentRequestInput) -> Option<Self> {
         if let Ok(Some(command)) = request.decode::<AgentChooseWorkspace>() {
             return Some(Self {
