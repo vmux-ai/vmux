@@ -230,6 +230,8 @@ pub fn Framework() -> Element {
 
 #[component]
 fn QuickstartSection() -> Element {
+    let data = crate::demos::catalog();
+    let hero_poster = data.hero.poster_url(data.effective_media_base_url());
     rsx! {
         section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
@@ -239,7 +241,7 @@ fn QuickstartSection() -> Element {
                 "{t(\"fw-qs-body\")}"
             }
             TutorialFigure {
-                src: "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/hero-27bb3a16.jpg",
+                src: hero_poster,
                 alt: "Claude Code Session beside Rust Git inline diffs and local Terminal in Vmux Desktop",
                 caption: t("fw-qs-caption"),
             }
@@ -271,8 +273,22 @@ fn StateAndEventsSection() -> Element {
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                 "{t(\"fw-state-body\")}"
             }
+            div { class: "mt-5 grid gap-4 sm:grid-cols-3",
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "Entity" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ecs-entity\")}" }
+                }
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "Component" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ecs-component\")}" }
+                }
+                div { class: "border-l-2 border-border pl-3.5",
+                    p { class: "font-mono text-xs font-medium text-text", "System" }
+                    p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{t(\"fw-ecs-system\")}" }
+                }
+            }
             TutorialFigure {
-                src: "/screenshots/agents-approval.png",
+                src: "/screenshots/agents-approval.png".to_string(),
                 alt: "Typed ECS state projected into reactive Dioxus approval cards with explicit UiEvent actions",
                 caption: t("fw-state-caption"),
             }
@@ -299,7 +315,7 @@ fn ExtendVmuxSection() -> Element {
                 "{t(\"fw-extend-body\")}"
             }
             TutorialFigure {
-                src: "/screenshots/browser-shared.png",
+                src: "/screenshots/browser-shared.png".to_string(),
                 alt: "Custom feature.ron workflow summarizing a live Chromium page into Knowledge",
                 caption: t("fw-extend-caption"),
             }
@@ -386,16 +402,18 @@ fn LicensingSection() -> Element {
 }
 
 #[component]
-fn TutorialFigure(src: &'static str, alt: &'static str, caption: &'static str) -> Element {
+fn TutorialFigure(src: String, alt: &'static str, caption: &'static str) -> Element {
     rsx! {
-        figure { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface",
-            img {
-                src: "{src}",
-                alt: "{alt}",
-                loading: "lazy",
-                class: "block h-auto w-full bg-bg",
+        figure { class: "mt-5",
+            div { class: "overflow-hidden rounded-xl border border-border",
+                img {
+                    src: "{src}",
+                    alt: "{alt}",
+                    loading: "lazy",
+                    class: "block h-auto w-full",
+                }
             }
-            figcaption { class: "border-t border-border px-4 py-2.5 text-xs text-text-muted",
+            figcaption { class: "mt-2.5 text-xs text-text-muted",
                 "{caption}"
             }
         }
