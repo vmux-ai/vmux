@@ -10,6 +10,18 @@ fn stopping_before_the_first_start_is_idempotent() {
 }
 
 #[test]
+fn stopping_owned_before_the_first_start_is_idempotent() {
+    let directory = tempfile::tempdir().unwrap();
+    let engine_dir = directory.path().join("uninitialized");
+    let settings = Settings::new(engine_dir.clone(), directory.path());
+    let owner = Owner::new(directory.path().join("profile"));
+    let client = EngineClient::new(settings);
+    client.stop_owned(&owner).unwrap();
+    client.stop_owned(&owner).unwrap();
+    assert!(!engine_dir.exists());
+}
+
+#[test]
 fn waiting_for_an_existing_supervisor_returns_when_it_has_stopped() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());

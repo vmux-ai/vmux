@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdout, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ pub struct StreamServer {
     layout: BgraFrameLayout,
     stop: Arc<AtomicBool>,
     frames: Option<Arc<EncodedFrameExchange>>,
-    capture: Option<Arc<Mutex<Child>>>,
+    capture: Option<Arc<Mutex<Option<Child>>>>,
     active: AtomicBool,
 }
 
@@ -24,6 +24,7 @@ impl StreamServer {
     const FRAME_INTERVAL: Duration = Duration::from_millis(67);
     const JPEG_QUALITY: u8 = 90;
     const SCALE: &'static str = "0.5";
+    const MAX_PIPE_THREADS: usize = 16;
 
     pub fn start(
         axe: &Axe,
@@ -97,15 +98,19 @@ impl StreamServer {
         let Some(capture) = &self.capture else {
             return;
         };
-        let Ok(child) = capture.lock() else {
+        let Ok(mut slot) = capture.lock() else {
             return;
         };
-        let Ok(pid) = i32::try_from(child.id()) else {
+        let Some(child) = slot.as_mut() else {
             return;
         };
-        let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
-        unsafe {
-            libc::kill(pid, signal);
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            *slot = None;
+            return;
+        }
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
+            unsafe { libc::kill(pid, signal) };
         }
     }
 
@@ -115,6 +120,7 @@ impl StreamServer {
         capability: String,
         stop: Arc<AtomicBool>,
     ) {
+        let active_pipes = Arc::new(AtomicUsize::new(0));
         while !stop.load(Ordering::Acquire) {
             let socket = match StreamSocketDriver::accept(&listener) {
                 Ok(Some(socket)) => socket,
@@ -131,19 +137,30 @@ impl StreamServer {
                 warn!("simulator stream socket could not become blocking: {error}");
                 continue;
             }
-            let stream = stream.clone();
-            let capability = capability.clone();
-            let spawned = std::thread::Builder::new()
+            if !SharedStream::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
+                warn!("simulator stream pipe limit reached");
+                continue;
+            }
+            let (stream, capability, pipes) =
+                (stream.clone(), capability.clone(), active_pipes.clone());
+            if std::thread::Builder::new()
                 .name("vmux-simulator-pipe".into())
-                .spawn(move || Self::pipe(socket, stream, &capability));
-            if spawned.is_err() {
+                .spawn(move || {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        Self::pipe(socket, stream, &capability);
+                    }));
+                    pipes.fetch_sub(1, Ordering::AcqRel);
+                })
+                .is_err()
+            {
+                active_pipes.fetch_sub(1, Ordering::AcqRel);
                 warn!("could not spawn a stream thread");
             }
         }
     }
 
     fn pipe(mut socket: TcpStream, stream: Option<SharedStream>, capability: &str) {
-        let Ok(request) = Self::read_request(&mut socket, capability) else {
+        let Ok(request) = StreamRequest::read(&mut socket, capability) else {
             return;
         };
         if request.preflight {
@@ -160,9 +177,9 @@ impl StreamServer {
         axe: &PathBuf,
         device: &SimulatorDevice,
         layout: BgraFrameLayout,
-    ) -> Option<(SharedStream, Arc<Mutex<Child>>)> {
+    ) -> Option<(SharedStream, Arc<Mutex<Option<Child>>>)> {
         let (child, stdout) = Self::spawn_bgra(axe, device)?;
-        let capture = Arc::new(Mutex::new(child));
+        let capture = Arc::new(Mutex::new(Some(child)));
         let frames = Arc::new(EncodedFrameExchange::default());
         let published = frames.clone();
         let reader_capture = capture.clone();
@@ -232,33 +249,6 @@ impl StreamServer {
         }
     }
 
-    fn read_request(socket: &mut TcpStream, capability: &str) -> io::Result<StreamRequest> {
-        StreamSocketDriver::set_read_timeout(socket, Some(Duration::from_secs(2)))?;
-        let mut request = Vec::with_capacity(1024);
-        let mut chunk = [0; 1024];
-        while request.len() < 8192 {
-            let count = socket.read(&mut chunk)?;
-            if count == 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "simulator stream request ended early",
-                ));
-            }
-            request.extend_from_slice(&chunk[..count]);
-            if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                break;
-            }
-        }
-        StreamSocketDriver::set_read_timeout(socket, None)?;
-        let Some(request) = StreamRequest::parse(&request, capability) else {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "simulator stream capability is missing or invalid",
-            ));
-        };
-        Ok(request)
-    }
-
     #[cfg(test)]
     fn request_has_capability(request: &[u8], capability: &str) -> bool {
         StreamRequest::parse(request, capability).is_some()
@@ -281,8 +271,11 @@ impl StreamServer {
         )
     }
 
-    fn stop_capture(capture: &Mutex<Child>) {
-        let Ok(mut child) = capture.lock() else {
+    fn stop_capture(capture: &Mutex<Option<Child>>) {
+        let Ok(mut slot) = capture.lock() else {
+            return;
+        };
+        let Some(mut child) = slot.take() else {
             return;
         };
         let _ = child.kill();
@@ -297,6 +290,32 @@ struct StreamRequest {
 }
 
 impl StreamRequest {
+    fn read(socket: &mut TcpStream, capability: &str) -> io::Result<Self> {
+        StreamSocketDriver::set_read_timeout(socket, Some(Duration::from_secs(2)))?;
+        let mut request = Vec::with_capacity(1024);
+        let mut chunk = [0; 1024];
+        while request.len() < 8192 {
+            let count = socket.read(&mut chunk)?;
+            if count == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "simulator stream request ended early",
+                ));
+            }
+            request.extend_from_slice(&chunk[..count]);
+            if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+        StreamSocketDriver::set_read_timeout(socket, None)?;
+        Self::parse(&request, capability).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "simulator stream capability is missing or invalid",
+            )
+        })
+    }
+
     fn parse(request: &[u8], capability: &str) -> Option<Self> {
         let expected_path = format!("/{capability}");
         let line = request.split(|byte| *byte == b'\n').next()?;
@@ -444,6 +463,16 @@ struct SharedStream {
     frames: Arc<EncodedFrameExchange>,
 }
 
+impl SharedStream {
+    fn claim_pipe(active: &AtomicUsize, max: usize) -> bool {
+        active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < max).then_some(count + 1)
+            })
+            .is_ok()
+    }
+}
+
 #[derive(Default)]
 struct EncodedFrameExchange {
     state: Mutex<EncodedFrameState>,
@@ -451,6 +480,8 @@ struct EncodedFrameExchange {
 }
 
 impl EncodedFrameExchange {
+    const WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+
     fn replace(&self, frame: Vec<u8>) {
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -464,11 +495,21 @@ impl EncodedFrameExchange {
     }
 
     fn after(&self, generation: u64) -> Option<(u64, Arc<[u8]>)> {
+        self.after_timeout(generation, Self::WAIT_TIMEOUT)
+    }
+
+    fn after_timeout(&self, generation: u64, timeout: Duration) -> Option<(u64, Arc<[u8]>)> {
         let mut state = self.state.lock().ok()?;
+        let deadline = Instant::now() + timeout;
         while state.generation == generation && !state.closed {
-            state = self.ready.wait(state).ok()?;
+            let remaining = deadline.checked_duration_since(Instant::now())?;
+            let (next, result) = self.ready.wait_timeout(state, remaining).ok()?;
+            state = next;
+            if result.timed_out() {
+                break;
+            }
         }
-        if state.closed {
+        if state.closed || state.generation == generation {
             return None;
         }
         Some((state.generation, state.latest.as_ref()?.clone()))
@@ -576,5 +617,44 @@ mod tests {
                 after: 42,
             })
         );
+    }
+
+    #[test]
+    fn waiting_for_a_next_frame_times_out_when_stream_is_idle() {
+        let frames = EncodedFrameExchange::default();
+        frames.replace(vec![1, 2, 3]);
+        let (generation, _) = frames.after_timeout(0, Duration::from_millis(50)).unwrap();
+
+        let started = Instant::now();
+        assert!(
+            frames
+                .after_timeout(generation, Duration::from_millis(25))
+                .is_none()
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn stop_capture_clears_reaped_child_before_set_active_can_signal() {
+        let child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        let capture = Arc::new(Mutex::new(Some(child)));
+        StreamServer::stop_capture(&capture);
+        assert!(capture.lock().unwrap().is_none());
+
+        let server = StreamServer {
+            port: 0,
+            capability: String::new(),
+            layout: BgraFrameLayout::try_from((120, 240)).unwrap(),
+            stop: Arc::new(AtomicBool::new(true)),
+            frames: None,
+            capture: Some(capture.clone()),
+            active: AtomicBool::new(true),
+        };
+        server.set_active(false);
+        server.set_active(true);
+        assert!(capture.lock().unwrap().is_none());
     }
 }

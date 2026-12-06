@@ -42,6 +42,7 @@ pub(crate) struct EncodeState {
     gif_max_edge: u32,
     pub(crate) appended: u64,
     pub(crate) paused: bool,
+    pub(crate) finished: bool,
     pause_anchor: Option<CMTime>,
     pts_offset: CMTime,
 }
@@ -125,6 +126,7 @@ impl EncodeState {
             gif_max_edge,
             appended: 0,
             paused: false,
+            finished: false,
             pause_anchor: None,
             pts_offset: unsafe { CMTime::new(0, 1) },
         })
@@ -132,6 +134,9 @@ impl EncodeState {
 }
 
 pub(crate) fn append_sample(state: &mut EncodeState, sample: &CMSampleBuffer) {
+    if state.finished {
+        return;
+    }
     let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
         return;
     };
@@ -256,5 +261,147 @@ impl GifEncoder {
                 .map_err(|error| error.to_string())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+
+    const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
+
+    #[repr(C)]
+    struct SampleTimingInfo {
+        duration: CMTime,
+        presentation_time_stamp: CMTime,
+        decode_time_stamp: CMTime,
+    }
+
+    unsafe extern "C" {
+        fn CVPixelBufferCreate(
+            allocator: *const c_void,
+            width: usize,
+            height: usize,
+            pixel_format_type: u32,
+            pixel_buffer_attributes: *const c_void,
+            pixel_buffer_out: *mut *mut CVPixelBuffer,
+        ) -> i32;
+        fn CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: *const c_void,
+            image_buffer: *const CVPixelBuffer,
+            format_description_out: *mut *mut c_void,
+        ) -> i32;
+        fn CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: *const c_void,
+            image_buffer: *const CVPixelBuffer,
+            format_description: *const c_void,
+            sample_timing: *const SampleTimingInfo,
+            sample_buffer_out: *mut *mut CMSampleBuffer,
+        ) -> i32;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    struct TestSampleBuffer {
+        pixel_buffer: *mut CVPixelBuffer,
+        format: *mut c_void,
+        sample: *mut CMSampleBuffer,
+    }
+
+    impl TestSampleBuffer {
+        fn new(width: usize, height: usize) -> Self {
+            let mut pixel_buffer = null_mut();
+            let status = unsafe {
+                CVPixelBufferCreate(
+                    null(),
+                    width,
+                    height,
+                    PIXEL_FORMAT_BGRA,
+                    null(),
+                    &mut pixel_buffer,
+                )
+            };
+            assert_eq!(status, 0);
+            let mut format = null_mut();
+            let status = unsafe {
+                CMVideoFormatDescriptionCreateForImageBuffer(null(), pixel_buffer, &mut format)
+            };
+            assert_eq!(status, 0);
+            let timing = SampleTimingInfo {
+                duration: unsafe { CMTime::new(1, 30) },
+                presentation_time_stamp: unsafe { CMTime::new(0, 30) },
+                decode_time_stamp: unsafe { CMTime::new(0, 30) },
+            };
+            let mut sample = null_mut();
+            let status = unsafe {
+                CMSampleBufferCreateReadyWithImageBuffer(
+                    null(),
+                    pixel_buffer,
+                    format,
+                    &timing,
+                    &mut sample,
+                )
+            };
+            assert_eq!(status, 0);
+            Self {
+                pixel_buffer,
+                format,
+                sample,
+            }
+        }
+
+        fn as_ref(&self) -> &CMSampleBuffer {
+            unsafe { &*self.sample }
+        }
+    }
+
+    impl Drop for TestSampleBuffer {
+        fn drop(&mut self) {
+            unsafe {
+                CFRelease(self.sample.cast());
+                CFRelease(self.format);
+                CFRelease(self.pixel_buffer.cast());
+            }
+        }
+    }
+
+    #[test]
+    fn append_sample_ignores_late_frames_after_writer_is_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let sample = TestSampleBuffer::new(64, 64);
+
+        let mut active = EncodeState::new(
+            &dir.path().join("active.mp4"),
+            64,
+            64,
+            500_000,
+            Instant::now(),
+            None,
+            10,
+            64,
+        )
+        .unwrap();
+        append_sample(&mut active, sample.as_ref());
+        assert!(active.started_session);
+        assert_eq!(active.appended, 1);
+        unsafe { active.writer.0.cancelWriting() };
+
+        let mut finished = EncodeState::new(
+            &dir.path().join("finished.mp4"),
+            64,
+            64,
+            500_000,
+            Instant::now(),
+            None,
+            10,
+            64,
+        )
+        .unwrap();
+        finished.finished = true;
+        unsafe { finished.writer.0.cancelWriting() };
+        append_sample(&mut finished, sample.as_ref());
+        assert!(!finished.started_session);
+        assert_eq!(finished.appended, 0);
     }
 }

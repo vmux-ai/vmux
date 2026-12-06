@@ -447,11 +447,12 @@ fn refresh(
 ) {
     for (entity, step, next) in &peers {
         if matches!(step, Step::Retry) {
+            commands.entity(entity).remove::<PollReady>();
             if Instant::now() >= next.0 {
                 commands.entity(entity).despawn();
-            }
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
+                if let Some(wake) = &wake {
+                    wake.0.wake_by_ref();
+                }
             }
             continue;
         }
@@ -493,6 +494,7 @@ fn fail(
             .entity(entity)
             .remove::<Rejected>()
             .remove::<Reply>()
+            .remove::<PollReady>()
             .insert((
                 Step::Retry,
                 NextAt(Instant::now() + Duration::from_secs(RelayAssertion::RETRY_SECONDS)),
@@ -505,5 +507,103 @@ fn fail(
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Wake, Waker};
+
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn retry_clears_stale_poll_ready_without_waking_until_deadline() {
+        let counter = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.add_message::<StoredKeyRequest>()
+            .add_message::<OpenRequest>()
+            .add_message::<SendRequest>()
+            .add_message::<PollRequest>()
+            .add_message::<crate::cloud::transport::CloseRequest>()
+            .insert_resource(JobWake(Waker::from(counter.clone())))
+            .add_plugins(RelayAssertionPlugin);
+        let server = Server {
+            host: "account.vmux.test".into(),
+            port: 443,
+        };
+        let data = PathBuf::from("/tmp/vmux-relay-test");
+        let root = app
+            .world_mut()
+            .spawn((
+                Root::at(data.clone(), "default"),
+                server.clone(),
+                SecureCredentials,
+            ))
+            .id();
+        let local = Uuid::new_v4();
+        let remote = Uuid::new_v4();
+        let account = app
+            .world_mut()
+            .spawn((
+                Account::bundle(local),
+                Binding {
+                    server: server.authority(),
+                    account_id: Some(remote.to_string()),
+                    credential_generation: 1,
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let peer = app
+            .world_mut()
+            .spawn((
+                Peer,
+                ChildOf(root),
+                Context {
+                    account,
+                    local,
+                    remote,
+                    generation: 1,
+                    data,
+                },
+                server,
+                Step::Assert,
+                Rejected(crate::Failure::storage("boom".into())),
+                PollReady,
+            ))
+            .id();
+
+        app.update();
+        assert!(matches!(app.world().get::<Step>(peer), Some(Step::Retry)));
+        assert!(app.world().get::<PollReady>(peer).is_none());
+
+        counter.0.store(0, Ordering::SeqCst);
+        app.world_mut().entity_mut(peer).insert(PollReady);
+        app.update();
+        app.update();
+        assert!(app.world().get_entity(peer).is_ok());
+        assert!(app.world().get::<PollReady>(peer).is_none());
+        assert_eq!(counter.0.load(Ordering::SeqCst), 0);
+
+        app.world_mut()
+            .entity_mut(peer)
+            .insert((NextAt(Instant::now() - Duration::from_secs(1)), PollReady));
+        app.update();
+        assert!(app.world().get_entity(peer).is_err());
+        assert_eq!(counter.0.load(Ordering::SeqCst), 1);
     }
 }
