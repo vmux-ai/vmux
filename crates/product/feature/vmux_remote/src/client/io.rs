@@ -1,11 +1,15 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::component::Component;
-use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use vmux_api::session::RemoteEvent;
+use vmux_ecs::{JobWake, TokioRuntime, TokioRuntimePlugin};
 
 use crate::driver::quic::Subscription;
 use crate::driver::remote::{Api, ApiError};
@@ -37,7 +41,12 @@ pub struct RemoteClientIoPlugin;
 
 impl BevyPlugin for RemoteClientIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((IoTransportPlugin, IoCatalogPlugin, IoCommandsPlugin));
+        app.add_plugins((
+            TokioRuntimePlugin::default(),
+            IoTransportPlugin,
+            IoCatalogPlugin,
+            IoCommandsPlugin,
+        ));
     }
 }
 
@@ -117,12 +126,56 @@ impl StreamHandle {
         }
     }
 
-    pub(super) fn io_pool() -> &'static IoTaskPool {
-        IoTaskPool::get_or_init(TaskPool::default)
+    pub(super) fn spawn_io<F, T>(
+        runtime: &TokioRuntime,
+        wake: Option<&JobWake>,
+        future: F,
+    ) -> JoinHandle<T>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let wake = wake.map(|wake| wake.0.clone());
+        runtime.handle().spawn(async move {
+            let output = future.await;
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            output
+        })
     }
 
-    pub(super) fn poll_task<T>(task: &mut Task<T>) -> Option<T> {
-        future::block_on(future::poll_once(task))
+    pub(super) fn spawn_blocking_io<F, T>(
+        runtime: &TokioRuntime,
+        wake: Option<&JobWake>,
+        work: F,
+    ) -> JoinHandle<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        let wake = wake.map(|wake| wake.0.clone());
+        runtime.handle().spawn_blocking(move || {
+            let output = work();
+            if let Some(wake) = wake {
+                wake.wake();
+            }
+            output
+        })
+    }
+
+    pub(super) fn poll_task<T>(task: &mut JoinHandle<T>) -> Option<T> {
+        if !task.is_finished() {
+            return None;
+        }
+        let mut context = Context::from_waker(Waker::noop());
+        match Pin::new(task).poll(&mut context) {
+            Poll::Ready(Ok(value)) => Some(value),
+            Poll::Ready(Err(error)) if error.is_panic() => {
+                std::panic::resume_unwind(error.into_panic())
+            }
+            Poll::Ready(Err(_)) | Poll::Pending => None,
+        }
     }
 }
 
@@ -139,4 +192,81 @@ pub(crate) enum StreamReadOutcome {
     Ended,
     Refused(ApiError),
     Canceled,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Wake, Waker};
+    use std::time::{Duration, Instant};
+
+    use bevy_app::{App, PreUpdate};
+    use bevy_ecs::schedule::IntoScheduleConfigs;
+    use vmux_ecs::JobWake;
+    use vmux_transport::{ClientCredential, DeviceId};
+
+    use super::*;
+    use crate::client::credentials::Credentials;
+    use crate::client::{CollectSet, SubmitSet};
+
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn remote_client_io_runs_quic_sessions_outside_any_tokio_runtime() {
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        vmux_ui::i18n::Locale::from("en-US").make_current();
+
+        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.insert_resource(JobWake(Waker::from(wakes.clone())))
+            .configure_sets(PreUpdate, (CollectSet, SubmitSet).chain())
+            .add_plugins(RemoteClientIoPlugin);
+
+        let credentials = Credentials {
+            base_url: "https://127.0.0.1:0".to_string(),
+            relay_token: "relay-1".to_string(),
+            credential: Some(ClientCredential::Device("device-1".to_string())),
+            client_id: DeviceId::new("phone-1"),
+            fingerprint: "a".repeat(64),
+            device: "mac-1".to_string(),
+        };
+        let open_entity = app
+            .world_mut()
+            .spawn(OpenConnectionJob { credentials })
+            .id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let handle = loop {
+            app.update();
+            if let Some(receipt) = app.world().get::<OpenConnectionReceipt>(open_entity) {
+                break receipt.0.clone().expect("open connection handle");
+            }
+            assert!(Instant::now() < deadline, "open connection timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+
+        let wakes_before = wakes.0.load(Ordering::SeqCst);
+        let sessions_entity = app.world_mut().spawn(ReadSessionsJob { handle }).id();
+        let outcome = loop {
+            app.update();
+            if let Some(receipt) = app.world().get::<ReadSessionsReceipt>(sessions_entity) {
+                break receipt.0.clone();
+            }
+            assert!(Instant::now() < deadline, "sessions request timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+
+        assert!(matches!(outcome, Err(ApiError::Message(_))));
+        assert!(wakes.0.load(Ordering::SeqCst) > wakes_before);
+    }
 }

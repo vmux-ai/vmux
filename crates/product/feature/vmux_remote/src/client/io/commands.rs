@@ -2,14 +2,15 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
-use bevy_tasks::Task;
+use bevy_ecs::system::{Commands, Query, Res};
+use tokio::task::JoinHandle;
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::{
     ApprovalRequest, ClientOpId, ModelOptionEntry, PromptRequest, RemoteMediaEntry,
     RemoteModelState, SessionId,
 };
 use vmux_api::team::TeamMemberRow;
+use vmux_ecs::{JobWake, TokioRuntime};
 
 use super::{ConnectionHandle, StreamHandle};
 use crate::client::{CollectSet, SubmitSet};
@@ -63,7 +64,7 @@ pub(crate) struct SendPromptJob {
 pub(crate) struct SendPromptReceipt(pub(crate) Result<(), ApiError>);
 
 #[derive(Component)]
-struct SendPromptTask(Task<Result<(), ApiError>>);
+struct SendPromptTask(JoinHandle<Result<(), ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct CancelChatJob {
@@ -75,7 +76,7 @@ pub(crate) struct CancelChatJob {
 pub(crate) struct CancelChatReceipt(pub(crate) Result<(), ApiError>);
 
 #[derive(Component)]
-struct CancelChatTask(Task<Result<(), ApiError>>);
+struct CancelChatTask(JoinHandle<Result<(), ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ApproveCallJob {
@@ -89,7 +90,7 @@ pub(crate) struct ApproveCallJob {
 pub(crate) struct ApproveCallReceipt(pub(crate) Result<(), ApiError>);
 
 #[derive(Component)]
-struct ApproveCallTask(Task<Result<(), ApiError>>);
+struct ApproveCallTask(JoinHandle<Result<(), ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct SelectRemoteModelJob {
@@ -102,7 +103,7 @@ pub(crate) struct SelectRemoteModelJob {
 pub(crate) struct SelectRemoteModelReceipt(pub(crate) Result<(), ApiError>);
 
 #[derive(Component)]
-struct SelectRemoteModelTask(Task<Result<(), ApiError>>);
+struct SelectRemoteModelTask(JoinHandle<Result<(), ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct SetRemoteEffortJob {
@@ -115,7 +116,7 @@ pub(crate) struct SetRemoteEffortJob {
 pub(crate) struct SetRemoteEffortReceipt(pub(crate) Result<(), ApiError>);
 
 #[derive(Component)]
-struct SetRemoteEffortTask(Task<Result<(), ApiError>>);
+struct SetRemoteEffortTask(JoinHandle<Result<(), ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ReadModelsJob {
@@ -165,7 +166,7 @@ impl From<&ReadModelsReceipt> for RemoteModelState {
 }
 
 #[derive(Component)]
-struct ReadModelsTask(Task<ReadModelsReceipt>);
+struct ReadModelsTask(JoinHandle<ReadModelsReceipt>);
 
 #[derive(Component)]
 pub(crate) struct ReadMediaJob {
@@ -178,7 +179,7 @@ pub(crate) struct ReadMediaJob {
 pub(crate) struct ReadMediaReceipt(pub(crate) Result<Vec<RemoteMediaEntry>, ApiError>);
 
 #[derive(Component)]
-struct ReadMediaTask(Task<Result<Vec<RemoteMediaEntry>, ApiError>>);
+struct ReadMediaTask(JoinHandle<Result<Vec<RemoteMediaEntry>, ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ReadTeamJob {
@@ -189,9 +190,14 @@ pub(crate) struct ReadTeamJob {
 pub(crate) struct ReadTeamReceipt(pub(crate) Result<Vec<TeamMemberRow>, ApiError>);
 
 #[derive(Component)]
-struct ReadTeamTask(Task<Result<Vec<TeamMemberRow>, ApiError>>);
+struct ReadTeamTask(JoinHandle<Result<Vec<TeamMemberRow>, ApiError>>);
 
-fn submit_send_prompt(jobs: Query<(Entity, &SendPromptJob)>, mut commands: Commands) {
+fn submit_send_prompt(
+    jobs: Query<(Entity, &SendPromptJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
@@ -200,8 +206,9 @@ fn submit_send_prompt(jobs: Query<(Entity, &SendPromptJob)>, mut commands: Comma
             text: job.text.clone(),
             attachments: job.attachments.clone(),
         };
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.send_prompt(&sid, &request).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.send_prompt(&sid, &request).await
+        });
         commands
             .entity(entity)
             .remove::<SendPromptJob>()
@@ -221,12 +228,18 @@ fn collect_send_prompt(mut tasks: Query<(Entity, &mut SendPromptTask)>, mut comm
     }
 }
 
-fn submit_cancel_chat(jobs: Query<(Entity, &CancelChatJob)>, mut commands: Commands) {
+fn submit_cancel_chat(
+    jobs: Query<(Entity, &CancelChatJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task =
-            StreamHandle::io_pool().spawn(async move { handle.require_api()?.cancel(&sid).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.cancel(&sid).await
+        });
         commands
             .entity(entity)
             .remove::<CancelChatJob>()
@@ -246,7 +259,12 @@ fn collect_cancel_chat(mut tasks: Query<(Entity, &mut CancelChatTask)>, mut comm
     }
 }
 
-fn submit_approve_call(jobs: Query<(Entity, &ApproveCallJob)>, mut commands: Commands) {
+fn submit_approve_call(
+    jobs: Query<(Entity, &ApproveCallJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
@@ -254,8 +272,9 @@ fn submit_approve_call(jobs: Query<(Entity, &ApproveCallJob)>, mut commands: Com
             call_id: job.call_id.clone(),
             decision: job.decision,
         };
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.approve(&sid, &request).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.approve(&sid, &request).await
+        });
         commands
             .entity(entity)
             .remove::<ApproveCallJob>()
@@ -275,13 +294,19 @@ fn collect_approve_call(mut tasks: Query<(Entity, &mut ApproveCallTask)>, mut co
     }
 }
 
-fn submit_select_model(jobs: Query<(Entity, &SelectRemoteModelJob)>, mut commands: Commands) {
+fn submit_select_model(
+    jobs: Query<(Entity, &SelectRemoteModelJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let model_id = job.model_id.clone();
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.select_model(&sid, &model_id).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.select_model(&sid, &model_id).await
+        });
         commands
             .entity(entity)
             .remove::<SelectRemoteModelJob>()
@@ -304,13 +329,19 @@ fn collect_select_model(
     }
 }
 
-fn submit_set_effort(jobs: Query<(Entity, &SetRemoteEffortJob)>, mut commands: Commands) {
+fn submit_set_effort(
+    jobs: Query<(Entity, &SetRemoteEffortJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let level = job.level.clone();
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.set_effort(&sid, &level).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.set_effort(&sid, &level).await
+        });
         commands
             .entity(entity)
             .remove::<SetRemoteEffortJob>()
@@ -333,11 +364,16 @@ fn collect_set_effort(
     }
 }
 
-fn submit_read_models(jobs: Query<(Entity, &ReadModelsJob)>, mut commands: Commands) {
+fn submit_read_models(
+    jobs: Query<(Entity, &ReadModelsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let result = match handle.require_api() {
                 Ok(api) => api.models(&sid).await,
                 Err(error) => Err(error),
@@ -363,13 +399,19 @@ fn collect_read_models(mut tasks: Query<(Entity, &mut ReadModelsTask)>, mut comm
     }
 }
 
-fn submit_read_media(jobs: Query<(Entity, &ReadMediaJob)>, mut commands: Commands) {
+fn submit_read_media(
+    jobs: Query<(Entity, &ReadMediaJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let query = job.query.clone();
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.media(&sid, &query).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.media(&sid, &query).await
+        });
         commands
             .entity(entity)
             .remove::<ReadMediaJob>()
@@ -389,10 +431,17 @@ fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut comman
     }
 }
 
-fn submit_read_team(jobs: Query<(Entity, &ReadTeamJob)>, mut commands: Commands) {
+fn submit_read_team(
+    jobs: Query<(Entity, &ReadTeamJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::io_pool().spawn(async move { handle.require_api()?.team().await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.team().await
+        });
         commands
             .entity(entity)
             .remove::<ReadTeamJob>()

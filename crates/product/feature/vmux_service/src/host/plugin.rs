@@ -411,7 +411,10 @@ fn start_connection(
             let started = std::thread::Builder::new()
                 .name("service-connect-worker".into())
                 .spawn(move || {
-                    let _ = sender.send(ServiceHandle::connect(wake));
+                    let _ = sender.send(ServiceHandle::connect(wake.clone()));
+                    if let Some(wake) = &wake {
+                        wake();
+                    }
                 });
             if started.is_ok() {
                 commands.entity(entity).insert(ServiceConnectTask(receiver));
@@ -649,6 +652,95 @@ mod tests {
                 .0
                 .len(),
             1
+        );
+    }
+
+    struct DataDirGuard(Option<std::ffi::OsString>);
+
+    impl DataDirGuard {
+        fn set(path: &std::path::Path) -> Self {
+            let previous = std::env::var_os("VMUX_DATA_DIR");
+            unsafe { std::env::set_var("VMUX_DATA_DIR", path) };
+            Self(previous)
+        }
+    }
+
+    impl Drop for DataDirGuard {
+        fn drop(&mut self) {
+            match self.0.take() {
+                Some(previous) => unsafe { std::env::set_var("VMUX_DATA_DIR", previous) },
+                None => unsafe { std::env::remove_var("VMUX_DATA_DIR") },
+            }
+        }
+    }
+
+    struct CountingWake {
+        count: std::sync::atomic::AtomicUsize,
+        notify: crossbeam_channel::Sender<()>,
+    }
+
+    impl std::task::Wake for CountingWake {
+        fn wake(self: Arc<Self>) {
+            self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = self.notify.try_send(());
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = self.notify.try_send(());
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn connect_worker_wakes_bevy_promptly_after_sending_connect_result() {
+        let directory = tempfile::tempdir().unwrap();
+        let _guard = DataDirGuard::set(directory.path());
+        let socket = crate::ServicePaths::current().socket();
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        std::fs::write(&socket, b"").unwrap();
+
+        let (wake_tx, wake_rx) = crossbeam_channel::bounded(4);
+        let counter = Arc::new(CountingWake {
+            count: std::sync::atomic::AtomicUsize::new(0),
+            notify: wake_tx,
+        });
+        let waker = std::task::Waker::from(counter.clone());
+        let service_wake: ServiceWake = Arc::new(move || {
+            waker.wake_by_ref();
+        });
+
+        let mut app = App::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(100));
+        app.insert_resource(time)
+            .add_systems(Update, (finish_connection, start_connection).chain());
+        let initial_retry = ServiceConnectRetry::default();
+        let initial_attempts = initial_retry.remaining_attempts;
+        let runtime = app
+            .world_mut()
+            .spawn((initial_retry, ServiceWakeCallback(Some(service_wake))))
+            .id();
+
+        app.update();
+        assert!(app.world().get::<ServiceConnectTask>(runtime).is_some());
+
+        wake_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("connect worker must wake Bevy after sending result");
+        assert!(counter.count.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+
+        app.world_mut()
+            .resource_mut::<Time<()>>()
+            .advance_by(std::time::Duration::ZERO);
+        app.update();
+        assert!(app.world().get::<ServiceConnectTask>(runtime).is_none());
+        assert_eq!(
+            app.world()
+                .get::<ServiceConnectRetry>(runtime)
+                .unwrap()
+                .remaining_attempts,
+            initial_attempts - 1
         );
     }
 }

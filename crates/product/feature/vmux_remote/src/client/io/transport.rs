@@ -4,8 +4,9 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
-use bevy_tasks::Task;
+use bevy_ecs::system::{Commands, Query, Res};
+use tokio::task::JoinHandle;
+use vmux_ecs::{JobWake, TokioRuntime};
 
 use super::{ConnectionHandle, StreamHandle};
 use crate::client::credentials::{Credentials, CredentialsPath};
@@ -52,7 +53,7 @@ pub(crate) struct LoadCredentialsJob {
 pub(crate) struct LoadCredentialsReceipt(pub(crate) Result<Option<Credentials>, String>);
 
 #[derive(Component)]
-struct LoadCredentialsTask(Task<Result<Option<Credentials>, String>>);
+struct LoadCredentialsTask(JoinHandle<Result<Option<Credentials>, String>>);
 
 #[derive(Component)]
 pub(crate) struct PersistCredentialsJob {
@@ -64,7 +65,7 @@ pub(crate) struct PersistCredentialsJob {
 pub(crate) struct PersistCredentialsReceipt(pub(crate) Result<(), String>);
 
 #[derive(Component)]
-struct PersistCredentialsTask(Task<Result<(), String>>);
+struct PersistCredentialsTask(JoinHandle<Result<(), String>>);
 
 #[derive(Component)]
 pub(crate) struct RemoveCredentialsJob {
@@ -75,7 +76,7 @@ pub(crate) struct RemoveCredentialsJob {
 pub(crate) struct RemoveCredentialsReceipt(pub(crate) Result<(), String>);
 
 #[derive(Component)]
-struct RemoveCredentialsTask(Task<Result<(), String>>);
+struct RemoveCredentialsTask(JoinHandle<Result<(), String>>);
 
 #[derive(Component)]
 pub(crate) struct OpenConnectionJob {
@@ -86,7 +87,7 @@ pub(crate) struct OpenConnectionJob {
 pub(crate) struct OpenConnectionReceipt(pub(crate) Result<ConnectionHandle, ApiError>);
 
 #[derive(Component)]
-struct OpenConnectionTask(Task<Result<ConnectionHandle, ApiError>>);
+struct OpenConnectionTask(JoinHandle<Result<ConnectionHandle, ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct CloseConnectionJob {
@@ -97,7 +98,7 @@ pub(crate) struct CloseConnectionJob {
 pub(crate) struct CloseConnectionReceipt;
 
 #[derive(Component)]
-struct CloseConnectionTask(Task<()>);
+struct CloseConnectionTask(JoinHandle<()>);
 
 #[derive(Component)]
 pub(crate) struct ResetConnectionJob {
@@ -108,12 +109,19 @@ pub(crate) struct ResetConnectionJob {
 pub(crate) struct ResetConnectionReceipt;
 
 #[derive(Component)]
-struct ResetConnectionTask(Task<()>);
+struct ResetConnectionTask(JoinHandle<()>);
 
-fn submit_load_credentials(jobs: Query<(Entity, &LoadCredentialsJob)>, mut commands: Commands) {
+fn submit_load_credentials(
+    jobs: Query<(Entity, &LoadCredentialsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
-        let task = StreamHandle::io_pool().spawn(async move { Credentials::load(&path) });
+        let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
+            Credentials::load(&path)
+        });
         commands
             .entity(entity)
             .remove::<LoadCredentialsJob>()
@@ -138,13 +146,16 @@ fn collect_load_credentials(
 
 fn submit_persist_credentials(
     jobs: Query<(Entity, &PersistCredentialsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
         let credentials = job.credentials.clone();
-        let task =
-            StreamHandle::io_pool().spawn(async move { Credentials::save(&path, &credentials) });
+        let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
+            Credentials::save(&path, &credentials)
+        });
         commands
             .entity(entity)
             .remove::<PersistCredentialsJob>()
@@ -167,10 +178,17 @@ fn collect_persist_credentials(
     }
 }
 
-fn submit_remove_credentials(jobs: Query<(Entity, &RemoveCredentialsJob)>, mut commands: Commands) {
+fn submit_remove_credentials(
+    jobs: Query<(Entity, &RemoveCredentialsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let path = CredentialsPath(job.path.clone());
-        let task = StreamHandle::io_pool().spawn(async move { Credentials::remove(&path) });
+        let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
+            Credentials::remove(&path)
+        });
         commands
             .entity(entity)
             .remove::<RemoveCredentialsJob>()
@@ -193,10 +211,15 @@ fn collect_remove_credentials(
     }
 }
 
-fn submit_open_connection(jobs: Query<(Entity, &OpenConnectionJob)>, mut commands: Commands) {
+fn submit_open_connection(
+    jobs: Query<(Entity, &OpenConnectionJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let credentials = job.credentials.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let api = Api::new(credentials)?;
             Ok(ConnectionHandle::live(api))
         });
@@ -222,11 +245,16 @@ fn collect_open_connection(
     }
 }
 
-fn submit_close_connection(jobs: Query<(Entity, &CloseConnectionJob)>, mut commands: Commands) {
+fn submit_close_connection(
+    jobs: Query<(Entity, &CloseConnectionJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         handle.seal();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             if let Some(api) = handle.api {
                 api.close_and_drain().await;
             }
@@ -253,10 +281,15 @@ fn collect_close_connection(
     }
 }
 
-fn submit_reset_connection(jobs: Query<(Entity, &ResetConnectionJob)>, mut commands: Commands) {
+fn submit_reset_connection(
+    jobs: Query<(Entity, &ResetConnectionJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             if let Some(api) = handle.api {
                 api.reset_transport().await;
             }

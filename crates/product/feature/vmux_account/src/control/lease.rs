@@ -152,11 +152,19 @@ fn refresh(
     for (entity, context, step, next) in &peers {
         if matches!(step, Step::Retry) {
             commands.entity(entity).remove::<PollReady>();
-            if Instant::now() >= next.0 {
+            let now = Instant::now();
+            if now >= next.0 {
                 commands.entity(entity).despawn();
-                if let Some(wake) = &wake {
-                    wake.0.wake_by_ref();
-                }
+            } else {
+                let remaining = next.0.saturating_duration_since(now);
+                let seconds = remaining
+                    .as_secs()
+                    .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+                    .max(1);
+                polls.write(PollRequest { entity, seconds });
+            }
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
             }
             continue;
         }
@@ -238,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_clears_stale_poll_ready_without_waking_until_deadline() {
+    fn retry_reschedules_remaining_delay_on_early_poll_ready_without_spinning() {
         let counter = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
         app.add_message::<SendRequest>()
@@ -276,12 +284,30 @@ mod tests {
         assert!(matches!(app.world().get::<Step>(peer), Some(Step::Retry)));
         assert!(app.world().get::<PollReady>(peer).is_none());
 
+        app.world_mut()
+            .resource_mut::<bevy_ecs::message::Messages<PollRequest>>()
+            .clear();
         counter.0.store(0, Ordering::SeqCst);
-        app.world_mut().entity_mut(peer).insert(PollReady);
+        app.world_mut()
+            .entity_mut(peer)
+            .insert((NextAt(Instant::now() + Duration::from_secs(10)), PollReady));
         app.update();
-        app.update();
+        let scheduled: Vec<(Entity, u64)> = app
+            .world()
+            .resource::<bevy_ecs::message::Messages<PollRequest>>()
+            .iter_current_update_messages()
+            .map(|request| (request.entity, request.seconds))
+            .collect();
+        assert_eq!(scheduled.len(), 1);
+        assert_eq!(scheduled[0].0, peer);
+        assert!((1..=11).contains(&scheduled[0].1));
         assert!(app.world().get_entity(peer).is_ok());
         assert!(app.world().get::<PollReady>(peer).is_none());
+        assert_eq!(counter.0.load(Ordering::SeqCst), 1);
+
+        counter.0.store(0, Ordering::SeqCst);
+        app.update();
+        assert!(app.world().get_entity(peer).is_ok());
         assert_eq!(counter.0.load(Ordering::SeqCst), 0);
 
         app.world_mut()

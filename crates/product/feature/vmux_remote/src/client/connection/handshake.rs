@@ -11,7 +11,8 @@ use vmux_ui::i18n::translate;
 use super::{
     ActiveConnectionHandle, AuthStage, CatalogRefresh, ConnectionAttempt, ConnectionAttemptOrigin,
     ConnectionCloseOp, ConnectionNotice, ConnectionOps, ConnectionPairing, ConnectionReachable,
-    ConnectionSource, CredentialsLoadOp, PairDraft, RefreshDeadline, SourceEpoch,
+    ConnectionSource, CredentialsLoadOp, PairDraft, PostConnectReadsSynced, RefreshDeadline,
+    SourceEpoch,
 };
 use crate::client::MaterializeSet;
 use crate::client::catalog::ReconcileSessions;
@@ -148,6 +149,7 @@ type AttemptSourceQuery<'w, 's> = Query<
         &'static mut PairDraft,
         &'static mut ConnectionNotice,
         &'static mut ConnectionReachable,
+        &'static mut PostConnectReadsSynced,
         &'static mut ConnectionPairing,
         &'static mut ActiveConnectionHandle,
         &'static CredentialsPath,
@@ -168,35 +170,33 @@ fn adopt_attempt_sessions(
             .entity(entity)
             .remove::<ReadSessionsReceipt>();
         let candidate = attempt.handle.take();
-        let Ok((
-            epoch,
+        let source = match sources.get_mut(attempt.source) {
+            Ok(source) if source.0.0 == attempt.epoch => source,
+            _ => {
+                if let Some(handle) = candidate {
+                    ops_cmd.schedule_close(handle);
+                }
+                ops_cmd.retire(entity, OperationState::Canceled);
+                continue;
+            }
+        };
+        let (
+            _,
             mut auth,
             mut draft,
             mut notice,
             mut reachable,
+            mut post_connect_synced,
             mut pairing,
             mut active_handle,
             path,
-        )) = sources.get_mut(attempt.source)
-        else {
-            if let Some(handle) = candidate {
-                ops_cmd.schedule_close(handle);
-            }
-            ops_cmd.retire(entity, OperationState::Canceled);
-            continue;
-        };
-        if epoch.0 != attempt.epoch {
-            if let Some(handle) = candidate {
-                ops_cmd.schedule_close(handle);
-            }
-            ops_cmd.retire(entity, OperationState::Canceled);
-            continue;
-        }
+        ) = source;
         pairing.0 = false;
         let Some(handle) = candidate else {
             ops_cmd.retire(entity, OperationState::Failed);
             continue;
         };
+        post_connect_synced.0 = false;
         match &receipt.0 {
             Ok(sessions) => {
                 if let Some(displaced) = active_handle.0.replace(handle.clone()) {
@@ -206,6 +206,7 @@ fn adopt_attempt_sessions(
                 draft.0.clear();
                 notice.0.clear();
                 reachable.0 = true;
+                post_connect_synced.0 = true;
                 ops_cmd
                     .commands
                     .entity(attempt.source)

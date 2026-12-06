@@ -10,8 +10,8 @@ use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 use super::{
     ActiveConnectionHandle, AuthStage, CatalogAgentsOp, CatalogRefresh, CatalogRefreshOp,
     ConnectionNotice, ConnectionOps, ConnectionReachable, ConnectionSource, CredentialPersistOp,
-    CredentialPersistence, CredentialRemoveOp, CredentialUpgradeOp, RefreshDeadline, SourceEpoch,
-    SourceUnauthorized,
+    CredentialPersistence, CredentialRemoveOp, CredentialUpgradeOp, PostConnectReadsSynced,
+    RefreshDeadline, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::catalog::{ReconcileAgents, ReconcileSessions};
 use crate::client::credentials::CredentialsPath;
@@ -56,7 +56,7 @@ type RefreshSourceQuery<'w, 's> = Query<
 
 fn schedule_refresh(
     sources: RefreshSourceQuery,
-    refreshes: Query<&CatalogRefreshOp>,
+    refreshes: Query<&CatalogRefreshOp, With<OperationRetained>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -88,16 +88,22 @@ fn schedule_refresh(
     ));
 }
 
+type RefreshAdoptSourceQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static SourceEpoch,
+        &'static mut ConnectionReachable,
+        &'static mut ConnectionNotice,
+        &'static ActiveConnectionHandle,
+        &'static mut PostConnectReadsSynced,
+    ),
+    With<ConnectionSource>,
+>;
+
 fn adopt_refresh_sessions(
     mut ops: Query<(Entity, &CatalogRefreshOp, &ReadSessionsReceipt)>,
-    mut sources: Query<
-        (
-            &SourceEpoch,
-            &mut ConnectionReachable,
-            &mut ConnectionNotice,
-        ),
-        With<ConnectionSource>,
-    >,
+    mut sources: RefreshAdoptSourceQuery,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
@@ -108,7 +114,9 @@ fn adopt_refresh_sessions(
             .commands
             .entity(entity)
             .remove::<ReadSessionsReceipt>();
-        let Ok((epoch, mut reachable, mut notice)) = sources.get_mut(op.source) else {
+        let Ok((epoch, mut reachable, mut notice, active_handle, mut post_connect_synced)) =
+            sources.get_mut(op.source)
+        else {
             ops_cmd.retire(entity, OperationState::Canceled);
             continue;
         };
@@ -129,6 +137,12 @@ fn adopt_refresh_sessions(
                     epoch: op.epoch,
                     sessions: sessions.clone(),
                 });
+                if !post_connect_synced.0
+                    && let Some(handle) = active_handle.0.clone()
+                {
+                    post_connect_synced.0 = true;
+                    ops_cmd.spawn_post_connect_reads(op.source, op.epoch, handle);
+                }
                 ops_cmd.retire(entity, OperationState::Succeeded);
             }
             Err(ApiError::Unauthorized) => {
@@ -299,5 +313,141 @@ fn adopt_removed_credentials(
                 ops_cmd.retire(entity, OperationState::Failed);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vmux_transport::{ClientCredential, DeviceId};
+
+    use super::*;
+    use crate::client::connection::MobileConnectionPlugin;
+    use crate::client::credentials::Credentials;
+    use crate::client::io::{
+        ConnectionHandle, LoadCredentialsJob, LoadCredentialsReceipt, OpenConnectionJob,
+        OpenConnectionReceipt, ReadAgentsJob, ReadUpgradedCredentialJob,
+    };
+    use crate::client::{
+        AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeSet, ProjectSet, SubmitSet,
+    };
+
+    fn pending_jobs<T: bevy_ecs::component::Component>(app: &mut App) -> Vec<Entity> {
+        let mut query = app.world_mut().query_filtered::<Entity, With<T>>();
+        query.iter(app.world()).collect()
+    }
+
+    #[test]
+    fn offline_restore_runs_post_connect_reads_once_upon_reconnection() {
+        let clock = Clock::fake(1_000);
+        let mut app = App::new();
+        app.insert_resource(clock.clone())
+            .add_plugins((
+                vmux_ecs::PrimitivesPlugin,
+                vmux_ecs::OperationPlugin,
+                MobileConnectionPlugin,
+            ))
+            .add_message::<crate::client::session::LeaveSession>()
+            .add_message::<ReconcileSessions>()
+            .add_message::<ReconcileAgents>()
+            .configure_sets(
+                PreUpdate,
+                (
+                    AdmitSet,
+                    InvalidateSet,
+                    CollectSet,
+                    MaterializeSet,
+                    DecideSet,
+                    SubmitSet,
+                    ProjectSet,
+                )
+                    .chain(),
+            );
+        app.update();
+
+        let credentials = Credentials {
+            base_url: "https://mac.example.ts.net".to_string(),
+            relay_token: "relay-1".to_string(),
+            credential: Some(ClientCredential::Device("device-1".to_string())),
+            client_id: DeviceId::new("phone-1"),
+            fingerprint: "abcdef".to_string(),
+            device: "mac-1".to_string(),
+        };
+        let load = pending_jobs::<LoadCredentialsJob>(&mut app)[0];
+        app.world_mut()
+            .entity_mut(load)
+            .remove::<LoadCredentialsJob>()
+            .insert(LoadCredentialsReceipt(Ok(Some(credentials))));
+        app.update();
+
+        let open = pending_jobs::<OpenConnectionJob>(&mut app)[0];
+        app.world_mut()
+            .entity_mut(open)
+            .remove::<OpenConnectionJob>()
+            .insert(OpenConnectionReceipt(Ok(ConnectionHandle::fake(10))));
+        app.update();
+
+        let initial_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
+        app.world_mut()
+            .entity_mut(initial_read)
+            .remove::<ReadSessionsJob>()
+            .insert(ReadSessionsReceipt(Err(ApiError::Message(
+                "offline".to_string(),
+            ))));
+        app.update();
+
+        let (auth, reachable) = {
+            let mut q = app
+                .world_mut()
+                .query::<(&AuthStage, &ConnectionReachable)>();
+            let (auth, reachable) = q.single(app.world()).unwrap();
+            (*auth, reachable.0)
+        };
+        assert_eq!(auth, AuthStage::Paired);
+        assert!(!reachable);
+        assert!(pending_jobs::<ReadAgentsJob>(&mut app).is_empty());
+        assert!(pending_jobs::<ReadUpgradedCredentialJob>(&mut app).is_empty());
+
+        clock.advance(CatalogRefresh::INTERVAL);
+        app.update();
+        let reconnect_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
+        app.world_mut()
+            .entity_mut(reconnect_read)
+            .remove::<ReadSessionsJob>()
+            .insert(ReadSessionsReceipt(Ok(Vec::new())));
+        app.update();
+
+        let reachable_now = app
+            .world_mut()
+            .query::<&ConnectionReachable>()
+            .single(app.world())
+            .unwrap()
+            .0;
+        assert!(reachable_now);
+        let agents_jobs = pending_jobs::<ReadAgentsJob>(&mut app);
+        let upgrade_jobs = pending_jobs::<ReadUpgradedCredentialJob>(&mut app);
+        assert_eq!(agents_jobs.len(), 1);
+        assert_eq!(upgrade_jobs.len(), 1);
+
+        app.world_mut()
+            .entity_mut(agents_jobs[0])
+            .remove::<ReadAgentsJob>()
+            .insert(ReadAgentsReceipt(Ok(Vec::new())));
+        app.world_mut()
+            .entity_mut(upgrade_jobs[0])
+            .remove::<ReadUpgradedCredentialJob>()
+            .insert(ReadUpgradedCredentialReceipt(None));
+        app.update();
+
+        clock.advance(CatalogRefresh::INTERVAL);
+        app.update();
+        let next_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
+        app.world_mut()
+            .entity_mut(next_read)
+            .remove::<ReadSessionsJob>()
+            .insert(ReadSessionsReceipt(Ok(Vec::new())));
+        app.update();
+
+        assert!(pending_jobs::<ReadAgentsJob>(&mut app).is_empty());
+        assert!(pending_jobs::<ReadUpgradedCredentialJob>(&mut app).is_empty());
     }
 }
