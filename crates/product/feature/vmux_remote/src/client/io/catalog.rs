@@ -91,7 +91,6 @@ struct OpenStreamTask(Task<Result<StreamHandle, ApiError>>);
 #[derive(Component)]
 pub(crate) struct ReadStreamEventJob {
     pub(crate) stream: Option<StreamHandle>,
-    pub(crate) cancel: StreamCancel,
 }
 
 #[derive(Component)]
@@ -223,12 +222,12 @@ fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut comm
 }
 
 fn submit_read_stream_event(
-    mut jobs: Query<(Entity, &mut ReadStreamEventJob)>,
+    mut jobs: Query<(Entity, &mut ReadStreamEventJob, &StreamCancel)>,
     mut commands: Commands,
 ) {
-    for (entity, mut job) in &mut jobs {
+    for (entity, mut job, cancel) in &mut jobs {
         let mut stream = job.stream.take();
-        let cancel = job.cancel.clone();
+        let cancel = cancel.clone();
         let task = io_pool().spawn(async move {
             let Some(mut handle) = stream.take() else {
                 return ReadStreamEventReceipt {

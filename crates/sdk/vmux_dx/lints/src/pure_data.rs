@@ -5,8 +5,12 @@ use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::{DefId, LOCAL_CRATE};
 use rustc_hir::{Expr, ExprKind};
+use rustc_infer::infer::TyCtxtInferExt;
 use rustc_lint::LateContext;
-use rustc_middle::ty::{AssocKind, Mutability, Ty, TyKind};
+use rustc_middle::ty::{
+    AliasTyKind, AssocItem, AssocKind, ClauseKind, Mutability, Ty, TyKind, TypingEnv,
+};
+use rustc_trait_selection::traits::type_known_to_meet_bound_modulo_regions;
 
 use crate::VMUX_ECS_PURE_DATA;
 use crate::ownership::Ownership;
@@ -38,7 +42,7 @@ impl PureData {
         cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned()
     }
 
-    fn is_active_crate(cx: &LateContext<'_>) -> bool {
+    pub(super) fn is_active_crate(cx: &LateContext<'_>) -> bool {
         let package = std::env::var("CARGO_PKG_NAME")
             .unwrap_or_else(|_| cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned());
         let local_crate = cx.tcx.crate_name(LOCAL_CRATE);
@@ -106,6 +110,7 @@ impl PureData {
         ownership: &Ownership<'tcx>,
         crate_name: &str,
     ) -> HashSet<DefId> {
+        let bundle_trait = Self::find_bundle_trait(cx);
         let mut mutable_driver_structs = HashSet::new();
         for local in cx.tcx.hir_crate_items(()).definitions() {
             let def_id = local.to_def_id();
@@ -125,7 +130,9 @@ impl PureData {
             if !adt.did().is_local() {
                 continue;
             }
-            let mut has_method = false;
+            let is_ecs_data = Self::is_ecs_data_type(ownership, adt.did());
+            let is_component = ownership.has_role(adt.did(), "component");
+            let mut has_behavior_method = false;
             let mut has_mut_self = false;
             for item in cx.tcx.associated_items(def_id).in_definition_order() {
                 if !matches!(item.kind, AssocKind::Fn { .. })
@@ -133,15 +140,22 @@ impl PureData {
                 {
                     continue;
                 }
-                has_method = true;
+                if is_ecs_data
+                    && !Self::is_init_or_builder_method(
+                        cx,
+                        item,
+                        adt.did(),
+                        is_component,
+                        bundle_trait,
+                    )
+                {
+                    has_behavior_method = true;
+                }
                 if Self::takes_mut_self(cx, item.def_id, adt.did()) {
                     has_mut_self = true;
                 }
             }
-            if !has_method {
-                continue;
-            }
-            if Self::is_ecs_data_type(ownership, adt.did()) {
+            if is_ecs_data && has_behavior_method {
                 let key = format!("impl|{crate_name}::{}", cx.tcx.def_path_str(adt.did()));
                 if !Self::is_debt_allowed(&key) {
                     self.emit(
@@ -152,11 +166,12 @@ impl PureData {
                             "ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
                             cx.tcx.item_name(adt.did())
                         ),
-                        "keep Component/Resource/Message types as pure data; use From/TryFrom or required traits for conversions and private Bevy systems for behavior",
+                        "keep Component/Resource/Message types as pure data; constructors, `self -> Self` builders, and From/TryFrom conversions are allowed, while behavior belongs in private Bevy systems or SystemParam methods",
                         &key,
                     );
                 }
-            } else if has_mut_self
+            } else if !is_ecs_data
+                && has_mut_self
                 && Ownership::is_driver_file(cx, adt.did())
                 && Self::is_auditable_driver_struct(cx, ownership, adt.did())
             {
@@ -164,6 +179,105 @@ impl PureData {
             }
         }
         mutable_driver_structs
+    }
+
+    fn find_bundle_trait(cx: &LateContext<'_>) -> Option<DefId> {
+        for package in cx.tcx.crates(()).iter().copied() {
+            if cx.tcx.crate_name(package).as_str() != "bevy_ecs" {
+                continue;
+            }
+            for interface in cx.tcx.traits(package) {
+                if cx.tcx.item_name(*interface).as_str() == "Bundle" {
+                    return Some(*interface);
+                }
+            }
+        }
+        None
+    }
+
+    fn is_init_or_builder_method<'tcx>(
+        cx: &LateContext<'tcx>,
+        item: &AssocItem,
+        owner: DefId,
+        is_component: bool,
+        bundle_trait: Option<DefId>,
+    ) -> bool {
+        let sig = cx
+            .tcx
+            .fn_sig(item.def_id)
+            .instantiate_identity()
+            .skip_norm_wip();
+        let sig = cx.tcx.instantiate_bound_regions_with_erased(sig);
+        if item.is_method() {
+            let Some(first) = sig.inputs().first() else {
+                return false;
+            };
+            if !matches!(first.kind(), TyKind::Adt(adt, _) if adt.did() == owner) {
+                return false;
+            }
+        }
+        Self::is_init_return_ty(
+            cx,
+            item.def_id,
+            sig.output(),
+            owner,
+            is_component,
+            bundle_trait,
+        )
+    }
+
+    fn is_init_return_ty<'tcx>(
+        cx: &LateContext<'tcx>,
+        method: DefId,
+        ty: Ty<'tcx>,
+        owner: DefId,
+        is_component: bool,
+        bundle_trait: Option<DefId>,
+    ) -> bool {
+        if let TyKind::Adt(adt, args) = ty.kind() {
+            if adt.did() == owner {
+                return true;
+            }
+            let krate = cx.tcx.crate_name(adt.did().krate);
+            let name = cx.tcx.item_name(adt.did());
+            if krate.as_str() == "core" && matches!(name.as_str(), "Option" | "Result") {
+                return args.types().next().is_some_and(|inner| {
+                    Self::is_init_return_ty(cx, method, inner, owner, is_component, bundle_trait)
+                });
+            }
+        }
+        if is_component
+            && let Some(bundle) = bundle_trait
+            && !matches!(ty.kind(), TyKind::Tuple(fields) if fields.is_empty())
+        {
+            if let TyKind::Alias(_, alias) = ty.kind()
+                && let AliasTyKind::Opaque { def_id } = alias.kind
+            {
+                for clause in cx
+                    .tcx
+                    .item_bounds(def_id)
+                    .instantiate_identity()
+                    .skip_norm_wip()
+                {
+                    if let ClauseKind::Trait(pred) = clause.kind().skip_binder()
+                        && pred.def_id() == bundle
+                    {
+                        return true;
+                    }
+                }
+            }
+            let (inference, environment) = cx
+                .tcx
+                .infer_ctxt()
+                .build_with_typing_env(TypingEnv::post_analysis(cx.tcx, method));
+            return type_known_to_meet_bound_modulo_regions(
+                &inference,
+                environment,
+                cx.tcx.erase_and_anonymize_regions(ty),
+                bundle,
+            );
+        }
+        false
     }
 
     fn check_driver_structs<'tcx>(

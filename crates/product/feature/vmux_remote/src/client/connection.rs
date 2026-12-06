@@ -309,7 +309,7 @@ impl ConnectionOps<'_, '_> {
                 .running(),
             OperationRetained,
             CredentialRemoveOp { source, epoch },
-            RemoveCredentialsJob { path },
+            RemoveCredentialsJob { path: path.0 },
         ));
     }
 

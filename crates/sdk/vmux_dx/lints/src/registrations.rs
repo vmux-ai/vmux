@@ -53,7 +53,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
             )
             .current_dir(self.directory.path())
             .args([
@@ -83,7 +83,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
+                "-A vmux_ecs_runtime -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
             )
             .current_dir(self.directory.path())
             .args([
@@ -113,7 +113,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
             )
             .current_dir(self.directory.path())
             .args([
@@ -143,7 +143,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_free_fn",
             )
             .current_dir(self.directory.path())
             .args([
@@ -188,6 +188,63 @@ impl Fixture {
         self.verify(name, output, expected, "vmux_ecs_pure_data");
     }
 
+    fn check_free_fn(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env(
+                "DYLINT_RUSTFLAGS",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
+            )
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_free_fn");
+    }
+
+    fn check_free_fn_default(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env("DYLINT_RUSTFLAGS", "")
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_free_fn");
+    }
+
     fn check_ownership_default(&self, name: &str, source: &str, expected: &[&str]) {
         std::fs::write(
             self.directory
@@ -227,7 +284,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_ownership -A vmux_ecs_pure_data",
+                "-A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
             )
             .current_dir(self.directory.path())
             .args([
@@ -308,7 +365,10 @@ impl Fixture {
             let mut diagnostic = message["message"].as_str().unwrap().to_owned();
             if matches!(
                 code,
-                "vmux_ecs_ownership" | "vmux_ecs_driver_io" | "vmux_ecs_pure_data"
+                "vmux_ecs_ownership"
+                    | "vmux_ecs_driver_io"
+                    | "vmux_ecs_pure_data"
+                    | "vmux_ecs_free_fn"
             ) {
                 let primary = spans
                     .iter()
@@ -764,6 +824,41 @@ fn pure_data_diagnostics_are_denied_by_default() {
             "ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 18:1-18:14",
             "ECS data type `ResetRequest` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 29:1-29:18",
             "ECS data type `Clicked` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 41:1-41:13",
+        ],
+    );
+}
+
+#[test]
+fn free_fn_rejects_non_system_free_functions_and_accepts_systems_hooks_and_main() {
+    let fixture = Fixture::new();
+    for (name, source, expected) in [
+        (
+            "free_fn_invalid",
+            include_str!("../ui/free_fn_invalid.rs"),
+            &[
+                "free function `helper_add` is not a registered Bevy system, observer, hook, or framework entry point @ 7:1-7:33",
+                "free function `exported_helper` is not a registered Bevy system, observer, hook, or framework entry point @ 11:1-11:42",
+            ][..],
+        ),
+        (
+            "free_fn_valid",
+            include_str!("../ui/free_fn_valid.rs"),
+            &[][..],
+        ),
+    ] {
+        fixture.check_free_fn(name, source, expected);
+    }
+}
+
+#[test]
+fn free_fn_diagnostics_are_denied_by_default() {
+    let fixture = Fixture::new();
+    fixture.check_free_fn_default(
+        "free_fn_default",
+        include_str!("../ui/free_fn_invalid.rs"),
+        &[
+            "free function `helper_add` is not a registered Bevy system, observer, hook, or framework entry point @ 7:1-7:33",
+            "free function `exported_helper` is not a registered Bevy system, observer, hook, or framework entry point @ 11:1-11:42",
         ],
     );
 }
