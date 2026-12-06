@@ -260,7 +260,7 @@ fn apply_reflected_mutation(
         .cloned()
         .ok_or_else(|| "AppTypeRegistry is unavailable".to_string())?;
     let (type_id, full_name, short_name) = resolve_component(world, entity, &req.component_name)?;
-    if redaction.is_type_redacted(Some(type_id), &full_name) {
+    if crate::redaction::is_type_redacted(&redaction, Some(type_id), &full_name) {
         return Err(format!(
             "refusing to mutate redacted component {short_name}"
         ));

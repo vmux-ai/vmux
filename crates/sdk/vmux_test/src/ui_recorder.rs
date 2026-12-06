@@ -21,50 +21,12 @@ impl<S: UiStateContract> Plugin for UiStateRecorderPlugin<S> {
 
 #[derive(Resource)]
 pub struct RecordedUiState<S: UiStateContract> {
-    writes: Vec<(Entity, S::Update)>,
+    pub writes: Vec<(Entity, S::Update)>,
 }
 
 impl<S: UiStateContract> Default for RecordedUiState<S> {
     fn default() -> Self {
         Self { writes: Vec::new() }
-    }
-}
-
-impl<S: UiStateContract> RecordedUiState<S> {
-    pub fn writes(&self) -> &[(Entity, S::Update)] {
-        &self.writes
-    }
-
-    pub fn for_page(&self, page: Entity) -> Vec<&S::Update> {
-        self.writes
-            .iter()
-            .filter(|(target, _)| *target == page)
-            .map(|(_, update)| update)
-            .collect()
-    }
-
-    pub fn last(&self) -> Option<&S::Update> {
-        self.writes.last().map(|(_, update)| update)
-    }
-
-    pub fn last_for_page(&self, page: Entity) -> Option<&S::Update> {
-        self.writes
-            .iter()
-            .rev()
-            .find(|(target, _)| *target == page)
-            .map(|(_, update)| update)
-    }
-
-    pub fn len(&self) -> usize {
-        self.writes.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.writes.is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.writes.clear();
     }
 }
 
@@ -111,12 +73,27 @@ mod tests {
             ));
 
         let recorded = app.world().resource::<RecordedUiState<CounterUiState>>();
-        assert_eq!(recorded.len(), 3);
-        assert_eq!(recorded.last(), Some(&CounterUiState { count: 3 }));
+        assert_eq!(recorded.writes.len(), 3);
         assert_eq!(
-            recorded.last_for_page(second),
+            recorded.writes.last().map(|(_, update)| update),
+            Some(&CounterUiState { count: 3 })
+        );
+        assert_eq!(
+            recorded
+                .writes
+                .iter()
+                .rev()
+                .find(|(target, _)| *target == second)
+                .map(|(_, update)| update),
             Some(&CounterUiState { count: 2 })
         );
-        assert_eq!(recorded.for_page(first).len(), 2);
+        assert_eq!(
+            recorded
+                .writes
+                .iter()
+                .filter(|(target, _)| *target == first)
+                .count(),
+            2
+        );
     }
 }

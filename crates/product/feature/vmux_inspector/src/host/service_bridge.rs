@@ -89,7 +89,7 @@ fn discover_service_runtime(
     mut catalog: ResMut<ServiceRuntimeCatalog>,
     mut sender: RemoteSender,
 ) {
-    if !watchers.is_active() {
+    if watchers.count == 0 {
         catalog.probed = false;
         return;
     }

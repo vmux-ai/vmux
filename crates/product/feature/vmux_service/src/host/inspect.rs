@@ -30,7 +30,7 @@ impl Plugin for DaemonInspectPlugin {
         {
             app.world_mut().spawn((
                 Name::new("Service runtime"),
-                RuntimeIdentity::local_service(),
+                RuntimeIdentity::from(vmux_api::inspect::RuntimeKind::Service),
             ));
         }
         if !app.is_plugin_added::<InspectProbePlugin>() {

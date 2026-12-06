@@ -45,7 +45,7 @@ fn run() -> AppExit {
         let mut app = App::new();
         app.world_mut().spawn((
             bevy_ecs::name::Name::new("CLI runtime"),
-            vmux_inspect::RuntimeIdentity::local_cli(),
+            vmux_inspect::RuntimeIdentity::from(vmux_api::inspect::RuntimeKind::Cli),
         ));
         app.add_plugins((vmux_inspect::InspectProbePlugin, vmux_cli::CliPlugin));
         let exit = app.run();
@@ -73,7 +73,11 @@ fn run() -> AppExit {
                 .drain()
                 .find(|resp| resp.correlation_id == correlation_id)
                 .and_then(|resp| resp.runtimes.into_iter().next())
-                .unwrap_or_else(|| vmux_inspect::RuntimeIdentity::local_cli().row());
+                .unwrap_or_else(|| {
+                    vmux_api::inspect::RuntimeTargetRow::from(&vmux_inspect::RuntimeIdentity::from(
+                        vmux_api::inspect::RuntimeKind::Cli,
+                    ))
+                });
             let graph = app
                 .world_mut()
                 .resource_mut::<bevy_ecs::message::Messages<vmux_inspect::InspectGraphResponse>>()

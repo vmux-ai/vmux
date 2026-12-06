@@ -3,7 +3,7 @@ use std::task::Waker;
 
 use vmux_ecs::channel::ChannelSender;
 
-use crate::{UpdateEvent, UpdateStatus, progress_step};
+use crate::{UpdateEvent, UpdatePhase, UpdateStatus, progress_step};
 
 pub(crate) struct UpdateDriver;
 
@@ -90,18 +90,22 @@ impl UpdateDriver {
             downloaded.set(downloaded.get().saturating_add(chunk_len as u64));
             if let Some(next_marker) = progress_step(downloaded.get(), total.get(), marker.get()) {
                 marker.set(next_marker);
-                let _ = sender.send(UpdateEvent::Progress(UpdateStatus::downloading(
-                    version.clone(),
-                    downloaded.get(),
-                    total.get(),
-                )));
+                let _ = sender.send(UpdateEvent::Progress(UpdateStatus {
+                    phase: UpdatePhase::Downloading,
+                    version: Some(version.clone()),
+                    downloaded: downloaded.get(),
+                    total: total.get(),
+                    error: None,
+                }));
                 Self::wake(waker);
             }
         };
         let on_finish = || {
-            let _ = sender.send(UpdateEvent::Progress(UpdateStatus::installing(
-                version.clone(),
-            )));
+            let _ = sender.send(UpdateEvent::Progress(UpdateStatus {
+                phase: UpdatePhase::Installing,
+                version: Some(version.clone()),
+                ..UpdateStatus::default()
+            }));
             Self::wake(waker);
         };
         match update.download_and_install_extended(on_chunk, on_finish) {

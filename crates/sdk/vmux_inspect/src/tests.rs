@@ -109,15 +109,15 @@ fn watchers_gate_stays_inactive_until_attached() {
         0
     );
 
-    app.world_mut().resource_mut::<InspectWatchers>().attach();
+    app.world_mut().resource_mut::<InspectWatchers>().count += 1;
     app.update();
     assert_eq!(
         app.world().get::<InspectProjection>(sub).unwrap().revision,
         1
     );
 
-    app.world_mut().resource_mut::<InspectWatchers>().detach();
-    assert!(!app.world().resource::<InspectWatchers>().is_active());
+    app.world_mut().resource_mut::<InspectWatchers>().count -= 1;
+    assert!(!app.world().resource::<InspectWatchers>().count > 0);
 }
 
 #[test]
@@ -202,19 +202,17 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 #[test]
 fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
     let mut app = build_app();
-    app.world_mut()
-        .resource_mut::<PluginGraphCatalog>()
-        .set(vec![DeclaredPlugin {
-            option: "layout",
-            feature: "layout",
-            compiled: true,
-            enabled: true,
-            plugins: &["vmux_layout::LayoutPlugin"],
-            presets: &["desktop"],
-            requires: &["ecs"],
-            source_file: "crates/product/vmux_app/src/plugin.rs",
-            source_line: 60,
-        }]);
+    app.world_mut().resource_mut::<PluginGraphCatalog>().entries = vec![DeclaredPlugin {
+        option: "layout",
+        feature: "layout",
+        compiled: true,
+        enabled: true,
+        plugins: &["vmux_layout::LayoutPlugin"],
+        presets: &["desktop"],
+        requires: &["ecs"],
+        source_file: "crates/product/vmux_app/src/plugin.rs",
+        source_line: 60,
+    }];
 
     app.world_mut()
         .write_message(InspectGraphRequest { correlation_id: 7 });

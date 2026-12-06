@@ -213,7 +213,7 @@ fn apply(world: &mut World) {
 fn finish(world: &mut World) {
     if !world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active)
+        .is_some_and(|w| w.count > 0)
     {
         return;
     }
@@ -232,7 +232,7 @@ fn finish(world: &mut World) {
         let mut query = world.query::<(&SnapshotRecord, &CreatedAt)>();
         let mut rows: Vec<SnapshotSummary> = query
             .iter(world)
-            .map(|(record, created_at)| record.summary(*created_at))
+            .map(|(record, created_at)| snapshot_summary(record, *created_at))
             .collect();
         rows.sort_by_key(|right| std::cmp::Reverse(right.created_at_ms));
         rows
@@ -386,8 +386,8 @@ fn encode_value(
     redaction: &RedactionRegistry,
 ) -> String {
     let full_name = info.name().to_string();
-    if redaction.is_type_redacted(info.type_id(), &full_name) {
-        return RedactionRegistry::redacted_type_placeholder(&full_name);
+    if crate::redaction::is_type_redacted(redaction, info.type_id(), &full_name) {
+        return crate::redaction::redacted_type_placeholder(&full_name);
     }
     let Some(reflect_component) = info
         .type_id()
@@ -400,6 +400,19 @@ fn encode_value(
         return format!("<opaque {}B>", info.layout().size());
     };
     reflect::to_json_string(reflected.as_partial_reflect(), redaction).0
+}
+
+fn snapshot_summary(record: &SnapshotRecord, created_at: CreatedAt) -> SnapshotSummary {
+    SnapshotSummary {
+        id: record.id.clone(),
+        label: record.label.clone(),
+        created_at_ms: created_at.0,
+        entity_count: record.entity_count,
+        resource_count: record.resource_count,
+        byte_size: record.byte_size,
+        pinned: record.pinned,
+        trace_sequence: record.trace_sequence,
+    }
 }
 
 fn commit_snapshot(
@@ -429,7 +442,7 @@ fn commit_snapshot(
         pinned: false,
         trace_sequence: data.trace_sequence,
     };
-    let summary = record.summary(created_at);
+    let summary = snapshot_summary(&record, created_at);
     world.spawn((
         Name::new(format!("Snapshot {final_label}")),
         created_at,
@@ -445,7 +458,7 @@ fn list_snapshots(world: &mut World) -> Vec<SnapshotSummary> {
     let mut query = world.query::<(&SnapshotRecord, &CreatedAt)>();
     let mut rows: Vec<SnapshotSummary> = query
         .iter(world)
-        .map(|(record, created_at)| record.summary(*created_at))
+        .map(|(record, created_at)| snapshot_summary(record, *created_at))
         .collect();
     rows.sort_by_key(|right| std::cmp::Reverse(right.created_at_ms));
     rows

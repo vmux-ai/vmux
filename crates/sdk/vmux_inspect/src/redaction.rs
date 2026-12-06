@@ -55,13 +55,13 @@ const SAFE_FIELD_ALLOWLIST: &[&str] = &[
 
 #[derive(Resource, Clone, Debug)]
 pub struct RedactionRegistry {
-    denied_types: HashSet<TypeId>,
-    type_patterns: Vec<String>,
-    field_patterns: Vec<String>,
-    safe_fields: HashSet<String>,
-    max_string_bytes: usize,
-    max_collection_items: usize,
-    max_depth: usize,
+    pub denied_types: HashSet<TypeId>,
+    pub type_patterns: Vec<String>,
+    pub field_patterns: Vec<String>,
+    pub safe_fields: HashSet<String>,
+    pub max_string_bytes: usize,
+    pub max_collection_items: usize,
+    pub max_depth: usize,
 }
 
 impl Default for RedactionRegistry {
@@ -87,63 +87,53 @@ impl Default for RedactionRegistry {
     }
 }
 
-impl RedactionRegistry {
-    pub fn deny_type<T: 'static>(&mut self) {
-        self.denied_types.insert(TypeId::of::<T>());
+pub(crate) fn is_type_redacted(
+    redaction: &RedactionRegistry,
+    type_id: Option<TypeId>,
+    type_name: &str,
+) -> bool {
+    if let Some(id) = type_id
+        && redaction.denied_types.contains(&id)
+    {
+        return true;
     }
-
-    pub fn is_type_redacted(&self, type_id: Option<TypeId>, type_name: &str) -> bool {
-        if let Some(id) = type_id
-            && self.denied_types.contains(&id)
-        {
+    let lower = type_name.to_ascii_lowercase();
+    for pattern in &redaction.type_patterns {
+        if lower.contains(pattern) {
             return true;
         }
-        let lower = type_name.to_ascii_lowercase();
-        for pattern in &self.type_patterns {
-            if lower.contains(pattern) {
-                return true;
-            }
+    }
+    false
+}
+
+pub(crate) fn is_field_redacted(redaction: &RedactionRegistry, field_name: &str) -> bool {
+    let lower = field_name.to_ascii_lowercase();
+    if redaction.safe_fields.contains(&lower) {
+        return false;
+    }
+    for pattern in &redaction.field_patterns {
+        if lower.contains(pattern) {
+            return true;
         }
-        false
     }
+    false
+}
 
-    pub fn is_field_redacted(&self, field_name: &str) -> bool {
-        let lower = field_name.to_ascii_lowercase();
-        if self.safe_fields.contains(&lower) {
-            return false;
-        }
-        for pattern in &self.field_patterns {
-            if lower.contains(pattern) {
-                return true;
-            }
-        }
-        false
-    }
+pub(crate) fn redacted_type_placeholder(type_name: &str) -> String {
+    format!("[REDACTED: {type_name}]")
+}
 
-    pub fn redacted_type_placeholder(type_name: &str) -> String {
-        format!("[REDACTED: {type_name}]")
-    }
+pub(crate) fn redacted_field_placeholder() -> String {
+    "[REDACTED]".to_string()
+}
 
-    pub fn redacted_field_placeholder() -> String {
-        "[REDACTED]".to_string()
+pub(crate) fn truncate_string(redaction: &RedactionRegistry, value: &str) -> String {
+    if value.len() <= redaction.max_string_bytes {
+        return value.to_string();
     }
-
-    pub fn truncate_string(&self, value: &str) -> String {
-        if value.len() <= self.max_string_bytes {
-            return value.to_string();
-        }
-        let mut end = self.max_string_bytes;
-        while end > 0 && !value.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}… ({} bytes truncated)", &value[..end], value.len() - end)
+    let mut end = redaction.max_string_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
     }
-
-    pub fn max_collection_items(&self) -> usize {
-        self.max_collection_items
-    }
-
-    pub fn max_depth(&self) -> usize {
-        self.max_depth
-    }
+    format!("{}… ({} bytes truncated)", &value[..end], value.len() - end)
 }

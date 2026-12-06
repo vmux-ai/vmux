@@ -88,21 +88,6 @@ pub struct TrayConfig {
     pub icon_as_template: bool,
 }
 
-impl TrayConfig {
-    pub fn new(tooltip: impl Into<String>) -> Self {
-        Self {
-            tooltip: tooltip.into(),
-            ..Self::default()
-        }
-    }
-
-    pub fn with_icon(mut self, icon: TrayIconData, as_template: bool) -> Self {
-        self.icon = icon;
-        self.icon_as_template = as_template;
-        self
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct TrayItem {
     pub id: String,
@@ -112,23 +97,6 @@ pub struct TrayItem {
     pub order: u32,
 }
 
-impl TrayItem {
-    pub fn new(id: impl Into<String>, label: impl Into<String>, enabled: bool, order: u32) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            enabled,
-            separator_before: false,
-            order,
-        }
-    }
-
-    pub fn with_separator_before(mut self) -> Self {
-        self.separator_before = true;
-        self
-    }
-}
-
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayItemUpdate {
     pub id: String,
@@ -136,34 +104,10 @@ pub struct TrayItemUpdate {
     pub enabled: Option<bool>,
 }
 
-impl TrayItemUpdate {
-    pub fn label(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: Some(label.into()),
-            enabled: None,
-        }
-    }
-
-    pub fn enabled(id: impl Into<String>, enabled: bool) -> Self {
-        Self {
-            id: id.into(),
-            label: None,
-            enabled: Some(enabled),
-        }
-    }
-}
-
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayIconUpdate {
     pub icon: TrayIconData,
     pub as_template: bool,
-}
-
-impl TrayIconUpdate {
-    pub fn new(icon: TrayIconData, as_template: bool) -> Self {
-        Self { icon, as_template }
-    }
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -283,8 +227,11 @@ mod tests {
 
     #[test]
     fn tray_item_selection_and_updates_route_through_ecs() {
-        let config =
-            TrayConfig::new("Sample App").with_icon(TrayIconData::from_png(sample_png()), true);
+        let config = TrayConfig {
+            tooltip: "Sample App".into(),
+            icon: TrayIconData::from_png(sample_png()),
+            icon_as_template: true,
+        };
 
         let mut app = App::new();
         app.add_plugins(TrayPlugin::new(config))
@@ -292,8 +239,20 @@ mod tests {
             .add_systems(
                 Startup,
                 (|mut commands: Commands| {
-                    commands.spawn(TrayItem::new("toggle", "Close Window", true, 0));
-                    commands.spawn(TrayItem::new("quit", "Quit", true, 1).with_separator_before());
+                    commands.spawn(TrayItem {
+                        id: "toggle".into(),
+                        label: "Close Window".into(),
+                        enabled: true,
+                        separator_before: false,
+                        order: 0,
+                    });
+                    commands.spawn(TrayItem {
+                        id: "quit".into(),
+                        label: "Quit".into(),
+                        enabled: true,
+                        separator_before: true,
+                        order: 1,
+                    });
                 })
                 .before(TraySet::Setup),
             )

@@ -31,11 +31,11 @@ fn encode(
 ) -> Value {
     let type_path = value.reflect_type_path();
     let type_id = value.get_represented_type_info().map(|info| info.type_id());
-    if redaction.is_type_redacted(type_id, type_path) {
+    if crate::redaction::is_type_redacted(redaction, type_id, type_path) {
         *had_redaction = true;
-        return Value::String(RedactionRegistry::redacted_type_placeholder(type_path));
+        return Value::String(crate::redaction::redacted_type_placeholder(type_path));
     }
-    if depth >= redaction.max_depth() {
+    if depth >= redaction.max_depth {
         return Value::String(format!("<depth limit: {type_path}>"));
     }
     match value.reflect_ref() {
@@ -65,11 +65,11 @@ fn encode_struct(
             .name_at(index)
             .map(str::to_string)
             .unwrap_or_else(|| index.to_string());
-        if redaction.is_field_redacted(&name) {
+        if crate::redaction::is_field_redacted(redaction, &name) {
             *had_redaction = true;
             map.insert(
                 name,
-                Value::String(RedactionRegistry::redacted_field_placeholder()),
+                Value::String(crate::redaction::redacted_field_placeholder()),
             );
             continue;
         }
@@ -121,7 +121,7 @@ fn encode_list(
     depth: usize,
     had_redaction: &mut bool,
 ) -> Value {
-    let limit = redaction.max_collection_items();
+    let limit = redaction.max_collection_items;
     let total = item.len();
     let mut values = Vec::with_capacity(total.min(limit));
     for element in item.iter().take(limit) {
@@ -142,7 +142,7 @@ fn encode_array(
     depth: usize,
     had_redaction: &mut bool,
 ) -> Value {
-    let limit = redaction.max_collection_items();
+    let limit = redaction.max_collection_items;
     let total = item.len();
     let mut values = Vec::with_capacity(total.min(limit));
     for element in item.iter().take(limit) {
@@ -163,7 +163,7 @@ fn encode_map(
     depth: usize,
     had_redaction: &mut bool,
 ) -> Value {
-    let limit = redaction.max_collection_items();
+    let limit = redaction.max_collection_items;
     let total = item.len();
     let mut map = Map::new();
     for (key, entry) in item.iter().take(limit) {
@@ -172,11 +172,11 @@ fn encode_map(
             Value::String(text) => text,
             other => other.to_string(),
         };
-        if redaction.is_field_redacted(&key_str) {
+        if crate::redaction::is_field_redacted(redaction, &key_str) {
             *had_redaction = true;
             map.insert(
                 key_str,
-                Value::String(RedactionRegistry::redacted_field_placeholder()),
+                Value::String(crate::redaction::redacted_field_placeholder()),
             );
         } else {
             map.insert(key_str, encode(entry, redaction, depth + 1, had_redaction));
@@ -197,7 +197,7 @@ fn encode_set(
     depth: usize,
     had_redaction: &mut bool,
 ) -> Value {
-    let limit = redaction.max_collection_items();
+    let limit = redaction.max_collection_items;
     let total = item.len();
     let mut values = Vec::with_capacity(total.min(limit));
     for element in item.iter().take(limit) {
@@ -244,11 +244,11 @@ fn encode_enum(
                     .name_at(index)
                     .map(str::to_string)
                     .unwrap_or_else(|| index.to_string());
-                if redaction.is_field_redacted(&name) {
+                if crate::redaction::is_field_redacted(redaction, &name) {
                     *had_redaction = true;
                     fields.insert(
                         name,
-                        Value::String(RedactionRegistry::redacted_field_placeholder()),
+                        Value::String(crate::redaction::redacted_field_placeholder()),
                     );
                     continue;
                 }
@@ -268,10 +268,10 @@ fn encode_opaque(item: &dyn PartialReflect, redaction: &RedactionRegistry) -> Va
         return Value::Bool(*value);
     }
     if let Some(value) = item.try_downcast_ref::<String>() {
-        return Value::String(redaction.truncate_string(value));
+        return Value::String(crate::redaction::truncate_string(redaction, value));
     }
     if let Some(value) = item.try_downcast_ref::<&str>() {
-        return Value::String(redaction.truncate_string(value));
+        return Value::String(crate::redaction::truncate_string(redaction, value));
     }
     if let Some(value) = item.try_downcast_ref::<i64>() {
         return Value::from(*value);
@@ -314,5 +314,5 @@ fn encode_opaque(item: &dyn PartialReflect, redaction: &RedactionRegistry) -> Va
             .unwrap_or_else(|| Value::String(value.to_string()));
     }
     let debug = format!("{item:?}");
-    Value::String(redaction.truncate_string(&debug))
+    Value::String(crate::redaction::truncate_string(redaction, &debug))
 }

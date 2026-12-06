@@ -46,7 +46,7 @@ impl Plugin for MobilePlugin {
     fn build(&self, app: &mut BevyApp) {
         app.world_mut().spawn((
             bevy_ecs::name::Name::new("Mobile runtime"),
-            vmux_inspect::RuntimeIdentity::local_mobile(),
+            vmux_inspect::RuntimeIdentity::from(vmux_api::inspect::RuntimeKind::Mobile),
         ));
         app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
             .add_plugins((

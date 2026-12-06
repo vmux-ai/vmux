@@ -429,7 +429,6 @@ impl|vmux_flex::computed::ComputedNode
 impl|vmux_flex::tree::FlexTree
 impl|vmux_flex::tree::LayoutContext
 impl|vmux_flex::visibility::Visibility
-impl|vmux_gallery::host::Preview
 impl|vmux_git::core::repository::GitRepository
 impl|vmux_git::host::catalog::CatalogContext
 impl|vmux_git::host::controller::GitCommitResultSequence
@@ -480,11 +479,6 @@ impl|vmux_input::pointer::state::PointerCapture
 impl|vmux_input::pointer::state::PointerInput
 impl|vmux_input::pointer::state::PointerState
 impl|vmux_input::wheel::WheelInbox
-impl|vmux_inspect::InspectWatchers
-impl|vmux_inspect::PluginGraphCatalog
-impl|vmux_inspect::RuntimeIdentity
-impl|vmux_inspect::SnapshotRecord
-impl|vmux_inspect::redaction::RedactionRegistry
 impl|vmux_job::JobOwner
 impl|vmux_job::JobReady
 impl|vmux_job::RegisteredJob
@@ -600,10 +594,6 @@ impl|vmux_project::filesystem::QueuedAliases
 impl|vmux_project::filesystem::QueuedRead
 impl|vmux_project::filesystem::QueuedWrite
 impl|vmux_project::registration::model::Clock
-impl|vmux_qr::QrScanCancel
-impl|vmux_qr::QrScanRequest
-impl|vmux_qr::QrScannerInbox
-impl|vmux_qr::QrScannerSupport
 impl|vmux_quic::QuicRuntime
 impl|vmux_quic::QuicServer
 impl|vmux_quic::QuicServerBound
@@ -764,7 +754,6 @@ impl|vmux_terminal::host::state::TerminalShortcutState
 impl|vmux_terminal::host::theme::AppliedTerminalTheme
 impl|vmux_terminal::host::theme::TerminalFontSizeCommand
 impl|vmux_terminal::host::tool::Run
-impl|vmux_test::ui_recorder::RecordedUiState
 impl|vmux_time::TimeWake
 impl|vmux_time::clock::Clock
 impl|vmux_time::deadline::Deadline
@@ -818,10 +807,6 @@ impl|vmux_tool::storage::write::ManifestReceipt
 impl|vmux_tool::tool_inventory::Manifest
 impl|vmux_tool::tool_inventory::ScanSnapshot
 impl|vmux_tool::tool_inventory::Sequence
-impl|vmux_tray::TrayConfig
-impl|vmux_tray::TrayIconUpdate
-impl|vmux_tray::TrayItem
-impl|vmux_tray::TrayItemUpdate
 impl|vmux_tui::driver::terminal::TerminalDriver
 impl|vmux_tui::framework::TuiFrame
 impl|vmux_tui::framework::TuiHostConfig
@@ -840,8 +825,6 @@ impl|vmux_tui_dom::grid::TuiHitMap
 impl|vmux_tui_dom::style::TuiStyle
 impl|vmux_tui_dom::surface::TuiPage
 impl|vmux_tui_dom::surface::TuiPageRegistration
-impl|vmux_update::UpdateConfig
-impl|vmux_update::UpdateStatus
 impl|vmux_vault::driver::vault::GitProcessTask
 impl|vmux_vault::driver::vault::RepoClaim
 impl|vmux_vault::driver::vault::VaultWake

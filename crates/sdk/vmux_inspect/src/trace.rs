@@ -294,8 +294,8 @@ fn record_entry(
     timestamp_ms: i64,
     req: &TraceRecordRequest,
 ) {
-    let type_redacted = redaction.is_type_redacted(None, &req.type_name);
-    let field_redacted = redaction.is_field_redacted(&req.summary);
+    let type_redacted = crate::redaction::is_type_redacted(redaction, None, &req.type_name);
+    let field_redacted = crate::redaction::is_field_redacted(redaction, &req.summary);
     let redacted = type_redacted || field_redacted;
     let summary = if redacted {
         "[REDACTED]".to_string()

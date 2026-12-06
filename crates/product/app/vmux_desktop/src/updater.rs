@@ -43,12 +43,22 @@ impl UpdatePlugin {
 
 impl Default for UpdatePlugin {
     fn default() -> Self {
-        let config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
-            .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
-            .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint())
-            .with_pubkey(Self::default_pubkey())
-            .with_initial_delay(Duration::from_secs(5))
-            .with_poll_interval(Duration::from_secs(3600));
+        let mut endpoints = std::collections::BTreeMap::new();
+        endpoints.insert(
+            STABLE_CHANNEL.to_string(),
+            vmux_profile::Product::stable_endpoint().to_string(),
+        );
+        endpoints.insert(
+            PREVIEW_CHANNEL.to_string(),
+            vmux_profile::Product::preview_endpoint().to_string(),
+        );
+        let config = UpdateConfig {
+            endpoints,
+            pubkey: Self::default_pubkey().to_string(),
+            initial_delay: Duration::from_secs(5),
+            poll_interval: Duration::from_secs(3600),
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+        };
         Self { config }
     }
 }
@@ -145,11 +155,19 @@ mod tests {
         let updater = UpdatePlugin::default();
 
         assert_eq!(
-            updater.config.endpoint(STABLE_CHANNEL),
+            updater
+                .config
+                .endpoints
+                .get(STABLE_CHANNEL)
+                .map(String::as_str),
             Some("https://vmux.ai/updates.json")
         );
         assert_eq!(
-            updater.config.endpoint(PREVIEW_CHANNEL),
+            updater
+                .config
+                .endpoints
+                .get(PREVIEW_CHANNEL)
+                .map(String::as_str),
             Some("https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json")
         );
     }
@@ -186,6 +204,15 @@ mod tests {
     #[test]
     fn bridge_syncs_settings_and_projects_status_transitions() {
         let mut app = App::new();
+        let mut endpoints = std::collections::BTreeMap::new();
+        endpoints.insert(
+            STABLE_CHANNEL.to_string(),
+            "https://example.com/stable.json".to_string(),
+        );
+        endpoints.insert(
+            PREVIEW_CHANNEL.to_string(),
+            "https://example.com/preview.json".to_string(),
+        );
         app.insert_resource(AppSettings {
             auto_update: false,
             update_channel: UpdateChannel::Preview,
@@ -194,9 +221,11 @@ mod tests {
         .add_message::<CheckForUpdatesRequest>()
         .add_message::<GitCheckForUpdatesRequest>()
         .add_plugins(UpdatePlugin {
-            config: UpdateConfig::new("1.0.0")
-                .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
-                .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
+            config: UpdateConfig {
+                endpoints,
+                current_version: "1.0.0".to_string(),
+                ..UpdateConfig::default()
+            },
         });
         app.world_mut().spawn(UpdateState::idle());
         app.world_mut().spawn(CurrentUpdateCheckStatus::default());
@@ -207,8 +236,13 @@ mod tests {
         assert_eq!(policy.active_channel, PREVIEW_CHANNEL);
         assert!(!policy.auto_check);
 
-        *app.world_mut().resource_mut::<UpdateStatus>() =
-            UpdateStatus::downloading("2.0.0".into(), 42, 100);
+        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus {
+            phase: UpdatePhase::Downloading,
+            version: Some("2.0.0".into()),
+            downloaded: 42,
+            total: 100,
+            error: None,
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(
@@ -223,7 +257,11 @@ mod tests {
             }
         );
 
-        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus::failed("boom".into());
+        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus {
+            phase: UpdatePhase::Failed,
+            error: Some("boom".into()),
+            ..UpdateStatus::default()
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert!(states.single(app.world()).unwrap().is_idle());
@@ -233,8 +271,11 @@ mod tests {
             UpdateCheckStatus::Failed
         );
 
-        *app.world_mut().resource_mut::<UpdateStatus>() =
-            UpdateStatus::ready_to_restart("2.0.0".into());
+        *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus {
+            phase: UpdatePhase::ReadyToRestart,
+            version: Some("2.0.0".into()),
+            ..UpdateStatus::default()
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(

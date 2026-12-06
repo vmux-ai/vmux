@@ -47,7 +47,7 @@ fn collect(world: &mut World) {
         .collect();
     let active_watchers = world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active);
+        .is_some_and(|w| w.count > 0);
     let dirty_subs: Vec<(Entity, WorldInspectQuery)> = if active_watchers {
         let mut query = world.query::<(Entity, &InspectSubscription)>();
         query
@@ -375,7 +375,7 @@ fn read_resources(
         if !search.is_empty() && !full_name.to_ascii_lowercase().contains(search) {
             continue;
         }
-        let redacted = redaction.is_type_redacted(info.type_id(), &full_name);
+        let redacted = crate::redaction::is_type_redacted(redaction, info.type_id(), &full_name);
         let reflected = !redacted
             && info
                 .type_id()

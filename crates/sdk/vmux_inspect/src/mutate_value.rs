@@ -116,7 +116,7 @@ pub(crate) fn navigate_field<'a>(
         return Ok(current);
     }
     for segment in trimmed.split('.') {
-        if redaction.is_field_redacted(segment) {
+        if crate::redaction::is_field_redacted(redaction, segment) {
             return Err(format!("refusing to mutate redacted field '{segment}'"));
         }
         current = match current.reflect_mut() {
@@ -151,7 +151,7 @@ pub(crate) fn apply_json_value(
                 .as_object()
                 .ok_or_else(|| "expected JSON object for struct component".to_string())?;
             for (key, value) in obj {
-                if redaction.is_field_redacted(key) {
+                if crate::redaction::is_field_redacted(redaction, key) {
                     return Err(format!("refusing to mutate redacted field '{key}'"));
                 }
                 let field = item
@@ -207,7 +207,7 @@ fn apply_json_enum(
                 .and_then(Value::as_object)
                 .ok_or_else(|| "expected matching enum struct variant JSON".to_string())?;
             for (key, value) in obj {
-                if redaction.is_field_redacted(key) {
+                if crate::redaction::is_field_redacted(redaction, key) {
                     return Err(format!("refusing to mutate redacted field '{key}'"));
                 }
                 let field = item

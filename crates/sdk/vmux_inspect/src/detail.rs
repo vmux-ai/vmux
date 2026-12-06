@@ -59,7 +59,7 @@ fn collect(world: &mut World) {
         .collect();
     let active_watchers = world
         .get_resource::<InspectWatchers>()
-        .is_some_and(InspectWatchers::is_active);
+        .is_some_and(|w| w.count > 0);
     let dirty_subs: Vec<(Entity, Option<u64>, Option<String>)> = if active_watchers {
         let mut query = world.query::<(Entity, &InspectSubscription)>();
         query
@@ -240,11 +240,11 @@ fn extract_entity_value(
     redaction: &RedactionRegistry,
 ) -> (bool, bool, String) {
     let full_name = info.name().to_string();
-    if redaction.is_type_redacted(info.type_id(), &full_name) {
+    if crate::redaction::is_type_redacted(redaction, info.type_id(), &full_name) {
         return (
             false,
             true,
-            RedactionRegistry::redacted_type_placeholder(&full_name),
+            crate::redaction::redacted_type_placeholder(&full_name),
         );
     }
     let Some(reflect_component) = info
@@ -268,11 +268,11 @@ fn extract_resource_value(
     redaction: &RedactionRegistry,
 ) -> (bool, bool, String) {
     let full_name = info.name().to_string();
-    if redaction.is_type_redacted(info.type_id(), &full_name) {
+    if crate::redaction::is_type_redacted(redaction, info.type_id(), &full_name) {
         return (
             false,
             true,
-            RedactionRegistry::redacted_type_placeholder(&full_name),
+            crate::redaction::redacted_type_placeholder(&full_name),
         );
     }
     let Some(reflect_component) = info

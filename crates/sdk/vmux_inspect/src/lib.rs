@@ -7,7 +7,6 @@ use vmux_api::inspect::{
     RuntimeTargetRow, SnapshotData, SnapshotSummary, TracePage, TraceQuery, WorldInspectQuery,
     WorldPage,
 };
-use vmux_ecs::CreatedAt;
 
 pub use detail::{
     InspectEntityRequest, InspectEntityResponse, InspectResourceRequest, InspectResourceResponse,
@@ -79,8 +78,10 @@ impl Plugin for InspectProbePlugin {
             .next()
             .is_none()
         {
-            app.world_mut()
-                .spawn((Name::new("Local runtime"), RuntimeIdentity::local_desktop()));
+            app.world_mut().spawn((
+                Name::new("Local runtime"),
+                RuntimeIdentity::from(RuntimeKind::Desktop),
+            ));
         }
     }
 }
@@ -96,25 +97,7 @@ pub enum InspectProbeSet {
 
 #[derive(Resource, Default, Debug)]
 pub struct InspectWatchers {
-    count: u32,
-}
-
-impl InspectWatchers {
-    pub fn attach(&mut self) {
-        self.count = self.count.saturating_add(1);
-    }
-
-    pub fn detach(&mut self) {
-        self.count = self.count.saturating_sub(1);
-    }
-
-    pub fn is_active(&self) -> bool {
-        self.count > 0
-    }
-
-    pub fn count(&self) -> u32 {
-        self.count
-    }
+    pub count: u32,
 }
 
 #[derive(Component, Clone, Debug, Default)]
@@ -149,77 +132,39 @@ pub struct RuntimeIdentity {
     pub read_only: bool,
 }
 
-impl RuntimeIdentity {
-    pub fn local_desktop() -> Self {
+impl From<RuntimeKind> for RuntimeIdentity {
+    fn from(kind: RuntimeKind) -> Self {
+        let (prefix, label, target_profile) = match kind {
+            RuntimeKind::Desktop => ("desktop", "Desktop", "desktop"),
+            RuntimeKind::Service => ("service", "Service", "daemon"),
+            RuntimeKind::Cli => ("cli", "CLI", "cli"),
+            RuntimeKind::Mcp => ("mcp", "MCP", "mcp"),
+            RuntimeKind::Mobile => ("mobile", "Mobile", "mobile"),
+        };
+        let pid = std::process::id();
         Self {
-            id: format!("desktop-{}", std::process::id()),
-            kind: RuntimeKind::Desktop,
-            label: "Desktop".to_string(),
-            target_profile: "desktop".to_string(),
+            id: format!("{prefix}-{pid}"),
+            kind,
+            label: label.to_string(),
+            target_profile: target_profile.to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid,
             read_only: true,
         }
     }
+}
 
-    pub fn local_service() -> Self {
+impl From<&RuntimeIdentity> for RuntimeTargetRow {
+    fn from(identity: &RuntimeIdentity) -> Self {
         Self {
-            id: format!("service-{}", std::process::id()),
-            kind: RuntimeKind::Service,
-            label: "Service".to_string(),
-            target_profile: "daemon".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn local_cli() -> Self {
-        Self {
-            id: format!("cli-{}", std::process::id()),
-            kind: RuntimeKind::Cli,
-            label: "CLI".to_string(),
-            target_profile: "cli".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn local_mcp() -> Self {
-        Self {
-            id: format!("mcp-{}", std::process::id()),
-            kind: RuntimeKind::Mcp,
-            label: "MCP".to_string(),
-            target_profile: "mcp".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn local_mobile() -> Self {
-        Self {
-            id: format!("mobile-{}", std::process::id()),
-            kind: RuntimeKind::Mobile,
-            label: "Mobile".to_string(),
-            target_profile: "mobile".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn row(&self) -> RuntimeTargetRow {
-        RuntimeTargetRow {
-            id: self.id.clone(),
-            kind: self.kind,
-            label: self.label.clone(),
-            target_profile: self.target_profile.clone(),
-            sdk_revision: self.sdk_revision.clone(),
-            pid: self.pid,
+            id: identity.id.clone(),
+            kind: identity.kind,
+            label: identity.label.clone(),
+            target_profile: identity.target_profile.clone(),
+            sdk_revision: identity.sdk_revision.clone(),
+            pid: identity.pid,
             status: ConnectionStatus::Connected,
-            read_only: self.read_only,
+            read_only: identity.read_only,
         }
     }
 }
@@ -239,17 +184,7 @@ pub struct DeclaredPlugin {
 
 #[derive(Resource, Default, Clone, Debug)]
 pub struct PluginGraphCatalog {
-    entries: Vec<DeclaredPlugin>,
-}
-
-impl PluginGraphCatalog {
-    pub fn set(&mut self, entries: Vec<DeclaredPlugin>) {
-        self.entries = entries;
-    }
-
-    pub fn entries(&self) -> &[DeclaredPlugin] {
-        &self.entries
-    }
+    pub entries: Vec<DeclaredPlugin>,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -261,21 +196,6 @@ pub struct SnapshotRecord {
     pub byte_size: u64,
     pub pinned: bool,
     pub trace_sequence: u64,
-}
-
-impl SnapshotRecord {
-    pub fn summary(&self, created_at: CreatedAt) -> SnapshotSummary {
-        SnapshotSummary {
-            id: self.id.clone(),
-            label: self.label.clone(),
-            created_at_ms: created_at.0,
-            entity_count: self.entity_count,
-            resource_count: self.resource_count,
-            byte_size: self.byte_size,
-            pinned: self.pinned,
-            trace_sequence: self.trace_sequence,
-        }
-    }
 }
 
 #[derive(Component, Clone)]

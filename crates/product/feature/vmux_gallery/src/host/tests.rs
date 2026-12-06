@@ -19,9 +19,9 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
             ))
             .id();
         let preview = app.world().get::<Preview>(page).unwrap();
-        let definition = preview.definition();
+        let definition = super::preview_definition(preview);
         assert!(
-            preview.allows_args(&definition.defaults),
+            super::args::allows_args(&definition.defaults),
             "{}",
             story.name()
         );
@@ -60,7 +60,11 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
             },
         },
     });
-    let definition = app.world().get::<Preview>(page).unwrap().definition();
+    let definition = app
+        .world()
+        .get::<Preview>(page)
+        .map(super::preview_definition)
+        .unwrap();
     let index = definition
         .presets
         .iter()
@@ -214,11 +218,10 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
     });
     app.update();
     assert!(app.world().get::<Preview>(page).unwrap().text.is_empty());
-    let address = app
-        .world()
-        .get::<Preview>(page)
-        .unwrap()
-        .address("vmux://ui/composer");
+    let address = super::preview::preview_address(
+        app.world().get::<Preview>(page).unwrap(),
+        "vmux://ui/composer",
+    );
     assert_eq!(address.url, "vmux://ui/composer");
     assert_eq!(
         address.fixed[0].entry.label_key,
@@ -259,7 +262,10 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     assert!(preview.running);
     assert_eq!(preview.submitted, "Explain this component");
     assert!(preview.text.is_empty());
-    assert_eq!(preview.examples().attachments.len(), 1);
+    assert_eq!(
+        super::examples::preview_examples(preview).attachments.len(),
+        1
+    );
     assert!(!app.world().get::<Preview>(second).unwrap().running);
     app.world_mut().trigger(UiInput {
         webview: first,
@@ -275,7 +281,11 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     app.update();
     let preview = app.world().get::<Preview>(first).unwrap();
     assert!(!preview.running);
-    assert!(preview.examples().attachments.is_empty());
+    assert!(
+        super::examples::preview_examples(preview)
+            .attachments
+            .is_empty()
+    );
 }
 
 #[test]

@@ -63,7 +63,7 @@ fn discover_local_sockets(
     mut catalog: ResMut<ExternalRuntimeCatalog>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
-    if !watchers.is_active() {
+    if watchers.count == 0 {
         catalog.probed = false;
         return;
     }

@@ -24,8 +24,6 @@ impl Plugin for VmuxInspectPlugin {
                 source_line: entry.source_line,
             })
             .collect();
-        app.world_mut()
-            .resource_mut::<PluginGraphCatalog>()
-            .set(entries);
+        app.world_mut().resource_mut::<PluginGraphCatalog>().entries = entries;
     }
 }

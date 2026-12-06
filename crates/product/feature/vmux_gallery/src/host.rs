@@ -127,59 +127,57 @@ impl Default for Preview {
     }
 }
 
-impl Preview {
-    pub(super) fn reset(&mut self, story: Story) {
-        let revision = self.revision.wrapping_add(1);
-        *self = Self::default();
-        self.story = story;
-        self.revision = revision;
-        let defaults = self.definition().defaults;
-        self.apply_args(&defaults);
-    }
+pub(super) fn reset_preview(preview: &mut Preview, story: Story) {
+    let revision = preview.revision.wrapping_add(1);
+    *preview = Preview::default();
+    preview.story = story;
+    preview.revision = revision;
+    let defaults = preview_definition(preview).defaults;
+    interaction::apply_args(preview, &defaults);
+}
 
-    pub(super) fn record(&mut self, event: &str) {
-        self.interaction_count = self.interaction_count.saturating_add(1);
-        self.last_event = event.to_string();
-    }
+pub(super) fn record_preview(preview: &mut Preview, event: &str) {
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = event.to_string();
+}
 
-    pub(super) fn definition(&self) -> StoryDefinition {
-        ron::from_str(self.story.metadata_source())
-            .expect("compiled story metadata must decode to typed args")
-    }
+pub(super) fn preview_definition(preview: &Preview) -> StoryDefinition {
+    ron::from_str(preview.story.metadata_source())
+        .expect("compiled story metadata must decode to typed args")
+}
 
-    pub(super) fn accepts(&self, revision: u64) -> bool {
-        self.revision == revision && !self.disabled
-    }
+pub(super) fn preview_accepts(preview: &Preview, revision: u64) -> bool {
+    preview.revision == revision && !preview.disabled
+}
 
-    pub(super) fn project(&self, url: &str) -> GalleryUiState {
-        GalleryUiState {
-            address: self.address(url),
-            examples: self.examples(),
-            story: self.story,
-            disabled: self.disabled,
-            text: self.text.clone(),
-            checked: self.checked,
-            choice: self.choice.clone(),
-            dialog_open: self.dialog_open,
-            progress: self.progress,
-            interaction_count: self.interaction_count,
-            last_event: self.last_event.clone(),
-            revision: self.revision,
-            menu: self.menu.clone(),
-            cursor: self.cursor,
-            agent: self.agent.clone(),
-            model: self.model.clone(),
-            effort: self.effort.clone(),
-            permission: self.permission.clone(),
-            project: self.project.clone(),
-            branch: self.branch.clone(),
-            running: self.running,
-            has_attachment: self.has_attachment,
-            status: self.status.clone(),
-            submitted: self.submitted.clone(),
-            presets: self.definition().presets,
-            button_variant: self.button_variant.clone(),
-            button_size: self.button_size.clone(),
-        }
+pub(super) fn project_preview(preview: &Preview, url: &str) -> GalleryUiState {
+    GalleryUiState {
+        address: preview::preview_address(preview, url),
+        examples: examples::preview_examples(preview),
+        story: preview.story,
+        disabled: preview.disabled,
+        text: preview.text.clone(),
+        checked: preview.checked,
+        choice: preview.choice.clone(),
+        dialog_open: preview.dialog_open,
+        progress: preview.progress,
+        interaction_count: preview.interaction_count,
+        last_event: preview.last_event.clone(),
+        revision: preview.revision,
+        menu: preview.menu.clone(),
+        cursor: preview.cursor,
+        agent: preview.agent.clone(),
+        model: preview.model.clone(),
+        effort: preview.effort.clone(),
+        permission: preview.permission.clone(),
+        project: preview.project.clone(),
+        branch: preview.branch.clone(),
+        running: preview.running,
+        has_attachment: preview.has_attachment,
+        status: preview.status.clone(),
+        submitted: preview.submitted.clone(),
+        presets: preview_definition(preview).presets,
+        button_variant: preview.button_variant.clone(),
+        button_size: preview.button_size.clone(),
     }
 }

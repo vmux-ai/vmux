@@ -88,52 +88,64 @@ impl DesktopTrayState {
 
 fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     let locale = locale.0.clone();
-    let config = TrayConfig::new(vmux_profile::Product::name())
-        .with_icon(DesktopTrayState::product_icon(), true);
+    let config = TrayConfig {
+        tooltip: vmux_profile::Product::name().into(),
+        icon: DesktopTrayState::product_icon(),
+        icon_as_template: true,
+    };
     commands.insert_resource(config);
     commands.spawn((
         Name::new("Tray item toggle"),
-        TrayItem::new(
-            ITEM_TOGGLE,
-            DesktopTrayState::toggle_label(true, &locale),
-            true,
-            0,
-        ),
+        TrayItem {
+            id: ITEM_TOGGLE.into(),
+            label: DesktopTrayState::toggle_label(true, &locale),
+            enabled: true,
+            separator_before: false,
+            order: 0,
+        },
     ));
     #[cfg(feature = "recording")]
     {
         commands.spawn((
             Name::new("Tray item pause"),
-            TrayItem::new(
-                ITEM_PAUSE,
-                locale.translate("tray-pause-recording"),
-                false,
-                1,
-            )
-            .with_separator_before(),
+            TrayItem {
+                id: ITEM_PAUSE.into(),
+                label: locale.translate("tray-pause-recording"),
+                enabled: false,
+                separator_before: true,
+                order: 1,
+            },
         ));
         commands.spawn((
             Name::new("Tray item resume"),
-            TrayItem::new(
-                ITEM_RESUME,
-                locale.translate("tray-resume-recording"),
-                false,
-                2,
-            ),
+            TrayItem {
+                id: ITEM_RESUME.into(),
+                label: locale.translate("tray-resume-recording"),
+                enabled: false,
+                separator_before: false,
+                order: 2,
+            },
         ));
         commands.spawn((
             Name::new("Tray item finish"),
-            TrayItem::new(
-                ITEM_FINISH,
-                locale.translate("tray-finish-recording"),
-                false,
-                3,
-            ),
+            TrayItem {
+                id: ITEM_FINISH.into(),
+                label: locale.translate("tray-finish-recording"),
+                enabled: false,
+                separator_before: false,
+                order: 3,
+            },
         ));
     }
     commands.spawn((
         Name::new("Tray item quit"),
-        TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 4).with_separator_before(),
+        TrayItem {
+            id: ITEM_QUIT.into(),
+            label: locale.translate("tray-quit"),
+            enabled: true,
+            separator_before: true,
+            order: 4,
+        },
     ));
     commands.spawn((
         Name::new("Desktop tray state"),
@@ -197,28 +209,33 @@ fn sync_menu_state(
     }
     state.last_any_visible = Some(any_visible);
     state.last_locale.clone_from(&locale.0);
-    updates.write(TrayItemUpdate::label(
-        ITEM_TOGGLE,
-        DesktopTrayState::toggle_label(any_visible, &locale.0),
-    ));
-    updates.write(TrayItemUpdate::label(
-        ITEM_QUIT,
-        locale.0.translate("tray-quit"),
-    ));
+    updates.write(TrayItemUpdate {
+        id: ITEM_TOGGLE.into(),
+        label: Some(DesktopTrayState::toggle_label(any_visible, &locale.0)),
+        enabled: None,
+    });
+    updates.write(TrayItemUpdate {
+        id: ITEM_QUIT.into(),
+        label: Some(locale.0.translate("tray-quit")),
+        enabled: None,
+    });
     #[cfg(feature = "recording")]
     {
-        updates.write(TrayItemUpdate::label(
-            ITEM_PAUSE,
-            locale.0.translate("tray-pause-recording"),
-        ));
-        updates.write(TrayItemUpdate::label(
-            ITEM_RESUME,
-            locale.0.translate("tray-resume-recording"),
-        ));
-        updates.write(TrayItemUpdate::label(
-            ITEM_FINISH,
-            locale.0.translate("tray-finish-recording"),
-        ));
+        updates.write(TrayItemUpdate {
+            id: ITEM_PAUSE.into(),
+            label: Some(locale.0.translate("tray-pause-recording")),
+            enabled: None,
+        });
+        updates.write(TrayItemUpdate {
+            id: ITEM_RESUME.into(),
+            label: Some(locale.0.translate("tray-resume-recording")),
+            enabled: None,
+        });
+        updates.write(TrayItemUpdate {
+            id: ITEM_FINISH.into(),
+            label: Some(locale.0.translate("tray-finish-recording")),
+            enabled: None,
+        });
     }
 }
 
@@ -244,16 +261,25 @@ fn sync_recording(
         } else {
             DesktopTrayState::product_icon()
         };
-        icon_updates.write(TrayIconUpdate::new(icon, !recording));
-        item_updates.write(TrayItemUpdate::enabled(
-            ITEM_PAUSE,
-            matches!(*status, RecordingStatus::Recording),
-        ));
-        item_updates.write(TrayItemUpdate::enabled(
-            ITEM_RESUME,
-            matches!(*status, RecordingStatus::Paused),
-        ));
-        item_updates.write(TrayItemUpdate::enabled(ITEM_FINISH, recording));
+        icon_updates.write(TrayIconUpdate {
+            icon,
+            as_template: !recording,
+        });
+        item_updates.write(TrayItemUpdate {
+            id: ITEM_PAUSE.into(),
+            label: None,
+            enabled: Some(matches!(*status, RecordingStatus::Recording)),
+        });
+        item_updates.write(TrayItemUpdate {
+            id: ITEM_RESUME.into(),
+            label: None,
+            enabled: Some(matches!(*status, RecordingStatus::Paused)),
+        });
+        item_updates.write(TrayItemUpdate {
+            id: ITEM_FINISH.into(),
+            label: None,
+            enabled: Some(recording),
+        });
     }
 }
 
