@@ -266,32 +266,7 @@ fn apply_reflected_mutation(
         ));
     }
 
-    let (before_json, previous_value) = {
-        let guard = registry.read();
-        let reflect_comp = guard
-            .get(type_id)
-            .and_then(|reg| reg.data::<ReflectComponent>())
-            .ok_or_else(|| format!("component {short_name} is not reflected"))?;
-        let entity_ref = world
-            .get_entity(entity)
-            .map_err(|_| format!("entity {} no longer exists", req.entity))?;
-        let reflected = reflect_comp
-            .reflect(entity_ref)
-            .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
-        let (before_json, had_redaction) =
-            reflect::to_json_string(reflected.as_partial_reflect(), &redaction);
-        if had_redaction {
-            return Err(format!(
-                "refusing to mutate component {short_name} containing redacted fields"
-            ));
-        }
-        let previous = reflected.to_dynamic().map_err(|error| {
-            format!("failed to snapshot previous value for {short_name}: {error}")
-        })?;
-        (before_json, previous)
-    };
-
-    let after_json = {
+    let (before_json, after_json) = {
         let guard = registry.read();
         let reflect_comp = guard
             .get(type_id)
@@ -300,6 +275,22 @@ fn apply_reflected_mutation(
         let mut entity_mut = world
             .get_entity_mut(entity)
             .map_err(|_| format!("entity {} no longer exists", req.entity))?;
+        let (before_json, previous_value) = {
+            let reflected = reflect_comp
+                .reflect(entity_mut.as_readonly())
+                .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
+            let (before, had_redaction) =
+                reflect::to_json_string(reflected.as_partial_reflect(), &redaction);
+            if had_redaction {
+                return Err(format!(
+                    "refusing to mutate component {short_name} containing redacted fields"
+                ));
+            }
+            let previous = reflected.to_dynamic().map_err(|error| {
+                format!("failed to snapshot previous value for {short_name}: {error}")
+            })?;
+            (before, previous)
+        };
         let outcome = {
             let mut reflected = reflect_comp
                 .reflect_mut(&mut entity_mut)
@@ -313,7 +304,7 @@ fn apply_reflected_mutation(
                 .map(|()| reflect::to_json_string(reflected.as_partial_reflect(), &redaction).0)
         };
         match outcome {
-            Ok(after) => after,
+            Ok(after) => (before_json, after),
             Err(error) => {
                 reflect_comp.apply(&mut entity_mut, previous_value.as_ref());
                 return Err(error);
