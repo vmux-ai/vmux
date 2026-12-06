@@ -32,5 +32,18 @@
 	<string>Copyright 2024-2025 Junichi Sugiura. GPL-3.0-or-later.</string>
 	<key>LSUIElement</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>ai.vmux.desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vmux</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

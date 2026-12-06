@@ -9,6 +9,7 @@ impl PluginGroup for DesktopPluginGroup {
         let mut builder = PluginGroupBuilder::start::<Self>()
             .add(crate::window::WindowPlugin)
             .add(crate::boot_status::BootStatusPlugin)
+            .add(crate::deep_link::DeepLinkPlugin)
             .add(crate::runtime::RuntimePlugin)
             .add(crate::permission::PermissionsPlugin)
             .add(crate::os_menu::OsMenuPlugin)

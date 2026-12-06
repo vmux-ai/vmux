@@ -41,6 +41,8 @@ pub mod command_bar;
 #[cfg(feature = "product")]
 pub mod control;
 #[cfg(feature = "product")]
+pub mod deep_link;
+#[cfg(feature = "product")]
 pub mod editor;
 pub mod error;
 #[cfg(feature = "product")]
