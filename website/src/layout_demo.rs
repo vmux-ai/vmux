@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use crate::i18n::{t, t_or};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SplitPreset {
     Row,
@@ -8,10 +10,15 @@ enum SplitPreset {
 }
 
 impl SplitPreset {
-    const ALL: &'static [(Self, &'static str, &'static str)] = &[
-        (Self::Row, "Split horizontal", "⌘D"),
-        (Self::PrimaryColumn, "Primary + column", "⌘⇧D"),
-        (Self::Grid, "4-pane grid", "tmux grid"),
+    const ALL: &'static [(Self, &'static str, &'static str, &'static str)] = &[
+        (Self::Row, "layout-preset-row", "Split horizontal", "⌘D"),
+        (
+            Self::PrimaryColumn,
+            "layout-preset-primary",
+            "Primary + column",
+            "⌘⇧D",
+        ),
+        (Self::Grid, "layout-preset-grid", "4-pane grid", "tmux grid"),
     ];
 }
 
@@ -154,7 +161,7 @@ pub fn TmuxLayoutDemo() -> Element {
                     }
                 }
                 div { class: "flex flex-wrap items-center gap-1.5",
-                    for (kind, label, shortcut) in SplitPreset::ALL {
+                    for (kind, key, label, shortcut) in SplitPreset::ALL {
                         button {
                             r#type: "button",
                             aria_pressed: if *kind == current_preset { "true" } else { "false" },
@@ -167,7 +174,7 @@ pub fn TmuxLayoutDemo() -> Element {
                                 preset.set(*kind);
                                 focused_idx.set(0);
                             },
-                            "{label}"
+                            "{t_or(key, label)}"
                             span { class: "text-text-faint", "{shortcut}" }
                         }
                     }
@@ -297,12 +304,12 @@ fn PaneCard(
                     }
                     if active {
                         span { class: "rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-text",
-                            "FOCUSED"
+                            "{t(\"layout-focused-badge\")}"
                         }
                     }
                 }
                 p { class: "mt-2 text-sm font-medium text-text", "{pane.title}" }
-                p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{pane.summary}" }
+                p { class: "mt-1 text-xs leading-relaxed text-text-muted", {t_or(&format!("layout-pane-{}-summary", pane.id), pane.summary)} }
             }
             div { class: "mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2 font-mono text-[10px] text-text-faint",
                 span { class: "truncate", "{pane.history}" }

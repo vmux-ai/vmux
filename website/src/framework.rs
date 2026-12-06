@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::hooks::use_section_spy;
-use crate::i18n::t;
+use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{
@@ -183,7 +183,7 @@ pub fn Framework() -> Element {
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
                                 href: "#examples",
-                                "Runnable examples"
+                                "{t(\"fw-nav-examples\")}"
                             }
                             a {
                                 class: "action-spring inline-flex items-center gap-1.5 px-2 py-2 text-sm text-link no-underline hover:text-link-hover",
@@ -213,7 +213,7 @@ pub fn Framework() -> Element {
                                             href: "#{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.to_string()),
                                             DocIcon { slug: item.icon_slug.to_string() }
-                                            span { class: "truncate", "{item.title}" }
+                                            span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), item.title)} }
                                         }
                                     }
                                 }
@@ -240,28 +240,28 @@ fn QuickstartSection() -> Element {
     rsx! {
         section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "Create, run, and bundle in 3 commands"
+                "{t(\"fw-qs-title\")}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "Scaffold a Desktop, Web, TUI, Mobile, or Service app on one Bevy ECS + Dioxus core with automatic Tailwind rebuilds and hot reload."
+                "{t(\"fw-qs-body\")}"
             }
             TutorialFigure {
                 src: "/screenshots/usecase-make-a-pr.png",
                 alt: "Rust source code, vmux serve terminal output, and live preview running side by side",
-                caption: "Step 01-03: Edit Rust + Dioxus UI alongside live terminal output and instant app preview.",
+                caption: t("fw-qs-caption"),
             }
             div { class: "mt-5 grid gap-5",
                 CodeBlock {
                     label: "Terminal".to_string(),
                     lang: "bash".to_string(),
                     code: CLI_QUICKSTART.to_string(),
-                    toast: "Commands copied".to_string(),
+                    toast: t("toast-command-copied").to_string(),
                 }
                 CodeBlock {
                     label: "src/main.rs".to_string(),
                     lang: "rust".to_string(),
                     code: DESKTOP_APP_CODE.to_string(),
-                    toast: "Code copied".to_string(),
+                    toast: t("toast-code-copied").to_string(),
                 }
             }
         }
@@ -273,22 +273,22 @@ fn StateAndEventsSection() -> Element {
     rsx! {
         section { id: "state-and-events", "data-framework": "state-and-events", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "Typed UiState & UiEvent — zero IPC glue"
+                "{t(\"fw-state-title\")}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "Store canonical state in Bevy ECS entities, project typed snapshots to Dioxus views, and dispatch explicit UiEvent payloads back to ECS observers."
+                "{t(\"fw-state-body\")}"
             }
             TutorialFigure {
                 src: "/screenshots/agents-approval.png",
                 alt: "Typed ECS state projected into reactive Dioxus approval cards with explicit UiEvent actions",
-                caption: "One-way UiState projection drives reactive UI controls; user clicks emit typed UiEvent requests back to ECS.",
+                caption: t("fw-state-caption"),
             }
             div { class: "mt-5",
                 CodeBlock {
                     label: "src/counter.rs".to_string(),
                     lang: "rust".to_string(),
                     code: IPC_CONTRACT_CODE.to_string(),
-                    toast: "Code copied".to_string(),
+                    toast: t("toast-code-copied").to_string(),
                 }
             }
         }
@@ -300,22 +300,22 @@ fn ExtendVmuxSection() -> Element {
     rsx! {
         section { id: "extend-vmux", "data-framework": "extend-vmux", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "Extend Vmux with feature.ron plugins"
+                "{t(\"fw-extend-title\")}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "Register custom pages, slash workflows, browser toolbar actions, and typed MCP tools declaratively inside feature.ron."
+                "{t(\"fw-extend-body\")}"
             }
             TutorialFigure {
                 src: "/screenshots/browser-shared.png",
                 alt: "Custom feature.ron workflow summarizing a live Chromium page into Knowledge",
-                caption: "Declarative feature.ron workflows appear directly in the browser toolbar and slash command bar.",
+                caption: t("fw-extend-caption"),
             }
             div { class: "mt-5",
                 CodeBlock {
                     label: "feature.ron".to_string(),
                     lang: "rust".to_string(),
                     code: FEATURE_RON_CODE.to_string(),
-                    toast: "Manifest copied".to_string(),
+                    toast: t("toast-manifest-copied").to_string(),
                 }
             }
         }
@@ -330,7 +330,7 @@ fn ExamplesSection() -> Element {
                 "{t(\"dx-examples-heading\")}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "Run any cross-platform target directly from the repository with a single Cargo command."
+                "{t(\"fw-examples-body\")}"
             }
             div { class: "mt-6 grid gap-4 sm:grid-cols-2",
                 for example in CURATED_EXAMPLES {
@@ -378,7 +378,7 @@ fn LicensingSection() -> Element {
                     href: FRAMEWORK_DOCS_URL,
                     target: "_blank",
                     rel: "noopener noreferrer",
-                    "SDK docs on GitHub ↗"
+                    "{t(\"footer-sdk-reference\")} ↗"
                 }
                 a {
                     class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover",
@@ -442,7 +442,7 @@ fn ExampleCard(
                     }
                     CopyButton {
                         text: command,
-                        toast_message: "Example command copied".to_string(),
+                        toast_message: t("toast-command-copied").to_string(),
                     }
                 }
             }

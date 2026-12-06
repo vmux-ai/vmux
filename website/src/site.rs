@@ -166,7 +166,7 @@ pub fn CopyButton(
                     stroke_linejoin: "round",
                     path { d: "M20 6 9 17l-5-5" }
                 }
-                "Copied"
+                "{t(\"ui-copied\")}"
             } else {
                 svg {
                     width: "12",
@@ -180,7 +180,7 @@ pub fn CopyButton(
                     rect { x: "9", y: "9", width: "13", height: "13", rx: "2", ry: "2" }
                     path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
                 }
-                "Copy"
+                "{t(\"ui-copy\")}"
             }
         }
     }
@@ -194,7 +194,7 @@ pub fn InstallCommand() -> Element {
             code { class: "overflow-x-auto whitespace-nowrap text-text", "{INSTALL_CMD}" }
             CopyButton {
                 text: INSTALL_CMD.to_string(),
-                toast_message: "Install command copied".to_string(),
+                toast_message: t("toast-install-copied").to_string(),
             }
         }
     }
@@ -225,9 +225,8 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
                     download(());
                 } else {
                     toast.info(
-                        "macOS download".to_string(),
-                        ToastOptions::new()
-                            .description("Prebuilt installers target macOS 13+ (Apple Silicon)."),
+                        t("toast-macos-download-title").to_string(),
+                        ToastOptions::new().description(t("toast-macos-download-desc")),
                     );
                 }
             },
@@ -335,10 +334,10 @@ pub fn SiteFooter() -> Element {
                             li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
                             li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
                             li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#layout", "Layout" } }
-                            li { a { class: "{link_cls}", href: "/features#browser", "Browser" } }
-                            li { a { class: "{link_cls}", href: "/features#agents", "Agents" } }
-                            li { a { class: "{link_cls}", href: "/features#remote", "Remote access" } }
+                            li { a { class: "{link_cls}", href: "/features#layout", "{t(\"cap-layout\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#browser", "{t(\"cap-browser\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#agents", "{t(\"cap-agents\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#remote", "{t(\"cap-remote\")}" } }
                         }
                     }
 
@@ -347,16 +346,16 @@ pub fn SiteFooter() -> Element {
                         ul { class: "mt-4 space-y-2.5",
                             li { Link { class: "{link_cls}", to: Route::FrameworkPage {}, "{t(\"nav-framework\")}" } }
                             li { a { class: "{link_cls}", href: "/framework#quickstart", "{t(\"dx-quickstart\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#code-and-git", "Code & Git" } }
-                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "VM & Docker" } }
-                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "Extend Vmux" } }
+                            li { a { class: "{link_cls}", href: "/features#code-and-git", "{t(\"cap-code-and-git\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "{t(\"cap-terminal-vm\")}" } }
+                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "{t(\"fw-nav-extend\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
                                     href: ARCHITECTURE_URL,
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "Architecture ↗"
+                                    "{t(\"footer-architecture\")} ↗"
                                 }
                             }
                         }
@@ -380,7 +379,7 @@ pub fn SiteFooter() -> Element {
                                     href: FRAMEWORK_DOCS_URL,
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "SDK Reference ↗"
+                                    "{t(\"footer-sdk-reference\")} ↗"
                                 }
                             }
                             li {
@@ -416,17 +415,17 @@ pub fn SiteFooter() -> Element {
                 }
 
                 div { class: "mt-12 flex flex-col gap-3 border-t border-border pt-6 text-xs text-text-faint sm:flex-row sm:items-center sm:justify-between",
-                    p { "© Vmux · Built with Rust, Bevy ECS, Dioxus, and Chromium." }
+                    p { "{t(\"footer-built-with\")}" }
                     div { class: "flex flex-wrap items-center gap-4",
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                             to: Route::PrivacyPage {},
-                            "Privacy"
+                            "{t(\"footer-privacy\")}"
                         }
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                             to: Route::SupportPage {},
-                            "Support"
+                            "{t(\"footer-support\")}"
                         }
                         a {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",

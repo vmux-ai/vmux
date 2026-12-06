@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::i18n::t;
 use crate::site::{GITHUB_URL, SiteFooter, SiteNav};
 
 #[component]
@@ -10,13 +11,13 @@ pub fn Privacy() -> Element {
             SiteNav {}
             main { class: "mx-auto max-w-3xl px-6 py-16 sm:py-24",
                 p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                    "Legal · Effective December 2026"
+                    "{t(\"legal-privacy-kicker\")}"
                 }
                 h1 { class: "mt-3 font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-5xl",
-                    "Privacy Policy"
+                    "{t(\"footer-privacy\")}"
                 }
                 p { class: "mt-4 text-base leading-relaxed text-text-muted",
-                    "Vmux is built to run locally on your own hardware. This policy explains what stays on your devices, what minimal metadata our relay observes when you enable Remote Access, and how we handle your data across Vmux Desktop, the Vmux iOS companion app, and vmux.ai."
+                    "{t(\"legal-privacy-intro\")}"
                 }
 
                 div { class: "mt-12 space-y-10 border-t border-border pt-10 text-sm leading-relaxed text-text-muted",
@@ -156,13 +157,13 @@ pub fn Support() -> Element {
             SiteNav {}
             main { class: "mx-auto max-w-3xl px-6 py-16 sm:py-24",
                 p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                    "Help & Contact"
+                    "{t(\"legal-support-kicker\")}"
                 }
                 h1 { class: "mt-3 font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-5xl",
-                    "Vmux Support"
+                    "{t(\"legal-support-title\")}"
                 }
                 p { class: "mt-4 text-base leading-relaxed text-text-muted",
-                    "Need help pairing the iOS companion app, setting up an ACP agent, or reporting a bug in Vmux Desktop? Reach us through any of the channels below."
+                    "{t(\"legal-support-intro\")}"
                 }
 
                 div { class: "mt-10 grid gap-4 sm:grid-cols-2",
@@ -199,40 +200,40 @@ pub fn Support() -> Element {
 
                 section { class: "mt-12 border-t border-border pt-10",
                     h2 { class: "text-xl font-semibold tracking-tight text-text",
-                        "Quick guides & troubleshooting"
+                        "{t(\"legal-guides-heading\")}"
                     }
                     ul { class: "mt-4 space-y-3 text-sm",
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
                                 href: "/features#layout",
-                                "Features & tmux-like layout →"
+                                "{t(\"feat-layout-title\")} →"
                             }
-                            span { class: "ml-2 text-text-muted", "Spaces, Tabs, split panes, Browser, Knowledge, and native tools." }
+                            span { class: "ml-2 text-text-muted", "{t(\"feat-layout-lead\")}" }
                         }
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
                                 href: "/features#remote",
-                                "Remote access & iOS companion →"
+                                "{t(\"feat-remote-title\")} →"
                             }
-                            span { class: "ml-2 text-text-muted", "Pairing your iPhone with QR codes and revoking devices." }
+                            span { class: "ml-2 text-text-muted", "{t(\"feat-remote-lead\")}" }
                         }
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
                                 href: "/features#agents",
-                                "ACP agents & approvals →"
+                                "{t(\"feat-agents-title\")} →"
                             }
-                            span { class: "ml-2 text-text-muted", "Connecting Claude, Codex, Gemini, or custom ACP agents." }
+                            span { class: "ml-2 text-text-muted", "{t(\"feat-agents-lead\")}" }
                         }
                         li {
                             Link {
                                 class: "text-link no-underline hover:text-link-hover",
                                 to: Route::PrivacyPage {},
-                                "Privacy Policy →"
+                                "{t(\"footer-privacy\")} →"
                             }
-                            span { class: "ml-2 text-text-muted", "How local storage and the encrypted QUIC relay handle data." }
+                            span { class: "ml-2 text-text-muted", "{t(\"legal-privacy-intro\")}" }
                         }
                     }
                 }

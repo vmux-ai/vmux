@@ -143,6 +143,10 @@ impl Locale {
             .or_else(|| lookup_in(Self::EnUs.source(), key))
             .unwrap_or("")
     }
+
+    pub fn lookup_opt(self, key: &str) -> Option<&'static str> {
+        lookup_in(self.source(), key).or_else(|| lookup_in(Self::EnUs.source(), key))
+    }
 }
 
 fn lookup_in(source: &'static str, key: &str) -> Option<&'static str> {
@@ -190,6 +194,16 @@ pub fn t(key: &str) -> &'static str {
         .map(|signal| signal())
         .unwrap_or(Locale::EnUs);
     locale.lookup(key)
+}
+
+pub fn t_or(key: &str, fallback: &str) -> String {
+    let locale = try_use_context::<Signal<Locale>>()
+        .map(|signal| signal())
+        .unwrap_or(Locale::EnUs);
+    locale
+        .lookup_opt(key)
+        .map(str::to_owned)
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 #[cfg(target_arch = "wasm32")]

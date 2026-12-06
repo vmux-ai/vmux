@@ -57,15 +57,6 @@ pub fn set_rate(video_id: &str, rate: f64) {
     }
 }
 
-pub fn set_muted(video_id: &str, muted: bool) {
-    #[cfg(target_arch = "wasm32")]
-    wasm::set_muted(video_id, muted);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = (video_id, muted);
-    }
-}
-
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use dioxus::prelude::{ReadableExt, Signal, WritableExt};
@@ -177,12 +168,5 @@ mod wasm {
             return;
         };
         video.set_playback_rate(rate);
-    }
-
-    pub(super) fn set_muted(video_id: &str, muted: bool) {
-        let Some(video) = find_video(video_id) else {
-            return;
-        };
-        video.set_muted(muted);
     }
 }

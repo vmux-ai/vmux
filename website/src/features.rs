@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::Route;
 use crate::feature_catalog::{FEATURES, FeatureGroup, FeatureItem, FeatureStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
-use crate::i18n::t;
+use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::layout_demo::TmuxLayoutDemo;
 use crate::site::{
@@ -104,7 +104,7 @@ pub fn Features() -> Element {
                                                         }
                                                     },
                                                     DocIcon { slug: item.icon_slug.to_string() }
-                                                    span { class: "truncate", "{item.title}" }
+                                                    span { class: "truncate", {t_or(&format!("feat-{}-title", item.slug), item.title)} }
                                                 }
                                             }
                                         }
@@ -143,13 +143,16 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         FeatureStage::TmuxLayout | FeatureStage::StepScreenshots(_) => 100.0,
     };
 
+    let title = t_or(&format!("feat-{}-title", item.slug), item.title);
+    let lead = t_or(&format!("feat-{}-lead", item.slug), item.lead);
+
     rsx! {
         section { id: "{item.slug}", "data-feature": "{item.slug}", class: "scroll-mt-24 py-12 sm:py-16",
             h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{item.title}"
+                "{title}"
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                "{item.lead}"
+                "{lead}"
             }
 
             if let Some(cmd) = item.command {
@@ -159,7 +162,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                     CopyButton {
                         text: cmd.to_string(),
-                        toast_message: "Command copied".to_string(),
+                        toast_message: t("toast-command-copied").to_string(),
                     }
                 }
             }
@@ -232,10 +235,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 "0{idx + 1}"
                             }
                             p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                "{head}"
+                                {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
                             }
                             p { class: "text-xs leading-relaxed text-text-muted",
-                                "{detail}"
+                                {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
                             }
                         }
                     }
@@ -248,7 +251,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
                         href: "{href}",
                         DocIcon { slug: (*icon).to_string() }
-                        "{label}"
+                        {t_or(&format!("demo-{}-title", icon), label)}
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }

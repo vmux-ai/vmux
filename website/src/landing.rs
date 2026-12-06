@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::Route;
 use crate::demos;
 use crate::hooks::use_scroll_story;
-use crate::i18n::t;
+use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
@@ -217,11 +217,16 @@ fn pillar_steps(pillar: &Pillar) -> Vec<PillarStepData> {
     pillar
         .steps
         .iter()
-        .map(|step| PillarStepData {
-            head: step.head.to_string(),
-            detail: step.detail.to_string(),
-            screenshot: step.screenshot.to_string(),
-            screenshot_alt: step.screenshot_alt.to_string(),
+        .enumerate()
+        .map(|(step_idx, step)| {
+            let head_key = format!("pillar-{}-s{}-head", pillar.index, step_idx + 1);
+            let detail_key = format!("pillar-{}-s{}-detail", pillar.index, step_idx + 1);
+            PillarStepData {
+                head: t_or(&head_key, step.head),
+                detail: t_or(&detail_key, step.detail),
+                screenshot: step.screenshot.to_string(),
+                screenshot_alt: step.screenshot_alt.to_string(),
+            }
         })
         .collect()
 }
@@ -260,15 +265,20 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     idx,
                                     active: current == idx,
                                     index: pillar.index.to_string(),
-                                    label: pillar.label.to_string(),
-                                    title: pillar.title.to_string(),
-                                    body: pillar.body.to_string(),
+                                    label: t_or(&format!("pillar-{}-label", pillar.index), pillar.label),
+                                    show_agents: pillar.index == "02",
+                                    title: t_or(&format!("pillar-{}-title", pillar.index), pillar.title),
+                                    body: t_or(&format!("pillar-{}-body", pillar.index), pillar.body),
                                     steps: pillar_steps(pillar),
                                     links: pillar
                                         .links
                                         .iter()
                                         .map(|(text, slug, href)| {
-                                            (text.to_string(), slug.to_string(), href.to_string())
+                                            (
+                                                t_or(&format!("cap-{slug}"), text),
+                                                slug.to_string(),
+                                                href.to_string(),
+                                            )
                                         })
                                         .collect(),
                                     on_focus: move |_| active_chapter.set(idx),
@@ -300,6 +310,7 @@ fn StoryChapter(
     active: bool,
     index: String,
     label: String,
+    show_agents: bool,
     title: String,
     body: String,
     steps: Vec<PillarStepData>,
@@ -326,7 +337,7 @@ fn StoryChapter(
             p { class: "mt-4 text-base leading-relaxed text-text-muted",
                 "{body}"
             }
-            if label == "Agent" {
+            if show_agents {
                 AcpAgentLogos {}
             }
             div { class: "mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm",
@@ -423,7 +434,7 @@ fn AcpAgentLogos() -> Element {
                 }
             }
             span { class: "inline-flex items-center rounded-full border border-dashed border-border-strong/70 bg-surface/35 px-3 py-1.5 text-xs text-text-muted",
-                "+ any ACP agent"
+                "{t(\"agents-plus-any\")}"
             }
         }
     }
@@ -467,24 +478,24 @@ fn FrameworkSection() -> Element {
                     "data-parallax": "-0.025",
                     class: "parallax-layer",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                        "For Developers (DX) · Native IDE + Cross-Platform Rust Framework"
+                        "{t(\"framework-kicker\")}"
                     }
                     h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                        "Built for coders today—expanding to every creator next"
+                        "{t(\"framework-title\")}"
                     }
                     p { class: "mt-3 text-sm leading-relaxed text-text-muted sm:text-base",
-                        "Full IDE support with LSP, Git diffs, local terminals, Docker VMs, and MIT / Apache-2.0 Rust SDK crates—with dedicated workspaces for video creators, photographers, and office teams up next."
+                        "{t(\"landing-fw-body\")}"
                     }
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
                             class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
                             to: Route::FrameworkPage {},
-                            "Explore DX & Framework"
+                            "{t(\"framework-cta\")}"
                         }
                         a {
                             class: "action-spring group inline-flex items-center gap-1.5 px-2 py-2 text-link no-underline hover:text-link-hover active:scale-[0.98]",
                             href: "/framework#quickstart",
-                            "Quickstart guide"
+                            "{t(\"framework-quickstart\")}"
                             span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                         }
                     }
@@ -500,7 +511,7 @@ fn FrameworkSection() -> Element {
                     div { class: "relative",
                         CopyButton {
                             text: CLI_SNIPPET.to_string(),
-                            toast_message: "CLI commands copied".to_string(),
+                            toast_message: t("toast-cli-copied").to_string(),
                             overlay: true,
                         }
                         pre { class: "overflow-x-auto p-4",
