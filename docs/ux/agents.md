@@ -1,29 +1,27 @@
 # Agents
 
-An agent is an assistant you can give a task: research a trip, compare products, plan a meal, or fix software. A Session keeps the conversation and its results together.
+Vmux connects **any ACP-compatible AI agent** to your workspace in persistent, auditable Sessions without vendor lock-in.
 
-## Start a conversation
+![Agent Sessions with explicit tool approval controls in Vmux Desktop](/screenshots/agents-approval.png)
 
-Select an available agent for a new Session. If it needs setup or sign-in, complete that first. Then describe the result you want and the details that matter.
+## Provider-Agnostic ACP Support
 
-For shopping, include the budget and delivery country. For cooking, include ingredients, portions, and dietary requirements. For software, select the Project and describe how to reproduce the problem.
+- Run Claude, Codex, Gemini, Mistral, GitHub Copilot, OpenCode, Goose, Cline, Cursor, Amp, Kiro, Ollama, or custom ACP agents.
+- Choose different agents per Session or per Project; swap providers without changing workspace layout or history.
 
-## Let tools support the task
+## Integrated Workspace Tools
 
-![Agent Sessions beside Workspace Notes in Vmux Desktop](/screenshots/agents-approval.png)
+- Connected agents can interact with workspace tools alongside the user: Projects, Browser (`browser_read_page`, navigation, scrolling), Knowledge (3-tier index/read/patch), Code Editor, Git, and Terminal.
+- Tool actions and outputs render visibly in neighboring panes so every change stays inspectable in real time.
 
-Connected agents can use the available tools alongside you: project management to choose the working context, Browser for sources, Knowledge for saved notes, Editor for local files, Git for changes, and Terminal for commands.
+## Explicit Tool Approvals
 
-Keep those pages beside the Session when you want to inspect the work. You can read the source, edit a note, inspect a diff, or take over a terminal yourself.
+- Sensitive operations—shell commands, file edits, folder creation, and state mutations—pause for explicit user approval with exact arguments visible before execution.
+- Read-only Knowledge lookups run without interrupting the workflow.
 
-## Steer and review
+## Persistent Sessions
 
-Follow up in the same Session with a correction or extra constraint. For example: “Include baggage in the flight price,” or “Use the ingredients I already have.”
+- Sessions preserve full conversation history, tool call records, and working directory bindings across restarts.
+- Users can resume prior Sessions for follow-ups or run parallel Sessions on independent tasks inside the same Project.
 
-Review requests to use capabilities or perform an action in the context of the task. Before a booking, purchase, or published code change, inspect the completed details or diff and authorize the action you want.
-
-## Continue later
-
-Return to the same Session for a follow-up. Start another for a separate task or independent review, and keep related Sessions in the same Project. Ask the agent to save a useful result in Knowledge when another task should reuse it.
-
-See [the task examples](getting-things-done.md), [Knowledge](knowledge.md), and [Projects and Sessions](workspace.md).
+See [Knowledge](knowledge.md), [Projects and Sessions](workspace.md), and [Use cases](/use-cases).

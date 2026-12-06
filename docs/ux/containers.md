@@ -1,25 +1,29 @@
-# Manage a VM and Docker
+# VM and Docker
 
-Vmux can run Docker in its own Linux VM on Apple Silicon macOS. Open the VM bookmark beside Simulator. The side sheet follows **VM → Docker → Containers → group → container**; selecting a level changes the information shown in the main area.
+Vmux includes a **built-in Apple Silicon Linux VM and Docker runtime**, removing the need for external desktop container managers.
 
 ![Apple Silicon Linux VM and Docker container workspace in Vmux Desktop](/screenshots/containers-vm.png)
 
-## Start and stop the right thing
+## Built-In Linux VM and Navigation Hierarchy
 
-The first visit starts the VM once. Startup shows the VM illustration and progress while keeping the side sheet available. A manual stop stays respected when you change pages. Use the VM row's play control to start it again, and its pause-shaped control to stop the entire VM.
+- Runs a native Linux guest VM with Docker on Apple Silicon macOS.
+- Side sheet exposes the hierarchy **VM → Docker → Containers → Compose group → container** (`vmux://vm/docker/containers/.../info` and `.../logs`), preserving surface and breadcrumb identity across selections.
+- Displays VM status, CPU, memory, and shared folders; resource settings are configurable while the VM is stopped.
 
-A container's play or pause control affects that container. A Compose group's control affects the group. Starting a service also starts its required Compose dependencies and waits for their readiness. The VM control remains available while that work is pending.
+## Lifecycle and Compose Controls
 
-The VM page shows its status, CPU, memory and shared folder once ready. Resource settings can be changed while stopped. Containers and their disk data survive VM shutdown. Saved container names remain in the side sheet while stopped; the main area shows the VM Start surface until Docker is ready.
+- First visit boots the VM automatically; manual stops persist across page navigation.
+- Independent start/pause controls operate at three levels: entire VM, Compose group, or individual container.
+- Starting a Compose service automatically boots required dependencies and waits for readiness while keeping top-level VM controls responsive.
+- Guest disks, containers, and saved container names persist across VM shutdowns.
 
-## Make containers appear
+## Standard Docker Compatibility and CLI
 
-Use normal Docker commands against the Vmux daemon. `docker build` creates an image; `docker run`, `docker create`, or `docker compose up` creates containers. Vmux discovers containers from Docker automatically, including stopped containers and Compose groups. No separate registration is needed.
+- Standard `docker build`, `docker run`, `docker create`, and `docker compose up` commands work directly against the Vmux Docker daemon; containers and Compose groups are discovered automatically without manual registration.
+- `vmux container start` starts the engine and prints its Docker host configuration; `vmux container status` reports connection state and runtime logs.
+- Background refresh errors preserve the last known inventory and surface diagnostics without blocking recovery controls.
 
-From Terminal, `vmux container start` starts the engine and prints its Docker host and a command using that host. Use that host when running Docker commands. `vmux container status` reports the same connection and runtime logs.
+## Port Forwarding and Ownership
 
-Select a container or group to open Info or Logs. The route is `vmux://vm/docker/containers/.../info` or `.../logs`. Switching selections retains the hosted surface and breadcrumb identity. Background refresh failures keep the last successful inventory and show a diagnostic without locking out recovery controls.
-
-Publish a port with a wildcard guest binding, such as `-p 8080:80`; Vmux forwards it to localhost on the Mac. Explicit guest-loopback bindings such as `-p 127.0.0.1:8080:80` currently need a separate tunnel and are not supported. The nginx demo in `examples/containers` can be used to try normal port forwarding.
-
-Closing a page leaves its work running. Quitting the GUI stops its owned VM; CLI-started engines and other profiles remain independent. Explicitly pausing the VM stops its runtime while preserving the guest disk and containers.
+- Wildcard guest bindings (such as `-p 8080:80`) automatically forward to `localhost` on macOS for direct inspection in Vmux Browser. Explicit guest-loopback bindings (`-p 127.0.0.1:8080:80`) are not automatically forwarded.
+- Closing the VM page keeps containers running. Quitting the GUI stops its owned VM; CLI-started engines and separate profiles remain independent.

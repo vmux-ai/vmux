@@ -7,7 +7,12 @@ use crate::i18n::{self, Locale, t};
 
 pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
 pub const LICENSE_URL: &str = "https://github.com/vmux-ai/vmux/blob/main/LICENSE";
+pub const ARCHITECTURE_URL: &str =
+    "https://github.com/vmux-ai/vmux/blob/main/docs/dx/architecture.md";
+pub const FRAMEWORK_DOCS_URL: &str = "https://github.com/vmux-ai/vmux/tree/main/docs/dx/framework";
 pub const INSTALL_CMD: &str = "curl -fsSL https://vmux.ai/install | sh";
+pub const SIDEBAR_LINK_ACTIVE: &str = "action-spring group flex items-center gap-2.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-sm font-medium text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] active:scale-[0.99]";
+pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-text-muted no-underline hover:bg-white/[0.04] hover:text-text active:scale-[0.99]";
 
 #[component]
 pub fn BrandMark() -> Element {
@@ -36,7 +41,6 @@ pub fn SiteNav() -> Element {
     let use_cases_active = matches!(route, Route::UseCasesPage {});
     let features_active = matches!(route, Route::FeaturesPage {});
     let framework_active = matches!(route, Route::FrameworkPage {} | Route::DxPage {});
-    let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
     let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
     let mobile_active = "action-spring rounded-full bg-white/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
@@ -68,11 +72,6 @@ pub fn SiteNav() -> Element {
                             to: Route::FrameworkPage {},
                             "{t(\"nav-framework\")}"
                         }
-                        Link {
-                            class: if docs_active { active_pill } else { idle_pill },
-                            to: Route::DocsIndex {},
-                            "{t(\"nav-docs\")}"
-                        }
                         a {
                             class: "{idle_pill}",
                             href: GITHUB_URL,
@@ -97,11 +96,6 @@ pub fn SiteNav() -> Element {
                         class: if framework_active { mobile_active } else { mobile_idle },
                         to: Route::FrameworkPage {},
                         "{t(\"nav-framework\")}"
-                    }
-                    Link {
-                        class: if docs_active { mobile_active } else { mobile_idle },
-                        to: Route::DocsIndex {},
-                        "{t(\"nav-docs\")}"
                     }
                     LanguagePicker { compact: true }
                     DownloadButton { compact: true }
@@ -341,10 +335,10 @@ pub fn SiteFooter() -> Element {
                             li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
                             li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
                             li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-things-done".into() }, "{t(\"footer-start\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "browser".into() }, "Browser" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "agents".into() }, "Agents" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "remote".into() }, "Remote access" } }
+                            li { a { class: "{link_cls}", href: "/features#layout", "Layout" } }
+                            li { a { class: "{link_cls}", href: "/features#browser", "Browser" } }
+                            li { a { class: "{link_cls}", href: "/features#agents", "Agents" } }
+                            li { a { class: "{link_cls}", href: "/features#remote", "Remote access" } }
                         }
                     }
 
@@ -352,18 +346,25 @@ pub fn SiteFooter() -> Element {
                         p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
                             li { Link { class: "{link_cls}", to: Route::FrameworkPage {}, "{t(\"nav-framework\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "{t(\"dx-get-started\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "architecture".into() }, "How Vmux works" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "code-and-git".into() }, "Code & Git" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "containers".into() }, "VM & Docker" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-quickstart".into() }, "{t(\"dx-quickstart\")}" } }
+                            li { a { class: "{link_cls}", href: "/framework#quickstart", "{t(\"dx-quickstart\")}" } }
+                            li { a { class: "{link_cls}", href: "/features#code-and-git", "Code & Git" } }
+                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "VM & Docker" } }
+                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "Extend Vmux" } }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: ARCHITECTURE_URL,
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "Architecture ↗"
+                                }
+                            }
                         }
                     }
 
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-resources\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::DocsIndex {}, "{t(\"footer-documentation\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -371,6 +372,15 @@ pub fn SiteFooter() -> Element {
                                     target: "_blank",
                                     rel: "noopener noreferrer",
                                     "{t(\"nav-github\")}"
+                                }
+                            }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: FRAMEWORK_DOCS_URL,
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "SDK Reference ↗"
                                 }
                             }
                             li {
@@ -391,7 +401,7 @@ pub fn SiteFooter() -> Element {
                                     "{t(\"footer-issues\")}"
                                 }
                             }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-reference".into() }, "SDK: MIT / Apache-2.0" } }
+                            li { a { class: "{link_cls}", href: "/framework#licensing", "SDK: MIT / Apache-2.0" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -418,9 +428,9 @@ pub fn SiteFooter() -> Element {
                             to: Route::SupportPage {},
                             "Support"
                         }
-                        Link {
+                        a {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                            to: Route::DocPage { slug: "framework-reference".into() },
+                            href: "/framework#licensing",
                             "SDK: MIT / Apache-2.0"
                         }
                         a {

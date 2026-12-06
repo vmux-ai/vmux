@@ -1,37 +1,30 @@
-# Remote access
+# Remote Access and Profile Sync
 
-Use the iPhone companion to return to supported workspace pages and ongoing Sessions on your Mac.
+Vmux provides an **end-to-end encrypted iOS companion** over a zero-storage QUIC relay and **opt-in Profile identity synchronization** across devices.
 
-![Vmux Desktop settings and workspace configuration](/screenshots/remote-iphone.png)
+![Vmux Desktop settings and Remote Access configuration](/screenshots/remote-iphone.png)
 
-## Connect your phone
+## Encrypted QUIC Relay and QR Pairing
 
-Enable Remote on the Mac and follow the pairing flow with the phone. Keep the Mac available while you want to reach its work.
+- Remote access routes traffic through `relay.vmux.ai` over an end-to-end encrypted inner QUIC session directly between the Mac host and paired iOS device; the relay holds no inner keys and persists zero workspace or message content.
+- **Live** controls in the header generate a pairing QR code (**Connect device**); pairing details expire visually after two minutes and can be revealed again with **Show QR**.
+- Individual paired devices can be revoked or Remote Access disabled at any time from host settings.
 
-In development and local builds, open **Live** in the header. Turn it on and choose **Connect device** to show the pairing QR code. Pairing details hide after two minutes; **Show QR** displays them again.
+## Availability Gating and Limits
 
-A rollout or operational flag can make Live unavailable. The header control is hidden while availability is off, and the requested preference is preserved. Enabling from an older view cannot override an unavailable decision. Pairing and the connection phase remain separate from availability.
+- Rollout or operational flags can disable Live availability; the header control hides while availability is off, preserving the user's stored preference without allowing stale views to override an unavailable state.
+- Reaching the concurrent Live device limit halts automatic reconnection and surfaces the notice in the Live panel while preserving existing pairings.
 
-If the relay refuses registration because your account has reached its concurrent Live device limit, Live stops reconnecting and surfaces the notice in the Live panel while preserving existing pairings.
+## Remote Session and Terminal Continuation
 
-Pairing gives the phone access to that host. You can revoke a paired device or disable Remote when you want to end access.
+- The iOS companion connects to existing Projects, Sessions, and supported Terminal processes on the Mac without spawning duplicates.
+- All execution, file access, and tool-call approvals remain enforced on the Mac host.
 
-## Pick up a task
+## Opt-In Profile Metadata Synchronization
 
-Open the relevant Project or Session to review a result, ask a follow-up, or continue the conversation. Reconnecting returns to existing host work, including supported terminal processes, rather than starting a duplicate task.
-
-The available pages depend on the phone app and host capabilities. For a trip, you can return to the research Session; for software, you can follow the agent's result and PR discussion.
-
-## Know where the work lives
-
-Your Mac runs the work. The connection to it is encrypted; the relay forwards traffic and cannot read the workspace contents. Task permissions still apply at the host.
+- Signing in to a Vmux account uploads nothing automatically; synchronization is enabled explicitly per Profile.
+- Profile sync transfers only Profile names and identities—browser data, local files, credentials, and running Sessions stay strictly local to each device.
+- Remote Profiles can be imported locally via **Import and synchronize** into a new local directory.
+- Offline edits persist locally and resume on reconnect; conflicts offer explicit **Keep local** or **Use remote** resolution, and remotely deleted Profiles preserve local files while stopping sync.
 
 See [Agents](agents.md) and [Projects and Sessions](workspace.md).
-
-## Select Profile metadata to synchronize
-
-When Profile transfer is available, connect your Account from the Account section and explicitly enable synchronization for the current Profile. Signing in alone uploads nothing. This slice synchronizes the Profile name and identity; it does not copy browser data, local files, credentials, or running Sessions.
-
-Remote Profiles appear in the same section. Choose **Import and synchronize** to create a local Profile with that identity and a new local directory. This enables name synchronization for that Profile. Each device keeps its own files.
-
-Offline edits remain local and wait for the connection to return. If another device changed the same Profile, choose **Keep local** or **Use remote** after reviewing the conflict. A remotely deleted Profile keeps its local files and stops synchronizing.
