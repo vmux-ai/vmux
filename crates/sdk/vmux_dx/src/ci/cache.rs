@@ -357,13 +357,20 @@ mod tests {
      {
         let mut fixture = Fixture::new();
         fixture.cli();
-        let manifest =
-            std::fs::read_to_string(fixture.root().join("crates/app/vmux_cli/Cargo.toml")).unwrap();
+        let manifest = std::fs::read_to_string(
+            fixture
+                .root()
+                .join("crates/product/app/vmux_cli/Cargo.toml"),
+        )
+        .unwrap();
         fixture.write(
-            "crates/app/vmux_cli/Cargo.toml",
+            "crates/product/app/vmux_cli/Cargo.toml",
             format!("{manifest}\n[[example]]\nname = \"demo\"\npath = \"examples/demo.rs\"\n"),
         );
-        fixture.write("crates/app/vmux_cli/examples/demo.rs", "fn main() {}\n");
+        fixture.write(
+            "crates/product/app/vmux_cli/examples/demo.rs",
+            "fn main() {}\n",
+        );
         fixture.commit();
         for (key, value) in [
             ("VMUX_CACHE_PARTITION", "fixture"),

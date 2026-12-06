@@ -1,0 +1,141 @@
+[package]
+name = "vmux_desktop"
+description = "AI-native desktop workspace combining browser, terminal, editor, and agents"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["desktop", "browser", "terminal", "ai", "vmux"]
+categories = ["gui", "development-tools"]
+
+[features]
+default = ["full"]
+conformance = ["bevy_cef/debug", "vmux_app/conformance"]
+dev = ["bevy_cef/debug"]
+dynamic-linking = ["bevy/dynamic_linking"]
+full = [
+    "bevy_cef_core/native-video-overlay",
+    "native-glass",
+    "native-notifications",
+    "recording",
+    "screenshots",
+    "tray",
+    "updater",
+]
+package = ["full"]
+native-glass = ["vmux_window/macos-glass"]
+native-notifications = ["vmux_window/notify"]
+recording = ["dep:vmux_capture", "vmux_capture/recording"]
+screenshots = ["dep:vmux_capture", "vmux_capture/screenshots"]
+tray = ["vmux_window/dialog", "dep:vmux_terminal", "dep:vmux_tray"]
+updater = ["dep:vmux_update"]
+
+[[bin]]
+name = "vmux_desktop"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { workspace = true }
+bevy_cef = { workspace = true }
+bevy_cef_core = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["desktop"] }
+vmux_browser = { version = "=0.0.35", path = "../../vmux_browser" }
+vmux_capture = { version = "=0.0.35", path = "../../../sdk/vmux_capture", optional = true }
+vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
+vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
+vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git" }
+vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
+vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
+vmux_menu = { version = "=0.0.35", path = "../../../sdk/vmux_menu", features = ["native"] }
+vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
+vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }
+vmux_service = { version = "=0.0.35", path = "../../feature/vmux_service" }
+vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
+vmux_simulator = { version = "=0.0.35", path = "../../feature/vmux_simulator" }
+vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
+vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
+vmux_tray = { version = "=0.0.35", path = "../../../sdk/vmux_tray", optional = true }
+vmux_tui = { package = "vmux_tui_core", version = "=0.0.35", path = "../../vmux_tui", features = ["window"] }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+vmux_update = { version = "=0.0.35", path = "../../../sdk/vmux_update", optional = true }
+vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["diagnostics", "relaunch", "shutdown-signal", "winit"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-graphics",
+    "NSAlert",
+    "NSAnimation",
+    "NSAnimationContext",
+    "NSAppearance",
+    "NSApplication",
+    "NSEvent",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSScreen",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "NSAppleEventDescriptor",
+    "NSAppleEventManager",
+    "NSGeometry",
+    "NSNotification",
+    "NSString",
+    "NSUserDefaults",
+] }
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+bevy_utils = { workspace = true, features = ["debug"] }
+tempfile = "3"
+url = { workspace = true }
+vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
+vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
+vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }
+
+[package.metadata.packager]
+product-name = "Vmux"
+identifier = "ai.vmux.desktop"
+category = "Productivity"
+copyright = "Copyright 2024-2025 Junichi Sugiura. GPL-3.0-or-later."
+homepage = "https://vmux.ai"
+formats = ["app", "dmg"]
+icons = ["../../../packaging/macos/Vmux.icns"]
+before-packaging-command = "\"$VMUX_DX_BIN\" internal package-binaries"
+before-each-package-command = "\"$VMUX_DX_BIN\" internal before-package"
+binaries = [
+    { path = "vmux_desktop", main = true },
+    { path = "vmux" },
+    { path = "vmux_vm" },
+    { path = "Vmux Service" },
+]
+
+[package.metadata.packager.dmg]
+background = "../../../packaging/macos/dmg-background.png"
+
+window-size = { width = 660, height = 400 }
+app-position = { x = 180, y = 180 }
+application-folder-position = { x = 480, y = 180 }
+
+[package.metadata.packager.macos]
+minimum-system-version = "13.0"
+entitlements = "../../../packaging/macos/Vmux.entitlements"
+info-plist-path = "../../../packaging/macos/usage-descriptions.plist"
+
+[lints]
+workspace = true

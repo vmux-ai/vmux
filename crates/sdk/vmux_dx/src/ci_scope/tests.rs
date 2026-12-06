@@ -17,11 +17,11 @@ impl Workspace {
         let mut workspace = Self::parse(
             Path::new("/repo"),
             concat!(
-                "leaf\0/repo/crates/feature/leaf/Cargo.toml\0consumer\0",
-                "consumer\0/repo/crates/feature/consumer/Cargo.toml\0leaf\0",
-                "app\0/repo/crates/app/app/Cargo.toml\0consumer\0",
-                "unrelated\0/repo/crates/feature/leaf-extra/Cargo.toml\0\0",
-                "vmux_desktop\0/repo/crates/app/vmux_desktop/Cargo.toml\0app\0",
+                "leaf\0/repo/crates/product/feature/leaf/Cargo.toml\0consumer\0",
+                "consumer\0/repo/crates/product/feature/consumer/Cargo.toml\0leaf\0",
+                "app\0/repo/crates/product/app/app/Cargo.toml\0consumer\0",
+                "unrelated\0/repo/crates/product/feature/leaf-extra/Cargo.toml\0\0",
+                "vmux_desktop\0/repo/crates/product/app/vmux_desktop/Cargo.toml\0app\0",
             ),
         )
         .unwrap();
@@ -46,10 +46,10 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
     for path in [
         "ecs-policy.ron",
         "crates/ecs-policy.ron",
-        "crates/feature/leaf/ecs-policy.ron",
+        "crates/product/feature/leaf/ecs-policy.ron",
         "crates/sdk/vmux_dx/ecs-policy.ron",
         "crates/sdk/vmux_macro/ecs-policy.ron",
-        "crates/app/vmux_desktop/ecs-policy.ron",
+        "crates/product/app/vmux_desktop/ecs-policy.ron",
         "patches/bevy_window-0.20.1/ecs-policy.ron",
         "tests/sdk/core/ecs-policy.ron",
         "website/ecs-policy.ron",
@@ -62,7 +62,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
     }
     for path in [
         "other/ecs-policy.ron",
-        "crates/feature/leaf/src/ecs-policy.ron",
+        "crates/product/feature/leaf/src/ecs-policy.ron",
         "website/nested/ecs-policy.ron",
     ] {
         assert!(!Scope::policy(Path::new(path)), "{path}");
@@ -75,7 +75,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
     let feature = workspace
         .select(&[
             "ecs-policy.ron".into(),
-            "crates/feature/leaf/src/lib.rs".into(),
+            "crates/product/feature/leaf/src/lib.rs".into(),
         ])
         .unwrap();
     assert_eq!(feature.packages, BTreeSet::from(["leaf".into()]));
@@ -99,7 +99,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
     );
     for package in &mut workspace.packages {
         if package.name == "vmux_dx" {
-            package.directory = "crates/feature/foreign-policy".into();
+            package.directory = "crates/product/feature/foreign-policy".into();
         }
     }
     assert!(workspace.select(&["ecs-policy.ron".into()]).is_err());
@@ -154,7 +154,7 @@ fn independent_website_inputs_run_policy_without_rebuilding_product_consumers() 
 #[test]
 fn feature_changes_select_the_owning_target_without_downstream_test_targets() {
     let selection = Workspace::fixture()
-        .select(&["crates/feature/leaf/src/lib.rs".into()])
+        .select(&["crates/product/feature/leaf/src/lib.rs".into()])
         .unwrap();
     assert_eq!(selection.packages, BTreeSet::from(["leaf".into()]));
     assert!(!selection.workspace);
@@ -165,7 +165,7 @@ fn feature_changes_select_the_owning_target_without_downstream_test_targets() {
 fn package_prefixes_do_not_capture_a_sibling_with_a_similar_name() {
     let selection = Workspace::fixture()
         .select(&[
-            "crates/feature/leaf-extra/src/lib.rs".into(),
+            "crates/product/feature/leaf-extra/src/lib.rs".into(),
             "docs/ux/terminal.md".into(),
         ])
         .unwrap();
@@ -208,9 +208,9 @@ fn removed_dependency_edges_remain_inputs_without_selecting_consumer_targets() {
     let inherited: toml::Value =
         toml::from_str("[workspace.dependencies]\nrenamed = { package = 'leaf', version = '1' }")
             .unwrap();
-    workspace.previous.push(Package::previous(Path::new("crates/feature/consumer/Cargo.toml"), "[package]\nname = 'consumer'\n[dependencies]\nrenamed.workspace = true\n[target.'cfg(unix)'.build-dependencies]\nbuild_alias = { package = 'leaf', version = '1' }\n[dev-dependencies]\ndev_alias = { package = 'unrelated', version = '1' }", &inherited).unwrap());
+    workspace.previous.push(Package::previous(Path::new("crates/product/feature/consumer/Cargo.toml"), "[package]\nname = 'consumer'\n[dependencies]\nrenamed.workspace = true\n[target.'cfg(unix)'.build-dependencies]\nbuild_alias = { package = 'leaf', version = '1' }\n[dev-dependencies]\ndev_alias = { package = 'unrelated', version = '1' }", &inherited).unwrap());
     let selection = workspace
-        .select(&["crates/feature/leaf/src/lib.rs".into()])
+        .select(&["crates/product/feature/leaf/src/lib.rs".into()])
         .unwrap();
     assert_eq!(selection.packages, BTreeSet::from(["leaf".into()]));
     assert_eq!(
@@ -226,10 +226,10 @@ fn renamed_and_deleted_packages_never_become_invalid_cargo_arguments() {
     workspace.previous.push(old);
     workspace.packages.push(Package {
         name: "renamed".into(),
-        directory: "crates/feature/leaf".into(),
+        directory: "crates/product/feature/leaf".into(),
         dependencies: BTreeSet::new(),
     });
-    let files = ["crates/feature/leaf/Cargo.toml".into()];
+    let files = ["crates/product/feature/leaf/Cargo.toml".into()];
     assert_eq!(
         workspace.select(&files).unwrap().packages,
         BTreeSet::from(["renamed".into()])
@@ -243,7 +243,7 @@ fn renamed_and_deleted_packages_never_become_invalid_cargo_arguments() {
     let desktop = workspace.packages.pop().unwrap();
     workspace.previous.push(desktop);
     let selection = workspace
-        .select(&["crates/app/vmux_desktop/Cargo.toml".into()])
+        .select(&["crates/product/app/vmux_desktop/Cargo.toml".into()])
         .unwrap();
     assert!(selection.packages.is_empty());
     assert!(!selection.lean);
@@ -265,15 +265,15 @@ impl Scope {
             "vmux.toml",
             &std::fs::read_to_string(repo_root.join("vmux.toml")).unwrap(),
         );
-        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/app/*', 'crates/feature/*', 'crates/product/*', 'crates/sdk/*']\nresolver = '3'");
+        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/product/app/*', 'crates/product/feature/*', 'crates/product/vmux_*', 'crates/sdk/*']\nresolver = '3'");
         for (name, directory) in [
             ("portable", "sdk"),
             ("renderer", "sdk"),
             ("unrelated", "sdk"),
             ("vmux_mcp", "product"),
             ("vmux_project", "sdk"),
-            ("vmux_extension", "feature"),
-            ("vmux_layout", "feature"),
+            ("vmux_extension", "product/feature"),
+            ("vmux_layout", "product/feature"),
             ("vmux_flex", "sdk"),
             ("vmux_api", "sdk"),
             ("vmux_lsp", "sdk"),
@@ -289,7 +289,7 @@ impl Scope {
             &[("store", &[]), ("records", &[])],
             &[("portable", "../portable", "")],
         );
-        repository.write("crates/feature/vmux_extension/src/core.rs", "");
+        repository.write("crates/product/feature/vmux_extension/src/core.rs", "");
         repository.package(
             "vmux_app",
             "product",
@@ -308,7 +308,7 @@ impl Scope {
                 ("renderer", "../../sdk/renderer", "optional = true"),
                 (
                     "vmux_session",
-                    "../../feature/vmux_session",
+                    "../feature/vmux_session",
                     "optional = true, default-features = false",
                 ),
                 ("vmux_mcp", "../vmux_mcp", "optional = true"),
@@ -316,24 +316,20 @@ impl Scope {
         );
         repository.package(
             "vmux_session",
-            "feature",
+            "product/feature",
             &[("default", &["dep:renderer"])],
             &[
-                ("vmux_ecs", "../../sdk/vmux_ecs", ""),
-                ("renderer", "../../sdk/renderer", "optional = true"),
+                ("vmux_ecs", "../../../sdk/vmux_ecs", ""),
+                ("renderer", "../../../sdk/renderer", "optional = true"),
             ],
         );
         repository.package(
             "vmux_desktop",
-            "app",
+            "product/app",
             &[],
             &[
-                (
-                    "vmux_app",
-                    "../../product/vmux_app",
-                    "features = ['desktop']",
-                ),
-                ("vmux_ecs", "../../sdk/vmux_ecs", ""),
+                ("vmux_app", "../../vmux_app", "features = ['desktop']"),
+                ("vmux_ecs", "../../../sdk/vmux_ecs", ""),
             ],
         );
         repository.package(
@@ -438,11 +434,11 @@ impl Scope {
 fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets() {
     let repository = Scope::fixture();
     let root = repository.root.clone();
-    repository.write("crates/feature/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../sdk/portable' }");
+    repository.write("crates/product/feature/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../sdk/portable' }");
     repository.git(&["init"]);
     let base = repository.snapshot();
     repository.write(
-        "crates/feature/vmux_layout/Cargo.toml",
+        "crates/product/feature/vmux_layout/Cargo.toml",
         "[package]\nname = 'renamed-layout'\nversion = '1.0.0'\nedition = '2024'",
     );
     repository.snapshot();
@@ -450,7 +446,9 @@ fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets
     let (base, files) = comparison.files(&root).unwrap().unwrap();
     assert_eq!(
         files,
-        vec![PathBuf::from("crates/feature/vmux_layout/Cargo.toml")]
+        vec![PathBuf::from(
+            "crates/product/feature/vmux_layout/Cargo.toml"
+        )]
     );
     let mut workspace = Workspace::load(&root).unwrap();
     workspace.previous(&root, &base, &files).unwrap();
@@ -467,7 +465,7 @@ fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets
             "portable".into()
         ])
     );
-    repository.git(&["rm", "-r", "crates/feature/vmux_layout"]);
+    repository.git(&["rm", "-r", "crates/product/feature/vmux_layout"]);
     repository.snapshot();
     let (base, files) = comparison.files(&root).unwrap().unwrap();
     let mut workspace = Workspace::load(&root).unwrap();
@@ -505,7 +503,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, true, false, false],
         ),
         (
-            "crates/feature/vmux_extension/src/core.rs",
+            "crates/product/feature/vmux_extension/src/core.rs",
             [true, false, false, false, false, false],
         ),
         (
@@ -513,7 +511,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, false, false, false],
         ),
         (
-            "crates/feature/vmux_layout/src/lib.rs",
+            "crates/product/feature/vmux_layout/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
@@ -545,11 +543,11 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [false, false, false, false, false, false],
         ),
         (
-            "crates/app/vmux_desktop/src/lib.rs",
+            "crates/product/app/vmux_desktop/src/lib.rs",
             [false, false, true, false, false, false],
         ),
         (
-            "crates/feature/vmux_session/src/lib.rs",
+            "crates/product/feature/vmux_session/src/lib.rs",
             [false, false, false, false, true, false],
         ),
     ] {
@@ -600,21 +598,21 @@ fn pr_530_dx_cli_and_ecs_cli_changes_do_not_select_product_consumers_or_variants
     let mut workspace = Workspace::parse(
         Path::new("/repo"),
         concat!(
-            "vmux_cli\0/repo/crates/app/vmux_cli/Cargo.toml\0vmux_dx,vmux_ecs\0",
+            "vmux_cli\0/repo/crates/product/app/vmux_cli/Cargo.toml\0vmux_dx,vmux_ecs\0",
             "vmux_dx\0/repo/crates/sdk/vmux_dx/Cargo.toml\0vmux_ecs\0",
             "vmux_ecs\0/repo/crates/sdk/vmux_ecs/Cargo.toml\0\0",
-            "vmux_desktop\0/repo/crates/app/vmux_desktop/Cargo.toml\0vmux_cli,vmux_ecs\0",
+            "vmux_desktop\0/repo/crates/product/app/vmux_desktop/Cargo.toml\0vmux_cli,vmux_ecs\0",
             "vmux_app\0/repo/crates/product/vmux_app/Cargo.toml\0vmux_ecs\0",
-            "unrelated\0/repo/crates/feature/unrelated/Cargo.toml\0vmux_ecs\0",
+            "unrelated\0/repo/crates/product/feature/unrelated/Cargo.toml\0vmux_ecs\0",
         ),
     )
     .unwrap();
     workspace.config = Workspace::fixture_config();
     let selection = workspace
         .select(&[
-            "crates/app/vmux_cli/ecs-policy.ron".into(),
-            "crates/app/vmux_cli/src/plugin.rs".into(),
-            "crates/app/vmux_cli/tests/dx.rs".into(),
+            "crates/product/app/vmux_cli/ecs-policy.ron".into(),
+            "crates/product/app/vmux_cli/src/plugin.rs".into(),
+            "crates/product/app/vmux_cli/tests/dx.rs".into(),
             "crates/sdk/vmux_dx/Cargo.toml".into(),
             "crates/sdk/vmux_dx/src/cargo.rs".into(),
             "crates/sdk/vmux_dx/src/debug.rs".into(),
@@ -670,7 +668,7 @@ fn explicit_global_inputs_require_full_validation() {
 fn unknown_owners_report_the_path_without_expanding_pr_validation() {
     let workspace = Workspace::fixture();
     for path in [
-        "crates/feature/removed/src/lib.rs",
+        "crates/product/feature/removed/src/lib.rs",
         "patches/unknown/src/lib.rs",
         "other-policy.ron",
     ] {
@@ -687,12 +685,12 @@ fn unknown_owners_report_the_path_without_expanding_pr_validation() {
 fn desktop_test_targets_are_partitioned_from_other_changed_packages() {
     let workspace = Workspace::fixture();
     for (files, expected) in [
-        (vec!["crates/app/vmux_desktop/src/lib.rs"], ""),
-        (vec!["crates/feature/leaf/src/lib.rs"], "-p leaf"),
+        (vec!["crates/product/app/vmux_desktop/src/lib.rs"], ""),
+        (vec!["crates/product/feature/leaf/src/lib.rs"], "-p leaf"),
         (
             vec![
-                "crates/app/vmux_desktop/src/lib.rs",
-                "crates/feature/leaf/src/lib.rs",
+                "crates/product/app/vmux_desktop/src/lib.rs",
+                "crates/product/feature/leaf/src/lib.rs",
             ],
             "-p leaf",
         ),
@@ -708,7 +706,7 @@ fn desktop_test_targets_are_partitioned_from_other_changed_packages() {
 #[test]
 fn desktop_changes_keep_lean_feature_tests() {
     let selection = Workspace::fixture()
-        .select(&["crates/app/vmux_desktop/src/lib.rs".into()])
+        .select(&["crates/product/app/vmux_desktop/src/lib.rs".into()])
         .unwrap();
     assert_eq!(selection.packages, BTreeSet::from(["vmux_desktop".into()]));
     assert!(selection.lean);
@@ -719,13 +717,13 @@ fn vendored_consumers_are_tested_without_formatting_or_linting_them() {
     let workspace = Workspace::parse(
         Path::new("/repo"),
         concat!(
-            "owned\0/repo/crates/feature/owned/Cargo.toml\0\0",
+            "owned\0/repo/crates/product/feature/owned/Cargo.toml\0\0",
             "vendor\0/repo/patches/vendor/Cargo.toml\0owned\0",
         ),
     )
     .unwrap();
     let selection = workspace
-        .select(&["crates/feature/owned/src/lib.rs".into()])
+        .select(&["crates/product/feature/owned/src/lib.rs".into()])
         .unwrap();
     assert_eq!(selection.packages, BTreeSet::from(["owned".into()]));
     assert_eq!(selection.lint, BTreeSet::from(["owned".into()]));
@@ -793,7 +791,7 @@ fn macos_ecs_lint_runs_only_for_macos_relevant_changes() {
 
     assert!(
         workspace
-            .select(&["crates/app/vmux_desktop/src/lib.rs".into()])
+            .select(&["crates/product/app/vmux_desktop/src/lib.rs".into()])
             .unwrap()
             .macos_lint
     );

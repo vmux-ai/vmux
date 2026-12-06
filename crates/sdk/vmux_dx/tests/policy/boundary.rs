@@ -219,7 +219,7 @@ impl Boundary {
                 path,
                 "crates/sdk/vmux_dx/build.rs"
                     | "crates/sdk/vmux_dx/src/source.rs"
-                    | "crates/app/vmux_cli/tests/dx.rs"
+                    | "crates/product/app/vmux_cli/tests/dx.rs"
             )
             || !adapter.production && path == "crates/sdk/vmux_dx/src/repository.rs"
             || path.starts_with("scripts/")

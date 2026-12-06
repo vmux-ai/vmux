@@ -450,7 +450,7 @@ mod tests {
         );
         fixture.environment.remove("VMUX_UPDATE_PUBLIC_KEY");
         fixture.write(
-            "crates/app/vmux_cli/src/main.rs",
+            "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { println!(\"changed\"); }",
         );
         fixture.commit();
@@ -465,11 +465,11 @@ mod tests {
         let fixture = Fixture::new();
         fixture.write(
             "vmux.toml",
-            "[project]\nname = \"fixture\"\nkind = \"workspace\"\n[workspace]\ncli_dir = \"crates/app/vmux_cli\"\n[lint]\ndylint_path = \"crates/sdk/vmux_dx/lints\"\n",
+            "[project]\nname = \"fixture\"\nkind = \"workspace\"\n[workspace]\ncli_dir = \"crates/product/app/vmux_cli\"\n[lint]\ndylint_path = \"crates/sdk/vmux_dx/lints\"\n",
         );
         fixture.write(
             "Cargo.toml",
-            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/app/vmux_cli\", \"crates/sdk/vmux_dx\"]\n[workspace.package]\nversion = \"1.0.0\"\n",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/product/app/vmux_cli\", \"crates/sdk/vmux_dx\"]\n[workspace.package]\nversion = \"1.0.0\"\n",
         );
         fixture.write(
             "crates/sdk/vmux_dx/Cargo.toml",
@@ -480,11 +480,11 @@ mod tests {
             "pub fn marker() -> u8 { 1 }\n",
         );
         fixture.write(
-            "crates/app/vmux_cli/Cargo.toml",
-            "[package]\nname = \"vmux_cli\"\nversion = \"1.0.0\"\nedition = \"2021\"\n[features]\ndx = [\"dep:vmux_dx\"]\nci-syntax = []\n[dependencies]\nvmux_dx = { path = \"../../sdk/vmux_dx\", optional = true }\n",
+            "crates/product/app/vmux_cli/Cargo.toml",
+            "[package]\nname = \"vmux_cli\"\nversion = \"1.0.0\"\nedition = \"2021\"\n[features]\ndx = [\"dep:vmux_dx\"]\nci-syntax = []\n[dependencies]\nvmux_dx = { path = \"../../../sdk/vmux_dx\", optional = true }\n",
         );
         fixture.write(
-            "crates/app/vmux_cli/src/main.rs",
+            "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { let _ = vmux_dx::marker(); }\n",
         );
         fixture.execute("cargo", &["generate-lockfile", "--offline"]);

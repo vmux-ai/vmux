@@ -24,6 +24,33 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
     vmux_dx::publish_audit::LicenseAudit::default()
         .verify_metadata(&metadata, audit.catalog())
         .expect("publishable SDK dependency closure must satisfy third-party license policy");
+
+    assert!(
+        root.join("crates/sdk/LICENSE-MIT").is_file()
+            && root.join("crates/sdk/LICENSE-APACHE").is_file(),
+        "crates/sdk/ must include LICENSE-MIT and LICENSE-APACHE"
+    );
+    assert!(
+        root.join("crates/product/LICENSE").is_file(),
+        "crates/product/ must include LICENSE (GPL-3.0-or-later)"
+    );
+    for spec in audit.catalog() {
+        if spec.in_sdk_closure {
+            assert!(
+                spec.dir.starts_with("crates/sdk/"),
+                "SDK crate {} must live under crates/sdk/, found {}",
+                spec.name,
+                spec.dir
+            );
+        } else {
+            assert!(
+                spec.dir.starts_with("crates/product/") || spec.dir.starts_with("patches/"),
+                "Product crate {} must live under crates/product/ or patches/, found {}",
+                spec.name,
+                spec.dir
+            );
+        }
+    }
 }
 
 #[test]

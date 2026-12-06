@@ -25,22 +25,22 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
+vmux_command = { version = "=0.0.35", path = "../feature/vmux_command" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"] }
-vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
+vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor" }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
-vmux_history = { version = "=0.0.35", path = "../../feature/vmux_history" }
-vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
-vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
-vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool" }
+vmux_history = { version = "=0.0.35", path = "../feature/vmux_history" }
+vmux_input = { version = "=0.0.35", path = "../feature/vmux_input" }
+vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"] }
+vmux_tool = { version = "=0.0.35", path = "../feature/vmux_tool" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page" }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
-vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
-vmux_space = { version = "=0.0.35", path = "../../feature/vmux_space" }
-vmux_start = { version = "=0.0.35", path = "../../feature/vmux_start" }
-vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal" }
+vmux_setting = { version = "=0.0.35", path = "../feature/vmux_setting" }
+vmux_space = { version = "=0.0.35", path = "../feature/vmux_space" }
+vmux_start = { version = "=0.0.35", path = "../feature/vmux_start" }
+vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal" }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, features = ["product"] }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 

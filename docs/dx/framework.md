@@ -7,8 +7,8 @@ Start with the [Framework quickstart](framework/framework-quickstart.md) to run 
 ```mermaid
 flowchart TD
     sdk["SDK: crates/sdk/* (MIT / Apache-2.0)"] --> custom["Standalone Rust Apps (Desktop / Web / TUI / Mobile / Service)"]
-    sdk --> product["Feature and Product: crates/feature/* and crates/product/* (GPL-3.0)"]
-    product --> apps["Vmux Apps: crates/app/* (Desktop, CLI, Mobile)"]
+    sdk --> product["Feature and Product: crates/product/feature/* and crates/product/* (GPL-3.0)"]
+    product --> apps["Vmux Apps: crates/product/app/* (Desktop, CLI, Mobile)"]
 ```
 
 ## Guide map
@@ -50,7 +50,7 @@ Neither command launches Vmux. `--git` copies the consumer workspace and verifie
 
 ## Pin a compatible SDK
 
-Use `vmux_sdk` for external pure-Rust applications that want the publishable `MIT OR Apache-2.0` facade without Vmux product features (`crates/feature/*`) or Chromium (`bevy_cef`). `vmux_app` remains the monorepo product composition crate (`GPL-3.0-or-later`).
+Use `vmux_sdk` for external pure-Rust applications that want the publishable `MIT OR Apache-2.0` facade without Vmux product features (`crates/product/feature/*`) or Chromium (`bevy_cef`). `vmux_app` remains the monorepo product composition crate (`GPL-3.0-or-later`).
 
 During `0.0.x` and `0.1.x`, keep every `vmux_*` dependency on the exact same release version (or exact reviewed `main` commit before crates.io publication). Mixing revisions can produce incompatible ECS types even when their names match. The supported Bevy minor is `0.20`; any Bevy minor upgrade bumps the SDK minor version (`0.x`). Breaking changes may occur between `0.1.x` minor releases until `1.0.0`, while patch releases (`0.1.y`) preserve API compatibility within the same Bevy minor.
 

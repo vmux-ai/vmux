@@ -1,0 +1,63 @@
+[package]
+name = "vmux_command"
+description = "Command palette, search, and dispatch feature for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["command-palette", "bevy", "ecs", "vmux"]
+categories = ["gui"]
+[features]
+default = ["host"]
+host = [
+    "vmux_ecs/host",
+    "vmux_ecs/product",
+    "dep:async-io",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:ignore",
+    "dep:vmux_flex",
+    "dep:vmux_runner",
+    "dep:vmux_tool",
+]
+debug = []
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+inventory = "0.3"
+rkyv = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"] }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+async-io = { version = "2", optional = true }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_ecs = { workspace = true }
+bevy_input = { workspace = true, features = ["keyboard"] }
+ignore = { version = "0.4", optional = true }
+tracing = "0.1"
+vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
+vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+dioxus = { workspace = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

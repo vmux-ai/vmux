@@ -147,8 +147,8 @@ impl Policy {
 
     pub(super) fn directory(path: &Path) -> Option<PathBuf> {
         for container in [
-            "crates/app",
-            "crates/feature",
+            "crates/product/app",
+            "crates/product/feature",
             "crates/product",
             "crates/sdk",
             "crates/util",

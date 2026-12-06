@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/app/*", "crates/feature/*", "crates/product/*", "crates/sdk/*", "patches/*", "examples"]
+members = ["crates/product/app/*", "crates/product/feature/*", "crates/product/vmux_*", "crates/sdk/*", "patches/*", "examples"]
 exclude = ["patches/cargo-packager", "website", "crates/sdk/vmux_dx/lints"]
-default-members = ["crates/app/vmux_desktop"]
+default-members = ["crates/product/app/vmux_desktop"]
 resolver = "3"
 
 [workspace.package]

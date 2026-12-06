@@ -11,7 +11,7 @@ flowchart LR
 
 ## Feature crate anatomy
 
-Start under `crates/feature/` (e.g. `vmux_setting`, `vmux_terminal`, `vmux_layout`):
+Start under `crates/product/feature/` (e.g. `vmux_setting`, `vmux_terminal`, `vmux_layout`):
 
 | Path | Responsibility |
 | --- | --- |
@@ -30,7 +30,7 @@ flowchart LR
     state -->|"re-renders"| input
 ```
 
-In `crates/feature/vmux_setting/src/ui.rs`:
+In `crates/product/feature/vmux_setting/src/ui.rs`:
 
 ```rust
 onsearch: move |query| {
@@ -42,7 +42,7 @@ Search the crate for `SettingsFilterRequest` to jump straight to its handler and
 
 ## Try a 10-second visual edit
 
-1. Add `font-weight: 700;` inside `body` in `crates/feature/vmux_terminal/assets/index.css`.
+1. Add `font-weight: 700;` inside `body` in `crates/product/feature/vmux_terminal/assets/index.css`.
 2. Rebuild and launch:
 
 ```sh
@@ -65,7 +65,7 @@ crates/sdk/vmux_ui/src/components/button.rs
 crates/sdk/vmux_ui/src/components/button.stories.ron
 ```
 
-Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/feature/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
+Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/feature/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
 
 ## Test your change
 

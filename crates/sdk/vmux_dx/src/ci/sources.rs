@@ -556,8 +556,8 @@ mod tests {
         fixture.write(
             "Cargo.toml",
             manifest.replace(
-                "members = [\"crates/app/vmux_cli\"]",
-                "members = [\"crates/app/vmux_cli\", \"crates/util/added\"]",
+                "members = [\"crates/product/app/vmux_cli\"]",
+                "members = [\"crates/product/app/vmux_cli\", \"crates/util/added\"]",
             ),
         );
         fixture.execute("cargo", &["generate-lockfile", "--offline"]);
@@ -566,13 +566,17 @@ mod tests {
         assert_ne!(first["key"], added["key"]);
         assert_eq!(first["restore-prefix"], added["restore-prefix"]);
         assert_eq!(first["paths"], added["paths"]);
-        let manifest =
-            std::fs::read_to_string(fixture.root().join("crates/app/vmux_cli/Cargo.toml")).unwrap();
+        let manifest = std::fs::read_to_string(
+            fixture
+                .root()
+                .join("crates/product/app/vmux_cli/Cargo.toml"),
+        )
+        .unwrap();
         fixture.write(
-            "crates/app/vmux_cli/Cargo.toml",
+            "crates/product/app/vmux_cli/Cargo.toml",
             format!("{manifest}\n[[bin]]\nname = \"extra\"\npath = \"src/extra.rs\"\n"),
         );
-        fixture.write("crates/app/vmux_cli/src/extra.rs", "fn main() {}\n");
+        fixture.write("crates/product/app/vmux_cli/src/extra.rs", "fn main() {}\n");
         fixture.commit();
         let extra = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
         assert_ne!(added["key"], extra["key"]);
@@ -629,11 +633,15 @@ mod tests {
             "crates/util/cache_dependency/src/lib.rs",
             "pub fn value() -> u32 { 7 }\n",
         );
-        let manifest =
-            std::fs::read_to_string(fixture.root().join("crates/app/vmux_cli/Cargo.toml")).unwrap();
-        fixture.write("crates/app/vmux_cli/Cargo.toml", format!("{manifest}\n[dependencies]\ncache_dependency = {{ path = \"../../util/cache_dependency\" }}\n"));
+        let manifest = std::fs::read_to_string(
+            fixture
+                .root()
+                .join("crates/product/app/vmux_cli/Cargo.toml"),
+        )
+        .unwrap();
+        fixture.write("crates/product/app/vmux_cli/Cargo.toml", format!("{manifest}\n[dependencies]\ncache_dependency = {{ path = \"../../../util/cache_dependency\" }}\n"));
         fixture.write(
-            "crates/app/vmux_cli/src/main.rs",
+            "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { println!(\"{}\", cache_dependency::value()); }\n",
         );
         fixture.execute("cargo", &["generate-lockfile", "--offline"]);
@@ -678,11 +686,11 @@ mod tests {
         }
         let dependency = dependency.unwrap();
         let compiled = std::fs::metadata(&dependency).unwrap().modified().unwrap();
-        fixture.write("crates/app/vmux_cli/Cargo.toml", format!("{manifest}\n[dependencies]\ncache_dependency = {{ path = \"../../util/cache_dependency\" }}\n[package.metadata.fixture]\nrevision = 2\n"));
+        fixture.write("crates/product/app/vmux_cli/Cargo.toml", format!("{manifest}\n[dependencies]\ncache_dependency = {{ path = \"../../../util/cache_dependency\" }}\n[package.metadata.fixture]\nrevision = 2\n"));
         let lock = std::fs::read_to_string(fixture.root().join("Cargo.lock")).unwrap();
         fixture.write("Cargo.lock", format!("{lock}\n"));
         fixture.write(
-            "crates/app/vmux_cli/src/main.rs",
+            "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { println!(\"{}\", cache_dependency::value() + 1); }\n",
         );
         let changed = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
