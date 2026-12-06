@@ -78,7 +78,9 @@ impl DiagnosticsSetup<'_> {
             .get_resource::<DiagnosticsConfig>()
             .cloned()
             .unwrap_or_default();
-        let writer = Self(&config).rolling_log().non_blocking_writer()?;
+        let writer = DiagnosticsSetup(&config)
+            .rolling_log()
+            .non_blocking_writer()?;
         Some(
             tracing_subscriber::fmt::layer()
                 .with_writer(writer)

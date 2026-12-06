@@ -76,6 +76,7 @@ fn post_os_notifications(
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = &config;
         for _ in reader.read() {
             sequence.0 = sequence.0.wrapping_add(1);
         }
