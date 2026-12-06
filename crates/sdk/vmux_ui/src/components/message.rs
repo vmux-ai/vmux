@@ -17,11 +17,11 @@ pub fn MessageFrame(
     let presentation = if compact {
         ""
     } else {
-        "chat-message-enter [contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
+        "[contain-intrinsic-size:auto_160px] [contain:layout_paint_style] [content-visibility:auto]"
     };
     rsx! {
         div {
-            class: "{presentation} chat-assistant-turn group flex w-full gap-3 px-1 py-1",
+            class: "{presentation} chat-assistant-turn group flex w-full gap-2.5 px-1 py-0.5",
             "data-vmux-scroll-layout": (!compact).then_some(""),
             ..attributes,
             if let Some(avatar) = avatar {
@@ -34,8 +34,8 @@ pub fn MessageFrame(
                 }
             }
             div { class: "relative min-w-0 flex-1",
-                if !compact { div { class: "mb-1 flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground", if let Some(icon) = name_icon { {icon} } span { class: "truncate", "{name}" } } }
-                div { class: "flex min-w-0 flex-col gap-2.5", {children} }
+                if !compact { div { class: "mb-0.5 flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground", if let Some(icon) = name_icon { {icon} } span { class: "truncate", "{name}" } } }
+                div { class: "flex min-w-0 flex-col gap-1.5", {children} }
                 if let Some(metadata) = metadata {
                     {metadata}
                 } else if reserve_metadata && !compact {
@@ -54,10 +54,7 @@ impl WelcomeLayout {
     pub const NOTICE_HEIGHT: u32 = 0;
     pub const COMPOSER_HEIGHT: u32 = Self::NOTICE_HEIGHT + 52;
     pub const HEIGHT: u32 = Self::GUIDE_HEIGHT + Self::GAP + Self::COMPOSER_HEIGHT;
-
-    pub fn dock_offset() -> u32 {
-        Self::HEIGHT / 2 + 12
-    }
+    pub const DOCK_OFFSET: u32 = Self::HEIGHT / 2 + 12;
 
     pub fn style() -> String {
         format!(

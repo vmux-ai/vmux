@@ -437,7 +437,7 @@ fn route_catalog_preserves_input_order_and_replaces_contextual_destinations() {
         }),
         ..Default::default()
     };
-    let options = AddressContribution::options(entries, std::slice::from_ref(&contextual));
+    let options = RouteLabel::merge_options(entries, std::slice::from_ref(&contextual));
     assert_eq!(
         options
             .iter()

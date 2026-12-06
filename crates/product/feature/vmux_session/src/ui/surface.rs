@@ -40,7 +40,7 @@ impl Entrance {
             .replace("__VMUX_ENTRY_MS__", &Motion::MAX_MS.to_string())
             .replace(
                 "__VMUX_DOCK_OFFSET__",
-                &WelcomeLayout::dock_offset().to_string(),
+                &WelcomeLayout::DOCK_OFFSET.to_string(),
             )
             .replace(
                 "__VMUX_NOTICE_HEIGHT__",

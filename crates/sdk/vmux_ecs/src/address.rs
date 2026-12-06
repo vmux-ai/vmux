@@ -249,10 +249,8 @@ impl RouteLabel<'_> {
             ..Default::default()
         }
     }
-}
 
-impl AddressContribution {
-    pub fn options(
+    pub fn merge_options(
         entries: impl IntoIterator<Item = AddressOption>,
         contextual: &[AddressOption],
     ) -> Vec<AddressOption> {

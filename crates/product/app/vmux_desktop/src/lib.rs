@@ -158,11 +158,11 @@ mod tests {
                 ),
             );
             for label in [
-                bevy::ecs::schedule::ScheduleLabel::intern(&First),
-                bevy::ecs::schedule::ScheduleLabel::intern(&PreUpdate),
-                bevy::ecs::schedule::ScheduleLabel::intern(&Update),
-                bevy::ecs::schedule::ScheduleLabel::intern(&PostUpdate),
-                bevy::ecs::schedule::ScheduleLabel::intern(&Last),
+                ScheduleLabel::intern(&First),
+                ScheduleLabel::intern(&PreUpdate),
+                ScheduleLabel::intern(&Update),
+                ScheduleLabel::intern(&PostUpdate),
+                ScheduleLabel::intern(&Last),
             ] {
                 let mut schedule = app
                     .world_mut()

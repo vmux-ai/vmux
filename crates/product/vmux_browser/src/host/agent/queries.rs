@@ -1,0 +1,179 @@
+use bevy::prelude::*;
+use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
+use vmux_ecs::browser::{
+    BrowserNavigationSnapshotResponse, BrowserScrollRequest, BrowserScrollResponse,
+    BrowserSnapshotRequest, BrowserSnapshotResponse,
+};
+use vmux_ecs::profile::Projects;
+use vmux_ecs::service::ServiceRequest;
+use vmux_layout::active_pane::ActivatePane;
+use vmux_tool::{AgentWorkingDirectory, ToolQueryMessage};
+
+use super::super::agent_pane::AgentBrowserResolve;
+use super::{AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSnapshot};
+
+pub(super) fn route_snapshot_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserSnapshot>>,
+    mut snapshots: MessageWriter<BrowserSnapshotRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser snapshot target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(request) = resolved.activation {
+            activate.write(request);
+        }
+        snapshots.write(BrowserSnapshotRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            webview: None,
+        });
+    }
+}
+
+pub(super) fn route_page_read_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
+    mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser page read target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(activation) = resolved.activation {
+            activate.write(activation);
+        }
+        page_reads.write(crate::page_read::PageReadRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            max_steps: request.payload.max_steps,
+        });
+    }
+}
+
+pub(super) fn route_scroll_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserScroll>>,
+    mut scrolls: MessageWriter<BrowserScrollRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser scroll target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(request) = resolved.activation {
+            activate.write(request);
+        }
+        scrolls.write(BrowserScrollRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            to: request.payload.to.clone(),
+            delta: request.payload.delta,
+        });
+    }
+}
+
+pub(super) fn answer_working_directory(
+    mut requests: MessageReader<ToolQueryMessage<AgentWorkingDirectory>>,
+    browse: AgentBrowserResolve,
+    projects: Projects,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in requests.read() {
+        let result = if browse.agent_pane(request.payload.anchor).is_none() {
+            Err("agent pane not found".to_string())
+        } else if let Some(path) = browse.working_directory(request.payload.anchor) {
+            Ok(path.to_string_lossy().into_owned())
+        } else {
+            projects
+                .path()
+                .map(|path| path.to_string_lossy().into_owned())
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(request.request_id, result),
+        )));
+    }
+}
+
+pub(super) fn forward_snapshot_responses(
+    mut responses: MessageReader<BrowserSnapshotResponse>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for response in responses.read() {
+        let (content, is_error) = match &response.result {
+            Ok(content) => (content.clone(), false),
+            Err(message) => (message.clone(), true),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult {
+                request_id: AgentRequestId(response.request_id),
+                content,
+                is_error,
+                image: None,
+            },
+        )));
+    }
+}
+
+pub(super) fn forward_scroll_responses(
+    mut responses: MessageReader<BrowserScrollResponse>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for response in responses.read() {
+        let (content, is_error) = match &response.result {
+            Ok(content) => (content.clone(), false),
+            Err(message) => (message.clone(), true),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult {
+                request_id: AgentRequestId(response.request_id),
+                content,
+                is_error,
+                image: None,
+            },
+        )));
+    }
+}
+
+pub(super) fn forward_snapshots(
+    mut responses: MessageReader<BrowserNavigationSnapshotResponse>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for response in responses.read() {
+        let result = match &response.result {
+            Ok(json) => AgentCommandResult::Text(json.clone()),
+            Err(message) => AgentCommandResult::Error(message.clone()),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentCommandResponse {
+            request_id: AgentRequestId(response.request_id),
+            result,
+        }));
+    }
+}

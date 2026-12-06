@@ -137,7 +137,7 @@ fn install_delivery_requires_the_original_profile_and_catalog() {
             .world()
             .get::<vmux_session::RunError>(current.session)
             .map(|error| error.0.as_str()),
-        Some("selected outcome")
+        Some("ACP installation failed: selected outcome")
     );
     for profile_replaced in [true, false] {
         let mut fixture = InstallFixture::new();
@@ -270,7 +270,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
             .world()
             .get::<vmux_session::RunError>(failure.session)
             .map(|error| error.0.as_str()),
-        Some("registry install refused")
+        Some("ACP installation failed: registry install refused")
     );
     for replace_profile in [true, false] {
         let mut fixture = InstallFixture::new();

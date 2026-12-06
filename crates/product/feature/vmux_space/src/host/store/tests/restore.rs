@@ -489,7 +489,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     app.add_plugins((
         MinimalPlugins,
         AssetPlugin::default(),
-        vmux_ecs::PrimitivesPlugin,
+        PrimitivesPlugin,
         crate::SpacePlugin,
     ));
     app.finish();

@@ -355,4 +355,20 @@
             (id: "canceled", name: "session-stage-canceled", terminal: true, order: 40),
         ],
     ),
+    demos: [
+        (
+            slug: "onboarding",
+            category: Everyday,
+            tags: ["onboarding", "acp", "agents", "setup", "oauth", "api-key"],
+            title: "Set up any ACP agent conversationally",
+            lead: "Pick Claude, Codex, Gemini, Mistral, or any ACP agent on first launch, sign in through a compact popup or API key directly in the conversation, and start prompting with starter prompts.",
+            prompt: "Set up an agent in a fresh Vmux profile, complete sign-in inside the conversation, and launch your first Session.",
+            chapters: [
+                (title: "Choose an ACP agent", detail: "Select from installed or registry ACP providers directly from the welcome conversation."),
+                (title: "Connect or enter API key", detail: "Sign in through a compact popup showing site domain and favicon, or paste an API key inline."),
+                (title: "Pause, resume & persist", detail: "Continue, Stop, or Resume setup at any step while keeping choices visible in the transcript."),
+                (title: "Launch with starter prompts", detail: "Jump straight into real work with curated starter prompts once setup finishes."),
+            ],
+        ),
+    ],
 )
