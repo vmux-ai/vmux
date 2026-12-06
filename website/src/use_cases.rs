@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
@@ -267,7 +268,10 @@ const USE_CASES: &[CaseItem] = &[
 #[component]
 pub fn UseCases() -> Element {
     let mut filter = use_signal(|| Option::<CaseGroup>::None);
+    let mut active_slug = use_signal(|| USE_CASES[0].slug.to_string());
+    use_section_spy("[data-use-case]", active_slug);
     let selected = filter();
+    let current_slug = active_slug();
     let visible: Vec<&'static CaseItem> = USE_CASES
         .iter()
         .filter(|item| selected.is_none_or(|group| item.group == group))
@@ -342,9 +346,14 @@ pub fn UseCases() -> Element {
                                         for case in USE_CASES.iter().filter(|item| item.group == *group) {
                                             li {
                                                 a {
-                                                    class: "group flex items-center gap-2 rounded-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text",
+                                                    class: if current_slug == case.slug {
+                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                    } else {
+                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                    },
                                                     href: "#{case.slug}",
                                                     onclick: move |_| {
+                                                        active_slug.set(case.slug.to_string());
                                                         if filter().is_some_and(|active| active != case.group) {
                                                             filter.set(None);
                                                         }
@@ -393,6 +402,9 @@ pub fn UseCases() -> Element {
     }
 }
 
+const PR_VIDEO_ID: &str = "usecase-make-a-pr-video";
+const PR_CHAPTER_STARTS: &[f64] = &[0.0, 5.5, 11.0, 16.0];
+
 #[component]
 fn CaseSection(
     slug: String,
@@ -407,65 +419,109 @@ fn CaseSection(
     steps: Vec<(String, String)>,
     links: Vec<(String, String)>,
 ) -> Element {
+    let _ = (number, category, caption);
+    let has_video = slug == "make-a-pr";
+    let mut active_step = use_signal(|| 0usize);
+    let mut step_progress = use_signal(|| 0.0f64);
+    if has_video {
+        use_video_chapters(PR_VIDEO_ID, PR_CHAPTER_STARTS, active_step, step_progress);
+    }
+    let current = active_step().min(steps.len().saturating_sub(1));
+    let progress_pct = if has_video {
+        (step_progress() * 100.0).clamp(0.0, 100.0)
+    } else {
+        100.0
+    };
+
     rsx! {
-        section { id: "{slug}", class: "scroll-mt-24 py-14 sm:py-16",
-            div { class: "grid gap-10 xl:grid-cols-[0.95fr_1.05fr] xl:items-start xl:gap-12",
-                div {
-                    p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                        "{number} — {category}"
-                    }
-                    h2 { class: "mt-3 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        "{title}"
-                    }
-                    p { class: "mt-3 text-base leading-relaxed text-text-muted",
-                        "{lead}"
-                    }
-                    div { class: "mt-5 overflow-hidden rounded-xl border border-border bg-code-bg",
-                        div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                            span { "{t(\"uc-prompt-label\")}" }
-                            CopyButton {
-                                text: prompt.clone(),
-                                toast_message: "Prompt copied".to_string(),
-                            }
-                        }
-                        p { class: "p-4 font-mono text-xs leading-relaxed text-text sm:text-sm",
-                            "“{prompt}”"
-                        }
-                    }
-                    ol { class: "mt-5 divide-y divide-border border-y border-border",
-                        for (idx, (head, detail)) in steps.into_iter().enumerate() {
-                            li { class: "flex items-baseline gap-4 py-3",
-                                span { class: "shrink-0 font-mono text-xs text-text-faint",
-                                    "0{idx + 1}"
-                                }
-                                div {
-                                    p { class: "text-sm font-medium text-text", "{head}" }
-                                    p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
-                                }
-                            }
-                        }
-                    }
-                    div { class: "mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                        for (label, target) in links {
-                            Link {
-                                class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                                to: Route::DocPage { slug: target.clone() },
-                                DocIcon { slug: target }
-                                "{label}"
-                                span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
-                            }
-                        }
-                    }
+        section { id: "{slug}", "data-use-case": "{slug}", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "{title}"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "{lead}"
+            }
+
+            div { class: "mt-5 flex items-center justify-between gap-3 rounded-xl border border-border bg-code-bg px-4 py-2.5",
+                p { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
+                    "“{prompt}”"
                 }
-                figure { class: "overflow-hidden rounded-xl border border-border bg-surface",
+                CopyButton {
+                    text: prompt.clone(),
+                    toast_message: "Prompt copied".to_string(),
+                }
+            }
+
+            div { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface",
+                if has_video {
+                    video {
+                        id: PR_VIDEO_ID,
+                        class: "block h-auto w-full bg-black",
+                        src: "/vmux-demo.mp4",
+                        poster: "{screenshot}",
+                        controls: true,
+                        autoplay: true,
+                        muted: true,
+                        r#loop: true,
+                        playsinline: true,
+                        preload: "auto",
+                        aria_label: "{screenshot_alt}",
+                    }
+                } else {
                     img {
                         src: "{screenshot}",
                         alt: "{screenshot_alt}",
                         loading: "lazy",
-                        class: "block h-auto w-full border-b border-border bg-bg",
+                        class: "block h-auto w-full bg-bg",
                     }
-                    figcaption { class: "px-4 py-3 text-xs leading-relaxed text-text-muted",
-                        "{caption}"
+                }
+                div { class: "scrollbar-hidden flex overflow-x-auto divide-x divide-border border-t border-border",
+                    for (idx, (head, detail)) in steps.into_iter().enumerate() {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-white/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
+                            } else {
+                                "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
+                            },
+                            onclick: move |_| {
+                                active_step.set(idx);
+                                if has_video {
+                                    step_progress.set(0.0);
+                                    let sec = PR_CHAPTER_STARTS.get(idx).copied().unwrap_or(0.0);
+                                    seek_video(PR_VIDEO_ID, sec);
+                                }
+                            },
+                            if idx == current {
+                                span {
+                                    aria_hidden: "true",
+                                    class: "pointer-events-none absolute left-0 top-0 h-[2px] bg-[linear-gradient(90deg,var(--primary-action-start),var(--primary-action-middle),var(--primary-action-end))] transition-[width] duration-150",
+                                    style: "width: {progress_pct:.1}%",
+                                }
+                            }
+                            span { class: if idx == current { "font-mono text-[11px] text-link" } else { "font-mono text-[11px] text-text-faint" },
+                                "0{idx + 1}"
+                            }
+                            p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                "{head}"
+                            }
+                            p { class: "text-xs leading-relaxed text-text-muted",
+                                "{detail}"
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+                for (label, target) in links {
+                    Link {
+                        class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
+                        to: Route::DocPage { slug: target.clone() },
+                        DocIcon { slug: target }
+                        "{label}"
+                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
             }

@@ -259,7 +259,7 @@ fn DemoFrame() -> Element {
                     muted: true,
                     r#loop: true,
                     playsinline: true,
-                    preload: "metadata",
+                    preload: "auto",
                     aria_label: "Vmux workspace demo showing Browser, Agent, and Harness",
                 }
                 div { class: "grid divide-y divide-border border-t border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0",
@@ -268,9 +268,9 @@ fn DemoFrame() -> Element {
                             r#type: "button",
                             aria_pressed: if idx == current { "true" } else { "false" },
                             class: if idx == current {
-                                "relative flex cursor-pointer flex-col gap-1 bg-white/[0.045] px-5 py-4 text-left transition-colors duration-150"
+                                "relative flex cursor-pointer flex-col gap-1 bg-white/[0.045] px-5 py-4 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                             } else {
-                                "relative flex cursor-pointer flex-col gap-1 px-5 py-4 text-left transition-colors duration-150 hover:bg-white/[0.025]"
+                                "relative flex cursor-pointer flex-col gap-1 px-5 py-4 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                             },
                             onclick: move |_| {
                                 active_step.set(idx);
@@ -441,11 +441,7 @@ fn StoryChapter(
 }
 
 #[component]
-fn StickyVisualStage(
-    index: String,
-    label: String,
-    steps: Vec<PillarStepData>,
-) -> Element {
+fn StickyVisualStage(index: String, label: String, steps: Vec<PillarStepData>) -> Element {
     let _ = (index, label);
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));
@@ -467,9 +463,9 @@ fn StickyVisualStage(
                             r#type: "button",
                             aria_pressed: if step_idx == active_idx { "true" } else { "false" },
                             class: if step_idx == active_idx {
-                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-primary bg-white/[0.045] px-5 py-3.5 text-left transition-colors duration-150"
+                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-primary bg-white/[0.045] px-5 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                             } else {
-                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent px-5 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025]"
+                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent px-5 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/60"
                             },
                             onclick: move |_| selected.set(step_idx),
                             span {

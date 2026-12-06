@@ -79,6 +79,17 @@ pub fn seek_video(video_id: &'static str, seconds: f64) {
     }
 }
 
+pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::attach_section_spy(selector, active_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (selector, active_id);
+        }
+    });
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::cell::{Cell, RefCell};
@@ -376,11 +387,89 @@ mod wasm {
             }
             step_progress.set(pct);
         });
-        let _ = video.add_event_listener_with_callback(
-            "timeupdate",
-            on_time.as_ref().unchecked_ref(),
-        );
+        let _ =
+            video.add_event_listener_with_callback("timeupdate", on_time.as_ref().unchecked_ref());
         on_time.forget();
+
+        video.set_muted(true);
+        let sync_viewport = {
+            let video = video.clone();
+            let window = window.clone();
+            move || {
+                let vh = window
+                    .inner_height()
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(800.0);
+                let rect = video.get_bounding_client_rect();
+                let visible = rect.height() > 0.0 && rect.bottom() > 40.0 && rect.top() < vh - 40.0;
+                if visible {
+                    video.set_muted(true);
+                    if video.paused() {
+                        let _ = video.play();
+                    }
+                } else if !video.paused() {
+                    let _ = video.pause();
+                }
+            }
+        };
+        sync_viewport();
+        let on_canplay = {
+            let sync = sync_viewport.clone();
+            Closure::<dyn FnMut()>::new(move || sync())
+        };
+        let _ =
+            video.add_event_listener_with_callback("canplay", on_canplay.as_ref().unchecked_ref());
+        on_canplay.forget();
+        let on_scroll = Closure::<dyn FnMut()>::new(move || sync_viewport());
+        let _ =
+            window.add_event_listener_with_callback("scroll", on_scroll.as_ref().unchecked_ref());
+        on_scroll.forget();
+    }
+
+    pub(super) fn attach_section_spy(selector: &'static str, mut active_id: Signal<String>) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let mut update = move || {
+            let vh = window
+                .inner_height()
+                .ok()
+                .and_then(|value| value.as_f64())
+                .unwrap_or(800.0);
+            let line = vh * 0.35;
+            let Ok(nodes) = document.query_selector_all(selector) else {
+                return;
+            };
+            let mut current = String::new();
+            for index in 0..nodes.length() {
+                if let Some(element) = nodes
+                    .item(index)
+                    .and_then(|node| node.dyn_into::<Element>().ok())
+                {
+                    let id = element.id();
+                    if current.is_empty() && !id.is_empty() {
+                        current = id.clone();
+                    }
+                    if element.get_bounding_client_rect().top() <= line && !id.is_empty() {
+                        current = id;
+                    }
+                }
+            }
+            if !current.is_empty() && *active_id.peek() != current {
+                active_id.set(current);
+            }
+        };
+        update();
+        let callback = Closure::<dyn FnMut()>::new(update);
+        if let Some(win) = web_sys::window() {
+            let _ =
+                win.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
+        }
+        callback.forget();
     }
 
     async fn trigger_download() -> Result<(), String> {
