@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
 use bevy_log::BoxedLayer;
-use tracing_subscriber::Layer;
 use vmux_profile::ServicePaths;
 use vmux_profile::driver::logging::RollingLog;
 
+use crate::driver::diagnostics::LogFileLayer;
 pub use crate::driver::diagnostics::{LogForward, PanicHook};
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
@@ -78,15 +78,7 @@ impl DiagnosticsSetup<'_> {
             .get_resource::<DiagnosticsConfig>()
             .cloned()
             .unwrap_or_default();
-        let writer = DiagnosticsSetup(&config)
-            .rolling_log()
-            .non_blocking_writer()?;
-        Some(
-            tracing_subscriber::fmt::layer()
-                .with_writer(writer)
-                .with_ansi(false)
-                .boxed(),
-        )
+        LogFileLayer(DiagnosticsSetup(&config).rolling_log()).build()
     }
 }
 

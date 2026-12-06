@@ -1,9 +1,9 @@
 use std::sync::Once;
 
 use bevy_app::App;
-use bevy_log::BoxedFmtLayer;
+use bevy_log::{BoxedFmtLayer, BoxedLayer};
 use tracing_subscriber::Layer;
-use vmux_profile::driver::logging::PanicHook as ProfilePanicHook;
+use vmux_profile::driver::logging::{PanicHook as ProfilePanicHook, RollingLog};
 
 pub struct PanicHook;
 
@@ -21,5 +21,19 @@ impl LogForward {
         let (writer, guard) = tracing_appender::non_blocking(std::io::stderr());
         Box::leak(Box::new(guard));
         Some(tracing_subscriber::fmt::layer().with_writer(writer).boxed())
+    }
+}
+
+pub struct LogFileLayer(pub RollingLog);
+
+impl LogFileLayer {
+    pub fn build(&self) -> Option<BoxedLayer> {
+        let writer = self.0.non_blocking_writer()?;
+        Some(
+            tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(false)
+                .boxed(),
+        )
     }
 }
