@@ -11,7 +11,9 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 use super::SettingsRenderCatalog;
-use super::controls::{ChordEditor, IntInput, Kbd, NumberInput, SelectInput, TextInput, Toggle};
+use super::controls::{
+    ChordEditor, IntInput, Kbd, NumberInput, SelectInput, TextInput, ThemePresetPicker, Toggle,
+};
 
 #[component]
 pub(super) fn RenderFields(
@@ -62,11 +64,21 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 control: rsx! { TextInput { path, value, placeholder } },
             }
         },
-        SettingsRenderFieldKind::Select { value, options } => rsx! {
-            Row { label, hint,
-                control: rsx! { SelectInput { path, value, options } },
+        SettingsRenderFieldKind::Select { value, options } => {
+            if path == "appearance.preset" {
+                rsx! {
+                    StackedRow { label, hint,
+                        control: rsx! { ThemePresetPicker { path, value, options } },
+                    }
+                }
+            } else {
+                rsx! {
+                    Row { label, hint,
+                        control: rsx! { SelectInput { path, value, options } },
+                    }
+                }
             }
-        },
+        }
         SettingsRenderFieldKind::Chord { text } => rsx! {
             Row { label, hint,
                 control: rsx! { ChordEditor { path, text } },

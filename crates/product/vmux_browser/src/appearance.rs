@@ -70,6 +70,7 @@ impl BrowserAppearance<'_> {
                 ResolvedScheme::Light => ThemeScheme::Light,
                 ResolvedScheme::Dark => ThemeScheme::Dark,
             },
+            preset: self.0.appearance.preset,
             project_icon: self.0.appearance.project_icon,
         }
     }

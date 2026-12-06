@@ -416,7 +416,7 @@
             ),
             (
                 path: "appearance",
-                order: ["mode", "project_icon", "locale"],
+                order: ["mode", "preset", "project_icon", "locale"],
             ),
             (
                 path: "appearance.mode",
@@ -427,6 +427,20 @@
                     (value: "device", label: "schema-system"),
                     (value: "light", label: "schema-light"),
                     (value: "dark", label: "schema-dark"),
+                ],
+            ),
+            (
+                path: "appearance.preset",
+                label: Some("schema-theme-preset"),
+                hint: Some("schema-theme-preset-detail"),
+                widget: Some(Select),
+                options: [
+                    (value: "default", label: "schema-preset-default"),
+                    (value: "paper", label: "schema-preset-paper"),
+                    (value: "latte", label: "schema-preset-latte"),
+                    (value: "sakura", label: "schema-preset-sakura"),
+                    (value: "ocean", label: "schema-preset-ocean"),
+                    (value: "studio-dusk", label: "schema-preset-studio-dusk"),
                 ],
             ),
             (

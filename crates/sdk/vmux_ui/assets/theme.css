@@ -137,6 +137,91 @@
   --cef-surface-border: oklch(0.82 var(--surface-chroma) var(--surface-hue) / 0.18);
 }
 
+:root[data-preset="paper"] {
+  --surface-hue: 78;
+  --surface-chroma: 0.014;
+  --primary: #4f46e5;
+  --primary-action-foreground: #4f46e5;
+  --primary-action-start: #4f46e5;
+  --primary-action-middle: #7c3aed;
+  --primary-action-end: #d97706;
+}
+
+:root[data-theme="dark"][data-preset="paper"] {
+  --surface-hue: 78;
+  --surface-chroma: 0.012;
+  --primary: #818cf8;
+  --primary-action-foreground: #a5b4fc;
+}
+
+:root[data-preset="latte"] {
+  --surface-hue: 65;
+  --surface-chroma: 0.022;
+  --primary: #7c3aed;
+  --primary-action-foreground: #7c3aed;
+  --primary-action-start: #7c3aed;
+  --primary-action-middle: #c084fc;
+  --primary-action-end: #f59e0b;
+}
+
+:root[data-theme="dark"][data-preset="latte"] {
+  --surface-hue: 65;
+  --surface-chroma: 0.016;
+  --primary: #a78bfa;
+  --primary-action-foreground: #c4b5fd;
+}
+
+:root[data-preset="sakura"] {
+  --surface-hue: 12;
+  --surface-chroma: 0.018;
+  --primary: #e11d48;
+  --primary-action-foreground: #e11d48;
+  --primary-action-start: #e11d48;
+  --primary-action-middle: #ec4899;
+  --primary-action-end: #fb923c;
+}
+
+:root[data-theme="dark"][data-preset="sakura"] {
+  --surface-hue: 12;
+  --surface-chroma: 0.018;
+  --primary: #fb7185;
+  --primary-action-foreground: #fda4af;
+}
+
+:root[data-preset="ocean"] {
+  --surface-hue: 235;
+  --surface-chroma: 0.02;
+  --primary: #0284c7;
+  --primary-action-foreground: #0284c7;
+  --primary-action-start: #0284c7;
+  --primary-action-middle: #06b6d4;
+  --primary-action-end: #6366f1;
+}
+
+:root[data-theme="dark"][data-preset="ocean"] {
+  --surface-hue: 235;
+  --surface-chroma: 0.022;
+  --primary: #38bdf8;
+  --primary-action-foreground: #7dd3fc;
+}
+
+:root[data-preset="studio-dusk"] {
+  --surface-hue: 285;
+  --surface-chroma: 0.02;
+  --primary: #7c3aed;
+  --primary-action-foreground: #7c3aed;
+  --primary-action-start: #6366f1;
+  --primary-action-middle: #a855f7;
+  --primary-action-end: #f59e0b;
+}
+
+:root[data-theme="dark"][data-preset="studio-dusk"] {
+  --surface-hue: 285;
+  --surface-chroma: 0.024;
+  --primary: #c084fc;
+  --primary-action-foreground: #d8b4fe;
+}
+
 @theme inline {
   /* GitHub's own two stacks: the platform's UI face, and the platform's code face.
      The bundled Nerd Font sits at the end of the code stack rather than the front, because
