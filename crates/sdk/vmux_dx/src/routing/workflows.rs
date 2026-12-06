@@ -59,7 +59,7 @@ fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Pl
         let profile = if website_serve {
             "dev"
         } else {
-            invocation.value("profile").unwrap_or("dev")
+            invocation.value("build-profile").unwrap_or("dev")
         };
         let platform = if website_serve {
             "web"
@@ -168,7 +168,7 @@ fn plan_reset_layout(mut operations: Planning, mut plans: Plans) {
 
 fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let mut forwarded = invocation
             .arguments
             .get("forward")
@@ -211,7 +211,7 @@ fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
 
 fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let mut forwarded = invocation
             .arguments
             .get("forward")
@@ -291,7 +291,7 @@ fn plan_setup(
     mut plans: Plans,
 ) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         if !(dispatch.is_none() && invocation.is("dx.setup")) {
             continue;
