@@ -217,11 +217,17 @@ pub struct ScreenshotPreset {
     pub name: String,
     pub output: PathBuf,
     #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
     pub theme: BackdropTheme,
     #[serde(default)]
     pub pages: Vec<StagePage>,
     #[serde(default)]
     pub conversation: Option<ConversationStage>,
+    #[serde(default)]
+    pub assertions: Vec<String>,
+    #[serde(default)]
+    pub chapters: Vec<String>,
     #[serde(default)]
     pub batch: bool,
     #[serde(default)]

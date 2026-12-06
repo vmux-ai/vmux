@@ -10,6 +10,7 @@ pub mod dom;
 pub mod cn;
 
 pub mod clipboard;
+pub mod demo;
 
 #[cfg(all(ui, feature = "product"))]
 pub mod directory;

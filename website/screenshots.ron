@@ -33,6 +33,7 @@
         (
             name: "usecase-make-a-pr",
             output: "website/public/screenshots/usecase-make-a-pr.png",
+            category: Some("developers"),
             theme: Dark,
             pages: [],
             conversation: Some((
@@ -41,12 +42,20 @@
                 capture_on: Complete,
                 timeout_ms: 120000,
             )),
+            assertions: ["zero_errors", "terminal_output_present"],
+            chapters: [
+                "Pick up the issue & reproduce",
+                "Work in an isolated worktree",
+                "Run checks with approvals",
+                "Push PR & follow GitHub CI",
+            ],
             batch: true,
             layout: PrimaryWithColumn,
         ),
         (
             name: "usecase-flight",
             output: "website/public/screenshots/usecase-flight.png",
+            category: Some("everyday"),
             theme: Dark,
             pages: [],
             conversation: Some((
@@ -55,12 +64,20 @@
                 capture_on: Complete,
                 timeout_ms: 120000,
             )),
+            assertions: ["zero_errors", "knowledge_note_written"],
+            chapters: [
+                "Set dates and budget",
+                "Inspect live airline pages",
+                "Keep trip notes in Knowledge",
+                "Book directly yourself",
+            ],
             batch: true,
             layout: Row,
         ),
         (
             name: "usecase-shopping",
             output: "website/public/screenshots/usecase-shopping.png",
+            category: Some("everyday"),
             theme: Dark,
             pages: [],
             conversation: Some((
@@ -69,12 +86,20 @@
                 capture_on: Complete,
                 timeout_ms: 120000,
             )),
+            assertions: ["zero_errors", "knowledge_note_written"],
+            chapters: [
+                "Start with constraints",
+                "Open live product pages",
+                "Save shortlist in Knowledge",
+                "Check out yourself",
+            ],
             batch: true,
             layout: Row,
         ),
         (
             name: "usecase-cooking",
             output: "website/public/screenshots/usecase-cooking.png",
+            category: Some("everyday"),
             theme: Dark,
             pages: [],
             conversation: Some((
@@ -83,6 +108,13 @@
                 capture_on: Complete,
                 timeout_ms: 120000,
             )),
+            assertions: ["zero_errors", "knowledge_note_written"],
+            chapters: [
+                "Start with what you have",
+                "Open the live recipe",
+                "List only missing items",
+                "Save your adapted version",
+            ],
             batch: true,
             layout: Row,
         ),
