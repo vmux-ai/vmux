@@ -15,11 +15,12 @@ use crate::driver::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::driver::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
 use crate::run_marker::RunMarker;
-use crate::selection::{ProcessCopyMode, ProcessSelection};
+use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionControl};
 use crate::shell_events::ShellEvent;
-use crate::shell_integration::ShellIntegration;
+use crate::shell_integration::ShellDirectory;
 use crate::viewport::{
     ProcessCommandLifecycle, ProcessTerminalMode, ProcessUpdate, ProcessViewport,
+    TerminalModeBroadcaster, ViewportControl,
 };
 
 mod inspect;
@@ -72,10 +73,12 @@ pub(crate) struct ProcessShell(String);
 #[derive(Component, Clone)]
 struct ProcessDirectory(String);
 
-impl ProcessDirectory {
+struct ProcessDirectoryControl<'a>(&'a ProcessDirectory);
+
+impl ProcessDirectoryControl<'_> {
     fn publish(&self, input: &ProcessInput, updates: &ProcessUpdates) {
         let _ = updates.0.send(ProcessUpdate::Directory {
-            cwd: self.0.clone(),
+            cwd: self.0.0.clone(),
             ready: input.0.is_prompt_ready(),
         });
     }
@@ -93,16 +96,16 @@ impl ProcessDirectory {
         input: &ProcessInput,
         updates: &ProcessUpdates,
     ) -> Result<(), String> {
-        if exited || copy_mode.is_active() || emulator.mode().contains(TermMode::ALT_SCREEN) {
+        if exited || copy_mode.state.is_some() || emulator.mode().contains(TermMode::ALT_SCREEN) {
             return Err("terminal is not at an empty shell prompt".into());
         }
-        if self.0 != expected_cwd {
+        if self.0.0 != expected_cwd {
             return Err("terminal directory has changed".into());
         }
         if !target.is_absolute() || !target.is_dir() {
             return Err("terminal directory is unavailable".into());
         }
-        let command = ShellIntegration::directory_command(shell, target)?;
+        let command = ShellDirectory(shell).command(target)?;
         let drained = !pty.has_queued_output() && pty.reader_drained();
         input.0.write_directory_command(&command, drained)?;
         self.publish(input, updates);
@@ -134,13 +137,6 @@ struct ProcessCommandStatus {
     last_exit: Option<i32>,
 }
 
-impl ProcessCommandStatus {
-    fn record(&mut self, exit_code: Option<i32>) {
-        self.ended_seq = self.ended_seq.wrapping_add(1);
-        self.last_exit = exit_code;
-    }
-}
-
 #[derive(Component, Default, Clone)]
 struct ProcessRunCompletion(Option<RunMarker>);
 
@@ -151,8 +147,9 @@ struct ProcessExit {
     drain_quiet_since: Option<Instant>,
 }
 
-impl ProcessExit {
-    const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
+struct ProcessPoller<'a>(&'a mut ProcessExit);
+
+impl ProcessPoller<'_> {
     const PTY_EXIT_QUIET_INTERVAL: Duration = Duration::from_millis(50);
 
     #[allow(clippy::too_many_arguments)]
@@ -171,7 +168,7 @@ impl ProcessExit {
         command_status: &mut ProcessCommandStatus,
         run_completion: &mut ProcessRunCompletion,
     ) -> bool {
-        let (got_data, pty_closed) = self.drain_chunks(
+        let (got_data, pty_closed) = PtyChunkDrainer(self.0).drain_chunks(
             input,
             updates,
             pty,
@@ -180,19 +177,20 @@ impl ProcessExit {
             command_status,
             run_completion,
         );
+        let in_copy_mode = copy_mode.state.is_some();
         if got_data {
-            selection.clear_on_output(copy_mode.is_active());
-            viewport.mark_output_dirty();
-            self.drain_quiet_since = None;
+            SelectionControl(selection).clear_on_output(in_copy_mode);
+            ViewportControl(viewport).mark_output_dirty();
+            self.0.drain_quiet_since = None;
         }
-        if self.code.is_none()
+        if self.0.code.is_none()
             && let Some(code) = pty.try_wait()
         {
-            self.code = Some(code);
+            self.0.code = Some(code);
         }
-        viewport.maybe_sync_output(
+        ViewportControl(viewport).maybe_sync_output(
             size.rows,
-            pty_closed || self.code.is_some(),
+            pty_closed || self.0.code.is_some(),
             got_data,
             &input.0,
             emulator,
@@ -200,10 +198,44 @@ impl ProcessExit {
             copy_mode,
             &updates.0,
         );
-        terminal_mode.maybe_broadcast(emulator.mode(), copy_mode.is_active(), &updates.0);
+        TerminalModeBroadcaster(terminal_mode).maybe_broadcast(
+            emulator.mode(),
+            in_copy_mode,
+            &updates.0,
+        );
         self.maybe_report_exit(pty_closed, pty, updates);
-        pty_closed && self.code.is_some()
+        pty_closed && self.0.code.is_some()
     }
+
+    fn maybe_report_exit(&mut self, pty_closed: bool, pty: &NativePty, updates: &ProcessUpdates) {
+        if self.0.reported {
+            return;
+        }
+        let Some(code) = self.0.code else {
+            return;
+        };
+        let reader_drained = pty_closed || pty.reader_drained();
+        if reader_drained && !pty.has_queued_output() {
+            let now = Instant::now();
+            let quiet_since = *self.0.drain_quiet_since.get_or_insert(now);
+            if pty_closed
+                || now.saturating_duration_since(quiet_since) >= Self::PTY_EXIT_QUIET_INTERVAL
+            {
+                self.0.reported = true;
+                let _ = updates.0.send(ProcessUpdate::Exited {
+                    exit_code: Some(code),
+                });
+            }
+        } else {
+            self.0.drain_quiet_since = None;
+        }
+    }
+}
+
+struct PtyChunkDrainer<'a>(&'a mut ProcessExit);
+
+impl PtyChunkDrainer<'_> {
+    const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
 
     #[allow(clippy::too_many_arguments)]
     fn drain_chunks(
@@ -222,12 +254,12 @@ impl ProcessExit {
         let mut drained_after_exit = false;
         loop {
             if remaining == 0 {
-                if self.code.is_none()
+                if self.0.code.is_none()
                     && let Some(code) = pty.try_wait()
                 {
-                    self.code = Some(code);
+                    self.0.code = Some(code);
                 }
-                if self.code.is_some() && !drained_after_exit {
+                if self.0.code.is_some() && !drained_after_exit {
                     remaining = pty.queued_chunks();
                     drained_after_exit = true;
                     if remaining == 0 {
@@ -251,19 +283,20 @@ impl ProcessExit {
                 match event {
                     ShellEvent::Directory(cwd) => {
                         directory.0 = cwd;
-                        directory.publish(input, updates);
+                        ProcessDirectoryControl(directory).publish(input, updates);
                     }
                     ShellEvent::CommandStart => {
                         input.0.notify_command_start();
-                        directory.publish(input, updates);
+                        ProcessDirectoryControl(directory).publish(input, updates);
                         let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
                             ProcessCommandLifecycle::Started,
                         ));
                     }
                     ShellEvent::CommandEnd(exit_code) => {
                         input.0.notify_command_end();
-                        directory.publish(input, updates);
-                        command_status.record(exit_code);
+                        ProcessDirectoryControl(directory).publish(input, updates);
+                        command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
+                        command_status.last_exit = exit_code;
                         let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
                             ProcessCommandLifecycle::Ended { exit_code },
                         ));
@@ -276,30 +309,6 @@ impl ProcessExit {
             got_data = true;
         }
         (got_data, pty_closed)
-    }
-
-    fn maybe_report_exit(&mut self, pty_closed: bool, pty: &NativePty, updates: &ProcessUpdates) {
-        if self.reported {
-            return;
-        }
-        let Some(code) = self.code else {
-            return;
-        };
-        let reader_drained = pty_closed || pty.reader_drained();
-        if reader_drained && !pty.has_queued_output() {
-            let now = Instant::now();
-            let quiet_since = *self.drain_quiet_since.get_or_insert(now);
-            if pty_closed
-                || now.saturating_duration_since(quiet_since) >= Self::PTY_EXIT_QUIET_INTERVAL
-            {
-                self.reported = true;
-                let _ = updates.0.send(ProcessUpdate::Exited {
-                    exit_code: Some(code),
-                });
-            }
-        } else {
-            self.drain_quiet_since = None;
-        }
     }
 }
 
@@ -472,7 +481,7 @@ fn poll(
     ) in &mut processes
     {
         let pty = pty.0.get();
-        let exited = exit.poll_process(
+        let exited = ProcessPoller(&mut exit).poll_process(
             *size,
             input,
             updates,

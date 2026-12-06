@@ -13,7 +13,7 @@ use bevy::{
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::Overlay;
 use vmux_flex::prelude::{ComputedNode, Visibility};
-use vmux_input::{PointerCapture, PointerSet, PointerState, PointerUpdated};
+use vmux_input::{PointerCapture, PointerCaptureMut, PointerSet, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
 
@@ -104,6 +104,7 @@ fn forward(
         let Ok((window, mut capture)) = windows.get_mut(event.window) else {
             continue;
         };
+        let mut capture = PointerCaptureMut(&mut capture);
         if capture.consumes(event.native_token) || capture.suppresses(event.sequence) {
             continue;
         }
@@ -169,7 +170,7 @@ fn forward_buttons(
     inside: bool,
     suppressed: bool,
     dismisses: bool,
-    capture: &mut PointerCapture,
+    capture: &mut PointerCaptureMut<'_>,
     revision: &mut LayoutOverlayDismissRevision,
     effects: &mut MessageWriter<PointerDispatch>,
     commands: &mut Commands,
@@ -346,6 +347,7 @@ fn track_interaction(
 mod tests {
     use super::*;
     use bevy_cef_core::prelude::NativeMouseButtons;
+    use vmux_input::PointerStateMut;
     use vmux_layout::event::LayoutOverlayKind;
     use vmux_layout::state::LayoutUiState;
 
@@ -383,24 +385,22 @@ mod tests {
         app.update();
         for (suppressed, expected_clicks) in [(false, 2), (true, 0)] {
             for pressed in [true, false] {
-                let event = app
-                    .world_mut()
-                    .get_mut::<PointerState>(window)
-                    .unwrap()
-                    .update(vmux_input::PointerInput::sample(
-                        window,
-                        Vec2::new(400.0, 300.0),
-                        NativeMouseButtons {
-                            left: pressed,
-                            ..default()
-                        },
-                        false,
-                    ));
+                let event =
+                    PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
+                        .update(vmux_input::PointerInput::sample(
+                            window,
+                            Vec2::new(400.0, 300.0),
+                            NativeMouseButtons {
+                                left: pressed,
+                                ..default()
+                            },
+                            false,
+                        ));
                 if suppressed {
-                    app.world_mut()
-                        .get_mut::<PointerCapture>(window)
-                        .unwrap()
-                        .suppress(event.sequence);
+                    PointerCaptureMut(
+                        &mut app.world_mut().get_mut::<PointerCapture>(window).unwrap(),
+                    )
+                    .suppress(event.sequence);
                 }
                 app.world_mut().write_message(event);
             }
@@ -436,24 +436,20 @@ mod tests {
             .id();
         let layout = app.world_mut().spawn(LayoutCef::bundle(window)).id();
         app.update();
-        app.world_mut()
-            .get_mut::<PointerCapture>(window)
-            .unwrap()
+        PointerCaptureMut(&mut app.world_mut().get_mut::<PointerCapture>(window).unwrap())
             .claim(layout, MouseButton::Left);
         for position in [Vec2::new(400.0, 300.0), Vec2::new(600.0, 500.0)] {
-            let event = app
-                .world_mut()
-                .get_mut::<PointerState>(window)
-                .unwrap()
-                .update(vmux_input::PointerInput::sample(
-                    window,
-                    position,
-                    NativeMouseButtons {
-                        left: true,
-                        ..default()
-                    },
-                    true,
-                ));
+            let event =
+                PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
+                    .update(vmux_input::PointerInput::sample(
+                        window,
+                        position,
+                        NativeMouseButtons {
+                            left: true,
+                            ..default()
+                        },
+                        true,
+                    ));
             app.world_mut().write_message(event);
             app.update();
             let effects = app
@@ -472,17 +468,11 @@ mod tests {
             )));
             assert!(app.world().get::<CefHoverPosition>(layout).unwrap().inside);
         }
-        app.world_mut()
-            .get_mut::<PointerCapture>(window)
-            .unwrap()
-            .clear();
+        PointerCaptureMut(&mut app.world_mut().get_mut::<PointerCapture>(window).unwrap()).clear();
         app.world_mut()
             .entity_mut(layout)
             .insert(LayoutOverlayActive::new("test", LayoutOverlayKind::Panel));
-        let event = app
-            .world_mut()
-            .get_mut::<PointerState>(window)
-            .unwrap()
+        let event = PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
             .update(vmux_input::PointerInput::sample(
                 window,
                 Vec2::new(600.0, 500.0),
@@ -494,10 +484,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<Messages<PointerDispatch>>()
             .clear();
-        let event = app
-            .world_mut()
-            .get_mut::<PointerState>(window)
-            .unwrap()
+        let event = PointerStateMut(&mut app.world_mut().get_mut::<PointerState>(window).unwrap())
             .update(vmux_input::PointerInput {
                 cancelled: true,
                 ..vmux_input::PointerInput::buttons(window, NativeMouseButtons::default())

@@ -9,15 +9,22 @@ pub struct NativeKey {
 }
 
 #[cfg(host)]
-impl NativeKey {
-    pub fn combo(&self) -> vmux_command::KeyCombo {
-        vmux_command::KeyCombo {
-            key: self.key,
+impl From<NativeKey> for vmux_command::KeyCombo {
+    fn from(value: NativeKey) -> Self {
+        Self::from(&value)
+    }
+}
+
+#[cfg(host)]
+impl From<&NativeKey> for vmux_command::KeyCombo {
+    fn from(value: &NativeKey) -> Self {
+        Self {
+            key: value.key,
             modifiers: vmux_command::Modifiers {
-                ctrl: self.modifiers.ctrl,
-                alt: self.modifiers.alt,
-                shift: self.modifiers.shift,
-                super_key: self.modifiers.super_key,
+                ctrl: value.modifiers.ctrl,
+                alt: value.modifiers.alt,
+                shift: value.modifiers.shift,
+                super_key: value.modifiers.super_key,
             },
         }
     }
@@ -49,12 +56,15 @@ pub struct NativeKeyInput {
 }
 
 #[cfg(host)]
-impl NativeKeyInput {
+pub struct NativeKeyRelease<'a>(pub &'a NativeKeyInput);
+
+#[cfg(host)]
+impl NativeKeyRelease<'_> {
     pub fn releases_capture(&self) -> bool {
-        self.key == Some(bevy::input::keyboard::KeyCode::Tab)
-            && !self.modifiers.ctrl
-            && !self.modifiers.alt
-            && !self.modifiers.super_key
+        self.0.key == Some(bevy::input::keyboard::KeyCode::Tab)
+            && !self.0.modifiers.ctrl
+            && !self.0.modifiers.alt
+            && !self.0.modifiers.super_key
     }
 }
 

@@ -12,13 +12,6 @@ pub(crate) struct ProcessWake(pub(crate) mpsc::UnboundedSender<()>);
 #[derive(Component)]
 pub(crate) struct RuntimeInbox<T: Send + Sync + 'static>(pub(crate) mpsc::UnboundedReceiver<T>);
 
-impl<T: Send + Sync + 'static> RuntimeInbox<T> {
-    pub(super) fn channel() -> (mpsc::UnboundedSender<T>, Self) {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        (sender, Self(receiver))
-    }
-}
-
 pub(crate) struct CreateRequest {
     pub(crate) launch: ProcessLaunch,
     pub(crate) reply: oneshot::Sender<Result<ProcessCreated, String>>,

@@ -6,9 +6,7 @@ use crate::keyboard::{
 };
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
-use bevy::prelude::{
-    App, Entity, MessageReader, MessageWriter, NonSend, NonSendMut, Plugin, Query, Res, With,
-};
+use bevy::prelude::{App, Entity, MessageReader, MessageWriter, NonSend, Plugin, Query, Res, With};
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView};
@@ -42,12 +40,12 @@ struct NativeKeyboardMailbox {
     held: HashMap<u64, (Entity, Retained<NSEvent>)>,
     forwarded: HashMap<usize, Retained<NSEvent>>,
     overflowed: bool,
+    monitor: Option<Retained<AnyObject>>,
 }
 
 #[derive(Default)]
 struct NativeKeyboardTransport {
     queue: NativeKeyboardQueue,
-    monitor: Option<Retained<AnyObject>>,
 }
 
 impl NativeKeyboardQueue {
@@ -172,53 +170,54 @@ impl NativeKeyboardQueue {
         self.0.borrow_mut().forwarded.insert(pointer, event.clone());
         NSApp(mtm).postEvent_atStart(&event, false);
     }
-}
 
-fn install_transport(
-    transport: &mut NativeKeyboardTransport,
-    hint: KeyboardSuppression,
-    proxy: &EventLoopProxyWrapper,
-) {
-    if transport
-        .queue
-        .0
-        .borrow()
-        .hint
-        .as_ref()
-        .is_some_and(|old| old.stream != hint.stream)
-    {
-        close_transport(transport);
-    }
-    transport.queue.0.borrow_mut().hint = Some(hint);
-    if transport.monitor.is_some() {
-        return;
-    }
-    let queue = transport.queue.clone();
-    let proxy = (**proxy).clone();
-    let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-        let consumed = queue.enqueue(unsafe { event.as_ref() });
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        if consumed {
-            std::ptr::null_mut()
-        } else {
-            event.as_ptr()
+    fn install(&self, hint: KeyboardSuppression, proxy: &EventLoopProxyWrapper) {
+        let different_stream = self
+            .0
+            .borrow()
+            .hint
+            .as_ref()
+            .is_some_and(|old| old.stream != hint.stream);
+        if different_stream {
+            self.close();
         }
-    });
-    let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
-    transport.monitor =
-        unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
-}
-
-fn close_transport(transport: &mut NativeKeyboardTransport) {
-    transport.queue.reset();
-    let mailbox = transport.queue.0.borrow();
-    if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
-        return;
+        {
+            let mut mailbox = self.0.borrow_mut();
+            mailbox.hint = Some(hint);
+            if mailbox.monitor.is_some() {
+                return;
+            }
+        }
+        let queue = self.clone();
+        let proxy = (**proxy).clone();
+        let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+            let consumed = queue.enqueue(unsafe { event.as_ref() });
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            if consumed {
+                std::ptr::null_mut()
+            } else {
+                event.as_ptr()
+            }
+        });
+        let mask = NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::FlagsChanged;
+        let monitor =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+        self.0.borrow_mut().monitor = monitor;
     }
-    drop(mailbox);
-    if let Some(monitor) = transport.monitor.take() {
-        unsafe {
-            NSEvent::removeMonitor(&monitor);
+
+    fn close(&self) {
+        self.reset();
+        let monitor = {
+            let mut mailbox = self.0.borrow_mut();
+            if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
+                return;
+            }
+            mailbox.monitor.take()
+        };
+        if let Some(monitor) = monitor {
+            unsafe {
+                NSEvent::removeMonitor(&monitor);
+            }
         }
     }
 }
@@ -231,7 +230,7 @@ impl Drop for NativeKeyboardTransport {
             mailbox.held.clear();
             mailbox.forwarded.clear();
         }
-        close_transport(self);
+        self.queue.close();
     }
 }
 
@@ -241,10 +240,7 @@ fn drain(transport: NonSend<NativeKeyboardTransport>, mut inputs: MessageWriter<
     }
 }
 
-fn retire(
-    mut transport: NonSendMut<NativeKeyboardTransport>,
-    streams: Query<(), With<KeyboardStream>>,
-) {
+fn retire(transport: NonSend<NativeKeyboardTransport>, streams: Query<(), With<KeyboardStream>>) {
     let owner = transport
         .queue
         .0
@@ -253,7 +249,7 @@ fn retire(
         .as_ref()
         .map(|hint| hint.stream);
     if owner.is_none_or(|owner| !streams.contains(owner)) {
-        close_transport(&mut transport);
+        transport.queue.close();
     }
 }
 
@@ -264,7 +260,7 @@ fn apply(transport: NonSend<NativeKeyboardTransport>, mut effects: MessageReader
 }
 
 fn publish(
-    mut transport: NonSendMut<NativeKeyboardTransport>,
+    transport: NonSend<NativeKeyboardTransport>,
     mut hints: MessageReader<KeyboardSuppression>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
@@ -273,7 +269,7 @@ fn publish(
         return;
     };
     for hint in hints.read() {
-        install_transport(&mut transport, hint.clone(), &proxy);
+        transport.queue.install(hint.clone(), &proxy);
     }
 }
 

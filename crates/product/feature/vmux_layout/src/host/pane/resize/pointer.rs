@@ -179,7 +179,7 @@ fn sample(
             return None;
         }
         if control.captures.get(event.window).is_ok_and(|capture| {
-            capture
+            vmux_input::PointerCaptureRef(capture)
                 .owner()
                 .is_some_and(|owner| control.drags.get(owner).is_err())
         }) {
@@ -192,9 +192,11 @@ fn sample(
             control.commands.entity(split).remove::<PaneDrag>();
             if let Some(window) = scene.windows_for.get(split)
                 && let Ok(mut capture) = control.captures.get_mut(window)
-                && capture.owner() == Some(split)
             {
-                capture.release(MouseButton::Left);
+                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                if capture.owner() == Some(split) {
+                    capture.release(MouseButton::Left);
+                }
             }
         }
         for (window, _, _) in &scene.windows {
@@ -239,6 +241,7 @@ fn release(
             && scene.windows_for.get(split) == Some(event.window)
             && let Ok(mut capture) = control.captures.get_mut(event.window)
         {
+            let mut capture = vmux_input::PointerCaptureMut(&mut capture);
             capture.consume(event.native_token);
             capture.suppress(event.sequence);
         }
@@ -257,9 +260,11 @@ fn release(
             control.commands.entity(split).remove::<PaneDrag>();
             if let Some(window) = scene.windows_for.get(split)
                 && let Ok(mut capture) = control.captures.get_mut(window)
-                && capture.owner() == Some(split)
             {
-                capture.release(MouseButton::Left);
+                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                if capture.owner() == Some(split) {
+                    capture.release(MouseButton::Left);
+                }
             }
         }
     }
@@ -297,10 +302,11 @@ fn dragging(
         };
         if previous.is_empty() || next.is_empty() {
             control.commands.entity(entity).remove::<PaneDrag>();
-            if let Ok(mut capture) = control.captures.get_mut(window)
-                && capture.owner() == Some(entity)
-            {
-                capture.release(MouseButton::Left);
+            if let Ok(mut capture) = control.captures.get_mut(window) {
+                let mut capture = vmux_input::PointerCaptureMut(&mut capture);
+                if capture.owner() == Some(entity) {
+                    capture.release(MouseButton::Left);
+                }
             }
             control.feedback.release(window);
             continue;
@@ -389,6 +395,7 @@ fn preview(
             control.feedback.publish(window, grip, icon.into());
             if pressed {
                 if let Ok(mut capture) = control.captures.get_mut(window) {
+                    let mut capture = vmux_input::PointerCaptureMut(&mut capture);
                     capture.claim(entity, MouseButton::Left);
                     capture.consume(event.native_token);
                     capture.suppress(event.sequence);

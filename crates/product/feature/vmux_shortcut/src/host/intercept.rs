@@ -4,7 +4,7 @@ use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::workspace::ComputeFocusSet;
-use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet};
+use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet, NativeKeyRelease};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 
@@ -130,7 +130,7 @@ fn capture_native_keys(
         if !input.captured || input.repeat {
             continue;
         }
-        if input.releases_capture() {
+        if NativeKeyRelease(input).releases_capture() {
             close_arm.0 = None;
             capture.released = true;
             commands.entity(target).remove::<NativeKeyCapture>();

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_input::{PointerCapture, WindowGesture};
+use vmux_input::{PointerCapture, PointerCaptureMut, PointerStateMut, WindowGesture};
 
 use super::{
     WindowEffect, WindowGestureFinished, WindowInput, WindowInputKind, WindowInputPhase,
@@ -51,6 +51,7 @@ fn gestures(
         if pointer.cancelled && !matches!(input.kind, WindowInputKind::Cancel) {
             continue;
         }
+        let mut capture = PointerCaptureMut(&mut capture);
         match input.kind {
             WindowInputKind::Cancel => {
                 resize.active = false;
@@ -144,10 +145,10 @@ fn finish(
         if native_drag.0 != Some(event.token) {
             continue;
         }
-        capture.release(MouseButton::Left);
+        PointerCaptureMut(&mut capture).release(MouseButton::Left);
         native_drag.0 = None;
         let mut input = vmux_input::PointerInput::buttons(event.window, event.buttons);
         input.native_token = event.token;
-        updated.write(pointer.update(input));
+        updated.write(PointerStateMut(&mut pointer).update(input));
     }
 }

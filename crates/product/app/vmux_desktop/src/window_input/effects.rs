@@ -198,7 +198,7 @@ fn publish(
         }
     });
     for (window, capture, regions, masks) in &windows {
-        if capture
+        if vmux_input::PointerCaptureRef(capture)
             .owner()
             .is_some_and(|owner| owner == window || drags.contains(owner))
         {

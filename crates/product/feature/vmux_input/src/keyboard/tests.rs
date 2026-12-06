@@ -1,12 +1,13 @@
 use super::*;
 use crate::{
     ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
-    NativeKeyCapture, PassesNativeKey,
+    NativeKeyCapture, NativeKeyRelease, PassesNativeKey,
 };
 use bevy::ecs::message::Messages;
+use bevy::input::keyboard::KeyCode;
 use std::time::Duration;
 use vmux_api::input::KeyModifiers;
-use vmux_command::{Binding, CommandInvocation, Shortcut, Source};
+use vmux_command::{Binding, CommandInvocation, KeyCombo, Modifiers, Shortcut, Source};
 use vmux_ecs::{Active, WindowFullscreen};
 
 struct Keyboard {
@@ -245,7 +246,7 @@ fn capture_releases_on_tab_before_the_next_input_in_the_batch() {
     assert_eq!(commands, ["bar"]);
     assert_eq!(effects, [true, false]);
     assert_eq!(inputs.len(), 1);
-    assert!(inputs[0].releases_capture());
+    assert!(NativeKeyRelease(&inputs[0]).releases_capture());
     assert!(
         keyboard
             .app

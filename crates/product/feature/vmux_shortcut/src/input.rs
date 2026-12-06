@@ -208,7 +208,7 @@ fn dispatch(
         if instant.elapsed() <= timeout
             && let Some(cmd) = just_pressed
                 .iter()
-                .find_map(|pressed| bindings.chord(&prefix.combo(), pressed))
+                .find_map(|pressed| bindings.chord(&KeyCombo::from(prefix), pressed))
         {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
             *pending_prefix = None;
