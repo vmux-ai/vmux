@@ -312,7 +312,7 @@ fn start_executions(
             .commands
             .entity(entity)
             .remove::<(ToolInvocation, ToolCall, McpExecution)>();
-        let Some(future) = execution.take() else {
+        let Some(future) = execution.0.get_mut().unwrap().take() else {
             responder.fail(
                 request.invocation,
                 request.json,

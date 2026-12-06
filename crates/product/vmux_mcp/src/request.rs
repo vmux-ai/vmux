@@ -207,7 +207,7 @@ pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct McpExecution(pub(crate) Mutex<Option<McpFuture>>);
+pub struct McpExecution(pub Mutex<Option<McpFuture>>);
 
 impl McpExecution {
     pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
