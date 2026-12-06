@@ -8,6 +8,8 @@ driver_spawn|vmux_task::driver::TokioRuntimeDriver::build
 driver_spawn|vmux_test::driver::MockHttpServer::new
 driver_spawn|vmux_time::driver::WakeDriver::ensure_worker
 driver_spawn|vmux_transport::driver::runtime::SingleWorkerRuntime::new
+driver_spawn|vmux_workflow::driver::WorkflowIo::run_step_process
+driver_spawn|vmux_workflow::driver::WorkflowIo::spawn_dag_run
 driver_state|vmux_acp::driver::service_connection::AcpServiceConnection
 driver_state|vmux_dx::driver::debug::CleanupRoute
 driver_state|vmux_dx::driver::native::Native
