@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
 
@@ -16,9 +17,9 @@ impl CaseGroup {
 
     const fn label(self) -> &'static str {
         match self {
-            Self::Developers => "Developers",
-            Self::Knowledge => "Knowledge & Research",
-            Self::Everyday => "Everyday Life",
+            Self::Developers => "uc-group-developers",
+            Self::Knowledge => "uc-group-knowledge",
+            Self::Everyday => "uc-group-everyday",
         }
     }
 }
@@ -279,13 +280,13 @@ pub fn UseCases() -> Element {
                 section { class: "border-b border-border",
                     div { class: "mx-auto max-w-6xl px-6 pb-12 pt-14 sm:pb-14 sm:pt-18",
                         p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                            "Use cases · Categorized workflows · Browser + Agent + Harness"
+                            "{t(\"uc-kicker\")}"
                         }
                         h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-5xl",
-                            "Get sh*t done."
+                            "{t(\"uc-title\")}"
                         }
                         p { class: "mt-4 max-w-2xl text-base leading-relaxed text-text-muted",
-                            "Organized by how people actually work—starting with developers, expanding to research, creators, and everyday life."
+                            "{t(\"uc-subtitle\")}"
                         }
                         div { class: "mt-7 flex flex-wrap items-center gap-2",
                             button {
@@ -296,7 +297,7 @@ pub fn UseCases() -> Element {
                                     "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
                                 },
                                 onclick: move |_| filter.set(None),
-                                "All ({USE_CASES.len()})"
+                                "{t(\"uc-all\")} ({USE_CASES.len()})"
                             }
                             for group in CaseGroup::ALL {
                                 button {
@@ -307,7 +308,7 @@ pub fn UseCases() -> Element {
                                         "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
                                     },
                                     onclick: move |_| filter.set(Some(*group)),
-                                    "{group.label()}"
+                                    "{t(group.label())}"
                                 }
                             }
                         }
@@ -335,7 +336,7 @@ pub fn UseCases() -> Element {
                                                 filter.set(Some(*group));
                                             }
                                         },
-                                        "{group.label()}"
+                                        "{t(group.label())}"
                                     }
                                     ul { class: "space-y-0.5",
                                         for case in USE_CASES.iter().filter(|item| item.group == *group) {
@@ -421,7 +422,7 @@ fn CaseSection(
                     }
                     div { class: "mt-5 overflow-hidden rounded-xl border border-border bg-code-bg",
                         div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                            span { "Example prompt" }
+                            span { "{t(\"uc-prompt-label\")}" }
                             CopyButton {
                                 text: prompt.clone(),
                                 toast_message: "Prompt copied".to_string(),
@@ -479,10 +480,10 @@ fn ClosingCta() -> Element {
             div { class: "mx-auto flex max-w-6xl flex-col gap-6 px-6 py-16 sm:flex-row sm:items-center sm:justify-between sm:py-20",
                 div { class: "max-w-xl",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                        "Try Vmux"
+                        "{t(\"uc-closing-kicker\")}"
                     }
                     h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                        "Start in the browser. Bring in your agent when you need it."
+                        "{t(\"uc-closing-title\")}"
                     }
                 }
                 div { class: "flex flex-wrap items-center gap-3",
@@ -490,7 +491,7 @@ fn ClosingCta() -> Element {
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
                         to: Route::DocsIndex {},
-                        "Read docs"
+                        "{t(\"hero-read-docs\")}"
                     }
                 }
             }

@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::i18n::t;
 use crate::markdown;
 use crate::site::{CopyButton, GITHUB_URL, SiteFooter, SiteNav};
 
@@ -78,37 +79,36 @@ fn Hero() -> Element {
         section { class: "border-b border-border",
             div { class: "mx-auto max-w-6xl px-6 pb-14 pt-14 sm:pb-16 sm:pt-20",
                 p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                    "Vmux DX & Framework · Native IDE · Rust made easy · MIT / Apache-2.0"
+                    "{t(\"dx-kicker\")}"
                 }
                 h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
-                    "Full IDE workflow. Cross-platform Rust framework."
+                    "{t(\"dx-title\")}"
                 }
                 p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    span { class: "font-medium text-text", "Built for developers from day one." }
-                    " Code editor with LSP, Git diffs, local terminals, Apple Silicon Docker VMs, and a composable ECS framework for desktop, mobile, web, TUI, and servers."
+                    "{t(\"dx-subtitle\")}"
                 }
                 div { class: "mt-8 flex flex-wrap items-center gap-3 text-sm",
                     Link {
                         class: "vmux-primary-action action-spring rounded-full px-5 py-2.5 font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "getting-started".into() },
-                        "Get started"
+                        "{t(\"dx-get-started\")}"
                     }
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-5 py-2.5 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-quickstart".into() },
-                        "Framework quickstart"
+                        "{t(\"dx-quickstart\")}"
                     }
                     Link {
                         class: "action-spring rounded-full border border-border bg-surface/35 px-4 py-2.5 font-medium text-text-muted no-underline hover:-translate-y-0.5 hover:border-border-strong hover:text-text active:translate-y-0 active:scale-[0.97]",
                         to: Route::DocPage { slug: "framework-examples".into() },
-                        "42 examples"
+                        "{t(\"dx-examples\")}"
                     }
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-text-muted no-underline hover:bg-white/[0.05] hover:text-text active:scale-[0.97]",
                         href: GITHUB_URL,
                         target: "_blank",
                         rel: "noopener noreferrer",
-                        "GitHub"
+                        "{t(\"nav-github\")}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }

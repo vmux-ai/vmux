@@ -1,0 +1,292 @@
+use dioxus::prelude::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Locale {
+    #[default]
+    EnUs,
+    Ja,
+    De,
+    Es,
+    Fr,
+    It,
+    Ko,
+    Nl,
+    Pl,
+    PtBr,
+    Ru,
+    Uk,
+    Ar,
+    ZhHans,
+    ZhHant,
+}
+
+impl Locale {
+    pub const ALL: &'static [Self] = &[
+        Self::EnUs,
+        Self::Ja,
+        Self::De,
+        Self::Es,
+        Self::Fr,
+        Self::It,
+        Self::Ko,
+        Self::Nl,
+        Self::Pl,
+        Self::PtBr,
+        Self::Ru,
+        Self::Uk,
+        Self::Ar,
+        Self::ZhHans,
+        Self::ZhHant,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::EnUs => "en-US",
+            Self::Ja => "ja",
+            Self::De => "de",
+            Self::Es => "es",
+            Self::Fr => "fr",
+            Self::It => "it",
+            Self::Ko => "ko",
+            Self::Nl => "nl",
+            Self::Pl => "pl",
+            Self::PtBr => "pt-BR",
+            Self::Ru => "ru",
+            Self::Uk => "uk",
+            Self::Ar => "ar",
+            Self::ZhHans => "zh-Hans",
+            Self::ZhHant => "zh-Hant",
+        }
+    }
+
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Self::EnUs => "English",
+            Self::Ja => "日本語",
+            Self::De => "Deutsch",
+            Self::Es => "Español",
+            Self::Fr => "Français",
+            Self::It => "Italiano",
+            Self::Ko => "한국어",
+            Self::Nl => "Nederlands",
+            Self::Pl => "Polski",
+            Self::PtBr => "Português (BR)",
+            Self::Ru => "Русский",
+            Self::Uk => "Українська",
+            Self::Ar => "العربية",
+            Self::ZhHans => "简体中文",
+            Self::ZhHant => "繁體中文",
+        }
+    }
+
+    pub const fn is_rtl(self) -> bool {
+        matches!(self, Self::Ar)
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        let normalized = tag.trim().to_ascii_lowercase().replace('_', "-");
+        if normalized.is_empty() {
+            return None;
+        }
+        if normalized == "zh-tw"
+            || normalized == "zh-hk"
+            || normalized == "zh-mo"
+            || normalized.starts_with("zh-hant")
+        {
+            return Some(Self::ZhHant);
+        }
+        if normalized.starts_with("zh") {
+            return Some(Self::ZhHans);
+        }
+        if normalized.starts_with("pt") {
+            return Some(Self::PtBr);
+        }
+        match normalized.split('-').next()? {
+            "en" => Some(Self::EnUs),
+            "ja" => Some(Self::Ja),
+            "de" => Some(Self::De),
+            "es" => Some(Self::Es),
+            "fr" => Some(Self::Fr),
+            "it" => Some(Self::It),
+            "ko" => Some(Self::Ko),
+            "nl" => Some(Self::Nl),
+            "pl" => Some(Self::Pl),
+            "ru" => Some(Self::Ru),
+            "uk" => Some(Self::Uk),
+            "ar" => Some(Self::Ar),
+            _ => None,
+        }
+    }
+
+    fn source(self) -> &'static str {
+        match self {
+            Self::EnUs => include_str!("../locales/en-US.ftl"),
+            Self::Ja => include_str!("../locales/ja.ftl"),
+            Self::De => include_str!("../locales/de.ftl"),
+            Self::Es => include_str!("../locales/es.ftl"),
+            Self::Fr => include_str!("../locales/fr.ftl"),
+            Self::It => include_str!("../locales/it.ftl"),
+            Self::Ko => include_str!("../locales/ko.ftl"),
+            Self::Nl => include_str!("../locales/nl.ftl"),
+            Self::Pl => include_str!("../locales/pl.ftl"),
+            Self::PtBr => include_str!("../locales/pt-BR.ftl"),
+            Self::Ru => include_str!("../locales/ru.ftl"),
+            Self::Uk => include_str!("../locales/uk.ftl"),
+            Self::Ar => include_str!("../locales/ar.ftl"),
+            Self::ZhHans => include_str!("../locales/zh-Hans.ftl"),
+            Self::ZhHant => include_str!("../locales/zh-Hant.ftl"),
+        }
+    }
+
+    pub fn lookup(self, key: &str) -> &'static str {
+        lookup_in(self.source(), key)
+            .or_else(|| lookup_in(Self::EnUs.source(), key))
+            .unwrap_or("")
+    }
+}
+
+fn lookup_in(source: &'static str, key: &str) -> Option<&'static str> {
+    for line in source.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((lhs, rhs)) = trimmed.split_once('=') else {
+            continue;
+        };
+        if lhs.trim() == key {
+            return Some(rhs.trim());
+        }
+    }
+    None
+}
+
+pub fn provide_locale() -> Signal<Locale> {
+    let locale = use_context_provider(|| use_signal(|| Locale::EnUs));
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        wasm::init_locale(locale);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = locale;
+        }
+    });
+    locale
+}
+
+pub fn use_locale() -> Signal<Locale> {
+    use_context::<Signal<Locale>>()
+}
+
+pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
+    locale.set(next);
+    #[cfg(target_arch = "wasm32")]
+    wasm::persist_locale(next);
+}
+
+pub fn t(key: &str) -> &'static str {
+    let locale = try_use_context::<Signal<Locale>>()
+        .map(|signal| signal())
+        .unwrap_or(Locale::EnUs);
+    locale.lookup(key)
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm {
+    use dioxus::prelude::{Signal, WritableExt};
+
+    use super::Locale;
+
+    const STORAGE_KEY: &str = "vmux-website-locale";
+
+    pub(super) fn init_locale(mut locale: Signal<Locale>) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let detected = window
+            .local_storage()
+            .ok()
+            .flatten()
+            .and_then(|storage| storage.get_item(STORAGE_KEY).ok().flatten())
+            .and_then(|saved| Locale::from_tag(&saved))
+            .or_else(|| {
+                window
+                    .navigator()
+                    .language()
+                    .and_then(|tag| Locale::from_tag(&tag))
+            })
+            .unwrap_or(Locale::EnUs);
+        locale.set(detected);
+        apply_document_attributes(detected);
+    }
+
+    pub(super) fn persist_locale(next: Locale) {
+        if let Some(window) = web_sys::window()
+            && let Ok(Some(storage)) = window.local_storage()
+        {
+            let _ = storage.set_item(STORAGE_KEY, next.code());
+        }
+        apply_document_attributes(next);
+    }
+
+    fn apply_document_attributes(locale: Locale) {
+        if let Some(window) = web_sys::window()
+            && let Some(document) = window.document()
+            && let Some(root) = document.document_element()
+        {
+            let _ = root.set_attribute("lang", locale.code());
+            let _ = root.set_attribute("dir", if locale.is_rtl() { "rtl" } else { "ltr" });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    fn keys(source: &str) -> BTreeSet<String> {
+        let mut set = BTreeSet::new();
+        for line in source.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let (lhs, rhs) = trimmed.split_once('=').expect("valid ftl entry");
+            assert!(!rhs.trim().is_empty(), "empty value for key {lhs}");
+            assert!(
+                set.insert(lhs.trim().to_owned()),
+                "duplicate key {}",
+                lhs.trim()
+            );
+        }
+        set
+    }
+
+    #[test]
+    fn every_website_locale_matches_canonical_english_keys() {
+        let canonical = keys(Locale::EnUs.source());
+        assert!(!canonical.is_empty());
+        for locale in Locale::ALL {
+            let current = keys(locale.source());
+            assert_eq!(
+                current,
+                canonical,
+                "locale {} key set differs from en-US",
+                locale.code()
+            );
+        }
+    }
+
+    #[test]
+    fn resolves_bcp47_tags_and_rtl_flag() {
+        assert_eq!(Locale::from_tag("ja-JP"), Some(Locale::Ja));
+        assert_eq!(Locale::from_tag("zh-TW"), Some(Locale::ZhHant));
+        assert_eq!(Locale::from_tag("zh-CN"), Some(Locale::ZhHans));
+        assert_eq!(Locale::from_tag("pt-BR"), Some(Locale::PtBr));
+        assert_eq!(Locale::from_tag("ar-SA"), Some(Locale::Ar));
+        assert!(Locale::Ar.is_rtl());
+        assert!(!Locale::Ja.is_rtl());
+    }
+}

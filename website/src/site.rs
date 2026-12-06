@@ -3,6 +3,7 @@ use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
 use crate::hooks::{schedule_after_ms, use_clipboard_copy, use_dmg_download, use_is_mac};
+use crate::i18n::{self, Locale, t};
 
 pub const GITHUB_URL: &str = "https://github.com/vmux-ai/vmux";
 pub const LICENSE_URL: &str = "https://github.com/vmux-ai/vmux/blob/main/LICENSE";
@@ -54,24 +55,24 @@ pub fn SiteNav() -> Element {
                         Link {
                             class: if use_cases_active { active_pill } else { idle_pill },
                             to: Route::UseCasesPage {},
-                            "Use cases"
+                            "{t(\"nav-use-cases\")}"
                         }
                         Link {
                             class: if dx_active { active_pill } else { idle_pill },
                             to: Route::DxPage {},
-                            "Developers"
+                            "{t(\"nav-developers\")}"
                         }
                         Link {
                             class: if docs_active { active_pill } else { idle_pill },
                             to: Route::DocsIndex {},
-                            "Docs"
+                            "{t(\"nav-docs\")}"
                         }
                         a {
                             class: "{idle_pill}",
                             href: GITHUB_URL,
                             target: "_blank",
                             rel: "noopener noreferrer",
-                            "GitHub"
+                            "{t(\"nav-github\")}"
                         }
                     }
                 }
@@ -79,7 +80,7 @@ pub fn SiteNav() -> Element {
                     Link {
                         class: if use_cases_active { mobile_active } else { mobile_idle },
                         to: Route::UseCasesPage {},
-                        "Use cases"
+                        "{t(\"nav-use-cases\")}"
                     }
                     Link {
                         class: if dx_active { mobile_active } else { mobile_idle },
@@ -89,8 +90,9 @@ pub fn SiteNav() -> Element {
                     Link {
                         class: if docs_active { mobile_active } else { mobile_idle },
                         to: Route::DocsIndex {},
-                        "Docs"
+                        "{t(\"nav-docs\")}"
                     }
+                    LanguagePicker { compact: true }
                     DownloadButton { compact: true }
                 }
             }
@@ -204,9 +206,9 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
         "vmux-primary-action action-spring group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]"
     };
     let label = if compact {
-        "Download"
+        t("nav-download")
     } else {
-        "Download for macOS"
+        t("nav-download-macos")
     };
 
     rsx! {
@@ -242,6 +244,53 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 }
 
 #[component]
+pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
+    let locale = i18n::use_locale();
+    let current = locale();
+    let wrapper_cls = if compact {
+        "relative hidden items-center sm:inline-flex"
+    } else {
+        "relative inline-flex items-center"
+    };
+
+    rsx! {
+        label { class: "{wrapper_cls}",
+            span { class: "sr-only", "{t(\"nav-language\")}" }
+            svg {
+                class: "pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-text-muted",
+                view_box: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                stroke_width: "1.8",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                "aria-hidden": "true",
+                circle { cx: "12", cy: "12", r: "10" }
+                path { d: "M2 12h20" }
+                path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
+            }
+            select {
+                aria_label: "{t(\"nav-language\")}",
+                class: "cursor-pointer appearance-none rounded-full border border-border bg-surface/70 py-1 pl-7 pr-6 text-xs text-text-muted transition-colors hover:border-border-strong hover:text-text focus:border-link focus:outline-none",
+                value: "{current.code()}",
+                onchange: move |event| {
+                    if let Some(next) = Locale::from_tag(&event.value()) {
+                        i18n::set_locale(locale, next);
+                    }
+                },
+                for item in Locale::ALL {
+                    option {
+                        value: "{item.code()}",
+                        selected: *item == current,
+                        "{item.native_name()}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn SiteFooter() -> Element {
     let link_cls = "text-sm text-text-muted no-underline transition-colors duration-200 hover:text-text";
     let heading_cls = "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint";
@@ -258,7 +307,7 @@ pub fn SiteFooter() -> Element {
                             "Vmux"
                         }
                         p { class: "mt-3 max-w-xs text-sm leading-relaxed text-text-muted",
-                            "Browser + Agent + Harness in one open-source Rust workspace."
+                            "{t(\"footer-tagline\")}"
                         }
                         div { class: "mt-5 flex flex-wrap items-center gap-3",
                             DownloadButton { compact: true }
@@ -267,18 +316,19 @@ pub fn SiteFooter() -> Element {
                                 href: GITHUB_URL,
                                 target: "_blank",
                                 rel: "noopener noreferrer",
-                                "GitHub"
+                                "{t(\"nav-github\")}"
                                 span { class: "text-text-faint", "↗" }
                             }
+                            LanguagePicker {}
                         }
                     }
 
                     div {
-                        p { class: "{heading_cls}", "Product" }
+                        p { class: "{heading_cls}", "{t(\"footer-product\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::Home {}, "Overview" } }
-                            li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "Use cases" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-things-done".into() }, "Start with Vmux" } }
+                            li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-things-done".into() }, "{t(\"footer-start\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "browser".into() }, "Browser" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "agents".into() }, "Agents" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "remote".into() }, "Remote access" } }
@@ -286,28 +336,28 @@ pub fn SiteFooter() -> Element {
                     }
 
                     div {
-                        p { class: "{heading_cls}", "Developers" }
+                        p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::DxPage {}, "Developers & SDK" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "Getting started" } }
+                            li { Link { class: "{link_cls}", to: Route::DxPage {}, "{t(\"nav-developers\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "{t(\"dx-get-started\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "architecture".into() }, "How Vmux works" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "code-and-git".into() }, "Code & Git" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "containers".into() }, "VM & Docker" } }
-                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-quickstart".into() }, "Framework quickstart" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-quickstart".into() }, "{t(\"dx-quickstart\")}" } }
                         }
                     }
 
                     div {
-                        p { class: "{heading_cls}", "Resources" }
+                        p { class: "{heading_cls}", "{t(\"footer-resources\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::DocsIndex {}, "Documentation" } }
+                            li { Link { class: "{link_cls}", to: Route::DocsIndex {}, "{t(\"footer-documentation\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
                                     href: GITHUB_URL,
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "GitHub repository"
+                                    "{t(\"nav-github\")}"
                                 }
                             }
                             li {
@@ -316,7 +366,7 @@ pub fn SiteFooter() -> Element {
                                     href: "https://github.com/vmux-ai/vmux/releases",
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "Releases"
+                                    "{t(\"footer-releases\")}"
                                 }
                             }
                             li {
@@ -325,7 +375,7 @@ pub fn SiteFooter() -> Element {
                                     href: "https://github.com/vmux-ai/vmux/issues",
                                     target: "_blank",
                                     rel: "noopener noreferrer",
-                                    "Issues"
+                                    "{t(\"footer-issues\")}"
                                 }
                             }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-reference".into() }, "SDK: MIT / Apache-2.0" } }

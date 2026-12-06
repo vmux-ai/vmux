@@ -21,6 +21,7 @@ const OG_IMAGE: &str = "https://vmux.ai/og.png";
 
 #[component]
 pub fn App() -> Element {
+    let _ = crate::i18n::provide_locale();
     rsx! {
         document::Meta { charset: "UTF-8" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
@@ -485,7 +486,7 @@ fn DocBody(slug: String) -> Element {
                             to: Route::DocPage { slug: previous.slug.to_string() },
                             span { class: "inline-flex items-center gap-1 text-xs text-text-faint",
                                 span { class: "inline-block transition-transform duration-200 group-hover:-translate-x-1", "←" }
-                                "Previous"
+                                "{crate::i18n::t(\"docs-previous\")}"
                             }
                             span { class: "text-sm font-medium text-text transition-colors duration-150 group-hover:text-link", "{previous.title}" }
                         }
@@ -497,7 +498,7 @@ fn DocBody(slug: String) -> Element {
                             class: "action-spring group col-start-2 flex flex-col items-end gap-1 rounded-xl border border-border bg-surface/40 px-4 py-3.5 text-right no-underline hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface/85 active:translate-y-0 active:scale-[0.98]",
                             to: Route::DocPage { slug: next.slug.to_string() },
                             span { class: "inline-flex items-center gap-1 text-xs text-text-faint",
-                                "Next"
+                                "{crate::i18n::t(\"docs-next\")}"
                                 span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                             }
                             span { class: "text-sm font-medium text-text transition-colors duration-150 group-hover:text-link", "{next.title}" }

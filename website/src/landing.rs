@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::hooks::{seek_video, use_scroll_story, use_video_chapters};
+use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
@@ -171,13 +172,13 @@ fn Hero() -> Element {
         section { class: "border-b border-border",
             div { class: "mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pb-28 sm:pt-20",
                 p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                    "Browser + Agent + Harness · Open Source · Rust · macOS 13+"
+                    "{t(\"hero-kicker\")}"
                 }
                 h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-6xl",
-                    "Browser + Agent + Harness."
+                    "{t(\"hero-title\")}"
                 }
                 p { class: "mt-5 max-w-2xl text-base leading-relaxed text-text-muted sm:text-lg",
-                    "One open-source Rust workspace uniting a Chromium browser, any ACP agent, and a harness built around your task—starting with programming today, and growing to video creators, photographers, office work, home cooking, travel & hotel planning, and whatever people need."
+                    "{t(\"hero-subtitle\")}"
                 }
                 div { class: "mt-8 flex flex-wrap items-center gap-3",
                     DownloadButton {}
@@ -185,7 +186,7 @@ fn Hero() -> Element {
                     Link {
                         class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm text-text-muted no-underline hover:bg-white/[0.05] hover:text-text active:scale-[0.97]",
                         to: Route::DocsIndex {},
-                        "Read docs"
+                        "{t(\"hero-read-docs\")}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }
@@ -326,10 +327,10 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
             div { class: "mx-auto max-w-6xl px-6 py-20 sm:py-28",
                 div { class: "max-w-2xl",
                     p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                        "Three layers in one workspace"
+                        "{t(\"layers-kicker\")}"
                     }
                     h2 { class: "mt-3 text-3xl font-semibold tracking-[-0.02em] text-text sm:text-4xl",
-                        "Browser, Agent, and Harness—working together."
+                        "{t(\"layers-title\")}"
                     }
                 }
                 div {
@@ -528,19 +529,19 @@ fn UseCases() -> Element {
             div { class: "mx-auto flex max-w-6xl flex-col gap-6 px-6 py-16 sm:flex-row sm:items-center sm:justify-between sm:py-20",
                 div { class: "max-w-xl",
                     p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                        "Use cases"
+                        "{t(\"usecases-banner-kicker\")}"
                     }
                     h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                        "Built for real tasks—from everyday life to shipping code."
+                        "{t(\"usecases-banner-title\")}"
                     }
                     p { class: "mt-2 text-sm leading-relaxed text-text-muted",
-                        "Explore real end-to-end workflows across developers, research, travel, shopping, and cooking."
+                        "{t(\"usecases-banner-body\")}"
                     }
                 }
                 Link {
                     class: "vmux-primary-action action-spring group inline-flex shrink-0 items-center gap-2 self-start rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] sm:self-auto",
                     to: Route::UseCasesPage {},
-                    "Explore use cases"
+                    "{t(\"usecases-banner-cta\")}"
                     span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                 }
             }
