@@ -6,7 +6,7 @@ use base64::Engine;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, TaskPool};
 
-use crate::crx::CrxArchive;
+use crate::driver::crx::CrxArchive;
 use crate::webstore::ChromeWebStore;
 use crate::{download, driver, store};
 

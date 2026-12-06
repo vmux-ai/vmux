@@ -3,6 +3,8 @@
 #[cfg(all(host, feature = "host"))]
 pub use catalog::OpenManagerRequest;
 #[cfg(all(host, feature = "host"))]
+pub use crx::ChromeExtensionId;
+#[cfg(all(host, feature = "host"))]
 pub use host::{ExtensionPlugin as ExtensionHostPlugin, ExtensionToolPlugin};
 #[cfg(all(host, feature = "host"))]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
@@ -25,7 +27,7 @@ pub(crate) struct Feature;
 #[cfg(all(host, feature = "host"))]
 mod catalog;
 #[cfg(all(host, feature = "host"))]
-pub mod crx;
+mod crx;
 #[cfg(all(host, feature = "host"))]
 mod download;
 #[cfg(all(host, feature = "host"))]

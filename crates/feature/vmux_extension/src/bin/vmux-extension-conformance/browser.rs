@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
-use vmux_extension::crx;
+use vmux_extension::ChromeExtensionId;
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
@@ -19,7 +19,7 @@ pub(super) fn build_browser_command(
     extensions_root: &vmux_extension::Root,
 ) -> Result<(Command, Option<PathBuf>), String> {
     let extension_id =
-        crx::ChromeExtensionId::from_public_key(fixture::FIXTURE_PUBLIC_KEY).into_string();
+        ChromeExtensionId::from_public_key(fixture::FIXTURE_PUBLIC_KEY).into_string();
     let mut command = Command::new(browser);
     let child_home = temp_root.join("home");
     let child_tmp = child_home.join("tmp");

@@ -140,7 +140,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_extension::{crx, store};
+    use vmux_extension::store;
 
     #[test]
     fn shared_observations_match_after_normalization() {
@@ -247,7 +247,8 @@ mod tests {
             fixture::prepare_fixture(temp.path(), "vmux", "http://127.0.0.1/capture").unwrap();
         let home = temp.path().join("home");
         let extension_id =
-            crx::ChromeExtensionId::from_public_key(fixture::FIXTURE_PUBLIC_KEY).into_string();
+            vmux_extension::ChromeExtensionId::from_public_key(fixture::FIXTURE_PUBLIC_KEY)
+                .into_string();
 
         fixture::install_vmux_fixture(
             &home,

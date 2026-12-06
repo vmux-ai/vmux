@@ -1,11 +1,54 @@
 use sha2::{Digest, Sha256};
 
-pub use crate::driver::crx::CrxArchive;
-
-pub struct CrxHeader<'a>(pub &'a [u8]);
+pub(crate) struct CrxHeader<'a>(pub(crate) &'a [u8]);
 
 impl<'a> CrxHeader<'a> {
-    pub fn parse(&self) -> Result<(Vec<(bool, &'a [u8], &'a [u8])>, Option<&'a [u8]>), String> {
+    pub(crate) fn zip_offset(bytes: &[u8]) -> Result<usize, String> {
+        if bytes.len() < 16 || &bytes[0..4] != b"Cr24" {
+            return Err("not a crx (bad magic)".into());
+        }
+        match u32::from_le_bytes(bytes[4..8].try_into().unwrap()) {
+            3 => {
+                let len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+                12usize
+                    .checked_add(len)
+                    .filter(|offset| *offset <= bytes.len())
+                    .ok_or_else(|| "crx3 header length out of range".to_string())
+            }
+            2 => {
+                let pk_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+                let sig_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+                16usize
+                    .checked_add(pk_len)
+                    .and_then(|offset| offset.checked_add(sig_len))
+                    .filter(|offset| *offset <= bytes.len())
+                    .ok_or_else(|| "crx2 header length out of range".to_string())
+            }
+            version => Err(format!("unsupported crx version {version}")),
+        }
+    }
+
+    pub(crate) fn split_v3(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), String> {
+        if bytes.len() < 12 || &bytes[0..4] != b"Cr24" {
+            return Err("not a crx (bad magic)".into());
+        }
+        let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        if version != 3 {
+            return Err(format!(
+                "crx version {version} is not supported for verified install"
+            ));
+        }
+        let header_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let header_end = 12usize
+            .checked_add(header_len)
+            .filter(|end| *end <= bytes.len())
+            .ok_or_else(|| "crx3 header length out of range".to_string())?;
+        Ok((Self(&bytes[12..header_end]), &bytes[header_end..]))
+    }
+
+    pub(crate) fn parse(
+        &self,
+    ) -> Result<(Vec<(bool, &'a [u8], &'a [u8])>, Option<&'a [u8]>), String> {
         let mut proofs = Vec::new();
         let mut signed_header_data = None;
         for (field_num, field) in CrxProtobuf(self.0).length_fields()? {
@@ -27,19 +70,7 @@ impl<'a> CrxHeader<'a> {
         Ok((proofs, signed_header_data))
     }
 
-    pub fn rsa_public_keys(&self) -> Vec<Vec<u8>> {
-        let Ok(fields) = CrxProtobuf(self.0).length_fields() else {
-            return Vec::new();
-        };
-        fields
-            .into_iter()
-            .filter(|(field_num, _)| *field_num == 2)
-            .filter_map(|(_, field)| CrxProtobuf(field).find_field(1))
-            .map(<[u8]>::to_vec)
-            .collect()
-    }
-
-    pub fn signed_crx_id(&self) -> Option<&'a [u8]> {
+    pub(crate) fn signed_crx_id(&self) -> Option<&'a [u8]> {
         CrxProtobuf(self.0).find_field(1)
     }
 
@@ -49,10 +80,10 @@ impl<'a> CrxHeader<'a> {
     }
 }
 
-pub struct CrxProtobuf<'a>(pub &'a [u8]);
+pub(crate) struct CrxProtobuf<'a>(pub(crate) &'a [u8]);
 
 impl<'a> CrxProtobuf<'a> {
-    pub fn length_fields(&self) -> Result<Vec<(u64, &'a [u8])>, String> {
+    pub(crate) fn length_fields(&self) -> Result<Vec<(u64, &'a [u8])>, String> {
         let mut out = Vec::new();
         let mut index = 0;
         while index < self.0.len() {
@@ -79,7 +110,7 @@ impl<'a> CrxProtobuf<'a> {
         Ok(out)
     }
 
-    pub fn find_field(&self, field_num: u64) -> Option<&'a [u8]> {
+    pub(crate) fn find_field(&self, field_num: u64) -> Option<&'a [u8]> {
         self.length_fields()
             .ok()?
             .into_iter()
@@ -112,10 +143,10 @@ impl<'a> CrxProtobuf<'a> {
     }
 }
 
-pub struct SpkiKey<'a>(pub &'a [u8]);
+pub(crate) struct SpkiKey<'a>(pub(crate) &'a [u8]);
 
 impl<'a> SpkiKey<'a> {
-    pub fn bit_string(&self) -> Option<&'a [u8]> {
+    pub(crate) fn bit_string(&self) -> Option<&'a [u8]> {
         let (outer_body, outer_rest) = Self::tlv(self.0, 0x30)?;
         if !outer_rest.is_empty() {
             return None;
@@ -192,8 +223,10 @@ impl ChromeExtensionId {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::io::Write;
+
+    use super::*;
+    use crate::driver::crx::CrxArchive;
 
     impl CrxArchive {
         fn make_zip() -> Vec<u8> {
@@ -247,30 +280,17 @@ mod tests {
     fn computes_crx3_offset() {
         let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
         assert_eq!(
-            CrxArchive::new(crx).zip_offset().unwrap(),
+            CrxHeader::zip_offset(&crx).unwrap(),
             12 + "fakeheaderbytes".len()
         );
     }
 
     #[test]
-    fn extracts_public_keys_and_matches_id() {
-        let header = [0x12u8, 0x08, 0x0a, 0x06, b'P', b'U', b'B', b'K', b'E', b'Y'];
-        let mut crx = Vec::new();
-        crx.extend_from_slice(b"Cr24");
-        crx.extend_from_slice(&3u32.to_le_bytes());
-        crx.extend_from_slice(&(header.len() as u32).to_le_bytes());
-        crx.extend_from_slice(&header);
-        let archive = CrxArchive::new(crx);
-        assert_eq!(archive.public_keys(), vec![b"PUBKEY".to_vec()]);
+    fn derives_and_decodes_extension_id() {
         let id = ChromeExtensionId::from_public_key(b"PUBKEY");
-        let id = id.as_str();
-        assert_eq!(id.len(), 32);
-        assert!(id.bytes().all(|b| (b'a'..=b'p').contains(&b)));
-        assert_eq!(archive.public_key_for(id).unwrap(), b"PUBKEY");
-        assert!(
-            archive
-                .public_key_for("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-                .is_none()
-        );
+        let text = id.as_str();
+        assert_eq!(text.len(), 32);
+        assert!(text.bytes().all(|b| (b'a'..=b'p').contains(&b)));
+        assert!(ChromeExtensionId::decode_raw_id(text).is_some());
     }
 }
