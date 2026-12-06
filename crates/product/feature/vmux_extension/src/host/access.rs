@@ -191,7 +191,7 @@ mod tests {
         }
 
         fn authorization(&self) -> Option<&BridgeAuthorization> {
-            super::bridge::ExtensionBridge(
+            super::super::bridge::ExtensionBridge(
                 self.app
                     .world()
                     .get::<ExtensionBridgeServer>(self.server)

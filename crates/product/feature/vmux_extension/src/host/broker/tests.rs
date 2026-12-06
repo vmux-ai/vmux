@@ -562,8 +562,7 @@ fn subscription_resends_pending_event_until_acknowledged() {
             arguments: first_event.arguments.clone(),
         },
     ));
-    fixture
-        .server()
+    crate::host::bridge::ExtensionBridge(fixture.server())
         .send(
             EXTENSION_ID,
             BridgeServerMessage::Event(first_event.clone()),

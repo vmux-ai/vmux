@@ -69,7 +69,7 @@ impl PreparedRuntimeView<'_> {
     }
 }
 
-pub(super) struct PreparedRuntimeLoader<'a>(pub(super) &'a snapshot::Index);
+pub(crate) struct PreparedRuntimeLoader<'a>(pub(super) &'a snapshot::Index);
 
 impl PreparedRuntimeLoader<'_> {
     pub(super) fn prepare(&self) -> Result<(PreparedExtensions, PreparedEvidence), String> {
@@ -145,7 +145,7 @@ impl PreparedRuntimeLoader<'_> {
     }
 }
 
-pub(super) struct CatalogPermissionsMigration<'a>(pub(super) &'a Path);
+pub(crate) struct CatalogPermissionsMigration<'a>(pub(super) &'a Path);
 
 impl CatalogPermissionsMigration<'_> {
     pub(super) fn migrate(&self, index: &snapshot::Index) -> Result<PreparedEvidence, String> {

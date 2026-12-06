@@ -12,6 +12,7 @@ use crate::protocol::{
     BridgeServerMessage, ExtensionApiError, ExtensionContextKind,
 };
 
+use super::connection::CounterGuard;
 use super::*;
 
 struct BridgeTest;
