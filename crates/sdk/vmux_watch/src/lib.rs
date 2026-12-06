@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[cfg(test)]
 use bevy_app::App;
@@ -31,8 +31,8 @@ pub enum WatchMode {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 #[component(on_remove = clear_state)]
 pub struct FileWatch {
-    path: PathBuf,
-    mode: WatchMode,
+    pub path: PathBuf,
+    pub mode: WatchMode,
 }
 
 impl FileWatch {
@@ -49,27 +49,13 @@ impl FileWatch {
             mode: WatchMode::NonRecursive,
         }
     }
-
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub fn mode(&self) -> WatchMode {
-        self.mode
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Watching;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct WatchError(String);
-
-impl WatchError {
-    pub fn message(&self) -> &str {
-        &self.0
-    }
-}
+pub struct WatchError(pub String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WatchReset;
@@ -174,6 +160,7 @@ fn clear_state(mut world: DeferredWorld, context: HookContext) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::{Arc, mpsc};
     use std::task::{Wake, Waker};
     use std::time::{Duration, Instant};
@@ -379,7 +366,7 @@ mod tests {
         fixture.app.update();
         assert!(fixture.app.world().get::<Watching>(entity).is_none());
         let error = fixture.app.world().get::<WatchError>(entity).unwrap();
-        assert!(!error.message().is_empty());
+        assert!(!error.0.is_empty());
 
         std::fs::create_dir(&missing).unwrap();
         fixture.app.update();

@@ -80,7 +80,10 @@ define_class!(
 
 impl RecordingState {
     fn handle_sample(&self, sample: &CMSampleBuffer) {
-        crate::driver::recording_encode::append_sample(&mut self.encode.lock().unwrap(), sample);
+        crate::driver::recording_encode::RecordingEncoder::append_sample(
+            &mut self.encode.lock().unwrap(),
+            sample,
+        );
     }
 
     fn prepare(request: &OpenRequest, completion: Completion) -> Result<Arc<Self>, String> {

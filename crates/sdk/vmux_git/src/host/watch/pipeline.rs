@@ -272,9 +272,9 @@ fn reconcile_targets(
     }
     let mut kept = HashSet::new();
     for (entity, current) in &existing {
-        let path = current.path().to_path_buf();
+        let path = current.path.clone();
         match desired.get(&path).copied() {
-            Some(mode) if current.mode() == mode && kept.insert(path) => {}
+            Some(mode) if current.mode == mode && kept.insert(path) => {}
             _ => {
                 commands.entity(entity).despawn();
             }

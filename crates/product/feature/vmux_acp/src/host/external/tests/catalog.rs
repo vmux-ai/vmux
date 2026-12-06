@@ -343,7 +343,7 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
         app.world_mut()
             .query_filtered::<&FileWatch, (With<SourceWatch>, With<Watching>)>()
             .iter(app.world())
-            .any(|watch| watch.path() == home.path() && watch.mode() == WatchMode::NonRecursive)
+            .any(|watch| watch.path == home.path() && watch.mode == WatchMode::NonRecursive)
     );
 
     std::fs::create_dir_all(&paths.codex).unwrap();
@@ -364,9 +364,7 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
         app.world_mut()
             .query_filtered::<&FileWatch, (With<SourceWatch>, With<Watching>)>()
             .iter(app.world())
-            .any(|watch| {
-                watch.path() == paths.codex && watch.mode() == WatchMode::NonRecursive
-            })
+            .any(|watch| { watch.path == paths.codex && watch.mode == WatchMode::NonRecursive })
     );
 }
 
@@ -448,7 +446,7 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
         app.world_mut()
             .query_filtered::<&FileWatch, (With<SourceWatch>, With<Watching>)>()
             .iter(app.world())
-            .any(|watch| watch.path() == sessions && watch.mode() == WatchMode::Recursive)
+            .any(|watch| watch.path == sessions && watch.mode == WatchMode::Recursive)
     );
 }
 

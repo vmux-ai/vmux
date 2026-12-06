@@ -38,23 +38,15 @@ fn spawn_runtime(world: &mut World) {
 }
 
 impl McpConfig {
-    fn from_invocation(
-        invocation: &CliInvocation,
-    ) -> Result<(Self, Option<String>, ToolDisclosureMode), String> {
+    fn from_invocation(invocation: &CliInvocation, profile: Option<&str>) -> Result<Self, String> {
         let anchor = invocation
             .value("anchor")
             .and_then(|value| value.parse::<ProcessId>().ok());
-        let profile = invocation
-            .value("profile")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
         let run_timeout_secs = invocation
             .value("run_timeout_secs")
             .unwrap_or("50")
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
-        let disclosure_mode = ToolDisclosureMode::from_flag(invocation.flag("full_tools"));
         let cwd = invocation
             .value("cwd")
             .map(str::trim)
@@ -70,21 +62,17 @@ impl McpConfig {
         });
         let external_only = invocation.flag("external_only");
         let gateway = vmux_tool::McpGatewayHandle::spawn(
-            vmux_tool::McpGateway::for_current_profile(profile.as_deref(), cwd, servers),
+            vmux_tool::McpGateway::for_current_profile(profile, cwd, servers),
         );
-        Ok((
-            Self {
-                anchor,
-                acp_session: invocation.flag("acp_session"),
-                acp_terminals: invocation.flag("acp_terminals"),
-                run_block_timeout: Duration::from_secs(run_timeout_secs),
-                shell: invocation.value("shell").unwrap_or_default().to_string(),
-                external_only,
-                gateway: Some(gateway),
-            },
-            profile,
-            disclosure_mode,
-        ))
+        Ok(Self {
+            anchor,
+            acp_session: invocation.flag("acp_session"),
+            acp_terminals: invocation.flag("acp_terminals"),
+            run_block_timeout: Duration::from_secs(run_timeout_secs),
+            shell: invocation.value("shell").unwrap_or_default().to_string(),
+            external_only,
+            gateway: Some(gateway),
+        })
     }
 }
 
@@ -109,7 +97,13 @@ fn start_stdio(
         if !invocation.is("mcp") {
             continue;
         }
-        let (config, profile, disclosure_mode) = match McpConfig::from_invocation(invocation) {
+        let profile = invocation
+            .value("profile")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let disclosure_mode = ToolDisclosureMode::from_flag(invocation.flag("full_tools"));
+        let config = match McpConfig::from_invocation(invocation, profile.as_deref()) {
             Ok(parsed) => parsed,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));

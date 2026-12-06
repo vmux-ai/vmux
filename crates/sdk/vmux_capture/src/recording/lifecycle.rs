@@ -78,12 +78,6 @@ impl Plugin for RecordingPlugin {
 #[require(RecordingStatus)]
 struct CurrentAttempt(Option<EntityTarget<Attempt>>);
 
-impl CurrentAttempt {
-    fn entity(&self) -> Option<Entity> {
-        self.0.map(|target| target.entity())
-    }
-}
-
 #[derive(Component)]
 #[require(Phase)]
 struct Attempt(CaptureRecordingStartRequest);
@@ -99,12 +93,6 @@ enum Phase {
     Complete,
     Failed,
     Canceled,
-}
-
-impl Phase {
-    fn settled(self) -> bool {
-        matches!(self, Self::Complete | Self::Failed)
-    }
 }
 
 #[derive(Component)]
@@ -306,7 +294,8 @@ fn project(
 ) {
     for (current, mut status) in &mut current {
         *status = match current
-            .entity()
+            .0
+            .map(|target| target.entity())
             .and_then(|entity| attempts.get(entity).ok())
         {
             Some(Phase::Capturing) => RecordingStatus::Recording,
@@ -338,7 +327,7 @@ fn exit(
     };
     let mut waiting = false;
     for (entity, attempt, mut phase, responded) in &mut attempts {
-        if phase.settled() {
+        if matches!(*phase, Phase::Complete | Phase::Failed) {
             continue;
         }
         waiting = true;
@@ -358,7 +347,7 @@ fn exit(
     }
     if waiting {
         commands.entity(runtime).insert(ExitRequested(requested));
-        ports.wake();
+        ports.completion.wake();
         if let Some(wake) = wake {
             wake.wake();
         }

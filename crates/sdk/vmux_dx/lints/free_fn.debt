@@ -52,9 +52,6 @@ free_fn|vmux_browser::present::layout::sync_child_transform
 free_fn|vmux_browser::present::windowed_page_is_visible
 free_fn|vmux_browser::present::windowed_page_needs_reveal
 free_fn|vmux_browser::present::windowed_page_z_position
-free_fn|vmux_capture::demo::format_vtt_timestamp
-free_fn|vmux_capture::driver::recording_encode::append_sample
-free_fn|vmux_capture::studio::build_ffmpeg_args
 free_fn|vmux_cli::command::parser::build_argument
 free_fn|vmux_cli::command::parser::build_command
 free_fn|vmux_cli::command::parser::resolve_command
@@ -432,7 +429,3 @@ free_fn|vmux_vault::host::operation::dispatch::connect_vault_cloud
 free_fn|vmux_vault::host::operation::dispatch::connect_vault_github
 free_fn|vmux_vault::host::operation::dispatch::create_vault_recovery_key
 free_fn|vmux_vault::host::operation::dispatch::generate_vault_recovery_key
-free_fn|vmux_watch::driver::open
-free_fn|vmux_watch::driver::unwatch
-free_fn|vmux_watch::driver::watch
-free_fn|vmux_watch::runtime::sync_watch

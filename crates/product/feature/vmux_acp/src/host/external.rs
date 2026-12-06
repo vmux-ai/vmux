@@ -391,7 +391,7 @@ fn reconcile_targets(
     runtime.watched = desired.clone();
     let mut kept = HashSet::new();
     for (entity, current) in &existing {
-        let path = current.path().to_path_buf();
+        let path = current.path.clone();
         let expected = desired.get(&path).copied().map(|recursive| {
             if recursive {
                 WatchMode::Recursive
@@ -400,7 +400,7 @@ fn reconcile_targets(
             }
         });
         match expected {
-            Some(mode) if current.mode() == mode && kept.insert(path) => {}
+            Some(mode) if current.mode == mode && kept.insert(path) => {}
             _ => {
                 commands.entity(entity).despawn();
             }

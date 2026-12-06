@@ -353,9 +353,9 @@ fn start_list_tools(
         let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
         if *mode == ToolDisclosureMode::Compact {
             let tools = if external_only {
-                ToolDisclosureMode::meta_tools()
+                crate::disclosure::DisclosureCatalog::meta_tools()
             } else {
-                ToolDisclosureMode::compact_tools(&request.0)
+                crate::disclosure::DisclosureCatalog::compact_tools(&request.0)
             };
             commands
                 .entity(entity)
@@ -446,6 +446,9 @@ fn start_tasks(
     };
     for (entity, mut pending) in &mut pending {
         let future = pending
+            .0
+            .get_mut()
+            .unwrap()
             .take()
             .expect("pending MCP task must own its future");
         let (sender, receiver) = tokio::sync::oneshot::channel();

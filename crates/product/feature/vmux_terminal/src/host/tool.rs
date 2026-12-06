@@ -167,8 +167,8 @@ fn run(
                         .insert(McpExecution::new(BlockingRun::execute(
                             run,
                             placement_override,
-                            request.run_block_timeout(),
-                            request.profile().map(str::to_string),
+                            request.run_block_timeout,
+                            request.profile.clone(),
                         )));
                 } else {
                     let request = if placement_override {

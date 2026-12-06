@@ -103,7 +103,15 @@ fn write(
                     continue;
                 }
             };
-            let ticket = clock.ticket(owner, &root.0);
+            clock.0 = clock
+                .0
+                .checked_add(1)
+                .expect("project store generation exhausted");
+            let ticket = crate::Ticket {
+                owner,
+                directory: root.0.clone(),
+                generation: clock.0,
+            };
             let accepted = commands
                 .spawn((
                     OperationBundle::named("project.write").running(),

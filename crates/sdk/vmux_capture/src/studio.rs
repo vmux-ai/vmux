@@ -182,95 +182,97 @@ impl StudioTimeline {
             .clips
             .first()
             .ok_or_else(|| "studio timeline contains no clips to export".to_string())?;
-        Ok(build_ffmpeg_args(primary, plan))
+        Ok(primary.build_ffmpeg_args(plan))
     }
 }
 
-fn build_ffmpeg_args(primary: &StudioClip, plan: &StudioExportPlan) -> Vec<String> {
-    let start_sec = format!("{:.3}", primary.trim.start_ms as f64 / 1000.0);
-    let duration_sec = format!("{:.3}", primary.trim.duration_ms() as f64 / 1000.0);
-    let rate = primary.rate.clamp(0.25, 4.0);
-    let scale = format!(
-        "scale='min({},iw)':-2:flags=lanczos",
-        plan.max_width.max(320)
-    );
-    let vf = if (rate - 1.0).abs() > 0.001 {
-        format!("setpts=PTS/{rate:.3},{scale}")
-    } else {
-        scale
-    };
-    let mut args = vec![
-        "-y".to_string(),
-        "-ss".to_string(),
-        start_sec,
-        "-t".to_string(),
-        duration_sec,
-        "-i".to_string(),
-        primary.source_path.to_string_lossy().into_owned(),
-        "-vf".to_string(),
-        vf,
-    ];
-    match plan.format {
-        StudioExportFormat::WebMp4 => {
-            args.extend([
-                "-c:v".to_string(),
-                "libx264".to_string(),
-                "-pix_fmt".to_string(),
-                "yuv420p".to_string(),
-                "-crf".to_string(),
-                plan.crf.clamp(14, 34).to_string(),
-                "-an".to_string(),
-            ]);
-            if let Some(gop) = plan.keyframe_interval_frames {
-                let gop = gop.clamp(1, 120).to_string();
+impl StudioClip {
+    fn build_ffmpeg_args(&self, plan: &StudioExportPlan) -> Vec<String> {
+        let start_sec = format!("{:.3}", self.trim.start_ms as f64 / 1000.0);
+        let duration_sec = format!("{:.3}", self.trim.duration_ms() as f64 / 1000.0);
+        let rate = self.rate.clamp(0.25, 4.0);
+        let scale = format!(
+            "scale='min({},iw)':-2:flags=lanczos",
+            plan.max_width.max(320)
+        );
+        let vf = if (rate - 1.0).abs() > 0.001 {
+            format!("setpts=PTS/{rate:.3},{scale}")
+        } else {
+            scale
+        };
+        let mut args = vec![
+            "-y".to_string(),
+            "-ss".to_string(),
+            start_sec,
+            "-t".to_string(),
+            duration_sec,
+            "-i".to_string(),
+            self.source_path.to_string_lossy().into_owned(),
+            "-vf".to_string(),
+            vf,
+        ];
+        match plan.format {
+            StudioExportFormat::WebMp4 => {
                 args.extend([
-                    "-g".to_string(),
-                    gop.clone(),
-                    "-keyint_min".to_string(),
-                    gop,
-                    "-sc_threshold".to_string(),
+                    "-c:v".to_string(),
+                    "libx264".to_string(),
+                    "-pix_fmt".to_string(),
+                    "yuv420p".to_string(),
+                    "-crf".to_string(),
+                    plan.crf.clamp(14, 34).to_string(),
+                    "-an".to_string(),
+                ]);
+                if let Some(gop) = plan.keyframe_interval_frames {
+                    let gop = gop.clamp(1, 120).to_string();
+                    args.extend([
+                        "-g".to_string(),
+                        gop.clone(),
+                        "-keyint_min".to_string(),
+                        gop,
+                        "-sc_threshold".to_string(),
+                        "0".to_string(),
+                    ]);
+                }
+                if plan.faststart {
+                    args.extend(["-movflags".to_string(), "+faststart".to_string()]);
+                }
+            }
+            StudioExportFormat::WebM => {
+                args.extend([
+                    "-c:v".to_string(),
+                    "libvpx-vp9".to_string(),
+                    "-crf".to_string(),
+                    plan.crf.clamp(18, 42).to_string(),
+                    "-b:v".to_string(),
                     "0".to_string(),
+                    "-an".to_string(),
                 ]);
             }
-            if plan.faststart {
-                args.extend(["-movflags".to_string(), "+faststart".to_string()]);
+            StudioExportFormat::Gif => {
+                args.extend(["-r".to_string(), "12".to_string()]);
+            }
+            StudioExportFormat::PosterJpg => {
+                args.extend([
+                    "-vframes".to_string(),
+                    "1".to_string(),
+                    "-q:v".to_string(),
+                    "2".to_string(),
+                ]);
+            }
+            StudioExportFormat::PosterWebp => {
+                args.extend([
+                    "-vframes".to_string(),
+                    "1".to_string(),
+                    "-c:v".to_string(),
+                    "libwebp".to_string(),
+                    "-quality".to_string(),
+                    "82".to_string(),
+                ]);
             }
         }
-        StudioExportFormat::WebM => {
-            args.extend([
-                "-c:v".to_string(),
-                "libvpx-vp9".to_string(),
-                "-crf".to_string(),
-                plan.crf.clamp(18, 42).to_string(),
-                "-b:v".to_string(),
-                "0".to_string(),
-                "-an".to_string(),
-            ]);
-        }
-        StudioExportFormat::Gif => {
-            args.extend(["-r".to_string(), "12".to_string()]);
-        }
-        StudioExportFormat::PosterJpg => {
-            args.extend([
-                "-vframes".to_string(),
-                "1".to_string(),
-                "-q:v".to_string(),
-                "2".to_string(),
-            ]);
-        }
-        StudioExportFormat::PosterWebp => {
-            args.extend([
-                "-vframes".to_string(),
-                "1".to_string(),
-                "-c:v".to_string(),
-                "libwebp".to_string(),
-                "-quality".to_string(),
-                "82".to_string(),
-            ]);
-        }
+        args.push(plan.output_path.to_string_lossy().into_owned());
+        args
     }
-    args.push(plan.output_path.to_string_lossy().into_owned());
-    args
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]

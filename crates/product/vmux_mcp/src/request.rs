@@ -158,8 +158,8 @@ impl McpInput {
 
 #[derive(Component)]
 pub struct McpRequest {
-    run_block_timeout: Duration,
-    profile: Option<String>,
+    pub run_block_timeout: Duration,
+    pub profile: Option<String>,
 }
 
 impl McpRequest {
@@ -173,14 +173,6 @@ impl McpRequest {
     pub fn with_profile(mut self, profile: Option<String>) -> Self {
         self.profile = profile;
         self
-    }
-
-    pub fn run_block_timeout(&self) -> Duration {
-        self.run_block_timeout
-    }
-
-    pub fn profile(&self) -> Option<&str> {
-        self.profile.as_deref()
     }
 }
 
@@ -215,14 +207,10 @@ pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>
 
 #[derive(Component)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct McpExecution(Mutex<Option<McpFuture>>);
+pub struct McpExecution(pub(crate) Mutex<Option<McpFuture>>);
 
 impl McpExecution {
     pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
         Self(Mutex::new(Some(Box::pin(future))))
-    }
-
-    pub fn take(&mut self) -> Option<McpFuture> {
-        self.0.get_mut().unwrap().take()
     }
 }

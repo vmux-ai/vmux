@@ -12,10 +12,10 @@ use crate::{CropRect, WakeFn};
 #[derive(Component)]
 pub(crate) struct CapturePorts {
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    backend: Arc<dyn OpenCapture>,
-    opened: Receiver<Opened>,
-    encoded: Receiver<Encoded>,
-    completion: Completion,
+    pub(crate) backend: Arc<dyn OpenCapture>,
+    pub(crate) opened: Receiver<Opened>,
+    pub(crate) encoded: Receiver<Encoded>,
+    pub(crate) completion: Completion,
 }
 
 impl CapturePorts {
@@ -43,27 +43,6 @@ impl CapturePorts {
                 wake,
             },
         }
-    }
-
-    pub(crate) fn open(&self, request: OpenRequest) -> Result<(), String> {
-        self.backend.open(request, self.completion.clone())
-    }
-
-    pub(crate) fn opened(&self) -> Option<Opened> {
-        self.opened.try_recv().ok()
-    }
-
-    pub(crate) fn encoded(&self) -> Option<Encoded> {
-        self.encoded.try_recv().ok()
-    }
-
-    pub(crate) fn wake(&self) {
-        self.completion.wake();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replace_backend(&mut self, backend: Arc<dyn OpenCapture>) {
-        self.backend = backend;
     }
 }
 
@@ -110,7 +89,7 @@ impl Completion {
         if let Err(error) = self.opened.send(receipt)
             && let Some(handle) = error.0.handle
         {
-            handle.finish();
+            handle.0.finish();
         }
         self.wake();
     }
@@ -121,7 +100,7 @@ impl Completion {
         self.wake();
     }
 
-    fn wake(&self) {
+    pub(crate) fn wake(&self) {
         if let Some(wake) = &self.wake {
             wake();
         }
@@ -140,24 +119,12 @@ pub(crate) trait CaptureControl: Send + Sync {
 
 #[derive(Component, Clone)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub(crate) struct CaptureHandle(Arc<dyn CaptureControl>);
+pub(crate) struct CaptureHandle(pub(crate) Arc<dyn CaptureControl>);
 
 impl CaptureHandle {
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn new(handle: Arc<dyn CaptureControl>) -> Self {
         Self(handle)
-    }
-
-    pub(crate) fn pause(&self) {
-        self.0.pause();
-    }
-
-    pub(crate) fn resume(&self) {
-        self.0.resume();
-    }
-
-    pub(crate) fn finish(&self) {
-        self.0.clone().finish();
     }
 }
 

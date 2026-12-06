@@ -44,7 +44,7 @@ fn select(
     }
     let mut existing = HashSet::new();
     for (entity, watch) in &registrations {
-        let path = watch.path().to_path_buf();
+        let path = watch.path.clone();
         if wanted.contains(&path) {
             existing.insert(path);
         } else {
@@ -130,7 +130,7 @@ mod tests {
                 .world_mut()
                 .query_filtered::<&FileWatch, (With<Watch>, With<Watching>)>();
             for watch in registrations.iter(self.app.world()) {
-                paths.push(watch.path().to_path_buf());
+                paths.push(watch.path.clone());
             }
             paths.sort();
             paths

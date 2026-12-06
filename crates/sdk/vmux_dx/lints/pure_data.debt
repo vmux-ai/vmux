@@ -89,10 +89,6 @@ impl|vmux_browser::snapshot::SnapshotResponseRoute
 impl|vmux_browser::tool::BrowserSnapshotTool
 impl|vmux_browser::viewport::Resize
 impl|vmux_browser::window_drag::ReportedWindowDragRegions
-impl|vmux_capture::recording::lifecycle::CurrentAttempt
-impl|vmux_capture::recording::lifecycle::Phase
-impl|vmux_capture::recording::ports::CaptureHandle
-impl|vmux_capture::recording::ports::CapturePorts
 impl|vmux_channel::AsyncChannel
 impl|vmux_channel::ChannelReceived
 impl|vmux_channel::message::MessageChannel
@@ -446,12 +442,6 @@ impl|vmux_lsp::diagnostics::Diagnostics
 impl|vmux_lsp::diagnostics::DiagnosticsInbox
 impl|vmux_lsp::server::LaunchServer
 impl|vmux_lsp::transport::Transport
-impl|vmux_mcp::disclosure::DescribeToolsQuery
-impl|vmux_mcp::disclosure::ListToolsQuery
-impl|vmux_mcp::disclosure::ToolDisclosureMode
-impl|vmux_mcp::request::McpConfig
-impl|vmux_mcp::request::McpExecution
-impl|vmux_mcp::request::McpRequest
 impl|vmux_menu::ContextMenu
 impl|vmux_menu::Entry
 impl|vmux_menu::EventSender
@@ -469,11 +459,6 @@ impl|vmux_process::selection::ProcessCopyMode
 impl|vmux_process::selection::ProcessSelection
 impl|vmux_process::viewport::ProcessTerminalMode
 impl|vmux_process::viewport::ProcessViewport
-impl|vmux_project::filesystem::FileWake
-impl|vmux_project::filesystem::QueuedAliases
-impl|vmux_project::filesystem::QueuedRead
-impl|vmux_project::filesystem::QueuedWrite
-impl|vmux_project::registration::model::Clock
 impl|vmux_quic::QuicRuntime
 impl|vmux_quic::QuicServer
 impl|vmux_quic::QuicServerBound
@@ -669,8 +654,6 @@ impl|vmux_vm::engine::Published
 impl|vmux_vm::process::Lease
 impl|vmux_vm::process::Process
 impl|vmux_vm::settings::Settings
-impl|vmux_watch::FileWatch
-impl|vmux_watch::WatchError
 impl|vmux_window::WindowHostConfig
 impl|vmux_window::diagnostics::DiagnosticsConfig
 impl|vmux_window::dialog::FolderPickRequest

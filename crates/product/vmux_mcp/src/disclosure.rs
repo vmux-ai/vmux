@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
@@ -55,8 +56,15 @@ impl ToolDisclosureMode {
         });
         if enabled { Self::Full } else { Self::Compact }
     }
+}
 
-    pub fn compact_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
+#[derive(SystemParam)]
+pub(crate) struct DisclosureCatalog<'w, 's> {
+    configs: Query<'w, 's, &'static McpConfig>,
+}
+
+impl DisclosureCatalog<'_, '_> {
+    pub(crate) fn compact_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
         let mut tools = Vec::new();
         for definition in definitions {
             if definition.disclosure == ToolDisclosure::Eager {
@@ -67,10 +75,10 @@ impl ToolDisclosureMode {
         tools
     }
 
-    pub fn meta_tools() -> Vec<ToolDefinition> {
+    pub(crate) fn meta_tools() -> Vec<ToolDefinition> {
         vec![
             Self::meta_tool(
-                Self::LIST_TOOLS,
+                ToolDisclosureMode::LIST_TOOLS,
                 "List available Vmux tools with compact one-line summaries (no full schemas). Filter optionally by group or search query, then call vmux_describe_tools for schemas before invoking.",
                 json!({
                     "type": "object",
@@ -82,7 +90,7 @@ impl ToolDisclosureMode {
                 }),
             ),
             Self::meta_tool(
-                Self::DESCRIBE_TOOLS,
+                ToolDisclosureMode::DESCRIBE_TOOLS,
                 "Return full descriptions and JSON inputSchema definitions for specific Vmux tool names returned by vmux_list_tools.",
                 json!({
                     "type": "object",
@@ -94,7 +102,7 @@ impl ToolDisclosureMode {
                 }),
             ),
             Self::meta_tool(
-                Self::CALL_TOOL,
+                ToolDisclosureMode::CALL_TOOL,
                 "Invoke any Vmux tool by name with its JSON arguments. Use vmux_list_tools and vmux_describe_tools first to discover tool names and required parameters.",
                 json!({
                     "type": "object",
@@ -137,15 +145,24 @@ impl ListToolsQuery {
         serde_json::from_value(arguments.clone())
             .map_err(|error| format!("vmux_list_tools: invalid arguments: {error}"))
     }
+}
 
-    pub(crate) fn render(&self, definitions: &[ToolDefinition]) -> Value {
+struct ListToolsRenderer<'a> {
+    query: &'a ListToolsQuery,
+    definitions: &'a [ToolDefinition],
+}
+
+impl ListToolsRenderer<'_> {
+    fn render(&self) -> Value {
         let group_filter = self
+            .query
             .group
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
         let query_filter = self
+            .query
             .query
             .as_deref()
             .map(str::trim)
@@ -156,7 +173,7 @@ impl ListToolsQuery {
         let mut grouped: BTreeMap<String, Vec<(String, Value)>> = BTreeMap::new();
         let mut matched = 0usize;
 
-        for definition in definitions {
+        for definition in self.definitions {
             available_groups.insert(definition.group.clone());
             if let Some(group) = &group_filter
                 && definition.group.to_ascii_lowercase() != *group
@@ -191,7 +208,7 @@ impl ListToolsQuery {
         }
 
         let payload = json!({
-            "total": definitions.len(),
+            "total": self.definitions.len(),
             "matched": matched,
             "available_groups": available_groups.into_iter().collect::<Vec<_>>(),
             "groups": groups,
@@ -251,21 +268,30 @@ impl DescribeToolsQuery {
         }
         Ok(parsed)
     }
+}
 
-    pub(crate) fn render_with_external(
-        &self,
-        definitions: &[ToolDefinition],
-        external: &ExternalListOutcome,
-    ) -> Result<Value, String> {
-        let meta = ToolDisclosureMode::meta_tools();
+struct DescribeToolsRenderer<'a> {
+    query: &'a DescribeToolsQuery,
+    definitions: &'a [ToolDefinition],
+    external: &'a ExternalListOutcome,
+}
+
+impl DescribeToolsRenderer<'_> {
+    fn render(&self) -> Result<Value, String> {
+        let meta = DisclosureCatalog::meta_tools();
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         let mut missing = Vec::new();
 
-        for requested in &self.names {
+        for requested in &self.query.names {
             let trimmed = requested.trim();
             let normalized = trimmed.strip_prefix("vmux_").unwrap_or(trimmed);
-            if let Some(ext) = external.tools.iter().find(|entry| entry.name == trimmed) {
+            if let Some(ext) = self
+                .external
+                .tools
+                .iter()
+                .find(|entry| entry.name == trimmed)
+            {
                 if seen.insert(ext.name.clone()) {
                     found.push(json!({
                         "name": ext.name,
@@ -277,7 +303,8 @@ impl DescribeToolsQuery {
                 }
                 continue;
             }
-            let tool = definitions
+            let tool = self
+                .definitions
                 .iter()
                 .find(|entry| entry.name == trimmed || entry.name == normalized)
                 .or_else(|| meta.iter().find(|entry| entry.name == trimmed));
@@ -299,8 +326,9 @@ impl DescribeToolsQuery {
 
         if !missing.is_empty() {
             let mut message = format!("unknown tool(s): {}", missing.join(", "));
-            if !external.server_errors.is_empty() {
-                let details = external
+            if !self.external.server_errors.is_empty() {
+                let details = self
+                    .external
                     .server_errors
                     .iter()
                     .map(|(server, err)| format!("{server}: {err}"))
@@ -383,13 +411,13 @@ impl ExternalCatalog<'_> {
 
 fn start_discovery_list(
     mut commands: Commands,
-    configs: Query<&McpConfig>,
+    catalog_ctx: DisclosureCatalog,
     requests: Query<
         (Entity, &ToolCatalog, &ListToolsQuery),
         (Added<ToolCatalog>, With<McpRequestId>),
     >,
 ) {
-    let config = configs.single().ok().cloned();
+    let config = catalog_ctx.configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
         let definitions = catalog.0.clone();
         let query = query.clone();
@@ -416,7 +444,11 @@ fn start_discovery_list(
                 };
                 let catalog = ExternalCatalog(&external);
                 definitions.extend(catalog.to_definitions());
-                let rendered = query.render(&definitions);
+                let rendered = ListToolsRenderer {
+                    query: &query,
+                    definitions: &definitions,
+                }
+                .render();
                 Ok(catalog.merge_list_payload(rendered))
             }));
     }
@@ -466,7 +498,12 @@ fn start_discovery_describe(
                 } else {
                     ExternalListOutcome::default()
                 };
-                query.render_with_external(&definitions, &external)
+                DescribeToolsRenderer {
+                    query: &query,
+                    definitions: &definitions,
+                    external: &external,
+                }
+                .render()
             }));
     }
 }
