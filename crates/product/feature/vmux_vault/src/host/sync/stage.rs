@@ -78,7 +78,7 @@ fn drain_merge_base(
             .entity(entity)
             .remove::<(GitProcessTask, SyncCheckMergeBase)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         if result.is_ok_and(|outcome| outcome.success) {
@@ -91,7 +91,7 @@ fn drain_merge_base(
                     "Vault remote has unrelated history".to_string(),
                 )));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -131,7 +131,7 @@ fn drain_reset_remote(
             .entity(entity)
             .remove::<(GitProcessTask, SyncResetRemote)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -145,7 +145,7 @@ fn drain_reset_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -163,7 +163,7 @@ fn submit_decode_remote(
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
-        let task = wake.spawn(move || {
+        let task = crate::driver::vault::VaultWakeHandle(wake).spawn(move || {
             VaultRepositoryPath::at(&repository)
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
@@ -192,7 +192,7 @@ fn drain_decode_remote(
             .entity(entity)
             .remove::<(SnapshotLoadTask, SyncDecodeRemote)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -208,7 +208,7 @@ fn drain_decode_remote(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -255,7 +255,7 @@ fn drain_collect_before(
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectBefore)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -279,7 +279,7 @@ fn drain_collect_before(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -301,7 +301,7 @@ fn adopt_reconcile(
         commands.entity(wait.0).insert(ReconcileRetire);
         commands.entity(entity).remove::<SyncAwaitReconcile>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match &done.0 {
@@ -322,7 +322,7 @@ fn adopt_reconcile(
                     .insert(VaultOperationOutcome(Err(error.clone())));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -365,7 +365,7 @@ fn drain_collect_after(
             .entity(entity)
             .remove::<(CollectFilesTask, SyncCollectAfter)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -381,7 +381,7 @@ fn drain_collect_after(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -436,7 +436,7 @@ fn drain_write_snapshot(
             .entity(entity)
             .remove::<(SnapshotWriteTask, SyncWriteSnapshot, SyncLocalFiles)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -450,6 +450,6 @@ fn drain_write_snapshot(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

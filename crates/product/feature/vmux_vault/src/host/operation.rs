@@ -209,7 +209,7 @@ fn drain(
                     url: Some(progress.url.clone()),
                     policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
                 });
-                subscriber.authorize(context.operation_id, progress);
+                super::SubscriberState(&mut subscriber).authorize(context.operation_id, progress);
             }
         }
         let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
@@ -235,7 +235,7 @@ fn drain(
             Err(message) => (false, message, false, None),
         };
         if let Some(key) = generated_recovery_key {
-            recovery.retain(key);
+            recovery.pending_key = Some(key);
         }
         let completion = VaultCompletion {
             success,
@@ -249,7 +249,11 @@ fn drain(
         if let Some(webview) = webview
             && let Ok(mut subscriber) = subscribers.get_mut(webview)
         {
-            subscriber.complete_operation(context.operation_id, context.kind, completion);
+            super::SubscriberState(&mut subscriber).complete_operation(
+                context.operation_id,
+                context.kind,
+                completion,
+            );
         }
         state.dirty = true;
         state.loaded = false;
@@ -299,7 +303,11 @@ fn drain_outcomes(
         if let Some(webview) = context.webview
             && let Ok(mut subscriber) = subscribers.get_mut(webview)
         {
-            subscriber.complete_operation(context.operation_id, context.kind, completion);
+            super::SubscriberState(&mut subscriber).complete_operation(
+                context.operation_id,
+                context.kind,
+                completion,
+            );
         }
         state.dirty = true;
         state.loaded = false;
@@ -323,17 +331,19 @@ mod tests {
 
     #[test]
     fn recovery_key_is_consumed_once() {
-        let mut recovery = VaultRecoveryState::default();
-        recovery.retain(GeneratedRecoveryKey::generate().unwrap());
+        let mut recovery = VaultRecoveryState {
+            pending_key: Some(GeneratedRecoveryKey::generate().unwrap()),
+            ..Default::default()
+        };
 
-        assert!(recovery.take_pending_key().is_some());
-        assert!(recovery.take_pending_key().is_none());
+        assert!(recovery.pending_key.take().is_some());
+        assert!(recovery.pending_key.take().is_none());
     }
 
     #[test]
     fn vault_operation_state_preserves_recovery_workflow() {
         let mut subscriber = VaultSubscriber::pending(3, VaultOperationKind::GenerateRecoveryKey);
-        subscriber.complete_operation(
+        crate::host::SubscriberState(&mut subscriber).complete_operation(
             3,
             VaultOperationKind::GenerateRecoveryKey,
             VaultCompletion {
@@ -344,8 +354,9 @@ mod tests {
         );
         assert_eq!(subscriber.state.generated_recovery_key, "recovery-key");
 
-        subscriber.begin_operation(4, VaultOperationKind::CreateRecoveryKey);
-        subscriber.complete_operation(
+        crate::host::SubscriberState(&mut subscriber)
+            .begin_operation(4, VaultOperationKind::CreateRecoveryKey);
+        crate::host::SubscriberState(&mut subscriber).complete_operation(
             4,
             VaultOperationKind::CreateRecoveryKey,
             VaultCompletion {
@@ -362,7 +373,7 @@ mod tests {
     #[test]
     fn failed_recovery_key_creation_clears_consumed_displayed_key() {
         let mut subscriber = VaultSubscriber::pending(3, VaultOperationKind::GenerateRecoveryKey);
-        subscriber.complete_operation(
+        crate::host::SubscriberState(&mut subscriber).complete_operation(
             3,
             VaultOperationKind::GenerateRecoveryKey,
             VaultCompletion {
@@ -371,8 +382,9 @@ mod tests {
                 pending_upload: false,
             },
         );
-        subscriber.begin_operation(4, VaultOperationKind::CreateRecoveryKey);
-        subscriber.complete_operation(
+        crate::host::SubscriberState(&mut subscriber)
+            .begin_operation(4, VaultOperationKind::CreateRecoveryKey);
+        crate::host::SubscriberState(&mut subscriber).complete_operation(
             4,
             VaultOperationKind::CreateRecoveryKey,
             VaultCompletion {

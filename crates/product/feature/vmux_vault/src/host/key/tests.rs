@@ -138,7 +138,7 @@ impl Scenario {
             &mut KeyAdmission,
         )>();
         let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
-        let (port, ingress) = access.port(
+        let (port, ingress) = super::KeyNamespacePort(access).open(
             self.namespace,
             generation.value(),
             &mut admission,
@@ -270,7 +270,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
     let mut replies = Vec::new();
     for _ in 0..8 {
         let port = scenario.caller();
-        replies.push(scenario.request(port, |p| p.load("vault")));
+        replies.push(scenario.request(port, |p| KeyPortIo(&p).load("vault")));
     }
     scenario.entered(&reads);
     for _ in 0..3 {
@@ -291,18 +291,18 @@ fn explicit_lock_refuses_silent_reopening_and_preserves_accepted_loans() {
     let reads = files.reads.clone();
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.load("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     let loan = scenario.result(&reply).unwrap();
     let owner = scenario.owner();
     scenario.app.world_mut().write_message(LockVault(owner));
     scenario.app.update();
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.observe("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).observe("vault"));
     assert!(scenario.result(&reply).is_err());
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     assert_eq!(*loan, vec![7; 32]);
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.load("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert_eq!(*scenario.result(&reply).unwrap(), vec![7; 32]);
     assert_eq!(reads.load(Ordering::SeqCst), 2);
 }
@@ -321,7 +321,7 @@ fn canceled_before_admission_never_reads_native_storage() {
         .unwrap()
         .0
         .store(true, Ordering::Release);
-    let reply = scenario.request(port, |p| p.load("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&reply).is_err());
     assert_eq!(reads.load(Ordering::SeqCst), 0);
 }
@@ -337,7 +337,7 @@ fn retired_namespace_drains_native_context_before_release() {
     *files.read_gate.lock() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.load("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
     scenario.app.world_mut().despawn(scenario.namespace);
     assert!(scenario.result(&reply).is_err());
@@ -374,7 +374,7 @@ fn failed_durable_creation_never_grants_an_unlocked_key() {
     assert!(scenario.ecs_result(request).is_err());
     assert!(!temp.path().join("vault").exists());
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.observe("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).observe("vault"));
     assert!(scenario.result(&reply).is_err());
 }
 
@@ -398,7 +398,7 @@ fn generated_key_is_published_after_durable_write_only() {
         key.to_vec()
     );
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.observe("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).observe("vault"));
     assert_eq!(*scenario.result(&reply).unwrap(), *key);
 }
 
@@ -412,7 +412,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     *files.read_gate.lock() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
-    let first = scenario.request(port, |p| p.load("vault"));
+    let first = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
     scenario
         .app
@@ -421,7 +421,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
         .unwrap()
         .advance();
     let port = scenario.caller();
-    let replacement = scenario.request(port, |p| p.load("vault"));
+    let replacement = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&first).is_err());
     for _ in 0..3 {
         scenario.app.update();
@@ -460,7 +460,7 @@ fn locking_during_native_read_discards_the_late_key() {
     *files.read_gate.lock() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.load("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
     let owner = scenario.owner();
     scenario.app.world_mut().write_message(LockVault(owner));
@@ -473,7 +473,7 @@ fn locking_during_native_read_discards_the_late_key() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let port = scenario.caller();
-    let reply = scenario.request(port, |p| p.observe("vault"));
+    let reply = scenario.request(port, |p| KeyPortIo(&p).observe("vault"));
     assert!(scenario.result(&reply).is_err());
     assert!(scenario.app.world().get::<UnlockedKey>(owner).is_none());
 }
@@ -489,7 +489,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
     *files.read_gate.lock() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
-    let old = scenario.request(port, |p| p.load("vault"));
+    let old = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
     scenario
         .app
@@ -498,7 +498,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
         .insert(KeyManifest("replacement".into()));
     assert!(scenario.result(&old).is_err());
     let port = scenario.caller();
-    let current = scenario.request(port, |p| p.load("replacement"));
+    let current = scenario.request(port, |p| KeyPortIo(&p).load("replacement"));
     assert_eq!(*scenario.result(&current).unwrap(), vec![8; 32]);
     release.send(()).unwrap();
     for _ in 0..20 {
@@ -511,7 +511,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
         "replacement"
     );
     let port = scenario.caller();
-    let current = scenario.request(port, |p| p.observe("replacement"));
+    let current = scenario.request(port, |p| KeyPortIo(&p).observe("replacement"));
     assert_eq!(*scenario.result(&current).unwrap(), vec![8; 32]);
 }
 
@@ -523,15 +523,15 @@ fn lock_cutoff_refuses_pre_lock_port_even_after_later_unlock() {
     let mut scenario = Scenario::new(files);
     let first = scenario.caller();
     let pre_lock_idle = scenario.caller();
-    let reply = scenario.request(first, |p| p.load("vault"));
+    let reply = scenario.request(first, |p| KeyPortIo(&p).load("vault"));
     assert_eq!(*scenario.result(&reply).unwrap(), vec![7; 32]);
     let owner = scenario.owner();
     scenario.app.world_mut().write_message(LockVault(owner));
     scenario.app.update();
     let post_lock = scenario.caller();
-    let unlocked = scenario.request(post_lock, |p| p.load("vault"));
+    let unlocked = scenario.request(post_lock, |p| KeyPortIo(&p).load("vault"));
     assert_eq!(*scenario.result(&unlocked).unwrap(), vec![7; 32]);
-    let stale = scenario.request(pre_lock_idle, |p| p.load("vault"));
+    let stale = scenario.request(pre_lock_idle, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&stale).is_err());
 }
 
@@ -545,13 +545,13 @@ fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
     *files.read_gate.lock() = Some(gate);
     let mut scenario = Scenario::new(files);
     let old_port = scenario.caller();
-    let old_reply = scenario.request(old_port, |p| p.load("vault"));
+    let old_reply = scenario.request(old_port, |p| KeyPortIo(&p).load("vault"));
     scenario.entered(&reads);
     let owner = scenario.owner();
     scenario.app.world_mut().write_message(LockVault(owner));
     assert!(scenario.result(&old_reply).is_err());
     let fresh_port = scenario.caller();
-    let fresh_reply = scenario.request(fresh_port, |p| p.load("vault"));
+    let fresh_reply = scenario.request(fresh_port, |p| KeyPortIo(&p).load("vault"));
     for _ in 0..3 {
         scenario.app.update();
     }
@@ -587,7 +587,7 @@ fn canceled_creator_with_load_only_waiter_refuses_native_write() {
         .get_mut::<KeyPermissions>(reader.origin.operation)
         .unwrap()
         .store = false;
-    let load_reply = scenario.request(reader, |p| p.load("vault"));
+    let load_reply = scenario.request(reader, |p| KeyPortIo(&p).load("vault"));
     for _ in 0..3 {
         scenario.app.update();
     }

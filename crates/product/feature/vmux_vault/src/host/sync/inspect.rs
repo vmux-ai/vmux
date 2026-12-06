@@ -72,7 +72,7 @@ fn drain_fetch(
             .entity(entity)
             .remove::<(GitProcessTask, SyncFetch)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -89,7 +89,7 @@ fn drain_fetch(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -133,7 +133,7 @@ fn drain_remote_head(
             .entity(entity)
             .remove::<(GitProcessTask, SyncResolveRemoteHead)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let mut candidates = Vec::new();
@@ -151,7 +151,7 @@ fn drain_remote_head(
         commands
             .entity(entity)
             .insert(SyncVerifyRemoteRef(candidates));
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -168,7 +168,7 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<SyncVerifyRemoteRef>()
                 .insert(SyncListRemoteRefs);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         };
         let task = GitProcessTask::spawn(
@@ -197,7 +197,7 @@ fn drain_verify_remote_ref(
         commands.entity(entity).remove::<GitProcessTask>();
         if canceling {
             commands.entity(entity).remove::<SyncVerifyRemoteRef>();
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let checked = if candidates.0.is_empty() {
@@ -216,7 +216,7 @@ fn drain_verify_remote_ref(
                 .remove::<SyncVerifyRemoteRef>()
                 .insert(SyncListRemoteRefs);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -260,7 +260,7 @@ fn drain_list_remote_refs(
             .entity(entity)
             .remove::<(GitProcessTask, SyncListRemoteRefs)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let branches: Vec<String> = result
@@ -278,7 +278,7 @@ fn drain_list_remote_refs(
         } else {
             commands.entity(entity).insert(SyncDecodeRemote);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -323,7 +323,7 @@ fn drain_validate_log(
             .entity(entity)
             .remove::<(GitProcessTask, SyncValidateLog)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -331,7 +331,7 @@ fn drain_validate_log(
                 let valid = entries
                     .lines()
                     .map(str::trim)
-                    .all(|entry| entry.is_empty() || SyncRemoteBranch::is_vault_path(entry));
+                    .all(|entry| entry.is_empty() || VaultRepoPath(entry).is_valid());
                 if valid {
                     commands.entity(entity).insert(SyncValidateManifest);
                 } else {
@@ -351,12 +351,15 @@ fn drain_validate_log(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
-impl SyncRemoteBranch {
-    pub(crate) fn is_vault_path(path: &str) -> bool {
+pub(crate) struct VaultRepoPath<'a>(pub(crate) &'a str);
+
+impl VaultRepoPath<'_> {
+    pub(crate) fn is_valid(&self) -> bool {
+        let path = self.0;
         if path == MANIFEST_FILE || path == INDEX_FILE {
             return true;
         }
@@ -414,7 +417,7 @@ fn drain_validate_manifest(
             .entity(entity)
             .remove::<(GitProcessTask, SyncValidateManifest)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let manifest = result
@@ -431,6 +434,6 @@ fn drain_validate_manifest(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

@@ -8,7 +8,7 @@ use vmux_ecs::{
 };
 use zeroize::Zeroizing;
 
-use crate::driver::key::GenerateTask;
+use super::call::GenerateTask;
 use crate::storage::keys::LOCKED;
 use crate::storage::keys::port::KeyIngress;
 
@@ -64,7 +64,7 @@ fn lock(
         let namespace = target.entity();
         let admission = if let Ok((admission, registry)) = namespaces.get_mut(namespace) {
             if let Some(mut registry) = registry {
-                registry.invalidate();
+                crate::host::VaultRegistryState(&mut registry).invalidate();
             }
             commands.entity(namespace).remove::<VaultStatusProjection>();
             admission.0

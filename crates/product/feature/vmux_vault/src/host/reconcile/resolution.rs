@@ -5,13 +5,12 @@ use super::{
     RelativePath, RemoteFile, RequireValidRon, TextMergeTask, UnionTextMergeRequest,
 };
 use crate::driver::reconcile::ReconcileIo;
-use crate::driver::vault::VaultWake;
+use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath};
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
 use vmux_ecs::OperationTarget;
 
 pub(super) struct ResolutionPlugin;
@@ -71,20 +70,10 @@ fn submit_text_merge(
         let local_bytes = local_entry.data.clone();
         let remote_bytes = remote_entry.data.clone();
         let flag = if union_strategy { "--union" } else { "--ours" };
-        let task = wake
-            .spawn(move || TextMergeTask::run(&baseline_bytes, &local_bytes, &remote_bytes, flag));
+        let task = VaultWakeHandle(wake).spawn(move || {
+            ReconcileIo::merge_text(&baseline_bytes, &local_bytes, &remote_bytes, flag)
+        });
         commands.entity(entity).insert(TextMergeTask(task));
-    }
-}
-
-impl TextMergeTask {
-    fn run(
-        baseline: &[u8],
-        local: &[u8],
-        remote: &[u8],
-        strategy_flag: &str,
-    ) -> Result<Vec<u8>, String> {
-        ReconcileIo::merge_text(baseline, local, remote, strategy_flag)
     }
 }
 
@@ -110,7 +99,7 @@ fn drain_text_merge(
             continue;
         };
         if canceling {
-            wake.notify();
+            VaultWakeHandle(wake).notify();
             continue;
         }
         match result {
@@ -135,7 +124,7 @@ fn drain_text_merge(
                     .insert(ReconcileDone(Err(error)));
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -157,41 +146,8 @@ fn request_conflict_label(
         if !has_conflict {
             continue;
         }
-        let task = wake.spawn(HostnameTask::observe);
+        let task = VaultWakeHandle(wake).spawn(ReconcileIo::conflict_label);
         commands.entity(session).insert(HostnameTask(task));
-    }
-}
-
-impl HostnameTask {
-    fn observe() -> String {
-        let device = Command::new("/bin/hostname")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|device| !device.is_empty())
-            .unwrap_or_else(|| "device".to_string());
-        let cleaned = device
-            .chars()
-            .map(|character| {
-                if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
-                    character
-                } else {
-                    '-'
-                }
-            })
-            .collect::<String>();
-        let trimmed = cleaned.trim_matches('-');
-        let label_host = if trimmed.is_empty() {
-            "device"
-        } else {
-            trimmed
-        };
-        format!(
-            "{} {}",
-            label_host,
-            chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
-        )
     }
 }
 
@@ -207,7 +163,7 @@ fn drain_conflict_label(
             .entity(session)
             .remove::<HostnameTask>()
             .insert(ConflictLabel(label));
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
@@ -263,7 +219,7 @@ fn allocate_conflict_copies(
             let Some(local_entry) = local else {
                 continue;
             };
-            match ConflictLabel::allocate_path(&path, &label.0, &mut occupied) {
+            match ConflictPathAllocator(label).allocate_path(&path, &mut occupied) {
                 Ok(copy_path) => {
                     commands.spawn((
                         ReconcileEntry,
@@ -285,16 +241,15 @@ fn allocate_conflict_copies(
                 }
             }
         }
-        wake.notify();
+        VaultWakeHandle(wake).notify();
     }
 }
 
-impl ConflictLabel {
-    fn allocate_path(
-        path: &str,
-        label: &str,
-        occupied: &mut BTreeSet<String>,
-    ) -> Result<String, String> {
+struct ConflictPathAllocator<'a>(&'a ConflictLabel);
+
+impl ConflictPathAllocator<'_> {
+    fn allocate_path(&self, path: &str, occupied: &mut BTreeSet<String>) -> Result<String, String> {
+        let label = &self.0.0;
         let path = Path::new(path);
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
         let stem = path

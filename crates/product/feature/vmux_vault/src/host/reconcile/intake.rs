@@ -65,7 +65,7 @@ fn cancel(
                     ReconcileApplying,
                 )>()
                 .insert(ReconcileCanceling);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -103,7 +103,7 @@ fn spawn_entries(
                 UnclassifiedEntry,
             ));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
         commands
             .entity(session)
             .remove::<(ReconcileInputs, ReconcileSpawning)>()
@@ -183,7 +183,7 @@ fn classify_entries(
         } else {
             commands.entity(entity).insert(KeepLocalEntry);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -208,7 +208,7 @@ fn start_ron_merge(
         commands.entity(entry).remove::<RonMergeRequest>();
         let (Some(local_entry), Some(remote_entry)) = (&local.0, &remote.0) else {
             commands.entity(entry).insert(OpaqueConflict);
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         };
         let baseline_bytes = match &baseline.0 {
@@ -245,7 +245,7 @@ fn start_ron_merge(
                     .insert((LocalTextMergeRequest, RequireValidRon));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -259,11 +259,12 @@ fn expand_ron_fields(
     mut commands: Commands,
 ) {
     for (entity, owner_entry, field) in &fields {
-        let resolved = if RonField::options_equal(field.local.as_ref(), field.remote.as_ref()) {
+        let resolved = if super::RonValueMatch(field.local.as_ref()).matches(field.remote.as_ref())
+        {
             Some(field.local.clone())
-        } else if RonField::options_equal(field.local.as_ref(), field.baseline.as_ref()) {
+        } else if super::RonValueMatch(field.local.as_ref()).matches(field.baseline.as_ref()) {
             Some(field.remote.clone())
-        } else if RonField::options_equal(field.remote.as_ref(), field.baseline.as_ref()) {
+        } else if super::RonValueMatch(field.remote.as_ref()).matches(field.baseline.as_ref()) {
             Some(field.local.clone())
         } else {
             None
@@ -309,7 +310,7 @@ fn expand_ron_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -351,7 +352,7 @@ fn assemble_ron_fields(
         if let Ok(session_target) = entries.get(owner_entry.entity())
             && let Ok(wake) = sessions.get(session_target.entity())
         {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }
@@ -394,7 +395,7 @@ fn finish_ron_merge(
             }
         }
         if let Ok(wake) = sessions.get(session_target.entity()) {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
         }
     }
 }

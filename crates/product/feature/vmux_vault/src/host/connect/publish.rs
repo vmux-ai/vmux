@@ -83,7 +83,7 @@ fn drain_git_add(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitAdd)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -92,7 +92,7 @@ fn drain_git_add(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -140,7 +140,7 @@ fn drain_git_status(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitStatus)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let status = result
@@ -163,7 +163,7 @@ fn drain_git_status(
         } else {
             commands.entity(entity).insert(ConnectPush);
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -220,7 +220,7 @@ fn drain_git_commit(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGitCommit)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -243,7 +243,7 @@ fn drain_git_commit(
             }
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -288,7 +288,7 @@ fn drain_check_create_origin(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectCheckCreateOrigin)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let origin = result
@@ -305,7 +305,7 @@ fn drain_check_create_origin(
                     "Vault already has an origin remote".to_string(),
                 )));
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -333,7 +333,7 @@ fn submit_gh_repo_create(
                 .insert(VaultOperationOutcome(Err(
                     "invalid Vault repository name".to_string()
                 )));
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         let task = GitProcessTask::spawn_gh(
@@ -376,7 +376,7 @@ fn drain_gh_repo_create(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectGhRepoCreate)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -390,7 +390,7 @@ fn drain_gh_repo_create(
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }
 
@@ -437,7 +437,7 @@ fn drain_read_current_branch(
             .entity(entity)
             .remove::<(GitProcessTask, ConnectReadCurrentBranch)>();
         if canceling {
-            wake.notify();
+            crate::driver::vault::VaultWakeHandle(wake).notify();
             continue;
         }
         match result.and_then(ProcessOutcome::text) {
@@ -453,6 +453,6 @@ fn drain_read_current_branch(
             ),
             Err(error) => failures.fail(entity, has_origin, error),
         }
-        wake.notify();
+        crate::driver::vault::VaultWakeHandle(wake).notify();
     }
 }

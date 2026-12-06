@@ -112,7 +112,7 @@ fn answer_queries(
                 Ok((_, _, generation)) if accepted.is_stale(*generation) => {
                     Err("Vault status owner replaced".to_string())
                 }
-                Ok((state, Some(status), _)) if state.current() => {
+                Ok((state, Some(status), _)) if crate::host::VaultRegistryView(state).current() => {
                     serde_json::to_string_pretty(&status.0).map_err(|error| error.to_string())
                 }
                 Ok(_) => continue,
@@ -175,11 +175,14 @@ mod tests {
                 dirty: 2,
                 ..Default::default()
             };
-            self.app
-                .world_mut()
-                .get_mut::<VaultRegistry>(self.namespace)
-                .unwrap()
-                .publish(snapshot);
+            crate::host::VaultRegistryState(
+                &mut self
+                    .app
+                    .world_mut()
+                    .get_mut::<VaultRegistry>(self.namespace)
+                    .unwrap(),
+            )
+            .publish(snapshot);
             self.app
                 .world_mut()
                 .entity_mut(self.namespace)

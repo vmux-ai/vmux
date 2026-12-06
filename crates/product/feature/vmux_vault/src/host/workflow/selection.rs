@@ -75,8 +75,8 @@ fn select_owner(
         return;
     }
     workflow.state.selected_owner.clone_from(owner);
-    workflow.state.repository_name =
-        VaultWorkflow::suggested_repository_name(owner, &subscriber.state.vault.repositories);
+    workflow.state.repository_name = super::WorkflowHelpers(owner)
+        .suggested_repository_name(&subscriber.state.vault.repositories);
     workflow.state.selected_repository.clear();
 }
 

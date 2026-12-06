@@ -117,11 +117,10 @@ fn confirm_recovery(
         .recovery_confirmation
         .clone_from(&trigger.event().payload.value);
     workflow.state.recovery_confirmation_complete =
-        VaultWorkflow::recovery_key_complete(&workflow.state.recovery_confirmation);
-    workflow.state.recovery_confirmation_matches = VaultWorkflow::recovery_keys_match(
-        &subscriber.state.generated_recovery_key,
-        &workflow.state.recovery_confirmation,
-    );
+        super::WorkflowHelpers(&workflow.state.recovery_confirmation).recovery_key_complete();
+    workflow.state.recovery_confirmation_matches =
+        super::WorkflowHelpers(&subscriber.state.generated_recovery_key)
+            .recovery_keys_match(&workflow.state.recovery_confirmation);
     let pending = subscriber
         .state
         .operation
@@ -149,7 +148,7 @@ fn set_recovery_input(
         .recovery_input
         .clone_from(&trigger.event().payload.value);
     workflow.state.recovery_input_complete =
-        VaultWorkflow::recovery_key_complete(&workflow.state.recovery_input);
+        super::WorkflowHelpers(&workflow.state.recovery_input).recovery_key_complete();
     let pending = subscriber
         .state
         .operation
