@@ -98,7 +98,7 @@ impl StreamHandle {
 
     pub(crate) fn stop(&mut self) {
         if let Some(subscription) = &mut self.subscription {
-            crate::driver::quic::stop_subscription(&mut subscription);
+            crate::driver::quic::stop_subscription(subscription);
         }
     }
 }
