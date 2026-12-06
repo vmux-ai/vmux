@@ -108,12 +108,9 @@ impl StreamServer {
             *slot = None;
             return;
         }
-        let Ok(pid) = i32::try_from(child.id()) else {
-            return;
-        };
-        let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
-        unsafe {
-            libc::kill(pid, signal);
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
+            unsafe { libc::kill(pid, signal) };
         }
     }
 
@@ -140,27 +137,22 @@ impl StreamServer {
                 warn!("simulator stream socket could not become blocking: {error}");
                 continue;
             }
-            if active_pipes
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                    (count < Self::MAX_PIPE_THREADS).then_some(count + 1)
-                })
-                .is_err()
-            {
+            if !SharedStream::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
                 warn!("simulator stream pipe limit reached");
                 continue;
             }
-            let stream = stream.clone();
-            let capability = capability.clone();
-            let pipes = active_pipes.clone();
-            let spawned = std::thread::Builder::new()
+            let (stream, capability, pipes) =
+                (stream.clone(), capability.clone(), active_pipes.clone());
+            if std::thread::Builder::new()
                 .name("vmux-simulator-pipe".into())
                 .spawn(move || {
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         Self::pipe(socket, stream, &capability);
                     }));
                     pipes.fetch_sub(1, Ordering::AcqRel);
-                });
-            if spawned.is_err() {
+                })
+                .is_err()
+            {
                 active_pipes.fetch_sub(1, Ordering::AcqRel);
                 warn!("could not spawn a stream thread");
             }
@@ -168,7 +160,7 @@ impl StreamServer {
     }
 
     fn pipe(mut socket: TcpStream, stream: Option<SharedStream>, capability: &str) {
-        let Ok(request) = Self::read_request(&mut socket, capability) else {
+        let Ok(request) = StreamRequest::read(&mut socket, capability) else {
             return;
         };
         if request.preflight {
@@ -257,33 +249,6 @@ impl StreamServer {
         }
     }
 
-    fn read_request(socket: &mut TcpStream, capability: &str) -> io::Result<StreamRequest> {
-        StreamSocketDriver::set_read_timeout(socket, Some(Duration::from_secs(2)))?;
-        let mut request = Vec::with_capacity(1024);
-        let mut chunk = [0; 1024];
-        while request.len() < 8192 {
-            let count = socket.read(&mut chunk)?;
-            if count == 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "simulator stream request ended early",
-                ));
-            }
-            request.extend_from_slice(&chunk[..count]);
-            if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                break;
-            }
-        }
-        StreamSocketDriver::set_read_timeout(socket, None)?;
-        let Some(request) = StreamRequest::parse(&request, capability) else {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "simulator stream capability is missing or invalid",
-            ));
-        };
-        Ok(request)
-    }
-
     #[cfg(test)]
     fn request_has_capability(request: &[u8], capability: &str) -> bool {
         StreamRequest::parse(request, capability).is_some()
@@ -325,6 +290,32 @@ struct StreamRequest {
 }
 
 impl StreamRequest {
+    fn read(socket: &mut TcpStream, capability: &str) -> io::Result<Self> {
+        StreamSocketDriver::set_read_timeout(socket, Some(Duration::from_secs(2)))?;
+        let mut request = Vec::with_capacity(1024);
+        let mut chunk = [0; 1024];
+        while request.len() < 8192 {
+            let count = socket.read(&mut chunk)?;
+            if count == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "simulator stream request ended early",
+                ));
+            }
+            request.extend_from_slice(&chunk[..count]);
+            if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+        StreamSocketDriver::set_read_timeout(socket, None)?;
+        Self::parse(&request, capability).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "simulator stream capability is missing or invalid",
+            )
+        })
+    }
+
     fn parse(request: &[u8], capability: &str) -> Option<Self> {
         let expected_path = format!("/{capability}");
         let line = request.split(|byte| *byte == b'\n').next()?;
@@ -470,6 +461,16 @@ impl BgraFrameLayout {
 #[derive(Clone)]
 struct SharedStream {
     frames: Arc<EncodedFrameExchange>,
+}
+
+impl SharedStream {
+    fn claim_pipe(active: &AtomicUsize, max: usize) -> bool {
+        active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < max).then_some(count + 1)
+            })
+            .is_ok()
+    }
 }
 
 #[derive(Default)]

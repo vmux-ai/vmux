@@ -44,22 +44,29 @@ impl<T: Send + 'static> NativeCall<T> {
             wake,
         }
     }
+
+    fn poll(&mut self) -> Option<Result<T, String>> {
+        if let Some(result) = self.completed.take() {
+            return Some(result);
+        }
+        let task = self.task.as_mut()?;
+        let result = match self.wake.as_ref() {
+            Some(wake) => {
+                let mut context = Context::from_waker(wake);
+                match Pin::new(task).poll(&mut context) {
+                    Poll::Ready(result) => result,
+                    Poll::Pending => return None,
+                }
+            }
+            None => future::block_on(future::poll_once(task))?,
+        };
+        self.task = None;
+        Some(result)
+    }
 }
 
 pub(crate) fn poll_call<T: Send + 'static>(call: &mut NativeCall<T>) -> Option<Result<T, String>> {
-    if let Some(result) = call.completed.take() {
-        return Some(result);
-    }
-    let task = call.task.as_mut()?;
-    let waker = call.wake.as_ref().unwrap_or(Waker::noop());
-    let mut context = Context::from_waker(waker);
-    match Pin::new(task).poll(&mut context) {
-        Poll::Ready(result) => {
-            call.task = None;
-            Some(result)
-        }
-        Poll::Pending => None,
-    }
+    call.poll()
 }
 
 impl<T: Send + 'static> Drop for NativeCall<T> {
