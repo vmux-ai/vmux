@@ -107,7 +107,8 @@ fn spawn_root(
             .running(),
         OperationRetained,
         CredentialsLoadOp { source, epoch },
-        LoadCredentialsJob { path },
+        path,
+        LoadCredentialsJob,
     ));
 }
 

@@ -42,9 +42,7 @@ impl BevyPlugin for IoTransportPlugin {
 }
 
 #[derive(Component)]
-pub(crate) struct LoadCredentialsJob {
-    pub(crate) path: CredentialsPath,
-}
+pub(crate) struct LoadCredentialsJob;
 
 #[derive(Component)]
 pub(crate) struct LoadCredentialsReceipt(pub(crate) Result<Option<Credentials>, String>);
@@ -54,7 +52,6 @@ struct LoadCredentialsTask(Task<Result<Option<Credentials>, String>>);
 
 #[derive(Component)]
 pub(crate) struct PersistCredentialsJob {
-    pub(crate) path: CredentialsPath,
     pub(crate) credentials: Credentials,
 }
 
@@ -65,9 +62,7 @@ pub(crate) struct PersistCredentialsReceipt(pub(crate) Result<(), String>);
 struct PersistCredentialsTask(Task<Result<(), String>>);
 
 #[derive(Component)]
-pub(crate) struct RemoveCredentialsJob {
-    pub(crate) path: CredentialsPath,
-}
+pub(crate) struct RemoveCredentialsJob;
 
 #[derive(Component)]
 pub(crate) struct RemoveCredentialsReceipt(pub(crate) Result<(), String>);
@@ -108,9 +103,12 @@ pub(crate) struct ResetConnectionReceipt;
 #[derive(Component)]
 struct ResetConnectionTask(Task<()>);
 
-fn submit_load_credentials(jobs: Query<(Entity, &LoadCredentialsJob)>, mut commands: Commands) {
-    for (entity, job) in &jobs {
-        let path = job.path.clone();
+fn submit_load_credentials(
+    jobs: Query<(Entity, &CredentialsPath), With<LoadCredentialsJob>>,
+    mut commands: Commands,
+) {
+    for (entity, path) in &jobs {
+        let path = path.clone();
         let task =
             io_pool().spawn(async move { crate::client::credentials::load_credentials(&path) });
         commands
@@ -136,11 +134,11 @@ fn collect_load_credentials(
 }
 
 fn submit_persist_credentials(
-    jobs: Query<(Entity, &PersistCredentialsJob)>,
+    jobs: Query<(Entity, &PersistCredentialsJob, &CredentialsPath)>,
     mut commands: Commands,
 ) {
-    for (entity, job) in &jobs {
-        let path = job.path.clone();
+    for (entity, job, path) in &jobs {
+        let path = path.clone();
         let credentials = job.credentials.clone();
         let task = io_pool().spawn(async move {
             crate::client::credentials::save_credentials(&path, &credentials)
@@ -167,9 +165,12 @@ fn collect_persist_credentials(
     }
 }
 
-fn submit_remove_credentials(jobs: Query<(Entity, &RemoveCredentialsJob)>, mut commands: Commands) {
-    for (entity, job) in &jobs {
-        let path = job.path.clone();
+fn submit_remove_credentials(
+    jobs: Query<(Entity, &CredentialsPath), With<RemoveCredentialsJob>>,
+    mut commands: Commands,
+) {
+    for (entity, path) in &jobs {
+        let path = path.clone();
         let task =
             io_pool().spawn(async move { crate::client::credentials::remove_credentials(&path) });
         commands

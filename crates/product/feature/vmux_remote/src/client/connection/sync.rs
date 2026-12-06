@@ -207,8 +207,8 @@ fn adopt_upgraded_credential(
                     source: op.source,
                     epoch: op.epoch,
                 },
+                path.clone(),
                 PersistCredentialsJob {
-                    path: path.clone(),
                     credentials: credentials.clone(),
                 },
             ));

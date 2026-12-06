@@ -247,10 +247,9 @@ fn advance(
                     source_epoch: stream.source_epoch,
                     generation: stream.generation,
                 },
-                cancel.clone(),
+                cancel,
                 ReadStreamEventJob {
                     stream: Some(stream_handle),
-                    cancel,
                 },
             ));
             continue;
