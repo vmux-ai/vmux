@@ -399,32 +399,27 @@ impl AppSettings {
             if raw.is_empty() {
                 return Err(format!("empty segment in path: {path}"));
             }
-            let mut chars = raw.chars();
-            let mut name = String::new();
-            for ch in chars.by_ref() {
-                if ch == '[' {
-                    break;
-                }
-                name.push(ch);
-            }
+            let (name, mut rest) = match raw.find('[') {
+                Some(open) => (&raw[..open], &raw[open..]),
+                None => (raw, ""),
+            };
             if name.is_empty() {
                 return Err(format!("missing field name before '[' in {raw}"));
             }
-            out.push((Some(name), None));
-            let mut tail: String = chars.collect();
-            while !tail.is_empty() {
-                let close = tail
+            out.push((Some(name.to_string()), None));
+            while !rest.is_empty() {
+                let Some(after_open) = rest.strip_prefix('[') else {
+                    return Err(format!("unexpected text after ']' in {raw}: {rest}"));
+                };
+                let close = after_open
                     .find(']')
                     .ok_or_else(|| format!("unclosed '[' in {raw}"))?;
-                let idx_str = &tail[..close];
+                let idx_str = &after_open[..close];
                 let idx: usize = idx_str
                     .parse()
                     .map_err(|_| format!("non-integer index '[{idx_str}]' in {raw}"))?;
                 out.push((None, Some(idx)));
-                tail = tail[close + 1..].to_string();
-                if !tail.is_empty() && !tail.starts_with('[') {
-                    return Err(format!("unexpected text after ']' in {raw}: {tail}"));
-                }
+                rest = &after_open[close + 1..];
             }
         }
         Ok(out)

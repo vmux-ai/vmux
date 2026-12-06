@@ -162,44 +162,39 @@ impl AgentConfigPaths {
         None
     }
 
-    fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
+    pub(super) fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
         let rest = line.strip_prefix(key)?;
-        if rest
-            .chars()
-            .next()
-            .is_some_and(|character| character.is_alphanumeric() || character == '_')
-        {
+        let trimmed = rest.trim_start();
+        if !trimmed.starts_with('=') {
             return None;
         }
-        let equals = rest.find('=')?;
+        let equals = rest.len() - trimmed.len();
         Some(key.len() + equals + 1)
     }
 
     fn array_end(text: &str) -> Option<usize> {
-        let mut depth = 0usize;
-        let mut quoted = None;
-        let mut escaped = false;
-        for (index, character) in text.char_indices() {
-            if let Some(quote) = quoted {
-                if escaped {
-                    escaped = false;
-                } else if quote == '"' && character == '\\' {
-                    escaped = true;
-                } else if character == quote {
-                    quoted = None;
+        let (mut depth, mut quoted, mut escaped, mut comment) = (0usize, None, false, false);
+        for (index, ch) in text.char_indices() {
+            if comment {
+                comment = ch != '\n';
+            } else if let Some(q) = quoted {
+                (escaped, quoted) = match (escaped, q == '"' && ch == '\\', ch == q) {
+                    (true, _, _) => (false, Some(q)),
+                    (_, true, _) => (true, Some(q)),
+                    (_, _, true) => (false, None),
+                    _ => (false, Some(q)),
+                };
+            } else if ch == '#' {
+                comment = true;
+            } else if ch == '"' || ch == '\'' {
+                quoted = Some(ch);
+            } else if ch == '[' {
+                depth += 1;
+            } else if ch == ']' {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(index + 1);
                 }
-                continue;
-            }
-            match character {
-                '"' | '\'' => quoted = Some(character),
-                '[' => depth += 1,
-                ']' => {
-                    depth = depth.checked_sub(1)?;
-                    if depth == 0 {
-                        return Some(index + character.len_utf8());
-                    }
-                }
-                _ => {}
             }
         }
         None

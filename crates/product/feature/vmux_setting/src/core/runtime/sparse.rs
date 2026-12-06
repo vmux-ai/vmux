@@ -122,6 +122,15 @@ impl EditorSettings {
                 AppSettings::leaf_ron(&self.explorer)?
             ));
         }
+        if differs("leader") {
+            fields.push(format!("leader: {}", AppSettings::leaf_ron(&self.leader)?));
+        }
+        if differs("mappings") {
+            fields.push(format!(
+                "mappings: {}",
+                AppSettings::leaf_ron(&self.mappings)?
+            ));
+        }
         Ok(format!("({})", fields.join(", ")))
     }
 }

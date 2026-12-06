@@ -168,6 +168,25 @@ impl SpaceOverrides {
             .map(SpaceProject::in_use)
             .or(self.startup_dir.as_deref())
     }
+
+    pub(super) fn forget_project(&mut self, path: &str) -> bool {
+        let Some(at) = self
+            .projects
+            .iter()
+            .position(|p| p.in_use() == path || p.path == path)
+        else {
+            return false;
+        };
+        let removed = self.projects.remove(at);
+        if self
+            .active_project
+            .as_deref()
+            .is_some_and(|a| a == removed.in_use() || a == removed.path)
+        {
+            self.active_project = self.projects.first().map(|p| p.in_use().to_string());
+        }
+        true
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

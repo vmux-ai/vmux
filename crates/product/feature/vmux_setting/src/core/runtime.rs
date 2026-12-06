@@ -311,13 +311,18 @@ impl AppSettings {
         let Some(overrides) = self.spaces.get_mut(&key) else {
             return false;
         };
-        if !overrides.projects.iter().any(|p| p.path == path) {
+        let Some(p) = overrides
+            .projects
+            .iter()
+            .find(|p| p.in_use() == path || p.path == path)
+        else {
+            return false;
+        };
+        let in_use = p.in_use().to_string();
+        if overrides.active_project.as_deref() == Some(in_use.as_str()) {
             return false;
         }
-        if overrides.active_project.as_deref() == Some(path) {
-            return false;
-        }
-        overrides.active_project = Some(path.to_string());
+        overrides.active_project = Some(in_use);
         true
     }
 
@@ -325,17 +330,9 @@ impl AppSettings {
         let Some(key) = self.space_key(space_id) else {
             return false;
         };
-        let Some(overrides) = self.spaces.get_mut(&key) else {
-            return false;
-        };
-        let Some(at) = overrides.projects.iter().position(|p| p.path == path) else {
-            return false;
-        };
-        overrides.projects.remove(at);
-        if overrides.active_project.as_deref() == Some(path) {
-            overrides.active_project = overrides.projects.first().map(|p| p.path.clone());
-        }
-        true
+        self.spaces
+            .get_mut(&key)
+            .is_some_and(|overrides| overrides.forget_project(path))
     }
 
     fn space_key(&self, space_id: &str) -> Option<String> {

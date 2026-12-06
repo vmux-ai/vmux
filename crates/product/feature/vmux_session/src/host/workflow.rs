@@ -3,13 +3,15 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_api::workflow::{
     ActiveWorkflowRunRow, CancelWorkflowRunRequest, OpenWorkflowSessionRequest, RunWorkflowRequest,
 };
 use vmux_command::{CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPages};
+use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{ActiveWorkflowRun, ContributedCommandChosen, PageOpenRequest, PageOpenTarget};
 use vmux_feature::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
-use vmux_session::{AgentId, Route, RunState, Session, SessionId};
+use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
 
 use super::session::StartRequest;
 
@@ -17,7 +19,11 @@ pub(super) struct WorkflowRunPlugin;
 
 impl Plugin for WorkflowRunPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<crate::QueuePlugin>() {
+            app.add_plugins(crate::QueuePlugin);
+        }
         app.add_message::<StartRequest>()
+            .add_message::<ServiceRequest>()
             .add_message::<PageOpenRequest>()
             .add_message::<ContributedCommandChosen>()
             .add_plugins(UiEventPlugin::<(
@@ -50,6 +56,7 @@ struct WorkflowRun {
     title: String,
     session_id: SessionId,
     session_url: String,
+    started: bool,
 }
 
 fn spawn_active_projection(mut commands: Commands) {
@@ -183,6 +190,7 @@ fn run(
             title: title.clone(),
             session_id,
             session_url: session_url.clone(),
+            started: false,
         },
     ));
     for mut active in &mut active_runs {
@@ -266,22 +274,27 @@ fn handle_command_bar_choice(
 }
 
 fn sync_active_runs(
-    runs: Query<(Entity, &WorkflowRun)>,
-    sessions: Query<(&SessionId, Option<&RunState>), With<Session>>,
+    mut runs: Query<(Entity, &mut WorkflowRun)>,
+    sessions: Query<(Entity, &SessionId, Option<&RunState>), With<Session>>,
+    queues: QueuedPrompts,
     mut active_runs: Query<&mut ActiveWorkflowRun>,
     mut commands: Commands,
 ) {
     let mut latest = None;
-    for (entity, run) in &runs {
-        let state = sessions
-            .iter()
-            .find(|(id, _)| *id == &run.session_id)
-            .and_then(|(_, state)| state.copied());
+    for (entity, mut run) in &mut runs {
+        let session = sessions.iter().find(|(_, id, _)| *id == &run.session_id);
+        let state = session.and_then(|(_, _, state)| state.copied());
+        let has_queued =
+            session.is_some_and(|(session_entity, _, _)| !queues.empty(session_entity));
         match state {
-            Some(RunState::Idle | RunState::Errored) => {
+            Some(RunState::Errored) => {
+                commands.entity(entity).despawn();
+            }
+            Some(RunState::Idle) if run.started && !has_queued => {
                 commands.entity(entity).despawn();
             }
             Some(RunState::AwaitingApproval) => {
+                run.started = true;
                 latest = Some(ActiveWorkflowRunRow {
                     run_id: run.run_id.clone(),
                     workflow_id: run.workflow_id.clone(),
@@ -291,7 +304,18 @@ fn sync_active_runs(
                     session_url: run.session_url.clone(),
                 });
             }
-            Some(RunState::Streaming) | None => {
+            Some(RunState::Streaming) => {
+                run.started = true;
+                latest = Some(ActiveWorkflowRunRow {
+                    run_id: run.run_id.clone(),
+                    workflow_id: run.workflow_id.clone(),
+                    title: run.title.clone(),
+                    phase: "running".to_string(),
+                    awaiting_approval: false,
+                    session_url: run.session_url.clone(),
+                });
+            }
+            Some(RunState::Idle) | None => {
                 latest = Some(ActiveWorkflowRunRow {
                     run_id: run.run_id.clone(),
                     workflow_id: run.workflow_id.clone(),
@@ -313,12 +337,25 @@ fn sync_active_runs(
 fn cancel(
     trigger: On<UiInput<CancelWorkflowRunRequest>>,
     runs: Query<(Entity, &WorkflowRun)>,
+    sessions: Query<(Entity, &SessionId), With<Session>>,
+    mut queues: QueuedPrompts,
+    mut requests: MessageWriter<ServiceRequest>,
     mut active_runs: Query<&mut ActiveWorkflowRun>,
     mut commands: Commands,
 ) {
     let target = trigger.event().payload.run_id.trim();
     for (entity, run) in &runs {
         if run.run_id == target {
+            requests.write(ServiceRequest(ClientMessage::Shared(
+                SharedMessage::AgentCancel {
+                    sid: run.session_id.0.clone(),
+                },
+            )));
+            for (session_entity, session_id) in &sessions {
+                if session_id == &run.session_id {
+                    queues.clear(session_entity);
+                }
+            }
             commands.entity(entity).despawn();
         }
     }
@@ -347,6 +384,7 @@ fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::system::RunSystemOnce;
 
     #[test]
     fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
@@ -459,5 +497,151 @@ mod tests {
         assert!(expanded.contains("browser_read_page, write_knowledge"));
         assert!(expanded.contains("keep quotes"));
         assert!(expand_slash_workflow(manifests.iter(), "/unknown").is_none());
+    }
+
+    #[test]
+    fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue() {
+        let mut app = App::new();
+        app.add_plugins(WorkflowRunPlugin);
+        app.update();
+
+        let webview = app.world_mut().spawn_empty().id();
+        let session_id = SessionId("wf-cancel".into());
+        let session_entity = app
+            .world_mut()
+            .spawn((Session, session_id.clone(), RunState::Idle))
+            .id();
+        app.world_mut().spawn(WorkflowRun {
+            run_id: session_id.0.clone(),
+            workflow_id: "wf".into(),
+            title: "WF".into(),
+            session_id: session_id.clone(),
+            session_url: "vmux://sessions/wf-cancel".into(),
+            started: false,
+        });
+        let _ = app
+            .world_mut()
+            .run_system_once(move |mut queues: QueuedPrompts| {
+                queues.enqueue(session_entity, "initial prompt".into(), Vec::new(), true);
+            });
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+        assert!(
+            app.world_mut()
+                .query::<&ActiveWorkflowRun>()
+                .single(app.world())
+                .unwrap()
+                .0
+                .is_some()
+        );
+
+        *app.world_mut().get_mut::<RunState>(session_entity).unwrap() = RunState::Streaming;
+        app.update();
+        *app.world_mut().get_mut::<RunState>(session_entity).unwrap() = RunState::Idle;
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+
+        app.world_mut().trigger(UiInput {
+            webview,
+            payload: CancelWorkflowRunRequest {
+                run_id: session_id.0.clone(),
+            },
+        });
+        app.update();
+
+        let canceled: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .collect();
+        assert!(canceled.iter().any(|request| matches!(
+            &request.0,
+            ClientMessage::Shared(SharedMessage::AgentCancel { sid }) if sid == &session_id.0
+        )));
+        let queue_empty = app
+            .world_mut()
+            .run_system_once(move |queues: QueuedPrompts| queues.empty(session_entity))
+            .unwrap();
+        assert!(queue_empty);
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn workflow_run_despawns_on_idle_after_streaming_or_on_error() {
+        let mut app = App::new();
+        app.add_plugins(WorkflowRunPlugin);
+        app.update();
+
+        let first_id = SessionId("wf-done".into());
+        let first_session = app
+            .world_mut()
+            .spawn((Session, first_id.clone(), RunState::Idle))
+            .id();
+        app.world_mut().spawn(WorkflowRun {
+            run_id: first_id.0.clone(),
+            workflow_id: "wf".into(),
+            title: "WF".into(),
+            session_id: first_id,
+            session_url: "vmux://sessions/wf-done".into(),
+            started: false,
+        });
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+
+        *app.world_mut().get_mut::<RunState>(first_session).unwrap() = RunState::Streaming;
+        app.update();
+        *app.world_mut().get_mut::<RunState>(first_session).unwrap() = RunState::Idle;
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+
+        let err_id = SessionId("wf-err".into());
+        app.world_mut()
+            .spawn((Session, err_id.clone(), RunState::Errored));
+        app.world_mut().spawn(WorkflowRun {
+            run_id: err_id.0.clone(),
+            workflow_id: "wf".into(),
+            title: "WF".into(),
+            session_id: err_id,
+            session_url: "vmux://sessions/wf-err".into(),
+            started: false,
+        });
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&WorkflowRun>()
+                .iter(app.world())
+                .count(),
+            0
+        );
     }
 }

@@ -405,6 +405,27 @@ fn set_at_path_empty_path_errors() {
 }
 
 #[test]
+fn set_at_path_supports_nested_array_indices_and_rejects_unclosed_bracket() {
+    let mut root = serde_json::json!({
+        "matrix": [[1, 2], [3, 4]]
+    });
+    AppSettings::set_at_path(&mut root, "matrix[0][1]", serde_json::json!(99)).unwrap();
+    assert_eq!(root["matrix"][0][1], serde_json::json!(99));
+    assert_eq!(
+        AppSettings::parse_path_steps("a[0][1].b").unwrap(),
+        vec![
+            (Some("a".to_string()), None),
+            (None, Some(0)),
+            (None, Some(1)),
+            (Some("b".to_string()), None),
+        ]
+    );
+    assert!(AppSettings::parse_path_steps("foo[").is_err());
+    assert!(AppSettings::parse_path_steps("a[0][").is_err());
+    assert!(AppSettings::parse_path_steps("a[0]extra").is_err());
+}
+
+#[test]
 fn apply_settings_update_changes_pane_gap() {
     let mut settings = base_settings();
     settings
