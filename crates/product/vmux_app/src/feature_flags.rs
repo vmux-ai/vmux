@@ -49,14 +49,14 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
 }
 
 fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
-    if matches!(vmux_profile::build_profile(), "dev" | "local") {
+    if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
         commands.insert_resource(vmux_feature::OverridePolicy::development());
     }
     let mut environment = "production".to_string();
     let mut endpoint = Some(
         Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("compiled release endpoint"),
     );
-    if matches!(vmux_profile::build_profile(), "dev" | "local")
+    if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
         && let Ok(url) = std::env::var("VMUX_RELEASE_FLAGS_ENDPOINT")
     {
         environment = std::env::var("VMUX_RELEASE_FLAGS_ENVIRONMENT")

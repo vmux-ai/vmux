@@ -228,17 +228,21 @@ impl Trust {
     }
 }
 
-pub async fn resolve_preferring_ipv4(host: &str, port: u16) -> Result<SocketAddr, String> {
-    let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|error| format!("resolve {host}: {error}"))?
-        .collect();
-    resolved
-        .iter()
-        .find(|address| address.is_ipv4())
-        .or_else(|| resolved.first())
-        .copied()
-        .ok_or_else(|| format!("{host} resolved to nothing"))
+pub struct QuicAddress;
+
+impl QuicAddress {
+    pub async fn resolve_preferring_ipv4(host: &str, port: u16) -> Result<SocketAddr, String> {
+        let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|error| format!("resolve {host}: {error}"))?
+            .collect();
+        resolved
+            .iter()
+            .find(|address| address.is_ipv4())
+            .or_else(|| resolved.first())
+            .copied()
+            .ok_or_else(|| format!("{host} resolved to nothing"))
+    }
 }
 
 #[derive(Debug)]

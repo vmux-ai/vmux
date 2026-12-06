@@ -5,8 +5,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    BatchSet, Cancellation, Completion, Effect, Effects, Failure, Finished, Observation, Poll,
-    ReadError, RetryAt, Roots, Rows, Scope, Stage,
+    BatchSet, Cancellation, Completion, Effect, Effects, Failure, Finished, Observation,
+    ObservationCheck, Poll, ReadError, ReadErrorCheck, RetryAt, Roots, Rows, Scope, Stage,
 };
 
 pub(super) struct ExecutePlugin;
@@ -69,7 +69,7 @@ fn inspect(
             Err(error) => {
                 let error = ReadError::from(error);
                 entity.remove::<Observation>();
-                if error.retryable() {
+                if ReadErrorCheck(&error).retryable() {
                     entity.remove::<ReadError>();
                 } else {
                     entity.insert(error);
@@ -113,7 +113,7 @@ fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
         } else if let Some(error) = read_error {
             Err(format!("dependency {name}: {}", error.message))
         } else if let Some(observation) = observation {
-            observation
+            ObservationCheck(observation)
                 .assess(*condition)
                 .map_err(|error| format!("dependency {name}: {error}"))
         } else {
@@ -178,7 +178,7 @@ fn apply(
         }
         if let Err(error) = endpoint.0.start(&id.0) {
             let error = ReadError::from(error);
-            if error.retryable() {
+            if ReadErrorCheck(&error).retryable() {
                 commands
                     .entity(entity)
                     .insert(RetryAt(Instant::now() + Duration::from_millis(200)));

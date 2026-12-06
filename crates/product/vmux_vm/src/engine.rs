@@ -9,10 +9,11 @@ use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::Settings;
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
-use crate::process::{Executable, Lease, Process};
+use crate::driver::process::ProcessFsDriver;
+use crate::process::{Executable, Lease, Process, ProcessControl};
+use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub struct EnginePlugin;
 
@@ -69,12 +70,6 @@ pub enum Phase {
     Failed,
 }
 
-impl Phase {
-    pub(crate) fn connecting(self) -> bool {
-        matches!(self, Self::DockerStarting | Self::Ready)
-    }
-}
-
 #[derive(Component, Clone, Debug)]
 pub struct Failure(pub String);
 
@@ -98,12 +93,6 @@ impl PublishedIo {
     fn write(state: &State, settings: &Settings) -> io::Result<()> {
         let bytes = serde_json::to_vec(state).map_err(io::Error::other)?;
         vmux_path::AtomicFile::write(settings.directory.join("engine-state.json"), &bytes)
-    }
-}
-
-impl Published {
-    fn write(&self, settings: &Settings) -> io::Result<()> {
-        PublishedIo::write(&self.0, settings)
     }
 }
 
@@ -159,11 +148,13 @@ impl Runtime {
     }
 }
 
-impl Launch {
+struct LaunchCommand<'a>(&'a Launch);
+
+impl LaunchCommand<'_> {
     fn network(&self, settings: &Settings) -> io::Result<Process> {
-        let ssh_port = crate::driver::process::ProcessFsDriver::reserve_loopback_port()?;
+        let ssh_port = ProcessFsDriver::reserve_loopback_port()?;
         Process::supervised(
-            Command::new(Executable::named(&self.0, settings, " - Network")?)
+            Command::new(Executable::named(&self.0.0, settings, " - Network")?)
                 .arg("network")
                 .arg(settings.directory.join("settings.json"))
                 .arg(ssh_port.to_string()),
@@ -172,7 +163,7 @@ impl Launch {
 
     fn machine(&self, settings: &Settings) -> io::Result<Process> {
         let configuration = settings.directory.join("settings.json");
-        let helper = Executable::named(&self.0, settings, " - Linux")?;
+        let helper = Executable::named(&self.0.0, settings, " - Linux")?;
         #[cfg(target_os = "macos")]
         let mut command =
             crate::driver::sandbox::Sandbox::command(&helper, settings, &configuration)?;
@@ -206,7 +197,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
         if *phase != Phase::Created {
             continue;
         }
-        if let Err(error) = settings.validate() {
+        if let Err(error) = SettingsIo::validate(&mut settings) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -225,17 +216,17 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             }
         };
         commands.entity(entity).insert(lease);
-        if let Err(error) = Lease::retired(&settings.directory) {
+        if let Err(error) = ProcessFsDriver::retired(&settings.directory) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        if let Err(error) = settings.clean_sockets() {
+        if let Err(error) = SettingsIo::clean_sockets(&settings) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        if let Err(error) = settings.save() {
+        if let Err(error) = SettingsIo::save(&settings) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -245,7 +236,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             failure: None,
             owner: owner.map(|owner| owner.0.clone()),
         });
-        if let Err(error) = published.write(&settings) {
+        if let Err(error) = PublishedIo::write(&published.0, &settings) {
             *phase = Phase::Failed;
             commands
                 .entity(entity)
@@ -253,7 +244,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             continue;
         }
         commands.entity(entity).insert(published);
-        match launcher.network(&settings) {
+        match LaunchCommand(launcher).network(&settings) {
             Ok(process) => {
                 *phase = Phase::NetworkStarting;
                 commands
@@ -277,7 +268,7 @@ fn launch(
         if *phase != Phase::NetworkStarting {
             continue;
         }
-        if !settings.network_socket().exists() {
+        if !SettingsPaths(settings).network_socket().exists() {
             if Instant::now() >= deadline.0 {
                 *phase = Phase::Stopping;
                 commands
@@ -286,7 +277,7 @@ fn launch(
             }
             continue;
         }
-        match launcher.machine(settings) {
+        match LaunchCommand(launcher).machine(settings) {
             Ok(process) => {
                 *phase = Phase::DockerStarting;
                 commands
@@ -320,7 +311,7 @@ fn observe(
     mut commands: Commands,
 ) {
     for (entity, owner, mut process, machine, network) in &mut processes {
-        let result = match process.poll() {
+        let result = match ProcessControl(&mut process).poll() {
             Ok(None) => continue,
             Ok(Some(status)) => {
                 if machine.is_some() && status.success() {
@@ -379,7 +370,7 @@ fn retire(
         }
         if let Some(terminating) = terminating {
             if Instant::now() >= terminating.0
-                && let Err(error) = process.kill()
+                && let Err(error) = ProcessControl(&mut process).kill()
             {
                 commands
                     .entity(owner.parent())
@@ -395,7 +386,7 @@ fn retire(
         {
             continue;
         }
-        match process.terminate() {
+        match ProcessControl(&mut process).terminate() {
             Ok(()) => {
                 commands
                     .entity(entity)
@@ -438,7 +429,7 @@ fn finish(
             continue;
         }
         let cleanup = if lease.is_some() {
-            settings.clean_sockets()
+            SettingsIo::clean_sockets(settings)
         } else {
             Ok(())
         };
@@ -498,7 +489,7 @@ fn publish(mut engines: PublishedEngines, mut commands: Commands) {
             continue;
         }
         let published = Published(state);
-        if let Err(error) = published.write(settings) {
+        if let Err(error) = PublishedIo::write(&published.0, settings) {
             if !matches!(*phase, Phase::Stopped | Phase::Failed) {
                 *phase = Phase::Stopping;
             }
@@ -542,7 +533,7 @@ mod tests {
         fn new(phase: Phase, deadline: Instant) -> Self {
             let directory = tempfile::tempdir().unwrap();
             let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-            settings.validate().unwrap();
+            SettingsIo::validate(&mut settings).unwrap();
             let lease = Lease::acquire(&settings.directory).unwrap();
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
@@ -611,7 +602,7 @@ mod tests {
     fn startup_retries_a_probe_lease_and_requires_ownership_publication_before_launch() {
         let directory = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-        settings.validate().unwrap();
+        SettingsIo::validate(&mut settings).unwrap();
         std::fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
         let lease = Lease::acquire(&settings.directory).unwrap();
         let mut app = App::new();
@@ -699,11 +690,7 @@ mod tests {
             Phase::Stopping
         );
         assert!(
-            fixture
-                .app
-                .world_mut()
-                .get_mut::<Process>(network)
-                .unwrap()
+            ProcessControl(&mut fixture.app.world_mut().get_mut::<Process>(network).unwrap())
                 .poll()
                 .unwrap()
                 .is_none()

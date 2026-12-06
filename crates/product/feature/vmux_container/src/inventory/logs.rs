@@ -87,7 +87,7 @@ fn begin(
         {
             continue;
         }
-        let socket = settings.socket();
+        let socket = vmux_vm::SettingsPaths(settings).socket();
         let id = selection.id.clone();
         let request_id = id.clone();
         let wake = JobWake::optional_waker(wake.as_deref());

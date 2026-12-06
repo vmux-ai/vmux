@@ -220,7 +220,7 @@ impl Relay {
         let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
         let host = parsed.host_str().ok_or("relay url has no host")?;
         let port = parsed.port().unwrap_or(443);
-        vmux_transport::quic::endpoint::resolve_preferring_ipv4(host, port).await
+        vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(host, port).await
     }
 
     fn host(&self) -> Result<String, String> {

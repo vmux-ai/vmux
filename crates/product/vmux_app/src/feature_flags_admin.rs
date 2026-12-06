@@ -46,7 +46,7 @@ fn configure_endpoints(
             commands.spawn((Provider::bundle("production"), public, snapshot));
         }
     }
-    if !matches!(vmux_profile::build_profile(), "dev" | "local") {
+    if !matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
         return;
     }
     let Ok(url) = std::env::var("VMUX_FEATURE_ADMIN_ENDPOINT") else {

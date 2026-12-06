@@ -37,7 +37,7 @@ impl LocalCertificate {
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|host| host.is_loopback());
         if !local
-            || !(matches!(vmux_profile::build_profile(), "dev" | "local")
+            || !(matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
                 || vmux_profile::SessionEnvironment::is_test())
             || fingerprint.len() != 64
             || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -110,7 +110,7 @@ impl Job for Open {
             tokio::select! {
                 _ = canceled => Err("account connection canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let address = vmux_transport::quic::endpoint::resolve_preferring_ipv4(&self.host, self.port).await?;
+                    let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&self.host, self.port).await?;
                     if self.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
                     let endpoint = self.trust.endpoint(address)?;
                     let connection = endpoint.connect(address, &self.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;

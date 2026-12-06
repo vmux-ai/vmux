@@ -3,9 +3,10 @@ pub use docker::{
     Dependency as DockerDependency, Port as DockerPort,
 };
 pub use driver::client::{EngineClient, Owner, Status};
+pub use driver::settings::SettingsIo;
 pub use engine::{Engine, EnginePlugin, Failure, Phase};
 pub use process::{Executable, NetworkProxy};
-pub use settings::Settings;
+pub use settings::{Settings, SettingsPaths};
 
 mod batch;
 mod connection;

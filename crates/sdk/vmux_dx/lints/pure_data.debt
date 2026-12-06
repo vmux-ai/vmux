@@ -610,17 +610,6 @@ impl|vmux_vault::host::reconcile::TextMergeTask
 impl|vmux_vault::host::reconcile::VerifyFingerprintsTask
 impl|vmux_vault::host::sync::SyncRemoteBranch
 impl|vmux_vault::storage::keys::port::KeyPort
-impl|vmux_vm::batch::Observation
-impl|vmux_vm::batch::ReadError
-impl|vmux_vm::control::Listener
-impl|vmux_vm::control::Request
-impl|vmux_vm::docker::Container
-impl|vmux_vm::engine::Launch
-impl|vmux_vm::engine::Phase
-impl|vmux_vm::engine::Published
-impl|vmux_vm::process::Lease
-impl|vmux_vm::process::Process
-impl|vmux_vm::settings::Settings
 impl|vmux_window::WindowHostConfig
 impl|vmux_window::diagnostics::DiagnosticsConfig
 impl|vmux_window::dialog::FolderPickRequest

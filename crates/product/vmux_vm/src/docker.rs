@@ -21,7 +21,7 @@ impl Client {
         let mut retries = 0;
         loop {
             match self.0.get("/containers/json?all=1") {
-                Ok(response) => return Container::decode(&response.require_success()?),
+                Ok(response) => return ContainerList(&response.require_success()?).decode(),
                 Err(error) => {
                     if retries == 2
                         || !matches!(
@@ -123,9 +123,12 @@ pub struct Container {
     pub ports: Vec<Port>,
 }
 
-impl Container {
-    fn decode(body: &[u8]) -> io::Result<Vec<Self>> {
-        let responses: Vec<Description> = serde_json::from_slice(body).map_err(io::Error::other)?;
+struct ContainerList<'a>(&'a [u8]);
+
+impl ContainerList<'_> {
+    fn decode(&self) -> io::Result<Vec<Container>> {
+        let responses: Vec<Description> =
+            serde_json::from_slice(self.0).map_err(io::Error::other)?;
         let mut containers = Vec::new();
         for response in responses {
             Id::new(&response.id)?;
@@ -168,7 +171,7 @@ impl Container {
                     });
                 }
             }
-            containers.push(Self {
+            containers.push(Container {
                 id: response.id,
                 name,
                 image: response.image,

@@ -3,7 +3,7 @@ use std::io;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::On;
 use bevy_tasks::IoTaskPool;
-use vmux_vm::{DockerClient, EngineClient};
+use vmux_vm::{DockerClient, EngineClient, SettingsPaths};
 
 use super::{
     Admission, Changed, ControlTask, Mutation, RemoveContainers, RestartContainers,
@@ -47,7 +47,7 @@ fn start(trigger: On<StartContainers>, mut admission: Admission) {
                 client.start_owned(&helper, &owner).map(|_| ())
             };
             let result = match result {
-                Ok(()) => DockerClient::new(&settings.socket())
+                Ok(()) => DockerClient::new(&SettingsPaths(&settings).socket())
                     .start_many_owned(&ids, &owner)
                     .map(|()| Changed),
                 Err(error) => Err(error),
@@ -78,7 +78,7 @@ fn stop(trigger: On<StopContainers>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let docker = DockerClient::new(&settings.socket());
+            let docker = DockerClient::new(&SettingsPaths(&settings).socket());
             let mut errors = Vec::new();
             for id in ids {
                 if let Err(error) = docker.stop(&id) {
@@ -115,7 +115,7 @@ fn restart(trigger: On<RestartContainers>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let docker = DockerClient::new(&settings.socket());
+            let docker = DockerClient::new(&SettingsPaths(&settings).socket());
             let mut errors = Vec::new();
             for id in ids {
                 if let Err(error) = docker.restart(&id) {
@@ -152,7 +152,7 @@ fn remove(trigger: On<RemoveContainers>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let docker = DockerClient::new(&settings.socket());
+            let docker = DockerClient::new(&SettingsPaths(&settings).socket());
             let mut errors = Vec::new();
             for id in ids {
                 if let Err(error) = docker.remove(&id) {

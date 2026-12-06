@@ -25,7 +25,7 @@ fn stopping_owned_before_the_first_start_is_idempotent() {
 fn waiting_for_an_existing_supervisor_returns_when_it_has_stopped() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-    settings.validate().unwrap();
+    SettingsIo::validate(&mut settings).unwrap();
     let owner = Owner::new(directory.path().join("profile"));
     let interrupt = owner.clone();
     let worker = std::thread::spawn(move || {
@@ -64,8 +64,9 @@ fn cancelling_one_operation_preserves_its_profile_and_quit_cancels_later_operati
 fn split_shutdown_acknowledgements_are_read_as_one_frame() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-    settings.validate().unwrap();
-    let listener = std::os::unix::net::UnixListener::bind(settings.control_socket()).unwrap();
+    SettingsIo::validate(&mut settings).unwrap();
+    let listener =
+        std::os::unix::net::UnixListener::bind(SettingsPaths(&settings).control_socket()).unwrap();
     let worker = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 5];
@@ -116,7 +117,7 @@ fn cancelling_preparation_kills_and_reaps_an_in_progress_child() {
 fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
     let temp = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-    settings.validate().unwrap();
+    SettingsIo::validate(&mut settings).unwrap();
     let client = EngineClient::new(settings.clone());
     let start = client.lock_named("start.lock").unwrap();
     let engine = client.lock().unwrap();
@@ -176,7 +177,7 @@ fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
 fn independent_stop_cancels_readiness_before_the_control_socket_is_published() {
     let directory = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-    settings.validate().unwrap();
+    SettingsIo::validate(&mut settings).unwrap();
     let client = EngineClient::new(settings.clone());
     let start = client.lock_named("start.lock").unwrap();
     let engine = client.lock().unwrap();
@@ -241,10 +242,12 @@ fn application_exit_does_not_stop_cli_or_another_profile_engine() {
     for existing in [None, Some("another-profile")] {
         let temp = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-        settings.validate().unwrap();
+        SettingsIo::validate(&mut settings).unwrap();
         let client = EngineClient::new(settings.clone());
         let _lease = client.lock().unwrap();
-        let listener = std::os::unix::net::UnixListener::bind(settings.control_socket()).unwrap();
+        let listener =
+            std::os::unix::net::UnixListener::bind(SettingsPaths(&settings).control_socket())
+                .unwrap();
         listener.set_nonblocking(true).unwrap();
         let state = State {
             phase: Phase::Ready,
@@ -271,7 +274,7 @@ fn application_exit_stops_only_its_owned_engine_and_waits_for_machine_retirement
     for supervisor_running in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-        settings.validate().unwrap();
+        SettingsIo::validate(&mut settings).unwrap();
         let client = EngineClient::new(settings.clone());
         let lease = client.lock().unwrap();
         let lease = if supervisor_running {
@@ -292,7 +295,9 @@ fn application_exit_stops_only_its_owned_engine_and_waits_for_machine_retirement
             serde_json::to_vec(&state).unwrap(),
         )
         .unwrap();
-        let listener = std::os::unix::net::UnixListener::bind(settings.control_socket()).unwrap();
+        let listener =
+            std::os::unix::net::UnixListener::bind(SettingsPaths(&settings).control_socket())
+                .unwrap();
         let (acknowledged, received) = std::sync::mpsc::channel();
         let (retire, retired) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
@@ -327,9 +332,9 @@ fn application_exit_stops_only_its_owned_engine_and_waits_for_machine_retirement
 fn orphaned_machine_lease_protects_guest_files_after_the_engine_exits() {
     let temp = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-    settings.validate().unwrap();
-    std::fs::create_dir(settings.rootfs()).unwrap();
-    let marker = settings.rootfs().join("untouched");
+    SettingsIo::validate(&mut settings).unwrap();
+    std::fs::create_dir(SettingsPaths(&settings).rootfs()).unwrap();
+    let marker = SettingsPaths(&settings).rootfs().join("untouched");
     std::fs::write(&marker, b"orphan still running").unwrap();
     let engine = EngineClient::new(settings);
     let _orphan = engine.lock_named("machine.lock").unwrap();
@@ -344,8 +349,8 @@ fn orphaned_machine_lease_protects_guest_files_after_the_engine_exits() {
 fn configuring_a_running_engine_preserves_its_saved_resources() {
     let temp = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-    settings.validate().unwrap();
-    let path = settings.save().unwrap();
+    SettingsIo::validate(&mut settings).unwrap();
+    let path = SettingsIo::save(&settings).unwrap();
     let previous = std::fs::read(&path).unwrap();
     let mut engine = EngineClient::new(settings);
     let _running = engine.lock().unwrap();
@@ -361,9 +366,9 @@ fn configuring_a_running_engine_preserves_its_saved_resources() {
 fn preparing_a_running_vm_does_not_change_its_guest_files() {
     let temp = tempfile::tempdir().unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
-    settings.validate().unwrap();
-    std::fs::create_dir(settings.rootfs()).unwrap();
-    let marker = settings.rootfs().join("untouched");
+    SettingsIo::validate(&mut settings).unwrap();
+    std::fs::create_dir(SettingsPaths(&settings).rootfs()).unwrap();
+    let marker = SettingsPaths(&settings).rootfs().join("untouched");
     std::fs::write(&marker, b"running").unwrap();
     let engine = EngineClient::new(settings);
     let _running = engine.lock().unwrap();

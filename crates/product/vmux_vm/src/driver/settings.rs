@@ -1,12 +1,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::Settings;
+use crate::{Settings, SettingsPaths};
 
-pub(crate) struct SettingsIo;
+pub struct SettingsIo;
 
 impl SettingsIo {
-    pub(crate) fn validate(settings: &mut Settings) -> io::Result<()> {
+    pub fn validate(settings: &mut Settings) -> io::Result<()> {
         if settings.cpus == 0
             || settings.memory_mib < 512
             || !(1..=1024).contains(&settings.disk_gib)
@@ -36,7 +36,7 @@ impl SettingsIo {
                 ));
             }
         }
-        if settings.guest_control().as_os_str().len() >= 104 {
+        if SettingsPaths(settings).guest_control().as_os_str().len() >= 104 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "VM directory is too long for a Unix socket",
@@ -45,7 +45,7 @@ impl SettingsIo {
         Ok(())
     }
 
-    pub(crate) fn save(settings: &Settings) -> io::Result<PathBuf> {
+    pub fn save(settings: &Settings) -> io::Result<PathBuf> {
         let path = settings.directory.join("settings.json");
         let bytes = serde_json::to_vec_pretty(settings).map_err(io::Error::other)?;
         std::fs::write(&path, bytes)?;
@@ -57,14 +57,15 @@ impl SettingsIo {
         serde_json::from_slice(&bytes).map_err(io::Error::other)
     }
 
-    pub(crate) fn clean_sockets(settings: &Settings) -> io::Result<()> {
+    pub fn clean_sockets(settings: &Settings) -> io::Result<()> {
+        let paths = SettingsPaths(settings);
         for path in [
-            settings.socket(),
-            settings.transport_socket(),
-            settings.control_socket(),
-            settings.guest_control(),
-            settings.network_socket(),
-            settings.network_api(),
+            paths.socket(),
+            paths.transport_socket(),
+            paths.control_socket(),
+            paths.guest_control(),
+            paths.network_socket(),
+            paths.network_api(),
         ] {
             match std::fs::remove_file(path) {
                 Ok(()) => {}

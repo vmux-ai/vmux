@@ -223,7 +223,7 @@ fn begin(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands
         if task.is_some() || Instant::now() < next.0 {
             continue;
         }
-        let socket = settings.socket();
+        let socket = vmux_vm::SettingsPaths(settings).socket();
         let wake = JobWake::optional_waker(wake.as_deref());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
@@ -387,8 +387,8 @@ mod tests {
                 Observed(Status {
                     running: false,
                     docker_ready: false,
-                    socket: settings.socket(),
-                    log: settings.log(),
+                    socket: vmux_vm::SettingsPaths(&settings).socket(),
+                    log: vmux_vm::SettingsPaths(&settings).log(),
                     phase: Phase::Stopped,
                     failure: None,
                 }),
@@ -417,8 +417,8 @@ mod tests {
             Observed(Status {
                 running: true,
                 docker_ready: false,
-                socket: settings.socket(),
-                log: settings.log(),
+                socket: vmux_vm::SettingsPaths(&settings).socket(),
+                log: vmux_vm::SettingsPaths(&settings).log(),
                 phase: Phase::Ready,
                 failure: None,
             }),
@@ -491,8 +491,8 @@ mod tests {
                 Observed(Status {
                     running: false,
                     docker_ready: false,
-                    socket: settings.socket(),
-                    log: settings.log(),
+                    socket: vmux_vm::SettingsPaths(&settings).socket(),
+                    log: vmux_vm::SettingsPaths(&settings).log(),
                     phase: Phase::Stopped,
                     failure: None,
                 }),
@@ -549,8 +549,8 @@ mod tests {
                 Observed(Status {
                     running: true,
                     docker_ready: false,
-                    socket: settings.socket(),
-                    log: settings.log(),
+                    socket: vmux_vm::SettingsPaths(&settings).socket(),
+                    log: vmux_vm::SettingsPaths(&settings).log(),
                     phase: Phase::Ready,
                     failure: None,
                 }),

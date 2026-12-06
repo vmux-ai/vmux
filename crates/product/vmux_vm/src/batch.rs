@@ -194,10 +194,12 @@ impl From<io::Error> for ReadError {
     }
 }
 
-impl ReadError {
+struct ReadErrorCheck<'a>(&'a ReadError);
+
+impl ReadErrorCheck<'_> {
     fn retryable(&self) -> bool {
         matches!(
-            self.kind,
+            self.0.kind,
             io::ErrorKind::WouldBlock
                 | io::ErrorKind::TimedOut
                 | io::ErrorKind::Interrupted
@@ -221,9 +223,11 @@ struct Poll {
 #[derive(Component)]
 struct Observation(RunState);
 
-impl Observation {
+struct ObservationCheck<'a>(&'a Observation);
+
+impl ObservationCheck<'_> {
     fn assess(&self, condition: Condition) -> Result<bool, String> {
-        let state = &self.0;
+        let state = &self.0.0;
         let ready = match condition {
             Condition::Started => state.running,
             Condition::Healthy => {

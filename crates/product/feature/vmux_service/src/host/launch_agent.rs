@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
+use vmux_profile::GIT_HASH;
 use vmux_profile::Product;
 use vmux_profile::ServicePaths;
-use vmux_profile::git_hash;
 
 #[derive(Clone, Debug)]
 pub struct LaunchAgent {
@@ -28,7 +28,7 @@ impl LaunchAgent {
         let product = Product::service_id();
         match self.profile.as_str() {
             "release" => product.into(),
-            "local" => format!("{product}.{}", git_hash()),
+            "local" => format!("{product}.{GIT_HASH}"),
             profile => format!("{product}.{profile}"),
         }
     }

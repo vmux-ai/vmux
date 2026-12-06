@@ -129,10 +129,11 @@ mod tests {
     fn guest_leaf_links_are_replaced_without_modifying_host_targets() {
         let directory = tempfile::tempdir().unwrap();
         let settings = Settings::new(directory.path().join("engine"), directory.path());
-        std::fs::create_dir_all(settings.rootfs().join("sbin")).unwrap();
+        let rootfs = crate::SettingsPaths(&settings).rootfs();
+        std::fs::create_dir_all(rootfs.join("sbin")).unwrap();
         let victim = directory.path().join("victim");
         std::fs::write(&victim, b"host content").unwrap();
-        let target = settings.rootfs().join("sbin/vmux-init");
+        let target = rootfs.join("sbin/vmux-init");
         symlink(&victim, &target).unwrap();
         Root::open(&settings)
             .unwrap()
@@ -153,12 +154,13 @@ mod tests {
             std::fs::create_dir(&outside).unwrap();
             let victim = outside.join("authorized_keys");
             std::fs::write(&victim, b"host keys").unwrap();
+            let rootfs = crate::SettingsPaths(&settings).rootfs();
             if redirect_root {
-                symlink(&outside, settings.rootfs()).unwrap();
+                symlink(&outside, rootfs).unwrap();
                 assert!(Root::open(&settings).is_err());
             } else {
-                std::fs::create_dir_all(settings.rootfs().join("root")).unwrap();
-                symlink(&outside, settings.rootfs().join("root/.ssh")).unwrap();
+                std::fs::create_dir_all(rootfs.join("root")).unwrap();
+                symlink(&outside, rootfs.join("root/.ssh")).unwrap();
                 let root = Root::open(&settings).unwrap();
                 assert!(
                     root.write("root/.ssh/authorized_keys", b"guest keys", 0o600)

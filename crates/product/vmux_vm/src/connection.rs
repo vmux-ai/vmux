@@ -5,13 +5,13 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder, futures_lite::future};
 
-use crate::Settings;
 use crate::control::GuestControl;
 use crate::driver::client::EngineClient;
 use crate::driver::ssh::Ssh;
 use crate::engine::{Deadline, Engine, EngineSet, Failure, ForcedShutdown, Machine, Phase};
 use crate::ports::PortForwarder;
 use crate::process::Process;
+use crate::{Settings, SettingsPaths};
 
 pub(crate) struct ConnectionPlugin;
 
@@ -88,7 +88,7 @@ type NewConnections<'w, 's> =
 
 fn initialize(engines: NewConnections, mut commands: Commands) {
     for (entity, phase) in &engines {
-        if phase.connecting() {
+        if matches!(*phase, Phase::DockerStarting | Phase::Ready) {
             commands.entity(entity).insert(Connection::default());
         }
     }
@@ -105,7 +105,7 @@ fn expire(
                 .entity(entity)
                 .insert(Failure("Docker did not become ready".into()));
         }
-        if !phase.connecting() {
+        if !matches!(*phase, Phase::DockerStarting | Phase::Ready) {
             commands
                 .entity(entity)
                 .remove::<(TransportTask, ForwardingTask, DockerTask, PortsTask)>();
@@ -128,7 +128,9 @@ type TransportConnections<'w, 's> = Query<
 
 fn transport(mut engines: TransportConnections, mut commands: Commands) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
-        if !phase.connecting() || !matches!(connection.stage, Stage::Transport) {
+        if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
+            || !matches!(connection.stage, Stage::Transport)
+        {
             continue;
         }
         if let Some(mut task) = task {
@@ -149,7 +151,7 @@ fn transport(mut engines: TransportConnections, mut commands: Commands) {
         commands
             .entity(entity)
             .insert(TransportTask(IoTaskPool::get().spawn(async move {
-                EngineClient::ping(&settings.transport_socket())
+                EngineClient::ping(&SettingsPaths(&settings).transport_socket())
             })));
     }
 }
@@ -169,7 +171,9 @@ type ForwardingConnections<'w, 's> = Query<
 
 fn forward(mut engines: ForwardingConnections, mut commands: Commands) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
-        if !phase.connecting() || !matches!(connection.stage, Stage::Forwarding) {
+        if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
+            || !matches!(connection.stage, Stage::Forwarding)
+        {
             continue;
         }
         if let Some(mut task) = task {
@@ -213,7 +217,9 @@ type DockerConnections<'w, 's> = Query<
 
 fn docker(mut engines: DockerConnections, mut commands: Commands) {
     for (entity, settings, mut phase, mut connection, task) in &mut engines {
-        if !phase.connecting() || !matches!(connection.stage, Stage::Docker) {
+        if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
+            || !matches!(connection.stage, Stage::Docker)
+        {
             continue;
         }
         if let Some(mut task) = task {
@@ -225,10 +231,8 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
             if ready {
                 *phase = Phase::Ready;
                 connection.stage = Stage::Ports;
-                connection.ports = Some(PortForwarder::new(
-                    &settings.socket(),
-                    &settings.network_api(),
-                ));
+                let paths = SettingsPaths(settings);
+                connection.ports = Some(PortForwarder::new(&paths.socket(), &paths.network_api()));
                 commands.entity(entity).remove::<ConnectionIssue>();
             }
             continue;
@@ -237,9 +241,11 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
             continue;
         }
         let settings = settings.clone();
-        commands.entity(entity).insert(DockerTask(
-            IoTaskPool::get().spawn(async move { EngineClient::ping(&settings.socket()) }),
-        ));
+        commands
+            .entity(entity)
+            .insert(DockerTask(IoTaskPool::get().spawn(async move {
+                EngineClient::ping(&SettingsPaths(&settings).socket())
+            })));
     }
 }
 
@@ -258,7 +264,9 @@ type PortConnections<'w, 's> = Query<
 
 fn ports(mut engines: PortConnections, mut commands: Commands) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
-        if !phase.connecting() || !matches!(connection.stage, Stage::Ports) {
+        if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
+            || !matches!(connection.stage, Stage::Ports)
+        {
             continue;
         }
         if let Some(mut task) = task {
@@ -294,10 +302,10 @@ fn ports(mut engines: PortConnections, mut commands: Commands) {
         if Instant::now() < connection.next {
             continue;
         }
-        let settings = settings.clone();
+        let paths = SettingsPaths(settings);
         let mut ports = match connection.ports.take() {
             Some(ports) => ports,
-            None => PortForwarder::new(&settings.socket(), &settings.network_api()),
+            None => PortForwarder::new(&paths.socket(), &paths.network_api()),
         };
         commands
             .entity(entity)
@@ -380,13 +388,13 @@ fn shutdown(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EnginePlugin;
+    use crate::{EnginePlugin, SettingsIo};
 
     #[test]
     fn accepted_stop_retires_an_unresponsive_guest_after_the_shutdown_deadline() {
         let directory = tempfile::tempdir().unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
-        settings.validate().unwrap();
+        SettingsIo::validate(&mut settings).unwrap();
         let lease = crate::process::Lease::acquire(&settings.directory).unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);
@@ -451,7 +459,8 @@ mod tests {
         ] {
             let directory = tempfile::tempdir().unwrap();
             let settings = Settings::new(directory.path(), directory.path());
-            let ports = PortForwarder::new(&settings.socket(), &settings.network_api());
+            let paths = SettingsPaths(&settings);
+            let ports = PortForwarder::new(&paths.socket(), &paths.network_api());
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
             let entity =
