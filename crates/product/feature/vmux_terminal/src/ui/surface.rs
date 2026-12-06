@@ -380,8 +380,10 @@ impl Viewport {
     ) -> Option<(usize, usize)> {
         let sel = selection.as_ref()?;
         let row = u16::try_from(doc_row.checked_sub(history)?).ok()?;
-        let lo_row = sel.start_row.min(sel.end_row);
-        let hi_row = sel.start_row.max(sel.end_row);
+        let (lo_row, hi_row) = (
+            sel.start_row.min(sel.end_row),
+            sel.start_row.max(sel.end_row),
+        );
         if row < lo_row || row > hi_row {
             return None;
         }
@@ -397,7 +399,6 @@ impl Viewport {
         } else {
             (sel.end_row, sel.end_col, sel.start_row, sel.start_col)
         };
-
         let (start, end_exclusive) = if sel.is_block || sr == er {
             (sc as usize, ec as usize + 1)
         } else if row == sr {
@@ -407,12 +408,7 @@ impl Viewport {
         } else {
             (0, total_cols as usize)
         };
-
-        if end_exclusive <= start {
-            None
-        } else {
-            Some((start, end_exclusive))
-        }
+        (end_exclusive > start).then_some((start, end_exclusive))
     }
 }
 

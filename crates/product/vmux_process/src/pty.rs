@@ -3,8 +3,6 @@ use std::io::Write;
 use std::os::fd::OwnedFd;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
-#[cfg(unix)]
-use std::path::Component;
 use std::path::Path;
 use std::sync::{
     Arc, Mutex,
@@ -375,12 +373,7 @@ impl NativePty {
         env: &[(String, String)],
     ) -> Result<std::path::PathBuf, String> {
         let command_path = Path::new(command);
-        let explicit_cwd = command.contains('/')
-            || matches!(
-                command_path.components().next(),
-                Some(Component::CurDir | Component::ParentDir)
-            );
-        if command_path.is_absolute() || explicit_cwd {
+        if command_path.is_absolute() || command.contains('/') {
             let candidate = if command_path.is_absolute() {
                 command_path.to_path_buf()
             } else {

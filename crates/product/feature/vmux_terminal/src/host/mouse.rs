@@ -75,11 +75,7 @@ impl TerminalMouseState {
         if !mouse_capture {
             return Vec::new();
         }
-        let button = if event.moving {
-            event.button + 32
-        } else {
-            event.button
-        };
+        let button = event.button + if event.moving { 32 } else { 0 };
         vec![ClientMessage::ProcessInput {
             process_id,
             data: Self::sgr_mouse_sequence(
