@@ -8,7 +8,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Any ACP Agent & Explicit Approvals",
         lead: "Provider-agnostic ACP Sessions supporting Claude, Codex, Gemini, local models, or custom agents with explicit approval gates on mutations.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Zero vendor lock-in",
                 "Select Claude, Codex, Gemini, Mistral, OpenCode, Goose, Cline, Ollama, or any ACP binary per Session.",
@@ -16,10 +16,6 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             (
                 "Explicit write & shell approvals",
                 "File edits, shell commands, and folder changes pause with exact arguments visible before execution.",
-            ),
-            (
-                "Permissionless read-only memory",
-                "Agents search, outline, and read Knowledge notes without interrupting active work.",
             ),
             (
                 "Visible workspace tool execution",
@@ -56,7 +52,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Slash Workflows & Reusable Prompts",
         lead: "Turn recurring multi-step tasks into /slash commands declared in feature.ron and run them from the Start page, Command Bar, or Browser toolbar.",
         command: Some("/note Summarize this page with references and save to Knowledge"),
-        steps: [
+        steps: &[
             (
                 "One-click /slash triggers",
                 "Launch /note or custom workflows from the Browser address bar, Start page, or Command Bar.",
@@ -64,10 +60,6 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             (
                 "Scoped tool allowlists",
                 "Each workflow explicitly declares which read or write tools the agent is allowed to call.",
-            ),
-            (
-                "Central workflow catalog",
-                "Browse, inspect, and invoke installed workflows at vmux://workflows/.",
             ),
             (
                 "Declarative feature.ron",
@@ -108,7 +100,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Code Editor, Git & Worktrees",
         lead: "Native Rust code editor with LSP diagnostics, multi-caret and Vim bindings, inline Git hunk diffs, and isolated per-task Git worktrees.",
         command: Some("vmux setup"),
-        steps: [
+        steps: &[
             (
                 "Native LSP & fast navigation",
                 "File tree, filename and full-text search, syntax highlighting, go-to-definition, symbol rename, and diagnostics.",
@@ -149,7 +141,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Terminal & Built-in Linux VM",
         lead: "Persistent native local PTYs and an integrated Apple Silicon Linux VM with Docker Compose discovery, streaming logs, and automatic localhost port forwarding.",
         command: Some("vmux container start && docker compose up -d"),
-        steps: [
+        steps: &[
             (
                 "Persistent local PTYs",
                 "Native shells with Zsh integration, copy-mode, and agent takeover that stay alive across Tab switches.",
@@ -194,7 +186,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "iOS Simulator & Device Streaming",
         lead: "Boot and stream Apple iOS Simulators directly inside a Vmux split pane beside Code, Terminal, and your ACP agent—with native UI automation tools.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Embedded iOS Simulator pane",
                 "Open vmux://simulator/ directly next to your editor and terminal instead of juggling floating windows.",
@@ -206,10 +198,6 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             (
                 "Native agent MCP controls",
                 "Agents inspect and drive the UI via simulator_screenshot, simulator_tap, simulator_swipe, simulator_type, and simulator_button.",
-            ),
-            (
-                "Fast mobile iteration",
-                "Build, test, and visually verify iOS changes side by side with code and logs.",
             ),
         ],
         links: &[
@@ -246,22 +234,14 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Vault & Local Safe Storage",
         lead: "Store API keys and local credentials encrypted via macOS Keychain at vmux://vault/—strictly local, never uploaded to any cloud server.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "macOS Keychain root key",
                 "Secrets are encrypted using a hardware-backed macOS Keychain root key.",
             ),
             (
-                "Dedicated Vault view",
-                "Manage and check credential status cleanly at vmux://vault/ instead of plain-text env files.",
-            ),
-            (
                 "Zero cloud credential sync",
                 "Keys and tokens stay strictly on your Mac even when Profile name sync is enabled.",
-            ),
-            (
-                "Explicit agent boundaries",
-                "Agents inspect availability via vault_status without ever exfiltrating raw secrets.",
             ),
         ],
         links: &[
@@ -294,7 +274,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "Remote Access & iOS Companion",
         lead: "End-to-end encrypted iOS companion over a zero-storage QUIC relay for resuming Mac Sessions and approving agent tool calls on the go.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "QR code device pairing",
                 "Pair the iOS companion from the Live header control with time-limited QR codes and instant device revocation.",
@@ -306,10 +286,6 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             (
                 "Host-enforced tool approvals",
                 "Inspect diffs and unblock waiting shell or write approvals remotely while execution stays on your Mac.",
-            ),
-            (
-                "Session & PTY resumption",
-                "Reconnect directly to existing Projects, Sessions, and supported terminals without spawning duplicates.",
             ),
         ],
         links: &[
@@ -342,14 +318,10 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "ECS Inspector & Live Debug",
         lead: "Inspect live Bevy ECS entities, components, runtime graphs, snapshots, and state diffs at vmux://debug/ or directly from an agent via MCP.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Live ECS world tree",
                 "Browse active entities and component values in real time at vmux://debug/.",
-            ),
-            (
-                "Runtime & graph inspection",
-                "Query running plugins and schedule graphs via inspect_runtimes and inspect_graph.",
             ),
             (
                 "Snapshots & state diffs",
@@ -398,7 +370,7 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
         title: "UI Component Gallery",
         lead: "Preview and test shared Vmux SDK Dioxus components live at vmux://ui/ across Light, Dark, and all 6 theme presets.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Live SDK component catalog",
                 "Open vmux://ui/ to explore buttons, dialogs, sheets, inputs, and badges interactively.",
@@ -406,14 +378,6 @@ pub const AGENT_AND_TOOL_FEATURES: &[FeatureItem] = &[
             (
                 "6-theme instant preview",
                 "Verify every component across Default, Paper, Latte, Sakura, Ocean, and Studio Dusk.",
-            ),
-            (
-                "Interactive state checks",
-                "Test keyboard focus, hover transitions, loading skeletons, and empty states live.",
-            ),
-            (
-                "MIT / Apache-2.0 reusable",
-                "Build your own Desktop, Web, or Mobile apps with the exact same vmux_ui kit.",
             ),
         ],
         links: &[
