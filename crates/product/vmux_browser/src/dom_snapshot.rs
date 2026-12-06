@@ -80,6 +80,139 @@ impl Snapshot {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PageHeading {
+    pub level: u8,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PageReference {
+    #[serde(rename = "ref")]
+    pub reference: u32,
+    pub label: String,
+    pub href: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PageDigest {
+    pub url: String,
+    pub title: String,
+    pub steps_captured: u8,
+    pub coverage_pct: u8,
+    pub headings: Vec<PageHeading>,
+    pub sections: Vec<String>,
+    pub references: Vec<PageReference>,
+    #[serde(skip_serializing_if = "Snapshot::is_false")]
+    pub truncated: bool,
+}
+
+impl PageDigest {
+    pub const SECTION_CAP: usize = 200;
+    pub const REFERENCE_CAP: usize = 120;
+    const CONTENT_TAGS: &[&str] = &[
+        "p",
+        "li",
+        "blockquote",
+        "pre",
+        "code",
+        "article",
+        "main",
+        "section",
+        "td",
+        "th",
+        "dt",
+        "dd",
+        "figcaption",
+    ];
+
+    pub fn merge_snapshot(&mut self, raw: &RawSnapshot) {
+        if !raw.url.trim().is_empty() {
+            self.url = raw.url.clone();
+        }
+        if !raw.title.trim().is_empty() {
+            self.title = raw.title.clone();
+        }
+        self.steps_captured = self.steps_captured.saturating_add(1);
+        if let Some(viewport) = &raw.viewport {
+            let reached = viewport.scroll_y.saturating_add(viewport.height).max(0);
+            let total = viewport.page_height.max(1);
+            let pct = ((i64::from(reached) * 100) / i64::from(total)).clamp(0, 100) as u8;
+            self.coverage_pct = self.coverage_pct.max(pct);
+        } else {
+            self.coverage_pct = 100;
+        }
+        for node in &raw.nodes {
+            if node.bounds[2] * node.bounds[3] <= 0 {
+                continue;
+            }
+            let text = normalize_whitespace(&node.text);
+            if let Some(level) = heading_level(&node.tag) {
+                if !text.is_empty() && !self.headings.iter().any(|item| item.text == text) {
+                    self.headings.push(PageHeading { level, text });
+                }
+                continue;
+            }
+            if node.tag == "a"
+                && let Some(href) = node
+                    .attr("href")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty() && !value.starts_with("javascript:"))
+            {
+                let label = if text.is_empty() {
+                    node.name()
+                } else {
+                    text.clone()
+                };
+                if !label.is_empty()
+                    && !self
+                        .references
+                        .iter()
+                        .any(|item| item.href == href && item.label == label)
+                {
+                    if self.references.len() < Self::REFERENCE_CAP {
+                        let reference = self.references.len() as u32 + 1;
+                        self.references.push(PageReference {
+                            reference,
+                            label,
+                            href: href.to_owned(),
+                        });
+                    } else {
+                        self.truncated = true;
+                    }
+                }
+                continue;
+            }
+            if Self::CONTENT_TAGS.contains(&node.tag.as_str())
+                && text.len() >= 12
+                && !self.sections.iter().any(|existing| existing == &text)
+            {
+                if self.sections.len() < Self::SECTION_CAP {
+                    self.sections.push(text);
+                } else {
+                    self.truncated = true;
+                }
+            }
+        }
+    }
+}
+
+fn heading_level(tag: &str) -> Option<u8> {
+    match tag {
+        "h1" => Some(1),
+        "h2" => Some(2),
+        "h3" => Some(3),
+        "h4" => Some(4),
+        "h5" => Some(5),
+        "h6" => Some(6),
+        _ => None,
+    }
+}
+
+fn normalize_whitespace(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl From<RawSnapshot> for Snapshot {
     fn from(raw: RawSnapshot) -> Self {
         let mut nodes = Vec::new();

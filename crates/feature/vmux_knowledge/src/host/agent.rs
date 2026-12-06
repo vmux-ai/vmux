@@ -171,12 +171,16 @@ fn read(
 fn write(
     mut requests: MessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: AgentPaneQuery,
+    active_pane: vmux_layout::active_pane::ActivePaneQuery,
     mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
         let command = &request.payload;
-        let result = match agents.find(command.anchor) {
+        let target_pane = agents
+            .find(command.anchor)
+            .or_else(|| active_pane.local().pane);
+        let result = match target_pane {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
             Some(pane) => match KnowledgeVault::user().write_note(
                 command.path.as_deref(),

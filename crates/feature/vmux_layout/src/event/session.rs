@@ -83,4 +83,8 @@ pub struct HeaderState {
     pub user: Option<vmux_ecs::event::team::TeamMemberRow>,
     pub profiles: Vec<vmux_ecs::event::team::ProfileRow>,
     pub agents: Vec<vmux_ecs::event::team::TeamMemberRow>,
+    #[serde(default)]
+    pub workflows: Vec<vmux_api::workflow::WorkflowRow>,
+    #[serde(default)]
+    pub active_workflow: Option<vmux_api::workflow::ActiveWorkflowRunRow>,
 }

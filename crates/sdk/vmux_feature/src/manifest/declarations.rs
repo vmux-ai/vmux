@@ -224,3 +224,70 @@ pub struct McpServer {
     pub url: String,
     pub scopes: Vec<String>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum WorkflowSurface {
+    BrowserToolbar,
+    SlashCommand,
+    CommandBar,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub enum WorkflowExecution {
+    #[default]
+    BackgroundOneShot,
+    ForegroundSession,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentWorkflow {
+    pub id: String,
+    pub slash: String,
+    pub title: String,
+    #[serde(default)]
+    pub title_message_id: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub description_message_id: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub surfaces: Vec<WorkflowSurface>,
+    #[serde(default)]
+    pub default_tools: Vec<String>,
+    #[serde(default)]
+    pub optional_tools: Vec<String>,
+    #[serde(default)]
+    pub execution: WorkflowExecution,
+    pub prompt: String,
+}
+
+impl AgentWorkflow {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("workflow requires an id".into());
+        }
+        let slash = self.slash.trim();
+        if slash.is_empty() || slash.chars().any(char::is_whitespace) || slash.starts_with('/') {
+            return Err(format!("workflow {} has invalid slash name", self.id));
+        }
+        if self.title.trim().is_empty() {
+            return Err(format!("workflow {} requires a title", self.id));
+        }
+        if self.prompt.trim().is_empty() {
+            return Err(format!("workflow {} requires a prompt", self.id));
+        }
+        for tool in self.default_tools.iter().chain(self.optional_tools.iter()) {
+            if tool.trim().is_empty() {
+                return Err(format!("workflow {} has empty tool name", self.id));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn has_surface(&self, surface: WorkflowSurface) -> bool {
+        self.surfaces.contains(&surface)
+    }
+}

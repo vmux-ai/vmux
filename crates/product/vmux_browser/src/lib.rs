@@ -59,6 +59,7 @@ mod page_life;
 mod page_lifecycle;
 #[cfg(target_os = "macos")]
 mod page_mailbox;
+mod page_read;
 mod platform;
 #[cfg(not(target_os = "macos"))]
 mod platform_fallback;
@@ -269,6 +270,7 @@ impl Plugin for BrowserPlugin {
                 page::PagePlugin,
                 state::StatePlugin,
                 snapshot::SnapshotPlugin,
+                page_read::PageReadPlugin,
                 scroll::ScrollPlugin,
                 window_drag::WindowDragPlugin,
             ));

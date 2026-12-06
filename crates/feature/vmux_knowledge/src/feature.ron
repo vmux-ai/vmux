@@ -71,4 +71,20 @@
                 ),
             ),
     ],
+    workflows: [
+        (
+            id: "knowledge_note_from_page",
+            slash: "note",
+            title: "Take note from page",
+            title_message_id: "knowledge-note-from-page",
+            description: "Analyze the current web page with references and save a structured Knowledge note.",
+            description_message_id: "knowledge-note-from-page-detail",
+            icon: "Brain",
+            surfaces: [BrowserToolbar, SlashCommand, CommandBar],
+            default_tools: ["browser_read_page", "write_knowledge"],
+            optional_tools: ["search_knowledge", "read_knowledge"],
+            execution: BackgroundOneShot,
+            prompt: "Read the active browser page in one shot with browser_read_page, analyze key takeaways and source references, and save a concise structured Markdown note via write_knowledge with source frontmatter and reference links.",
+        ),
+    ],
 )

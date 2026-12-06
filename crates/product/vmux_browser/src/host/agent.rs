@@ -50,6 +50,13 @@ pub(crate) struct AgentBrowserSnapshot {
 }
 
 #[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserReadPage {
+    pub pane: Option<String>,
+    pub max_steps: u8,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
 pub(crate) struct AgentBrowserScroll {
     pub pane: Option<String>,
     pub to: Option<String>,
@@ -72,10 +79,12 @@ impl Plugin for AgentBrowserPlugin {
             .add_agent_request::<AgentBrowserHistorySearch>()
             .add_agent_request::<AgentOpenInNewStack>()
             .add_tool_query::<AgentBrowserSnapshot>()
+            .add_tool_query::<AgentBrowserReadPage>()
             .add_tool_query::<AgentBrowserScroll>()
             .add_tool_query::<AgentWorkingDirectory>()
             .add_message::<ServiceRequest>()
             .add_message::<BrowserSnapshotRequest>()
+            .add_message::<crate::page_read::PageReadRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollRequest>()
             .add_message::<BrowserScrollResponse>()
@@ -87,6 +96,7 @@ impl Plugin for AgentBrowserPlugin {
                 (
                     (
                         route_snapshot_queries,
+                        route_page_read_queries,
                         route_scroll_queries,
                         answer_working_directory,
                     )
@@ -136,6 +146,35 @@ fn route_snapshot_queries(
             request_id: request.request_id.0,
             pane: resolved.pane,
             webview: None,
+        });
+    }
+}
+
+fn route_page_read_queries(
+    mut queries: MessageReader<ToolQueryMessage<AgentBrowserReadPage>>,
+    mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
+    mut activate: MessageWriter<ActivatePane>,
+    browse: AgentBrowserResolve,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for request in queries.read() {
+        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
+        else {
+            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(
+                    request.request_id,
+                    Err("browser page read target is unavailable".to_string()),
+                ),
+            )));
+            continue;
+        };
+        if let Some(activation) = resolved.activation {
+            activate.write(activation);
+        }
+        page_reads.write(crate::page_read::PageReadRequest {
+            request_id: request.request_id.0,
+            pane: resolved.pane,
+            max_steps: request.payload.max_steps,
         });
     }
 }

@@ -88,3 +88,5 @@ pub mod terminal;
 mod ui_state;
 #[cfg(feature = "product")]
 pub mod vault;
+#[cfg(feature = "product")]
+pub mod workflow;
