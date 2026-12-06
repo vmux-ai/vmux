@@ -46,6 +46,7 @@ mod disclosure_tests {
         FileReference, FinishedToolCalls, FinishedToolCallsProps, ToolCall, ToolCallProps,
         ToolFileLink, ToolFileLinkProps,
     };
+    use super::super::turn::TurnViewProps;
     use super::super::*;
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus::prelude::Event as UiEvent;
@@ -154,6 +155,7 @@ mod disclosure_tests {
                     arguments: arguments.clone(),
                     ..Default::default()
                 },
+                active: false,
             },
         );
         call.rebuild_in_place();
@@ -281,13 +283,20 @@ mod disclosure_tests {
             )),
             ..Default::default()
         };
-        let mut row = VirtualDom::new_with_props(ToolCall, ToolCallProps { call: call.clone() });
+        let mut row = VirtualDom::new_with_props(
+            ToolCall,
+            ToolCallProps {
+                call: call.clone(),
+                active: false,
+            },
+        );
         row.rebuild_in_place();
         let mut batch = VirtualDom::new_with_props(
             FinishedToolCalls,
             FinishedToolCallsProps {
                 calls: vec![call],
                 open: false,
+                active: false,
                 identity: String::new(),
             },
         );
@@ -546,7 +555,13 @@ mod disclosure_tests {
             arguments: ChatToolArguments::Raw(r#"text(await tools.exec_command({cmd:"sed -n '1,10p' src/host.rs; rg -n 'fixed' crates"}));"#.into()),
             ..Default::default()
         };
-        let mut dom = VirtualDom::new_with_props(ToolCall, ToolCallProps { call });
+        let mut dom = VirtualDom::new_with_props(
+            ToolCall,
+            ToolCallProps {
+                call,
+                active: false,
+            },
+        );
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains(&translate("agent-tool-explored")));
@@ -603,13 +618,13 @@ mod disclosure_tests {
     }
 
     #[test]
-    fn latest_tool_batch_stays_open_until_all_results_and_the_following_text_arrive() {
-        for (first_done, second_done, text, latest, open) in [
-            (false, false, false, true, true),
-            (true, true, false, true, true),
-            (true, false, true, true, true),
-            (true, true, true, true, false),
-            (false, false, false, false, false),
+    fn finished_tool_batches_stay_collapsed_by_default_and_active_rows_shimmer() {
+        for (first_done, second_done, text, latest) in [
+            (false, false, false, true),
+            (true, true, false, true),
+            (true, false, true, true),
+            (true, true, true, true),
+            (false, false, false, false),
         ] {
             let mut dom = VirtualDom::new_with_props(
                 ToolBatch,
@@ -629,7 +644,33 @@ mod disclosure_tests {
                 .split('>')
                 .next()
                 .unwrap();
-            assert_eq!(disclosure.contains(" open"), open, "{html}");
+            assert!(!disclosure.contains(" open"), "{html}");
         }
+
+        let mut running = VirtualDom::new_with_props(
+            TurnView,
+            TurnViewProps {
+                turn_index: 0,
+                turn: ChatTurn {
+                    running: true,
+                    rows: vec![ChatTurnRow::Thinking {
+                        index: 0,
+                        text: "checking".into(),
+                        latest: true,
+                    }],
+                    ..Default::default()
+                },
+                agent_id: "claude".into(),
+                agent_name: "Claude Code".into(),
+                agent_avatar: None,
+                agent_color: String::new(),
+                latest: true,
+            },
+        );
+        running.rebuild_in_place();
+        let html = dioxus_ssr::render(&running);
+        assert!(html.contains("chat-active-shimmer"), "{html}");
+        assert!(!html.contains("🧠"), "{html}");
+        assert!(!html.contains("animate-bounce"), "{html}");
     }
 }

@@ -125,7 +125,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                 on_details_toggle: move |_| details_open.set(!details_open()),
             }
             div { class: "flex min-h-0 flex-1 overflow-hidden",
-                section { class: "relative flex min-w-0 flex-1 flex-col",
+                section { class: "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
                     ChatTranscript { chat, reserve_details_toggle: !details_open() }
                     div {
                         class: "relative isolate z-20 -mt-8 before:pointer-events-none before:absolute before:inset-x-0 before:-top-12 before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,transparent,var(--background)_3rem)]",

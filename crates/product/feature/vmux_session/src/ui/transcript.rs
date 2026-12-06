@@ -36,7 +36,7 @@ fn QueuedAttachments(attachments: Vec<ChatAttachment>) -> Element {
         if !videos.is_empty() {
             div { class: "mt-1 flex flex-wrap gap-2",
                 for attachment in videos {
-                    UserAttachment { attachment, onload: move |_| {} }
+                    UserAttachment { key: "q-video-{attachment.path}", attachment, onload: move |_| {} }
                 }
             }
         }
@@ -74,7 +74,7 @@ pub(super) fn ChatTranscript(
     let at_bottom = chat.transcript.at_bottom;
     let transcript = chat.transcript.current();
     let transcript_loading =
-        chat.status() != "errored" && (chat.transcript_loading() || !chat.transcript.ready());
+        !chat.transcript.ready() || (chat.status() != "errored" && chat.transcript_loading());
     let loaded_start = transcript.loaded_start;
     let history_loading = transcript.loading;
     let has_older = transcript.has_older;

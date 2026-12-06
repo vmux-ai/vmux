@@ -41,7 +41,7 @@ pub(super) fn Section(turn: Turn, latest_index: usize, chat: Chat) -> Element {
                     }
                 }
             }
-            div { class: if has_header { "-mt-12 flex flex-col gap-5" } else { "flex flex-col gap-5" },
+            div { class: if has_header { "-mt-12 flex flex-col gap-3" } else { "flex flex-col gap-3" },
                 for (offset, item) in turn.items.into_iter().enumerate() {
                     {
                         let index = start + offset;
@@ -190,8 +190,17 @@ impl Keys {
         for turn in turns {
             let mut section_ids = Vec::new();
             turn.item_keys.clear();
+            let turn_anchor = turn.items.first().and_then(|item| match item {
+                ChatItem::User { event_id, .. } if !event_id.is_empty() => Some(event_id.clone()),
+                _ => None,
+            });
             for (offset, item) in turn.items.iter().enumerate() {
                 let mut ids = item.identity_keys();
+                if matches!(item, ChatItem::Turn(_))
+                    && let Some(anchor) = &turn_anchor
+                {
+                    ids.insert(0, format!("{anchor}:turn:{offset}"));
+                }
                 if ids.is_empty() {
                     ids.push((turn.start + offset).to_string());
                 }

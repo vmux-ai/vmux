@@ -19,10 +19,12 @@ pub fn TurnBlock(
     #[props(default)] identity: String,
     #[props(default)] turn_index: usize,
     #[props(default)] streaming: bool,
+    #[props(default)] active: bool,
     #[props(default)] expanded: bool,
 ) -> Element {
     let key = row.index();
     let stable = BlockIdentity::key(key);
+    let shimmer = if active { "chat-active-shimmer " } else { "" };
     match row {
         ChatTurnRow::Text { text, .. } => {
             rsx! {
@@ -32,31 +34,31 @@ pub fn TurnBlock(
             }
         }
         ChatTurnRow::Thinking { text, .. } => rsx! {
-            div { key: "{key}", class: "agent-row-hover grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors",
+            div { key: "{stable}", class: "agent-row-hover flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors",
                 ActivityIconView { kind: ActivityIcon::Thinking }
-                details { open: false, class: "disclosure min-w-0 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "thinking"),
+                details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "thinking"),
                     summary { class: ROW_SUMMARY,
                         DisclosureIcon {}
-                        span { class: "font-medium", {translate("agent-thinking")} }
+                        span { class: "{shimmer}font-medium", {translate("agent-thinking")} }
                     }
-                    div { class: "mt-2 whitespace-pre-wrap border-l border-foreground/15 pl-3 text-xs leading-relaxed", "{text}" }
+                    div { class: "mt-1.5 whitespace-pre-wrap border-l border-foreground/15 pl-2.5 text-xs leading-relaxed", "{text}" }
                 }
             }
         },
-        ChatTurnRow::Tool(call) => rsx! { ToolCall { call } },
+        ChatTurnRow::Tool(call) => rsx! { ToolCall { call, active } },
         ChatTurnRow::FinishedTools { calls, .. } => {
-            rsx! { FinishedToolCalls { calls, open: expanded, identity } }
+            rsx! { FinishedToolCalls { calls, open: expanded, active, identity } }
         }
-        ChatTurnRow::Subagent(subagent) => rsx! { SubagentRow { subagent } },
+        ChatTurnRow::Subagent(subagent) => rsx! { SubagentRow { subagent, active } },
         ChatTurnRow::Plan { steps, .. } => {
             let n = steps.len();
             rsx! {
-                div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-indigo-500/[0.035]",
+                div { key: "{stable}", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-foreground/[0.025]",
                     ActivityIconView { kind: ActivityIcon::Plan }
-                    details { open: true, class: "disclosure min-w-0 text-sm", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "plan"),
+                    details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "plan"),
                         summary { class: ROW_SUMMARY,
                             DisclosureIcon {}
-                            span { class: "font-medium text-foreground/80", {translate("agent-plan")} }
+                            span { class: "{shimmer}font-medium text-foreground/80", {translate("agent-plan")} }
                             span {
                                 class: "text-xs text-muted-foreground",
                                 {translate_with(
@@ -65,9 +67,9 @@ pub fn TurnBlock(
                                 )}
                             }
                         }
-                        ul { class: "mt-2 flex flex-col gap-1.5 border-l border-indigo-500/20 pl-3",
+                        ul { class: "mt-1.5 flex flex-col gap-1 border-l border-foreground/15 pl-2.5",
                             for (i , step) in steps.iter().enumerate() {
-                                li { key: "{i}", class: "flex items-start gap-2 text-xs",
+                                li { key: "{i}", class: "flex items-start gap-1.5 text-xs",
                                     span { class: "mt-px {plan_glyph_class(step.status)}", "{plan_glyph(step.status)}" }
                                     span { class: plan_text_class(step.status), "{step.content}" }
                                 }
@@ -79,15 +81,15 @@ pub fn TurnBlock(
         }
         ChatTurnRow::Diff(diff) => {
             rsx! {
-                div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-success/[0.035]",
+                div { key: "{stable}", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-foreground/[0.025]",
                     FileActivityIcon { path: diff.path.clone(), write: true }
-                    details { class: "disclosure min-w-0 text-sm text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "diff"),
+                    details { class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "diff"),
                         summary { class: ROW_SUMMARY,
                             DisclosureIcon {}
                             span { class: "font-medium", {format!("{} ", translate("agent-edited"))} }
                             code { class: "truncate font-mono text-xs text-foreground/70", "{diff.name}" }
                         }
-                        div { class: "mt-2 overflow-hidden rounded-lg ring-1 ring-inset ring-foreground/10",
+                        div { class: "mt-1.5 overflow-hidden rounded-lg ring-1 ring-inset ring-foreground/10",
                             div { class: "overflow-x-auto bg-foreground/[0.02] py-1 font-mono text-[11px] leading-relaxed",
                                 for (i , line) in diff.lines.iter().enumerate() {
                                     div { key: "{i}", class: diff_line_class(line.kind), "{diff_line_prefix(line.kind)} {line.text}" }
@@ -104,10 +106,10 @@ pub fn TurnBlock(
             StandaloneToolResult { result_key: key as usize, content, is_error }
         },
         ChatTurnRow::Reconnect { attempt, total, .. } => rsx! {
-            div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-amber-500/[0.035]",
+            div { key: "{stable}", class: "flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.025]",
                 ActivityIconView { kind: ActivityIcon::Reconnect }
                 span {
-                    class: "font-medium tabular-nums",
+                    class: "chat-active-shimmer font-medium tabular-nums",
                     {translate_with(
                         "agent-reconnecting",
                         &[
@@ -199,15 +201,15 @@ pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error:
         ActivityIcon::Output
     };
     rsx! {
-        div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl px-2 py-1.5 transition-colors {row}",
+        div { key: "{key}", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors {row}",
             if incoming.is_some() {
-                span { class: "flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground/75", aria_hidden: "true",
-                    LineIconView { icon: LineIcon::MessagesRound, class: "h-4 w-4" }
+                span { class: "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground/70", aria_hidden: "true",
+                    LineIconView { icon: LineIcon::MessagesRound, class: "h-3.5 w-3.5" }
                 }
             } else {
                 ActivityIconView { kind: icon }
             }
-            details { class: "disclosure group/output min-w-0 rounded-lg px-0 py-1 text-sm {tone} {panel}", id: anchor, "data-vmux-scroll-anchor": "", "data-vmux-disclosure-key": disclosure,
+            details { class: "disclosure group/output min-w-0 flex-1 rounded-lg px-0 py-0.5 text-xs {tone} {panel}", id: anchor, "data-vmux-scroll-anchor": "", "data-vmux-disclosure-key": disclosure,
                 summary { class: "flex cursor-pointer select-none items-center gap-2 list-none [&::-webkit-details-marker]:hidden",
                     DisclosureIcon {}
                     span { class: "font-medium", "{label}" }
@@ -321,14 +323,18 @@ pub(super) fn md_to_html(src: &str) -> String {
 
 #[component]
 pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
-    let previous = use_hook(|| RefCell::new(String::new()));
+    let previous = use_hook(|| RefCell::new(text.clone()));
     let html = if streaming {
         let previous_text = previous.borrow().clone();
-        md_to_streaming_html(&text, &previous_text)
+        if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
+            md_to_html(&text)
+        } else {
+            md_to_streaming_html(&text, &previous_text)
+        }
     } else {
         md_to_html(&text)
     };
-    previous.replace(text.clone());
+    previous.replace(text);
     rsx! {
         div {
             class: CHAT_MD_CLASS,

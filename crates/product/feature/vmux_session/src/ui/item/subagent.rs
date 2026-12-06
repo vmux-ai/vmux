@@ -12,7 +12,7 @@ use super::turn::{BlockIdentity, DisclosureIcon, ROW_SUMMARY};
 use crate::activity::{ActivityIcon, ToolPresentation};
 
 #[component]
-pub(super) fn SubagentRow(subagent: ChatSubagentState) -> Element {
+pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active: bool) -> Element {
     let key = BlockIdentity::key(subagent.index);
     let disclosure = BlockIdentity::disclosure(subagent.index, "subagent");
     let status_label = subagent_status_label(subagent.status);
@@ -22,16 +22,21 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState) -> Element {
     } else {
         subagent.title.clone()
     };
+    let shimmer = if active || subagent.status == ChatSubagentStatus::Running {
+        "chat-active-shimmer "
+    } else {
+        ""
+    };
     let children = subagent.children.clone();
     rsx! {
-        div { key: "{key}", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-xl bg-violet-500/[0.025] px-2 py-1.5 ring-1 ring-inset ring-violet-500/10 transition-colors hover:bg-violet-500/[0.05]",
+        div { key: "{key}", class: "flex items-start gap-1.5 rounded-lg bg-foreground/[0.02] px-1.5 py-0.5 ring-1 ring-inset ring-foreground/10 transition-colors hover:bg-foreground/[0.04]",
             ActivityIconView { kind: ActivityIcon::Subagent }
-            div { class: "min-w-0",
-                details { open: subagent.status == ChatSubagentStatus::Running, class: "disclosure text-sm text-muted-foreground", "data-vmux-disclosure-key": disclosure,
+            div { class: "min-w-0 flex-1",
+                details { open: false, class: "disclosure text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,
                     summary { class: "{ROW_SUMMARY} flex-wrap",
                         DisclosureIcon {}
-                        span { class: "font-medium text-foreground/85", "{title}" }
-                        span { class: "rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide {status_class}", "{status_label}" }
+                        span { class: "{shimmer}font-medium text-foreground/85", "{title}" }
+                        span { class: "rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide {status_class}", "{status_label}" }
                     }
                     div { class: "mt-2 flex flex-wrap gap-1.5 text-[10px]",
                         span { class: "rounded-full bg-violet-500/10 px-2 py-0.5 font-semibold text-violet-700 dark:text-violet-300", "{subagent.provider}" }

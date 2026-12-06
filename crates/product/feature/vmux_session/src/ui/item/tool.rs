@@ -138,6 +138,7 @@ pub(super) fn ToolArguments(arguments: ChatToolArguments) -> Element {
 pub(super) fn FinishedToolCalls(
     calls: Vec<ChatToolCall>,
     open: bool,
+    #[props(default)] active: bool,
     #[props(default)] identity: String,
 ) -> Element {
     let disclosure = if !identity.is_empty()
@@ -158,16 +159,17 @@ pub(super) fn FinishedToolCalls(
             }
         }
     }
+    let shimmer = if active { "chat-active-shimmer " } else { "" };
     rsx! {
         details { class: "disclosure", open, "data-vmux-disclosure-key": disclosure,
-            summary { class: "flex cursor-pointer select-none items-center gap-2 rounded-xl px-2 py-1 text-xs text-muted-foreground list-none transition-colors hover:bg-foreground/[0.025] [&::-webkit-details-marker]:hidden",
+            summary { class: "flex min-h-5 cursor-pointer select-none items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-xs text-muted-foreground list-none transition-colors hover:bg-foreground/[0.025] [&::-webkit-details-marker]:hidden",
                 DisclosureIcon {}
-                span { class: "font-medium",
+                span { class: "{shimmer}font-medium",
                     {translate_with("agent-tool-calls", &[("count", TranslationValue::Number(count))])}
                 }
                 ToolFiles { paths }
             }
-            div { class: "mt-1 flex flex-col gap-1",
+            div { class: "mt-0.5 flex flex-col gap-0.5 pl-3",
                 for call in calls {
                     ToolCall { key: "{BlockIdentity::key(call.index)}", call }
                 }
@@ -179,9 +181,9 @@ pub(super) fn FinishedToolCalls(
 #[component]
 pub(super) fn ToolFiles(paths: Vec<String>) -> Element {
     rsx! {
-        span { class: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5",
+        span { class: "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5",
             for path in paths {
-                span { class: "min-w-0 max-w-full", ToolFileLink { key: "{path}", path } }
+                span { key: "{path}", class: "min-w-0 max-w-full", ToolFileLink { path } }
             }
         }
     }
@@ -346,17 +348,17 @@ impl FileReference {
 pub(super) fn ToolExploration(steps: Vec<ExploreStep>) -> Element {
     rsx! {
         div { class: "mt-1 flex min-w-0 flex-col gap-0.5 text-[11px] text-muted-foreground",
-            for step in steps {
+            for (index, step) in steps.into_iter().enumerate() {
                 {
                     match step {
-                        ExploreStep::Read { path } => rsx! { ToolFileLink { path, read: true } },
+                        ExploreStep::Read { path } => rsx! { ToolFileLink { key: "{index}-{path}", path, read: true } },
                         ExploreStep::Search { query, path } => {
                             let message = translate_with("agent-tool-explore-search", &[("query", TranslationValue::String(&query)), ("path", TranslationValue::String(&path))]);
-                            rsx! { div { class: "truncate", title: message.clone(), "{message}" } }
+                            rsx! { div { key: "{index}", class: "truncate", title: message.clone(), "{message}" } }
                         }
                         ExploreStep::List { path } => {
                             let message = translate_with("agent-tool-explore-list", &[("path", TranslationValue::String(&path))]);
-                            rsx! { div { class: "truncate", title: message.clone(), "{message}" } }
+                            rsx! { div { key: "{index}", class: "truncate", title: message.clone(), "{message}" } }
                         }
                     }
                 }
@@ -366,7 +368,7 @@ pub(super) fn ToolExploration(steps: Vec<ExploreStep>) -> Element {
 }
 
 #[component]
-pub(super) fn ToolCall(call: ChatToolCall) -> Element {
+pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> Element {
     let key = BlockIdentity::key(call.index);
     let anchor = BlockIdentity::anchor(call.index, "tool");
     let disclosure = BlockIdentity::disclosure(call.index, "tool");
@@ -406,8 +408,13 @@ pub(super) fn ToolCall(call: ChatToolCall) -> Element {
     };
     let icon_path = paths.first().cloned();
     let shell = command.as_ref().and_then(|command| command.shell_icon());
+    let shimmer = if active || call.live {
+        "chat-active-shimmer "
+    } else {
+        ""
+    };
     rsx! {
-        div { key: "{key}", id: anchor, "data-vmux-scroll-anchor": "", class: "grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/[0.025]",
+        div { key: "{key}", id: anchor, "data-vmux-scroll-anchor": "", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-foreground/[0.025]",
             ToolActivityIcon {
                 name: call.name.clone(),
                 file_path: icon_path,
@@ -415,11 +422,11 @@ pub(super) fn ToolCall(call: ChatToolCall) -> Element {
                 shell,
                 activity: if !edits.is_empty() { vmux_api::chat::ChatActivityKind::WriteFile } else if exploration.is_some() { vmux_api::chat::ChatActivityKind::Search } else { call.activity },
             }
-            div { class: "min-w-0",
+            div { class: "min-w-0 flex-1",
                 details { open: false, class: "disclosure text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,
                     summary { class: ROW_SUMMARY,
                         DisclosureIcon {}
-                        span { class: "shrink-0 font-medium", "{label}" }
+                        span { class: "{shimmer}shrink-0 font-medium", "{label}" }
                         ToolFiles { paths }
                         if exploration.is_none() && let Some(command) = &command {
                             div { class: "min-w-0 flex-1 overflow-hidden",
