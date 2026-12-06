@@ -1489,3 +1489,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = Start recording to capture typed messages across UI, ECS, Operation/Job, and Service IPC boundaries.
 inspector-trace-select-prompt = Select a trace entry to inspect its type, producer/consumer flow, and redacted summary.
 inspector-trace-view-between = View trace
+
+inspector-status-live = Live
+inspector-status-offline = Offline
+inspector-status-postmortem = Post-mortem

@@ -1501,3 +1501,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = ابدأ التسجيل لالتقاط الرسائل المنمطة عبر حدود UI وECS والمهام وService IPC.
 inspector-trace-select-prompt = اختر عنصراً لفحص نوعه وتدفقه وملخصه المخفي.
 inspector-trace-view-between = عرض التتبع
+
+inspector-status-live = مباشر
+inspector-status-offline = غير متصل
+inspector-status-postmortem = لقطة بعد الانتهاء

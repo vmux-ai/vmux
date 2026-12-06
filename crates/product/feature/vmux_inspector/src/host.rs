@@ -5,18 +5,20 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
 use crate::{
-    InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
-    InspectorRefreshRequest, InspectorSelectEntityRequest, InspectorSelectPluginRequest,
-    InspectorSelectResourceRequest, InspectorSelectRuntimeRequest, InspectorSelectSectionRequest,
-    InspectorSelectTraceRequest, InspectorSelectViewRequest, InspectorSnapshotCaptureRequest,
-    InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest,
-    InspectorTraceClearRequest, InspectorTraceFilterRequest, InspectorTraceToggleRequest,
+    InspectorAgentActionRequest, InspectorFilterRequest, InspectorLoadSnapshotFileRequest,
+    InspectorOpenSourceRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
+    InspectorSelectPluginRequest, InspectorSelectResourceRequest, InspectorSelectRuntimeRequest,
+    InspectorSelectSectionRequest, InspectorSelectTraceRequest, InspectorSelectViewRequest,
+    InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest,
+    InspectorSnapshotPinRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
+    InspectorTraceToggleRequest,
 };
 
 mod actions;
 mod service_bridge;
 mod session;
 mod snapshot;
+mod socket_bridge;
 #[cfg(test)]
 mod tests;
 mod tool;
@@ -52,9 +54,11 @@ impl Plugin for InspectorPlugin {
                 InspectorTraceClearRequest,
                 InspectorTraceFilterRequest,
                 InspectorSelectTraceRequest,
+                InspectorLoadSnapshotFileRequest,
             )>::default(),
             session::SessionPlugin,
             service_bridge::ServiceInspectPlugin,
+            socket_bridge::SocketInspectPlugin,
             snapshot::SnapshotPlugin,
             actions::ActionsPlugin,
             tool::InspectToolPlugin,

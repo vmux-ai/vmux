@@ -7,6 +7,8 @@ use vmux_api::inspect::{
 };
 
 #[cfg(all(host, feature = "host"))]
+pub(crate) mod driver;
+#[cfg(all(host, feature = "host"))]
 mod host;
 #[cfg(ui)]
 pub mod ui;
@@ -190,4 +192,9 @@ pub struct InspectorTraceFilterRequest {
 #[vmux_api::ui_event]
 pub struct InspectorSelectTraceRequest {
     pub sequence: Option<u64>,
+}
+
+#[vmux_api::ui_event]
+pub struct InspectorLoadSnapshotFileRequest {
+    pub path: String,
 }

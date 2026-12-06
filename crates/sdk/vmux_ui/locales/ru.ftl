@@ -1501,3 +1501,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = Начните запись для сбора типизированных сообщений UI, ECS, Jobs и Service IPC.
 inspector-trace-select-prompt = Выберите запись для просмотра типа, потока и скрытого резюме.
 inspector-trace-view-between = Открыть трассировку
+
+inspector-status-live = В сети
+inspector-status-offline = Офлайн
+inspector-status-postmortem = Посмертный снимок

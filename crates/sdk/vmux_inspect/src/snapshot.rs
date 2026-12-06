@@ -337,7 +337,7 @@ fn capture_entity(
         };
         let full_name = info.name().to_string();
         let short = short_type_name(&full_name);
-        let value = encode_component_value(entity_ref, info, registry, redaction);
+        let value = encode_value(entity_ref, info, registry, redaction);
         size += (full_name.len() + value.len()) as u64;
         components.push(SnapshotComponentEntry {
             name: full_name,
@@ -374,29 +374,6 @@ fn capture_entity(
 }
 
 fn encode_value(
-    entity_ref: EntityRef<'_>,
-    info: &bevy_ecs::component::ComponentInfo,
-    registry: Option<&bevy_reflect::TypeRegistry>,
-    redaction: &RedactionRegistry,
-) -> String {
-    let full_name = info.name().to_string();
-    if redaction.is_type_redacted(info.type_id(), &full_name) {
-        return RedactionRegistry::redacted_type_placeholder(&full_name);
-    }
-    let Some(reflect_component) = info
-        .type_id()
-        .and_then(|id| registry?.get(id))
-        .and_then(|reg| reg.data::<ReflectComponent>())
-    else {
-        return format!("<opaque {}B>", info.layout().size());
-    };
-    let Some(reflected) = reflect_component.reflect(entity_ref) else {
-        return format!("<opaque {}B>", info.layout().size());
-    };
-    reflect::to_json_string(reflected.as_partial_reflect(), redaction).0
-}
-
-fn encode_component_value(
     entity_ref: EntityRef<'_>,
     info: &bevy_ecs::component::ComponentInfo,
     registry: Option<&bevy_reflect::TypeRegistry>,

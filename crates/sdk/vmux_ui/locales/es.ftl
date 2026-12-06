@@ -1501,3 +1501,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = Inicia la grabación para capturar mensajes tipados entre UI, ECS, Jobs y Service IPC.
 inspector-trace-select-prompt = Selecciona una entrada para inspeccionar su tipo, flujo y resumen censurado.
 inspector-trace-view-between = Ver traza
+
+inspector-status-live = En vivo
+inspector-status-offline = Desconectado
+inspector-status-postmortem = Post-mortem

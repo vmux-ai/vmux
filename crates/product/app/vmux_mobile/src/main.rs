@@ -44,13 +44,19 @@ struct MobilePlugin;
 
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut BevyApp) {
-        app.add_plugins((
-            RemoteClientDomainPlugin,
-            RemoteClientIoPlugin,
-            MobileQrPlugin,
-            MobileTransitionPlugin,
-        ))
-        .set_runner(MobileRunner::run);
+        app.world_mut().spawn((
+            bevy_ecs::name::Name::new("Mobile runtime"),
+            vmux_inspect::RuntimeIdentity::local_mobile(),
+        ));
+        app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
+            .add_plugins((
+                vmux_inspect::InspectProbePlugin,
+                RemoteClientDomainPlugin,
+                RemoteClientIoPlugin,
+                MobileQrPlugin,
+                MobileTransitionPlugin,
+            ))
+            .set_runner(MobileRunner::run);
     }
 }
 

@@ -1481,3 +1481,7 @@ inspector-trace-service = Service IPC
 inspector-trace-empty = 記録を開始すると UI・ECS・Operation/Job・Service IPC 境界の型付きメッセージを収集します。
 inspector-trace-select-prompt = トレース項目を選択すると型・送信/受信元・マスク済みサマリーを表示します。
 inspector-trace-view-between = トレース表示
+
+inspector-status-live = ライブ
+inspector-status-offline = オフライン
+inspector-status-postmortem = 事後スナップショット
