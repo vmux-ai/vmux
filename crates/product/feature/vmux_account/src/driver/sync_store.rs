@@ -275,7 +275,7 @@ impl Store {
         let conflict = Self::entry(&transaction, &pending.origin, conflict_id)?
             .ok_or("Profile conflict changed")?;
         let profile = Self::record(&transaction, pending.profile_id)?;
-        if !scope.matches(
+        if !crate::sync::ScopeMatcher(scope).matches(
             &vmux_ecs::Uuid(account.id.to_string()),
             binding.as_ref(),
             account.revision,

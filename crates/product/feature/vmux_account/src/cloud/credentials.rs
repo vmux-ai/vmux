@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 
 use crate::availability::SecureCredentials;
 use crate::cloud::transport::NativePeer;
-use crate::connection::{DeviceKey, KeyPrepared, KeyRequest, Rejected};
+use crate::connection::{KeyMaterial, KeyPrepared, KeyRequest, Rejected};
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::{Connection, Failure, Root, Set};
 
@@ -47,7 +47,7 @@ struct ReadStoredKey {
 }
 
 impl Job for ReadStoredKey {
-    type Output = Result<Option<DeviceKey>, String>;
+    type Output = Result<Option<KeyMaterial>, String>;
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
@@ -63,7 +63,7 @@ impl Job for ReadStoredKey {
         }
         let mut seed = Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(&bytes[16..]);
-        Ok(Some(DeviceKey {
+        Ok(Some(KeyMaterial {
             id,
             seed,
             reused: true,
@@ -125,7 +125,7 @@ fn receive_stored(mut results: StoredResults, mut commands: Commands) {
 }
 
 impl Job for ReadKey {
-    type Output = Result<DeviceKey, String>;
+    type Output = Result<KeyMaterial, String>;
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
@@ -144,7 +144,7 @@ impl Job for ReadKey {
         }
         let mut seed = Zeroizing::new([0u8; 32]);
         seed.copy_from_slice(&stored[16..]);
-        Ok(DeviceKey { id, seed, reused })
+        Ok(KeyMaterial { id, seed, reused })
     }
 }
 

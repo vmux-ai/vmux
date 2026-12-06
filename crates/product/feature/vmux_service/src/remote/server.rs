@@ -83,13 +83,7 @@ struct Observation;
 struct Epoch(uuid::Uuid);
 
 #[derive(Component)]
-pub(crate) struct ObservationSource(watch::Sender<RemoteObservation>);
-
-impl ObservationSource {
-    pub(crate) fn subscribe(&self) -> watch::Receiver<RemoteObservation> {
-        self.0.subscribe()
-    }
-}
+pub(crate) struct ObservationSource(pub(crate) watch::Sender<RemoteObservation>);
 
 #[derive(Component, Clone, Copy)]
 struct RemoteSession;
@@ -149,8 +143,8 @@ fn retire(
         };
         let stale_credential = match (state, credential) {
             (Some(state), Some(current)) => {
-                state.device_id != *current.device_id()
-                    || state.relay_token.as_ref() != current.assertion()
+                state.device_id != current.device_id
+                    || state.relay_token.as_ref() != current.assertion
             }
             (Some(_), None) => true,
             (None, _) => false,
@@ -171,7 +165,7 @@ fn retire(
             {
                 commands
                     .entity(owner.parent())
-                    .insert(UnentitledAssertion(credential.assertion().to_string()));
+                    .insert(UnentitledAssertion(credential.assertion.clone()));
             }
             commands.entity(entity).despawn();
         }
@@ -297,7 +291,7 @@ fn dial(
         if !exposure.0
             || active.iter().any(|owner| owner.parent() == entity)
             || sessions.iter().any(|owner| owner.parent() == entity)
-            || unentitled.is_some_and(|refused| refused.0 == credential.assertion())
+            || unentitled.is_some_and(|refused| refused.0 == credential.assertion)
         {
             continue;
         }
@@ -308,8 +302,8 @@ fn dial(
             continue;
         }
         let state = RemoteState {
-            device_id: credential.device_id().clone(),
-            relay_token: Arc::from(credential.assertion()),
+            device_id: credential.device_id.clone(),
+            relay_token: Arc::from(credential.assertion.as_str()),
             authorizations: authorizations.clone(),
             remote: remote.0.clone(),
             sessions: publisher.0.clone(),
@@ -339,14 +333,15 @@ fn dispatch(
             continue;
         };
         let stale_credential = credential.is_none_or(|current| {
-            state.device_id != *current.device_id()
-                || state.relay_token.as_ref() != current.assertion()
+            state.device_id != current.device_id || state.relay_token.as_ref() != current.assertion
         });
         if !available || !exposure.0 || stale_credential {
             commands.entity(entity).despawn();
             continue;
         }
-        let task = executor.0.spawn(state.clone().dial(liveness.0.clone()));
+        let task = executor
+            .0
+            .spawn(super::quic_dialer::RemoteDialer(state.clone()).dial(liveness.0.clone()));
         commands.entity(entity).insert(TokioTask::new(task));
     }
 }

@@ -25,8 +25,8 @@ pub(crate) struct NativePeer;
 #[derive(Component, Clone, PartialEq, Eq)]
 #[component(immutable)]
 pub struct LocalCertificate {
-    authority: String,
-    fingerprint: String,
+    pub(super) authority: String,
+    pub(super) fingerprint: String,
 }
 
 impl LocalCertificate {
@@ -48,17 +48,8 @@ impl LocalCertificate {
             );
         }
         Ok(Self {
-            authority: server.authority(),
+            authority: server.to_string(),
             fingerprint,
-        })
-    }
-
-    pub(crate) fn trust(&self, server: &Server) -> Result<Trust, String> {
-        if self.authority != server.authority() {
-            return Err("local Account certificate scope changed".into());
-        }
-        Ok(Trust::Desktop {
-            fingerprint: self.fingerprint.clone(),
         })
     }
 }

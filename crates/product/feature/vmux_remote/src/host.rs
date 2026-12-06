@@ -6,7 +6,7 @@ use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
 use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
-use vmux_service::{RemoteAuthorizationStore, RemoteExposure};
+use vmux_service::{RemoteAuthorizationStore, RemoteAuthorizationStoreIo, RemoteExposureIo};
 
 mod access;
 mod lifecycle;
@@ -103,8 +103,10 @@ pub(super) struct ObservedAvailability(pub(super) bool);
 
 fn spawn_runtime(mut commands: Commands) {
     let authorizations = RemoteAuthorizationStore::current();
-    let devices = authorizations.devices().unwrap_or_default();
-    let persisted = RemoteExposure::persisted();
+    let devices = RemoteAuthorizationStoreIo(&authorizations)
+        .devices()
+        .unwrap_or_default();
+    let persisted = RemoteExposureIo::persisted();
     let enabled = persisted == Some(true);
     let reconcile_on_startup = persisted.is_some();
     let entity = commands

@@ -8,8 +8,8 @@ use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
 
 use super::settlement::{Acknowledge, SaveConflict};
 use super::{
-    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh,
-    RemoteProfile, Results, SentOn, SyncPhase,
+    Attempts, BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, Results,
+    SentOn, SyncPhase,
 };
 use crate::cloud::transport::Reply;
 use crate::driver::sync_store::Store;
@@ -212,7 +212,7 @@ fn receive_seal(
                         .get(entity)
                         .map_or(0, |value| value.0.saturating_add(1)),
                 );
-                let delay = count.delay();
+                let delay = super::RetryBackoff(&count).delay();
                 commands
                     .entity(entity)
                     .remove::<Busy>()
@@ -225,7 +225,7 @@ fn receive_seal(
                     .get(entity)
                     .map_or(0, |value| value.0.saturating_add(1)),
             );
-            let delay = count.delay();
+            let delay = super::RetryBackoff(&count).delay();
             commands
                 .entity(entity)
                 .remove::<Busy>()
@@ -275,7 +275,10 @@ fn receive_upload(
                 }
                 Some(Ok(Response::Conflict { current })) => {
                     if current.as_ref().is_none_or(|record| {
-                        record.id == target.0 && RemoteProfile::name(record, origin.account).is_ok()
+                        record.id == target.0
+                            && super::RemoteProfileRecord(record)
+                                .name(origin.account)
+                                .is_ok()
                     }) {
                         let request = SaveConflict {
                             data: path.0.clone(),
@@ -294,7 +297,7 @@ fn receive_upload(
                                 .get(entity)
                                 .map_or(0, |value| value.0.saturating_add(1)),
                         );
-                        let delay = count.delay();
+                        let delay = super::RetryBackoff(&count).delay();
                         commands
                             .entity(entity)
                             .remove::<Busy>()
@@ -307,7 +310,7 @@ fn receive_upload(
                             .get(entity)
                             .map_or(0, |value| value.0.saturating_add(1)),
                     );
-                    let delay = count.delay();
+                    let delay = super::RetryBackoff(&count).delay();
                     commands
                         .entity(entity)
                         .remove::<Busy>()
@@ -320,7 +323,7 @@ fn receive_upload(
                     .get(entity)
                     .map_or(0, |value| value.0.saturating_add(1)),
             );
-            let delay = count.delay();
+            let delay = super::RetryBackoff(&count).delay();
             commands
                 .entity(entity)
                 .remove::<Busy>()

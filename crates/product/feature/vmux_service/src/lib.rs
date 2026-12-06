@@ -1,7 +1,8 @@
 #[cfg(host)]
 pub use host::{
-    AccountRelayCredential, AuthorizationOutcome, AuthorizedDevice, DaemonBinary, DaemonIdentity,
-    DeviceId, LaunchAgent, RemoteAuthorizationStore, RemoteExposure, RemotePaths, RuntimeHandoff,
+    AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
+    DaemonBinary, DaemonIdentity, DeviceId, LaunchAgent, RemoteAuthorizationStore,
+    RemoteAuthorizationStoreIo, RemoteExposure, RemoteExposureIo, RemotePaths, RuntimeHandoff,
     ServiceCliPlugin, ServicePaths, bundle, cleanup, cli, pairing, plugin, registry, runner,
     server, supervisor,
 };

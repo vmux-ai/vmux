@@ -38,18 +38,20 @@ impl Default for ServiceConnectRetry {
     }
 }
 
-impl ServiceConnectRetry {
+struct RetryBackoff<'a>(&'a mut ServiceConnectRetry);
+
+impl RetryBackoff<'_> {
     fn failed(&mut self) -> Option<&'static str> {
-        self.remaining_attempts = self.remaining_attempts.saturating_sub(1);
-        let message = if self.remaining_attempts == 0 && !self.reported_unavailable {
-            self.reported_unavailable = true;
+        self.0.remaining_attempts = self.0.remaining_attempts.saturating_sub(1);
+        let message = if self.0.remaining_attempts == 0 && !self.0.reported_unavailable {
+            self.0.reported_unavailable = true;
             Some("vmux service unavailable — run `vmux service logs` for details.")
         } else {
             None
         };
-        self.next_delay_ms = (self.next_delay_ms * 2).min(1600);
-        self.timer = Timer::new(
-            std::time::Duration::from_millis(self.next_delay_ms),
+        self.0.next_delay_ms = (self.0.next_delay_ms * 2).min(1600);
+        self.0.timer = Timer::new(
+            std::time::Duration::from_millis(self.0.next_delay_ms),
             TimerMode::Once,
         );
         message
@@ -110,14 +112,16 @@ impl Default for Lifetime {
     }
 }
 
-impl Lifetime {
+struct LifetimeShutdown<'a>(&'a mut Lifetime);
+
+impl LifetimeShutdown<'_> {
     fn stop(&mut self) -> std::io::Result<()> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.launched && (!self.socket.exists() || !self.lock.exists()) {
-            if let Some(child) = &mut self.child
+        while self.0.launched && (!self.0.socket.exists() || !self.0.lock.exists()) {
+            if let Some(child) = &mut self.0.child
                 && matches!(child.try_wait(), Ok(Some(_)))
             {
-                self.child = None;
+                self.0.child = None;
                 return Ok(());
             }
             if std::time::Instant::now() >= deadline {
@@ -125,22 +129,22 @@ impl Lifetime {
             }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        let ready = self.socket.exists() && self.lock.exists();
-        let result = if self.launched && !ready {
+        let ready = self.0.socket.exists() && self.0.lock.exists();
+        let result = if self.0.launched && !ready {
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "Vmux service did not finish startup before shutdown",
             ))
         } else {
             crate::RuntimeHandoff::shutdown_runtime(
-                &self.socket,
-                &self.lock,
+                &self.0.socket,
+                &self.0.lock,
                 deadline.saturating_duration_since(std::time::Instant::now()),
             )
         };
         #[cfg(target_os = "macos")]
-        let result = if self.child.is_none()
-            && let Some(agent) = &self.managed
+        let result = if self.0.child.is_none()
+            && let Some(agent) = &self.0.managed
             && let Err(error) = &result
             && matches!(
                 error.kind(),
@@ -151,14 +155,14 @@ impl Lifetime {
             ) {
             agent.bootout()?;
             crate::RuntimeHandoff::shutdown_runtime(
-                &self.socket,
-                &self.lock,
+                &self.0.socket,
+                &self.0.lock,
                 std::time::Duration::from_secs(3),
             )
         } else {
             result
         };
-        if let Some(mut child) = self.child.take() {
+        if let Some(mut child) = self.0.child.take() {
             while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -226,7 +230,7 @@ fn shutdown(
     if exits.read().count() == 0 || restarting.is_some() {
         return;
     }
-    if let Err(error) = lifetime.stop() {
+    if let Err(error) = LifetimeShutdown(&mut lifetime).stop() {
         tracing::error!(%error, "application service shutdown failed");
     }
 }
@@ -256,7 +260,7 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
             return;
         }
     };
-    if binary.requires_registration(crate::ServicePaths::build_profile()) {
+    if Backend::requires_registration(&binary, crate::ServicePaths::build_profile()) {
         let backend = Backend::for_binary(&binary);
         service.insert((binary, ServiceRegistration(backend)));
     } else {
@@ -323,7 +327,7 @@ fn register(
                     }
                     RegistrationStep::EnsureLaunchAgent => {
                         crate::LaunchAgent::for_profile(crate::ServicePaths::build_profile())
-                            .ensure_running(binary.path())
+                            .ensure_running(&binary.0)
                             .map_err(RegistrationError::from)
                     }
                 };
@@ -363,8 +367,8 @@ fn launch_detached(
     mut lifetime: ResMut<Lifetime>,
 ) {
     for (entity, binary) in &launches {
-        binary.prepare_detached_spawn();
-        let result = binary.spawn_detached();
+        Backend::prepare_detached_spawn(binary);
+        let result = crate::driver::service::ServiceFsIo::spawn_detached(&binary.0);
         let mut service = commands.entity(entity);
         service.remove::<DetachedServiceLaunch>();
         match result {
@@ -414,7 +418,7 @@ fn start_connection(
                 continue;
             }
         }
-        if let Some(message) = retry.failed() {
+        if let Some(message) = RetryBackoff(&mut retry).failed() {
             tracing::error!(message);
             commands
                 .entity(entity)
@@ -441,7 +445,7 @@ fn finish_connection(
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
                 let mut service = commands.entity(entity);
                 service.remove::<ServiceConnectTask>();
-                if let Some(message) = retry.failed() {
+                if let Some(message) = RetryBackoff(&mut retry).failed() {
                     tracing::error!(message);
                     service.insert(ServiceUnavailable(message.to_string()));
                 }

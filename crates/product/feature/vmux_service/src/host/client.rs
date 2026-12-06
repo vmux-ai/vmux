@@ -17,6 +17,54 @@ pub(super) struct ServiceDrain {
     pub(super) capped: bool,
 }
 
+struct ServiceIdentityCheck<'a> {
+    paths: &'a ServicePaths,
+    sock: &'a std::path::Path,
+    pid: i32,
+}
+
+impl ServiceIdentityCheck<'_> {
+    fn matches_current(&self) -> bool {
+        let current_identity = match DaemonBinary::current()
+            .and_then(|daemon| DaemonIdentity::try_from(daemon.0.as_path()))
+        {
+            Ok(identity) => identity,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to identify current executable");
+                ServiceRuntimeFiles::remove(self.paths);
+                return false;
+            }
+        };
+        let service_identity =
+            match crate::driver::service::ServiceFsIo::read_to_string(&self.paths.identity()) {
+                Ok(identity) => DaemonIdentity::recorded(&identity),
+                Err(_) => {
+                    tracing::warn!("service identity missing, cleaning up");
+                    ServiceRuntimeFiles::remove(self.paths);
+                    return false;
+                }
+            };
+        if !service_identity.matches(&current_identity) {
+            tracing::warn!(
+                pid = self.pid,
+                "service identity mismatch, replacing running daemon"
+            );
+            let outcome = RunningDaemon::new(self.pid).replace(|| {
+                let mut stream = crate::driver::service::ServiceFsIo::connect_unix(self.sock)?;
+                crate::driver::service::ServiceFsIo::set_write_timeout(
+                    &stream,
+                    Some(std::time::Duration::from_millis(500)),
+                )?;
+                ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
+            });
+            tracing::info!(?outcome, "replaced running daemon");
+            ServiceRuntimeFiles::remove(self.paths);
+            return false;
+        }
+        true
+    }
+}
+
 pub(super) struct ServiceHandle {
     cmd_tx: tokio::sync::mpsc::UnboundedSender<ClientMessage>,
     msg_rx: std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>>,
@@ -173,38 +221,12 @@ impl ServiceHandle {
             return false;
         }
 
-        let current_identity = match DaemonBinary::current().and_then(|daemon| daemon.identity()) {
-            Ok(identity) => identity,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to identify current executable");
-                ServiceRuntimeFiles::remove(&paths);
-                return false;
-            }
-        };
-        let service_identity =
-            match crate::driver::service::ServiceFsIo::read_to_string(&paths.identity()) {
-                Ok(identity) => DaemonIdentity::recorded(&identity),
-                Err(_) => {
-                    tracing::warn!("service identity missing, cleaning up");
-                    ServiceRuntimeFiles::remove(&paths);
-                    return false;
-                }
-            };
-        if !service_identity.matches(&current_identity) {
-            tracing::warn!(pid, "service identity mismatch, replacing running daemon");
-            let outcome = RunningDaemon::new(pid).replace(|| {
-                let mut stream = crate::driver::service::ServiceFsIo::connect_unix(&sock)?;
-                crate::driver::service::ServiceFsIo::set_write_timeout(
-                    &stream,
-                    Some(std::time::Duration::from_millis(500)),
-                )?;
-                ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
-            });
-            tracing::info!(?outcome, "replaced running daemon");
-            ServiceRuntimeFiles::remove(&paths);
-            return false;
+        ServiceIdentityCheck {
+            paths: &paths,
+            sock: &sock,
+            pid,
         }
-        true
+        .matches_current()
     }
 
     pub(super) fn send(&self, msg: ClientMessage) -> bool {

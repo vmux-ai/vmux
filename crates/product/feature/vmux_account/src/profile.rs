@@ -18,21 +18,23 @@ pub struct Binding {
     pub credential_generation: u64,
 }
 
-impl Binding {
+pub struct BindingState<'a>(pub &'a Binding);
+
+impl BindingState<'_> {
     pub fn is_linked(&self) -> bool {
-        self.account_id.is_some()
+        self.0.account_id.is_some()
     }
 
     pub fn is_valid(&self) -> bool {
-        match &self.account_id {
+        match &self.0.account_id {
             Some(id) => {
-                !self.server.is_empty()
-                    && self.credential_generation > 0
-                    && self.server.len() <= 512
-                    && !self.server.chars().any(char::is_control)
+                !self.0.server.is_empty()
+                    && self.0.credential_generation > 0
+                    && self.0.server.len() <= 512
+                    && !self.0.server.chars().any(char::is_control)
                     && Uuid::parse_str(id).is_ok_and(|id| !id.is_nil())
             }
-            None => self.server.is_empty() && self.credential_generation == 0,
+            None => self.0.server.is_empty() && self.0.credential_generation == 0,
         }
     }
 }
@@ -79,17 +81,21 @@ impl Profile {
             Owner(owner),
         )
     }
+}
 
-    pub(crate) fn name(raw: &str) -> Result<String, Failure> {
-        let name = raw.trim();
+pub(crate) struct ProfileName<'a>(pub &'a str);
+
+impl ProfileName<'_> {
+    pub(crate) fn validate(&self) -> Result<String, Failure> {
+        let name = self.0.trim();
         if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
             return Err(Failure::invalid_name());
         }
         Ok(name.to_string())
     }
 
-    pub(crate) fn label(directory: &str) -> String {
-        let mut characters = directory.chars();
+    pub(crate) fn label(&self) -> String {
+        let mut characters = self.0.chars();
         match characters.next() {
             Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
             None => "Personal".into(),

@@ -10,7 +10,7 @@ impl PreparedPairing {
         timeout: Duration,
     ) -> std::io::Result<Self> {
         let _credential = AccountRelayCredential::wait(timeout)?;
-        let pairing_token = authorizations.pairing_token()?;
+        let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
         let relay = Relay::from_env();
         relay.persist()?;
         Ok(Self {

@@ -138,7 +138,9 @@ fn stop(requests: Query<Entity, Added<ServiceStopRequest>>, mut commands: Comman
 }
 
 #[cfg(target_os = "macos")]
-struct ServiceStart;
+struct ServiceStart {
+    detached: bool,
+}
 
 #[cfg(target_os = "macos")]
 impl ServiceStart {
@@ -148,14 +150,19 @@ impl ServiceStart {
     }
 
     fn current() -> std::io::Result<()> {
+        let mode = Self {
+            detached: Self::detached(),
+        };
         if StatusInfo::live().is_some() {
             return Ok(());
         }
         let binary = DaemonBinary::current()?;
-        if Self::detached() {
-            vmux_spawn::Reaper::start(binary.spawn_detached()?)?;
+        if mode.detached {
+            vmux_spawn::Reaper::start(crate::driver::service::ServiceFsIo::spawn_detached(
+                &binary.0,
+            )?)?;
         } else {
-            LaunchAgent::current().ensure_running(binary.path())?;
+            LaunchAgent::current().ensure_running(&binary.0)?;
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
@@ -228,7 +235,7 @@ fn install(requests: Query<Entity, Added<ServiceInstallRequest>>, mut commands: 
     for entity in &requests {
         #[cfg(target_os = "macos")]
         let result = DaemonBinary::current().and_then(|binary| {
-            let plist = LaunchAgent::current().install(binary.path())?;
+            let plist = LaunchAgent::current().install(&binary.0)?;
             println!("installed: {}", plist.display());
             Ok(0)
         });
@@ -273,7 +280,9 @@ fn pair(
                 let _ = agent.bootout();
                 let _ = std::fs::remove_file(remote.relay_token());
                 let _ = std::fs::remove_file(remote.relay_assertion());
-                let _ = crate::RemoteAuthorizationStore::current().reset();
+                let _ =
+                    crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
+                        .reset();
                 let _ = std::fs::remove_file(remote.relay_device());
                 let _ = std::fs::remove_file(remote.relay_url());
                 let _ = std::fs::remove_file(remote.relay_registration());
@@ -282,8 +291,8 @@ fn pair(
                 &crate::RemoteAuthorizationStore::current(),
                 Duration::from_secs(5),
             )?;
-            agent.ensure_running(DaemonBinary::current()?.path())?;
-            crate::RemoteExposure::set_enabled(true)?;
+            agent.ensure_running(&DaemonBinary::current()?.0)?;
+            crate::RemoteExposureIo::set_enabled(true)?;
             let pairing_url = prepared.relay.wait_for_pairing(
                 "",
                 &prepared.pairing_token,
@@ -305,7 +314,7 @@ fn pair(
 fn list(requests: Query<Entity, Added<RemoteListRequest>>, mut commands: Commands) {
     for entity in &requests {
         #[cfg(target_os = "macos")]
-        let result = crate::RemoteAuthorizationStore::current()
+        let result = crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
             .devices()
             .map(|devices| {
                 for device in devices {
@@ -330,7 +339,7 @@ fn revoke(
         #[cfg(target_os = "macos")]
         let result = {
             let client_id = vmux_transport::DeviceId::new(&request.0);
-            crate::RemoteAuthorizationStore::current()
+            crate::RemoteAuthorizationStoreIo(&crate::RemoteAuthorizationStore::current())
                 .revoke(&client_id)
                 .map(|revoked| {
                     if revoked {

@@ -302,7 +302,7 @@ fn receive_conflict(
                     .get(entity)
                     .map_or(1, |value| value.0.saturating_add(1)),
             );
-            let duration = count.delay();
+            let duration = super::RetryBackoff(&count).delay();
             target.insert((Busy, count, Pause { duration }));
         }
     }

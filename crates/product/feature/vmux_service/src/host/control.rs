@@ -94,14 +94,16 @@ struct Installed {
     binding: Binding,
 }
 
-impl Installed {
+struct InstalledOrder<'a>(&'a Installed);
+
+impl InstalledOrder<'_> {
     fn permits(&self, epoch: u64, generation: u64, revision: u64) -> bool {
-        if epoch > self.epoch {
+        if epoch > self.0.epoch {
             return true;
         }
-        epoch == self.epoch
-            && (generation > self.generation
-                || generation == self.generation && revision > self.revision)
+        epoch == self.0.epoch
+            && (generation > self.0.generation
+                || generation == self.0.generation && revision > self.0.revision)
     }
 }
 
@@ -133,6 +135,30 @@ struct Current<'w, 's> {
     providers: Query<'w, 's, (Entity, &'static Name, &'static Endpoint), With<ReleaseProvider>>,
 }
 
+struct OfferCheck<'a>(&'a vmux_api::control::CredentialOffer);
+
+impl OfferCheck<'_> {
+    fn validate(&self, now: u64) -> Result<(), CredentialOutcome> {
+        if self.0.version != 1 {
+            return Err(CredentialOutcome::Unsupported);
+        }
+        if self.0.operation_id.is_nil()
+            || self.0.source_generation == 0
+            || self.0.source_revision == 0
+            || !self.0.lease.valid()
+        {
+            return Err(CredentialOutcome::Invalid);
+        }
+        if self.0.lease.expires_at <= now {
+            return Err(CredentialOutcome::Expired);
+        }
+        if self.0.lease.expires_at > now.saturating_add(300) {
+            return Err(CredentialOutcome::Invalid);
+        }
+        Ok(())
+    }
+}
+
 impl Current<'_, '_> {
     fn hello(
         &self,
@@ -160,22 +186,7 @@ impl Current<'_, '_> {
         now: u64,
         epoch: u64,
     ) -> Result<&Session, CredentialOutcome> {
-        if request.version != 1 {
-            return Err(CredentialOutcome::Unsupported);
-        }
-        if request.operation_id.is_nil()
-            || request.source_generation == 0
-            || request.source_revision == 0
-            || !request.lease.valid()
-        {
-            return Err(CredentialOutcome::Invalid);
-        }
-        if request.lease.expires_at <= now {
-            return Err(CredentialOutcome::Expired);
-        }
-        if request.lease.expires_at > now.saturating_add(300) {
-            return Err(CredentialOutcome::Invalid);
-        }
+        OfferCheck(request).validate(now)?;
         self.session(
             client,
             daemon,
@@ -225,7 +236,7 @@ impl Current<'_, '_> {
             .policies
             .get(daemon)
             .map_err(|_| CredentialOutcome::Refused)?;
-        if !policy.admits(&peer.0) {
+        if peer.0.uid() != policy.uid || !peer.0.verified_code() {
             return Err(CredentialOutcome::Refused);
         }
         Ok(client)

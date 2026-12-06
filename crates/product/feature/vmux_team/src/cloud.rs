@@ -127,9 +127,7 @@ pub(crate) struct Projection<'w, 's> {
 impl Projection<'_, '_> {
     pub(crate) fn state(&self, active: Option<&ProfileRow>) -> Option<TeamAccountState> {
         let (root, error, disconnecting, pending_sync, available) = self.roots.single().ok()?;
-        if !available {
-            return None;
-        }
+        available.then_some(())?;
         let (account, _, id, revision, binding) = self
             .accounts
             .iter()
@@ -141,7 +139,7 @@ impl Projection<'_, '_> {
             server_account_id: binding.and_then(|binding| binding.account_id.clone()),
             pending: disconnecting,
             sync_pending: pending_sync.is_some(),
-            error: error.map(|error| match error.kind() {
+            error: error.map(|error| match error.0.kind() {
                 FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
                 FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
                     TeamAccountError::AccessDenied
@@ -196,9 +194,7 @@ impl Projection<'_, '_> {
                         });
                 }
             }
-            state
-                .remote_profiles
-                .sort_by(|left, right| left.name.cmp(&right.name));
+            state.remote_profiles.sort_by(|l, r| l.name.cmp(&r.name));
             if let Some(profile) = state.profile_id.as_deref().and_then(|id| id.parse().ok()) {
                 let (pending, active, conflicted) = self.sync.activity(root, profile);
                 state.transfer_pending = pending;

@@ -177,8 +177,12 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
     }
     std::fs::write(paths.state(), b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
-    AccountRelayCredential::write_at(&paths.relay_assertion(), &device_id, "a1.deadbeef.cafebabe")
-        .unwrap();
+    crate::AccountRelayCredentialIo::write_at(
+        &paths.relay_assertion(),
+        &device_id,
+        "a1.deadbeef.cafebabe",
+    )
+    .unwrap();
     let credential = AccountRelayCredential::read_current().expect("written credential");
     fixture
         .app
@@ -268,8 +272,12 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
     }
     std::fs::write(paths.state(), b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
-    AccountRelayCredential::write_at(&paths.relay_assertion(), &device_id, "a1.aaaa1111.bbbb2222")
-        .unwrap();
+    crate::AccountRelayCredentialIo::write_at(
+        &paths.relay_assertion(),
+        &device_id,
+        "a1.aaaa1111.bbbb2222",
+    )
+    .unwrap();
     fixture.app.world_mut().spawn((
         Live,
         Decision {
@@ -314,7 +322,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         sessions,
     };
     let old_task = tokio::spawn(async move {
-        RemoteState::stopped(liveness_rx).await;
+        crate::remote::quic_dialer::RemoteDialer::stopped(liveness_rx).await;
     });
     fixture
         .app
@@ -335,8 +343,12 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
     fixture.app.update();
     assert!(fixture.app.world().get_entity(old_dialer).is_ok());
 
-    AccountRelayCredential::write_at(&paths.relay_assertion(), &device_id, "a1.cccc3333.dddd4444")
-        .unwrap();
+    crate::AccountRelayCredentialIo::write_at(
+        &paths.relay_assertion(),
+        &device_id,
+        "a1.cccc3333.dddd4444",
+    )
+    .unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     let fresh_token = loop {
         fixture.app.update();

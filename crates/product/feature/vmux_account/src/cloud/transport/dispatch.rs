@@ -44,15 +44,19 @@ fn open(
             continue;
         };
         let trust = match certificate {
-            Some(certificate) => match certificate.trust(&request.server) {
-                Ok(trust) => trust,
-                Err(error) => {
+            Some(certificate) => {
+                if certificate.authority != request.server.to_string() {
                     commands
                         .entity(request.entity)
-                        .insert(Rejected(Failure::storage(error)));
+                        .insert(Rejected(Failure::storage(
+                            "local Account certificate scope changed".into(),
+                        )));
                     continue;
                 }
-            },
+                Trust::Desktop {
+                    fingerprint: certificate.fingerprint.clone(),
+                }
+            }
             None => Trust::Relay,
         };
         let operation = Open {

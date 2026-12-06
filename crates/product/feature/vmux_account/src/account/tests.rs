@@ -1,8 +1,8 @@
 use super::*;
 use crate::connection::{
-    Authorization, Authorized, Challenge, DeviceKey, Grant, KeyPrepared, KeyRequest, OpenRequest,
-    PollReady, PollRequest, Registered, RemoteAccount, SendRequest, SessionToken, TransportReady,
-    Verified, Waiting,
+    Authorization, Authorized, Challenge, DeviceKey, Grant, KeyMaterial, KeyPrepared, KeyRequest,
+    OpenRequest, PollReady, PollRequest, Registered, RemoteAccount, SendRequest, SessionToken,
+    TransportReady, Verified, Waiting,
 };
 use crate::wire::Request;
 use crate::{
@@ -263,7 +263,6 @@ impl Fixture {
             DeviceKey {
                 id: Uuid::new_v4(),
                 seed: zeroize::Zeroizing::new(seed),
-                reused: false,
             },
         ));
         self.connect();
@@ -601,17 +600,17 @@ fn key(
         {
             commands
                 .entity(request.entity)
-                .insert(KeyPrepared(Some(Ok(DeviceKey {
+                .insert(KeyPrepared(Some(Ok(KeyMaterial {
                     id: key.id,
                     seed: key.seed.clone(),
-                    reused: key.reused,
+                    reused: false,
                 }))));
             continue;
         }
         if active.contains(request.entity) {
             commands
                 .entity(request.entity)
-                .insert(KeyPrepared(Some(Ok(DeviceKey {
+                .insert(KeyPrepared(Some(Ok(KeyMaterial {
                     id: Uuid::from_u128(7),
                     seed: zeroize::Zeroizing::new([3; 32]),
                     reused: false,

@@ -8,8 +8,9 @@ use vmux_ecs::{EntityTarget, Revision};
 
 use super::{
     Authorization, Authorized, Challenge, Connection, ConnectionError, DeviceKey, Flow, Grant,
-    KeyPrepared, KeyRequest, PendingBinding, Phase, PollReady, PollRequest, Registered, Rejected,
-    RemoteAccount, SendRequest, Server, SessionToken, Slowed, TransportReady, Verified, Waiting,
+    KeyPrepared, KeyRequest, KeySigner, PendingBinding, Phase, PollReady, PollRequest, Registered,
+    Rejected, RemoteAccount, SendRequest, Server, SessionToken, Slowed, TransportReady, Verified,
+    Waiting,
 };
 use crate::catalog::Catalog;
 use crate::wire::Request;
@@ -53,7 +54,7 @@ fn guard(
         }
         if *phase == Phase::Connected
             && !binding.is_some_and(|binding| {
-                binding.server == server.authority()
+                binding.server == server.to_string()
                     && binding.credential_generation == generation.0
                     && remote.is_some_and(|remote| {
                         binding.account_id.as_deref() == Some(remote.0.to_string().as_str())
@@ -70,7 +71,7 @@ fn key(connected: KeyInputs, mut requests: MessageWriter<KeyRequest>, mut comman
         requests.write(KeyRequest {
             entity,
             data: location.0.clone(),
-            scope: format!("{}/{}/{}", scope.0, server.authority(), generation.0),
+            scope: format!("{}/{}/{}", scope.0, server, generation.0),
         });
         commands.entity(entity).insert(PreparingKey);
     }
@@ -101,7 +102,10 @@ fn prepare(mut ready: PreparedKeys, mut send: MessageWriter<SendRequest>, mut co
             commands.entity(entity).insert(Phase::Authorizing);
             Request::AuthorizeDevice
         };
-        commands.entity(entity).insert(key).remove::<KeyPrepared>();
+        commands
+            .entity(entity)
+            .insert(DeviceKey::from(key))
+            .remove::<KeyPrepared>();
         send.write(SendRequest { entity, request });
     }
 }
@@ -209,7 +213,7 @@ fn register(
         if *phase != Phase::AwaitingApproval {
             continue;
         }
-        let public_key = match key.public_key() {
+        let public_key = match KeySigner(key).public_key() {
             Ok(key) => key,
             Err(error) => {
                 commands
@@ -268,7 +272,7 @@ fn verify(
         if *phase != Phase::Challenging {
             continue;
         }
-        match key.sign(&challenge.0) {
+        match KeySigner(key).sign(&challenge.0) {
             Ok(signature) => {
                 commands
                     .entity(entity)
@@ -335,7 +339,7 @@ fn bind(
             operation_id,
             account_id: scope.0,
             binding: Binding {
-                server: server.authority(),
+                server: server.to_string(),
                 account_id: Some(account.0.to_string()),
                 credential_generation: generation.0,
             },

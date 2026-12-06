@@ -75,7 +75,10 @@ impl SyncProjection<'_, '_> {
             let revision = conflict.0.as_ref().map_or(0, |record| record.revision);
             let deleted = conflict.0.as_ref().is_some_and(|record| record.deleted);
             let name = match &conflict.0 {
-                Some(record) => RemoteProfile::name(record, current.account).ok().flatten(),
+                Some(record) => super::RemoteProfileRecord(record)
+                    .name(current.account)
+                    .ok()
+                    .flatten(),
                 None => None,
             };
             return Some((id.0.parse().ok()?, revision, deleted, name));

@@ -8,7 +8,7 @@ use crate::availability::SecureCredentials;
 use crate::catalog::Catalog;
 pub use crate::cloud::transport::LocalCertificate as LocalTrust;
 use crate::cloud::transport::LocalCertificate;
-use crate::connection::DeviceKey;
+use crate::connection::KeyMaterial;
 use crate::{Account, Binding, Location, Root, Server};
 
 mod lease;
@@ -46,7 +46,7 @@ pub struct ControlBroker {
 #[require(Step = Step::Key)]
 pub(super) struct Peer;
 
-#[derive(Component)]
+#[derive(Component, PartialEq, Eq)]
 #[component(immutable)]
 pub(super) struct Context {
     account: Entity,
@@ -87,7 +87,7 @@ pub(crate) struct StoredKeyRequest {
 }
 
 #[derive(Component)]
-pub(crate) struct StoredKeyPrepared(pub Option<Result<Option<DeviceKey>, String>>);
+pub(crate) struct StoredKeyPrepared(pub Option<Result<Option<KeyMaterial>, String>>);
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Current<'w, 's> {
@@ -116,7 +116,7 @@ impl Current<'_, '_> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
-        if !binding.is_valid() || binding.server != server.authority() {
+        if !crate::BindingState(binding).is_valid() || binding.server != server.to_string() {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
@@ -132,16 +132,5 @@ impl Current<'_, '_> {
             server.clone(),
             certificate.cloned(),
         ))
-    }
-}
-
-impl Context {
-    pub(super) fn matches(&self, other: &Self) -> bool {
-        self.account == other.account
-            && self.local == other.local
-            && self.remote == other.remote
-            && self.generation == other.generation
-            && self.data == other.data
-            && self.environment == other.environment
     }
 }

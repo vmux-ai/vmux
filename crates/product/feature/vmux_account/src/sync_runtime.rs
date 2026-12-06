@@ -129,9 +129,11 @@ impl Job for Pause {
 #[derive(Component, Default)]
 struct Attempts(u32);
 
-impl Attempts {
+struct RetryBackoff<'a>(&'a Attempts);
+
+impl RetryBackoff<'_> {
     fn delay(&self) -> Duration {
-        Duration::from_millis(250u64.saturating_mul(1u64 << self.0.min(3)))
+        Duration::from_millis(250u64.saturating_mul(1u64 << self.0.0.min(3)))
     }
 }
 
@@ -234,7 +236,7 @@ struct DispatchContext {
 impl Context<'_, '_> {
     fn origin(&self, root: Entity) -> Option<(Origin, u64)> {
         for (owner, _, binding, revision) in &self.accounts {
-            if owner.parent() == root && binding.is_linked() {
+            if owner.parent() == root && crate::BindingState(binding).is_linked() {
                 let account = binding.account_id.as_deref()?.parse().ok()?;
                 return Some((
                     Origin {
@@ -266,7 +268,8 @@ impl Context<'_, '_> {
         self.connection(root).is_some_and(|(_, origin, revision)| {
             origin == scope.origin && revision == scope.binding_revision
         }) && self.accounts.iter().any(|(parent, id, binding, revision)| {
-            parent.parent() == root && scope.matches(id, Some(binding), revision.0)
+            parent.parent() == root
+                && crate::sync::ScopeMatcher(scope).matches(id, Some(binding), revision.0)
         })
     }
 
@@ -278,7 +281,7 @@ impl Context<'_, '_> {
         for connection in &self.connections {
             if connection.parent.parent() == root
                 && *connection.phase == Phase::Connected
-                && connection.server.authority() == origin.server
+                && connection.server.to_string() == origin.server
                 && connection.account.0 == origin.account
                 && self.accounts.iter().any(|(parent, _, binding, _)| {
                     parent.parent() == root
@@ -349,16 +352,10 @@ impl Context<'_, '_> {
         let Ok(pending) = self.dispatches.get(entity) else {
             return false;
         };
-        let root = pending.parent.parent();
-        if pending.id.0 != change.operation_id.to_string()
-            || pending.target.0 != change.id
-            || pending.base.0 != Some(change.base_revision)
-            || pending.sent.connection != connection
-            || pending.deleted != change.name.is_none()
-            || !pending.deleted && pending.name.map(|name| name.as_str()) != change.name.as_deref()
-        {
+        if !DispatchCheck(&pending).matches(connection, change) {
             return false;
         }
+        let root = pending.parent.parent();
         self.connection(root)
             .is_some_and(|(current, origin, revision)| {
                 current == connection
@@ -369,29 +366,44 @@ impl Context<'_, '_> {
     }
 }
 
-impl RemoteProfile {
-    fn accepts_page(
-        records: &[Record],
-        after: Option<Uuid>,
-        next: Option<Uuid>,
-        scope: Uuid,
-    ) -> bool {
-        if records.len() > 16 {
+struct DispatchCheck<'a>(&'a DispatchContextItem<'a, 'a>);
+
+impl DispatchCheck<'_> {
+    fn matches(&self, connection: Entity, change: &ProfileChange) -> bool {
+        self.0.id.0 == change.operation_id.to_string()
+            && self.0.target.0 == change.id
+            && self.0.base.0 == Some(change.base_revision)
+            && self.0.sent.connection == connection
+            && self.0.deleted == change.name.is_none()
+            && (self.0.deleted || self.0.name.map(|name| name.as_str()) == change.name.as_deref())
+    }
+}
+
+struct RemoteProfilePage<'a>(&'a [Record]);
+
+impl RemoteProfilePage<'_> {
+    fn accepts(&self, after: Option<Uuid>, next: Option<Uuid>, scope: Uuid) -> bool {
+        if self.0.len() > 16 {
             return false;
         }
         let mut previous = after;
-        for record in records {
+        for record in self.0 {
             if previous.is_some_and(|previous| record.id <= previous)
-                || Self::name(record, scope).is_err()
+                || RemoteProfileRecord(record).name(scope).is_err()
             {
                 return false;
             }
             previous = Some(record.id);
         }
-        next.is_none() || records.len() == 16 && next == previous
+        next.is_none() || self.0.len() == 16 && next == previous
     }
+}
 
-    fn name(record: &Record, scope: Uuid) -> Result<Option<String>, String> {
+struct RemoteProfileRecord<'a>(&'a Record);
+
+impl RemoteProfileRecord<'_> {
+    fn name(&self, scope: Uuid) -> Result<Option<String>, String> {
+        let record = self.0;
         if !record.is_valid()
             || record.scope_id != scope
             || record.components.len() > 2
