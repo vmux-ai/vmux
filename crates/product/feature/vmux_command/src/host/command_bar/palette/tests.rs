@@ -121,15 +121,15 @@ fn start_results_wait_for_the_latest_query_to_settle() {
         ..Default::default()
     };
 
-    input.synchronize_results(now);
+    PaletteDraftControl(&mut input).synchronize_results(now);
     input.query = "co".to_string();
-    input.synchronize_results(now);
+    PaletteDraftControl(&mut input).synchronize_results(now);
     input.query = "codex".to_string();
-    input.synchronize_results(now + Duration::from_millis(1));
+    PaletteDraftControl(&mut input).synchronize_results(now + Duration::from_millis(1));
 
     assert_eq!(input.result_query, "");
-    assert!(!input.settle_results(now + Duration::from_millis(120)));
-    assert!(input.settle_results(now + Duration::from_millis(121)));
+    assert!(!PaletteDraftControl(&mut input).settle_results(now + Duration::from_millis(120)));
+    assert!(PaletteDraftControl(&mut input).settle_results(now + Duration::from_millis(121)));
     assert_eq!(input.result_query, "codex");
 }
 
@@ -142,7 +142,7 @@ fn modal_results_follow_input_without_debounce() {
     };
 
     input.query = ">close".to_string();
-    input.synchronize_results(Instant::now());
+    PaletteDraftControl(&mut input).synchronize_results(Instant::now());
 
     assert_eq!(input.result_query, ">close");
     assert!(input.result_pending.is_none());

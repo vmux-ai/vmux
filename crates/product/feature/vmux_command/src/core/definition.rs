@@ -126,18 +126,12 @@ impl CommandBindingRegistration {
     ) -> Self {
         Self {
             declaration: vmux_feature::CommandBindingRegistration::of::<M>(selector),
-            attach: attach::<T>,
+            attach: |entity, definition, commands| {
+                if let Some(bundle) = T::for_command(&definition.id) {
+                    commands.entity(entity).insert(bundle);
+                }
+            },
         }
-    }
-}
-
-fn attach<T: CommandBinding>(
-    entity: Entity,
-    definition: &CommandDefinition,
-    commands: &mut Commands,
-) {
-    if let Some(bundle) = T::for_command(&definition.id) {
-        commands.entity(entity).insert(bundle);
     }
 }
 

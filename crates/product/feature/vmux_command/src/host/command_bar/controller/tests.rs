@@ -114,21 +114,38 @@ fn command_names_localize_every_hierarchy_segment() {
     );
 }
 
+struct RevealFixture;
+
+impl RevealFixture {
+    fn waiting(frames: u8, open_id: OpenId) -> PendingCommandBarReveal {
+        PendingCommandBarReveal {
+            frames,
+            open_id,
+            payload: Some(CommandBarOpenEvent {
+                open_id,
+                ..Default::default()
+            }),
+            started_at: Some(Instant::now()),
+            last_retry: None,
+        }
+    }
+}
+
 #[test]
 fn command_bar_open_payload_retries_until_rendered_ack() {
-    let pending = PendingCommandBarReveal::waiting(0, OpenId(7));
-    assert!(pending.should_retry(None));
-    assert!(pending.should_retry(Some(OpenId(6))));
-    assert!(!pending.should_retry(Some(OpenId(7))));
+    let pending = RevealFixture::waiting(0, OpenId(7));
+    assert!(CommandBarRevealState(&pending).should_retry(None));
+    assert!(CommandBarRevealState(&pending).should_retry(Some(OpenId(6))));
+    assert!(!CommandBarRevealState(&pending).should_retry(Some(OpenId(7))));
 
-    let closed = PendingCommandBarReveal::waiting(0, OpenId::NONE);
-    assert!(!closed.should_retry(None));
+    let closed = RevealFixture::waiting(0, OpenId::NONE);
+    assert!(!CommandBarRevealState(&closed).should_retry(None));
 
     let empty = PendingCommandBarReveal {
         payload: None,
-        ..PendingCommandBarReveal::waiting(0, OpenId(7))
+        ..RevealFixture::waiting(0, OpenId(7))
     };
-    assert!(!empty.should_retry(None));
+    assert!(!CommandBarRevealState(&empty).should_retry(None));
 }
 
 #[test]
@@ -215,11 +232,12 @@ fn ready_command_bar_modal_still_prewarms_hidden_and_renderable() {
 #[test]
 fn command_bar_reveal_waits_for_matching_open_id() {
     assert_eq!(
-        PendingCommandBarReveal::waiting(1, OpenId(7)).next_frame(None, false, false, false),
+        CommandBarRevealState(&RevealFixture::waiting(1, OpenId(7)))
+            .next_frame(None, false, false, false),
         Some(2)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(1, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(1, OpenId(7))).next_frame(
             Some(OpenId(6)),
             false,
             false,
@@ -228,7 +246,7 @@ fn command_bar_reveal_waits_for_matching_open_id() {
         Some(2)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(0, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(0, OpenId(7))).next_frame(
             Some(OpenId(7)),
             false,
             false,
@@ -237,7 +255,7 @@ fn command_bar_reveal_waits_for_matching_open_id() {
         Some(1)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(2, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(2, OpenId(7))).next_frame(
             Some(OpenId(7)),
             false,
             false,
@@ -250,15 +268,17 @@ fn command_bar_reveal_waits_for_matching_open_id() {
 #[test]
 fn command_bar_reveal_falls_back_when_rendered_event_is_missing() {
     assert_eq!(
-        PendingCommandBarReveal::waiting(0, OpenId(7)).next_frame(None, false, false, false),
+        CommandBarRevealState(&RevealFixture::waiting(0, OpenId(7)))
+            .next_frame(None, false, false, false),
         Some(1)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(10, OpenId(7)).next_frame(None, false, false, false),
+        CommandBarRevealState(&RevealFixture::waiting(10, OpenId(7)))
+            .next_frame(None, false, false, false),
         None
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(10, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(10, OpenId(7))).next_frame(
             Some(OpenId(6)),
             false,
             false,
@@ -271,7 +291,7 @@ fn command_bar_reveal_falls_back_when_rendered_event_is_missing() {
 #[test]
 fn command_bar_reveal_does_not_require_texture_after_rendered_event() {
     assert_eq!(
-        PendingCommandBarReveal::waiting(2, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(2, OpenId(7))).next_frame(
             Some(OpenId(7)),
             false,
             false,
@@ -284,11 +304,12 @@ fn command_bar_reveal_does_not_require_texture_after_rendered_event() {
 #[test]
 fn native_command_bar_waits_for_size_and_rendered_ack() {
     assert_eq!(
-        PendingCommandBarReveal::waiting(10, OpenId(7)).next_frame(None, true, false, true),
+        CommandBarRevealState(&RevealFixture::waiting(10, OpenId(7)))
+            .next_frame(None, true, false, true),
         Some(11)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(10, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(10, OpenId(7))).next_frame(
             Some(OpenId(7)),
             true,
             false,
@@ -297,7 +318,7 @@ fn native_command_bar_waits_for_size_and_rendered_ack() {
         Some(11)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(2, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(2, OpenId(7))).next_frame(
             Some(OpenId(7)),
             true,
             false,
@@ -310,27 +331,28 @@ fn native_command_bar_waits_for_size_and_rendered_ack() {
 #[test]
 fn native_command_bar_aborts_stalled_reveal() {
     let now = Instant::now();
-    let mut pending = PendingCommandBarReveal::waiting(0, OpenId(7));
-    pending.started_at = Some(now - PendingCommandBarReveal::NATIVE_REVEAL_TIMEOUT);
+    let mut pending = RevealFixture::waiting(0, OpenId(7));
+    pending.started_at = Some(now - CommandBarRevealState::NATIVE_REVEAL_TIMEOUT);
 
-    assert!(pending.timed_out(now, None, true, false, false));
-    assert!(pending.timed_out(now, Some(OpenId(7)), true, false, false));
-    assert!(!pending.timed_out(now, Some(OpenId(7)), true, false, true));
-    assert!(!pending.timed_out(now, None, false, false, false));
+    assert!(CommandBarRevealState(&pending).timed_out(now, None, true, false, false));
+    assert!(CommandBarRevealState(&pending).timed_out(now, Some(OpenId(7)), true, false, false));
+    assert!(!CommandBarRevealState(&pending).timed_out(now, Some(OpenId(7)), true, false, true));
+    assert!(!CommandBarRevealState(&pending).timed_out(now, None, false, false, false));
 
     pending.started_at =
-        Some(now - (PendingCommandBarReveal::NATIVE_REVEAL_TIMEOUT - Duration::from_millis(1)));
-    assert!(!pending.timed_out(now, None, true, false, false));
+        Some(now - (CommandBarRevealState::NATIVE_REVEAL_TIMEOUT - Duration::from_millis(1)));
+    assert!(!CommandBarRevealState(&pending).timed_out(now, None, true, false, false));
 }
 
 #[test]
 fn native_overlay_waits_for_rendered_ack() {
     assert_eq!(
-        PendingCommandBarReveal::waiting(10, OpenId(7)).next_frame(None, false, true, false),
+        CommandBarRevealState(&RevealFixture::waiting(10, OpenId(7)))
+            .next_frame(None, false, true, false),
         Some(11)
     );
     assert_eq!(
-        PendingCommandBarReveal::waiting(2, OpenId(7)).next_frame(
+        CommandBarRevealState(&RevealFixture::waiting(2, OpenId(7))).next_frame(
             Some(OpenId(7)),
             false,
             true,
@@ -357,7 +379,7 @@ fn native_command_bar_stalled_reveal_stays_hidden() {
                     open_id: OpenId(7),
                     ..Default::default()
                 }),
-                started_at: Some(Instant::now() - PendingCommandBarReveal::NATIVE_REVEAL_TIMEOUT),
+                started_at: Some(Instant::now() - CommandBarRevealState::NATIVE_REVEAL_TIMEOUT),
                 last_retry: None,
             },
         ))
@@ -410,9 +432,9 @@ fn native_command_bar_does_not_timeout_from_rapid_updates() {
 fn command_bar_reveal_without_payload_rejects_size() {
     let pending = PendingCommandBarReveal {
         payload: None,
-        ..PendingCommandBarReveal::waiting(0, OpenId(7))
+        ..RevealFixture::waiting(0, OpenId(7))
     };
-    assert!(!pending.accepts_size());
+    assert!(!CommandBarRevealState(&pending).accepts_size());
 }
 
 #[test]
@@ -428,8 +450,11 @@ fn native_command_bar_accepts_hidden_open_size() {
         last_retry: None,
     };
 
-    assert!(pending.accepts_size());
-    assert_eq!(pending.next_frame(None, true, false, true), Some(1));
+    assert!(CommandBarRevealState(&pending).accepts_size());
+    assert_eq!(
+        CommandBarRevealState(&pending).next_frame(None, true, false, true),
+        Some(1)
+    );
 }
 
 #[derive(Resource, Default)]
@@ -818,23 +843,23 @@ fn command_bar_open_runs_after_tab_commands() {
 #[test]
 fn pending_reveal_is_active_only_with_real_open_id() {
     assert!(
-        !PendingCommandBarReveal {
+        !CommandBarRevealState(&PendingCommandBarReveal {
             frames: 0,
             open_id: OpenId::NONE,
             payload: None,
             started_at: None,
             last_retry: None,
-        }
+        })
         .is_active()
     );
     assert!(
-        PendingCommandBarReveal {
+        CommandBarRevealState(&PendingCommandBarReveal {
             frames: 0,
             open_id: OpenId(7),
             payload: None,
             started_at: Some(Instant::now()),
             last_retry: None,
-        }
+        })
         .is_active()
     );
 }

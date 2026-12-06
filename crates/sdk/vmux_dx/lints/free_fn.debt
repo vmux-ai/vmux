@@ -41,10 +41,6 @@ free_fn|vmux_browser::present::layout::sync_child_transform
 free_fn|vmux_browser::present::windowed_page_is_visible
 free_fn|vmux_browser::present::windowed_page_needs_reveal
 free_fn|vmux_browser::present::windowed_page_z_position
-free_fn|vmux_command::core::definition::attach
-free_fn|vmux_command::host::command_bar::palette::dispatch::dispatch_row_payload
-free_fn|vmux_command::host::command_bar::palette::dispatch::submit_typed_fallback
-free_fn|vmux_command::ui::use_command_bar_ui
 free_fn|vmux_desktop::macos::activate_app
 free_fn|vmux_desktop::macos::activate_window
 free_fn|vmux_desktop::macos::observe_notification

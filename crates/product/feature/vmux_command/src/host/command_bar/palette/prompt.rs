@@ -30,18 +30,6 @@ pub(super) struct PalettePrompt {
     inflight: Option<PromptFlight>,
 }
 
-impl PalettePrompt {
-    fn context_for(agent: &str, cwd: &str) -> Option<PromptContext> {
-        if agent.is_empty() || cwd.is_empty() {
-            return None;
-        }
-        Some(PromptContext {
-            agent: agent.to_string(),
-            cwd: cwd.to_string(),
-        })
-    }
-}
-
 #[derive(Clone, PartialEq, Eq)]
 struct PromptContext {
     agent: String,
@@ -91,7 +79,11 @@ fn update(
             snapshot.open_id = context.open_id;
             snapshot.prompt_history.clear();
         }
-        let desired = PalettePrompt::context_for(&context.agent, &context.cwd);
+        let desired =
+            (!context.agent.is_empty() && !context.cwd.is_empty()).then(|| PromptContext {
+                agent: context.agent.clone(),
+                cwd: context.cwd.clone(),
+            });
         if prompt.desired != desired {
             prompt.desired = desired;
             prompt.loaded = None;

@@ -7,7 +7,7 @@ use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest, PathComplete
 use vmux_ecs::{JobWake, UiStateWrite};
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRoot, PathCompletionRequest,
+    CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PathCompletionRequest,
     PendingProjectCompletion, RootSnapshotQuery, RootWalkResult, RootWalkTask, Sources,
 };
 
@@ -124,7 +124,7 @@ fn request(
     let active = sources.active_root();
     let recent = sources.recent_paths();
     let Some(response) =
-        CompletionIndex::rank(&ready, active.as_deref(), &recent, query, request_id)
+        CompletionRanker(&ready).rank(active.as_deref(), &recent, query, request_id)
     else {
         commands.entity(asking).insert(PathCompletionRequest {
             request_id,
@@ -184,8 +184,7 @@ fn answer_index(
         }
         let response = if waiting.answered_with != generation {
             waiting.answered_with = generation;
-            CompletionIndex::rank(
-                &ready,
+            CompletionRanker(&ready).rank(
                 active.as_deref(),
                 &recent,
                 &waiting.query,
@@ -222,7 +221,11 @@ fn start_paths(
         let request_id = request.request_id;
         let wake = JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let result = PathCompletionRequest::list_directory(&query, request_id);
+            let result = crate::driver::CommandBarFsIo::list_directory(
+                &query,
+                request_id,
+                CompletionRanker::MAX_RESULTS,
+            );
             if let Some(wake) = wake {
                 wake.wake();
             }

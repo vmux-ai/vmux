@@ -11,7 +11,7 @@ use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
+use super::{PaletteDraftControl, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use crate::host::command_bar::CommandBarDismiss;
 use crate::{CommandDispatch, CommandPaletteSurface};
 
@@ -288,7 +288,7 @@ fn dismiss(
     let Ok(mut input) = palettes.get_mut(target) else {
         return;
     };
-    input.bump_close_revision();
+    PaletteDraftControl(&mut input).bump_close_revision();
     commands.trigger(CommandBarDismiss::new(target, true));
 }
 

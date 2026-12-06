@@ -1,4 +1,4 @@
-use super::{CommandPalette, use_command_bar_ui};
+use super::{CommandBarUi, CommandPalette};
 use dioxus::prelude::*;
 use vmux_api::command_bar::{DeactivateRequest, DismissRequest};
 use vmux_ui::components::popup::Dismissal;
@@ -8,7 +8,7 @@ use crate::CommandPaletteSurface;
 
 #[component]
 pub fn CommandBarPanel() -> Element {
-    let state = use_command_bar_ui();
+    let state = CommandBarUi::use_state();
     let close = EventHandler::new(move |()| {
         let _ = send(&DismissRequest);
     });

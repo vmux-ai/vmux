@@ -1,5 +1,11 @@
 use super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use bevy::prelude::Component;
+use collect::PaletteItemCollector;
+use files::PaletteMergedRows;
+use item_rows::PaletteItemRows;
+pub(crate) use mode::{PaletteDraftRules, PaletteOpenMode};
+use presentation::PaletteRowPresentation;
+use prompts::PalettePromptRows;
 use vmux_api::PageIcon;
 use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarPick, CommandBarResultItem, CommandPaletteAgent,
@@ -64,49 +70,57 @@ pub(super) struct PaletteRowsSnapshot {
     pub(super) mode: PaletteMode,
 }
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteRowsBuilder<'a>(pub(super) &'a PaletteOpen);
+
+impl PaletteRowsBuilder<'_> {
     pub(super) fn build(
-        opened: &PaletteOpen,
+        &self,
         draft: &PaletteDraftInput,
         snapshot: &PaletteSnapshot,
         query: &str,
-    ) -> Self {
-        let state = &opened.0;
+    ) -> PaletteRowsSnapshot {
+        let state = &self.0.0;
         let is_start = draft.surface.is_start();
-        let mode = opened.mode(query);
-        let prompt_targets = Self::prompt_targets(&state.pages, "");
+        let mode = PaletteOpenMode(self.0).mode(query);
+        let prompt_targets = PaletteMergedRows::prompt_targets(&state.pages, "");
         let default_target = prompt_targets
             .iter()
-            .find(|item| Self::prompt_target_url(item) == Some(draft.target_url.as_str()))
+            .find(|item| {
+                PaletteRowActivation::prompt_target_url(item) == Some(draft.target_url.as_str())
+            })
             .cloned()
             .or_else(|| prompt_targets.first().cloned());
         let prompt_mode =
-            matches!(mode, PaletteMode::Search) && PaletteDraftInput::is_prompt(query);
+            matches!(mode, PaletteMode::Search) && PaletteDraftRules::is_prompt(query);
         let start_prompt_mode = is_start && prompt_mode;
 
-        let mut items = Self::collect_items(
+        let mut items = PaletteItemCollector(snapshot).collect_items(
             state,
-            snapshot,
             query,
             draft.surface,
             &mode,
             start_prompt_mode,
         );
         if start_prompt_mode {
-            Self::prepend_targets(&mut items, default_target.as_ref(), &prompt_targets, query);
+            PalettePromptRows::prepend_targets(
+                &mut items,
+                default_target.as_ref(),
+                &prompt_targets,
+                query,
+            );
         } else if prompt_mode {
-            Self::insert_target(&mut items, default_target.as_ref(), query);
+            PaletteRowPresentation::insert_target(&mut items, default_target.as_ref(), query);
         }
         for item in &mut items {
             let show_hint = prompt_mode
-                && Self::prompt_target_url(item).is_some()
-                && !Self::prompt_target_matches(item, query);
+                && PaletteRowActivation::prompt_target_url(item).is_some()
+                && !PaletteRowActivation::prompt_target_matches(item, query);
             if item.kind == PaletteRowKind::Page && item.prompt_hint != show_hint {
-                Self::apply_prompt_hint(item, show_hint);
+                PaletteItemRows::apply_prompt_hint(item, show_hint);
             }
         }
 
-        Self {
+        PaletteRowsSnapshot {
             items,
             prompt_targets,
             default_target,
@@ -116,16 +130,21 @@ impl PaletteRowsSnapshot {
             mode,
         }
     }
+}
 
+pub(super) struct PaletteRowsView<'a>(pub(super) &'a PaletteRowsSnapshot);
+
+impl<'a> PaletteRowsView<'a> {
     pub(super) fn selected(&self, stored: usize) -> usize {
-        stored.min(self.items.len().saturating_sub(1))
+        stored.min(self.0.items.len().saturating_sub(1))
     }
 
-    pub(super) fn effective_target(&self, selected: usize) -> Option<&PaletteRow> {
-        self.items
+    pub(super) fn effective_target(&self, selected: usize) -> Option<&'a PaletteRow> {
+        self.0
+            .items
             .get(selected)
-            .filter(|item| Self::prompt_target_url(item).is_some())
-            .or(self.default_target.as_ref())
+            .filter(|item| PaletteRowActivation::prompt_target_url(item).is_some())
+            .or(self.0.default_target.as_ref())
     }
 
     pub(super) fn project_ui(
@@ -134,22 +153,23 @@ impl PaletteRowsSnapshot {
         input: &PaletteDraftInput,
     ) -> (CommandPaletteProjection, CommandPaletteComposer) {
         let selected = self.selected(input.selected);
-        let active = self.items.get(selected);
+        let active = self.0.items.get(selected);
         let navigating = if input.navigating { active } else { None };
         let effective_target = self.effective_target(selected);
-        let composer = opened.build_composer(&self.prompt_targets, effective_target);
-        let accent_agent = Self::accent_agent(&composer);
-        let row_text = if self.start_prompt_mode {
+        let composer =
+            PaletteComposerBuilder(opened).build(&self.0.prompt_targets, effective_target);
+        let accent_agent = PaletteRowPresentation::accent_agent(&composer);
+        let row_text = if self.0.start_prompt_mode {
             None
         } else {
-            Self::row_text_over(navigating, &input.query)
+            PaletteRowPresentation::row_text_over(navigating, &input.query)
         };
-        let mut rows = Vec::with_capacity(self.items.len());
-        for item in &self.items {
+        let mut rows = Vec::with_capacity(self.0.items.len());
+        for item in &self.0.items {
             rows.push(item.display.clone());
         }
-        let mut prompt_targets = Vec::with_capacity(self.prompt_targets.len());
-        for item in &self.prompt_targets {
+        let mut prompt_targets = Vec::with_capacity(self.0.prompt_targets.len());
+        for item in &self.0.prompt_targets {
             prompt_targets.push(item.display.clone());
         }
         let projection = CommandPaletteProjection {
@@ -158,24 +178,40 @@ impl PaletteRowsSnapshot {
             selected: selected as u32,
             navigating: input.navigating,
             row_text,
-            placeholder: opened.placeholder(&self.mode, input.surface),
-            glyph: Self::glyph_for(navigating, &self.mode, self.numbered),
-            numbered: self.numbered,
+            placeholder: PaletteOpenMode(opened).placeholder(&self.0.mode, input.surface),
+            glyph: PaletteRowPresentation::glyph_for(navigating, &self.0.mode, self.0.numbered),
+            numbered: self.0.numbered,
             numbered_count: 0,
             context_label: opened.0.context_label.clone(),
             accent_agent,
             composer: composer.clone(),
             prompt_targets,
-            default_target: self.default_target.as_ref().map(|row| row.display.clone()),
-            ghost: self.ghost.clone(),
-            start_prompt_mode: self.start_prompt_mode,
-            mode: self.mode.clone(),
+            default_target: self
+                .0
+                .default_target
+                .as_ref()
+                .map(|row| row.display.clone()),
+            ghost: self.0.ghost.clone(),
+            start_prompt_mode: self.0.start_prompt_mode,
+            mode: self.0.mode.clone(),
             mode_label: opened.0.picker_label.clone(),
             ..Default::default()
         };
         (projection, composer)
     }
 
+    pub(super) fn default_prompt_target(&self) -> &'a str {
+        self.0
+            .default_target
+            .as_ref()
+            .and_then(PaletteRowActivation::prompt_target_url)
+            .unwrap_or_default()
+    }
+}
+
+pub(super) struct PaletteRowActivation<'a>(pub(super) &'a PaletteRowsSnapshot);
+
+impl PaletteRowActivation<'_> {
     pub(super) fn accepts_typed(navigating: bool, item: &PaletteRow, query: &str) -> bool {
         navigating || Self::prompt_target_matches(item, query)
     }
@@ -186,29 +222,29 @@ impl PaletteRowsSnapshot {
         input: &PaletteDraftInput,
         clamped: usize,
     ) -> bool {
-        let Some(selected_row) = self.items.get(clamped) else {
+        let Some(selected_row) = self.0.items.get(clamped) else {
             return false;
         };
         if input.surface.is_start() {
-            if self.mode == PaletteMode::Slash && self.items.is_empty() {
+            if self.0.mode == PaletteMode::Slash && self.0.items.is_empty() {
                 return false;
             }
             if input.query.trim().is_empty() {
                 return false;
             }
-            if self.numbered {
+            if self.0.numbered {
                 return true;
             }
-            if self.start_prompt_mode {
+            if self.0.start_prompt_mode {
                 return Self::accepts_typed(input.navigating, selected_row, &input.query);
             }
-        } else if matches!(self.mode, PaletteMode::Picking(_)) {
+        } else if matches!(self.0.mode, PaletteMode::Picking(_)) {
             return !opened.0.picker_typed;
-        } else if matches!(self.mode, PaletteMode::Ex) {
+        } else if matches!(self.0.mode, PaletteMode::Ex) {
             return input.navigating;
         }
         Self::row_beats_guessed_url(Some(selected_row), &input.query)
-            || !PaletteDraftInput::opens_typed_url_on_enter(
+            || !PaletteDraftRules::opens_typed_url_on_enter(
                 &input.query,
                 opened.0.target,
                 input.navigating,
@@ -240,13 +276,6 @@ impl PaletteRowsSnapshot {
         }
     }
 
-    pub(super) fn default_prompt_target(&self) -> &str {
-        self.default_target
-            .as_ref()
-            .and_then(Self::prompt_target_url)
-            .unwrap_or_default()
-    }
-
     pub(super) fn prompt_target_url(item: &PaletteRow) -> Option<&str> {
         if item.kind == PaletteRowKind::Page && item.prompt_target {
             Some(item.display.url.as_str())
@@ -266,16 +295,18 @@ impl PaletteRowsSnapshot {
     }
 }
 
-impl PaletteOpen {
-    pub(super) fn build_composer(
+struct PaletteComposerBuilder<'a>(&'a PaletteOpen);
+
+impl PaletteComposerBuilder<'_> {
+    fn build(
         &self,
         prompt_targets: &[PaletteRow],
         effective_target: Option<&PaletteRow>,
     ) -> CommandPaletteComposer {
-        let state = &self.0;
+        let state = &self.0.0;
         let context = &state.prompt_context;
         let agent_url = effective_target
-            .and_then(PaletteRowsSnapshot::prompt_target_url)
+            .and_then(PaletteRowActivation::prompt_target_url)
             .unwrap_or_default()
             .to_string();
         let agent_title = match effective_target {
@@ -293,8 +324,9 @@ impl PaletteOpen {
                 icon: item.page_icon.clone(),
             });
         }
-        let models = Self::find_agent_models(&state.agent_models, &agent_url);
-        let modes = Self::find_agent_modes(&state.agent_modes, &agent_url);
+        let lookup = AgentOptionsLookup(self.0);
+        let models = lookup.find_agent_models(&agent_url);
+        let modes = lookup.find_agent_modes(&agent_url);
         let active_project = ProjectRow::for_directory(&context.projects, &context.cwd)
             .or_else(|| context.projects.iter().find(|project| project.is_active));
         let workspace_label = if let Some(project) = active_project {
@@ -341,15 +373,15 @@ impl PaletteOpen {
             agents,
             agent_title,
             agent_url,
-            model_name: Self::selected_model_name(models),
+            model_name: AgentOptionsLookup::selected_model_name(models),
             model_options: models.map(|row| row.models.clone()).unwrap_or_default(),
             model_agent_key: models.map(|row| row.agent_key.clone()).unwrap_or_default(),
             model_current_id: models.map(|row| row.selected.clone()).unwrap_or_default(),
             permission_modes: modes.map(|row| row.modes.clone()).unwrap_or_default(),
             permission_agent_key: modes.map(|row| row.agent_key.clone()).unwrap_or_default(),
             permission_current_id: modes.map(|row| row.selected.clone()).unwrap_or_default(),
-            permission_name: Self::selected_mode_name(modes),
-            permission_title: Self::selected_mode_title(modes),
+            permission_name: AgentOptionsLookup::selected_mode_name(modes),
+            permission_title: AgentOptionsLookup::selected_mode_title(modes),
             workspace_label,
             workspace_title,
             branch_label,
@@ -364,13 +396,20 @@ impl PaletteOpen {
             ahead: context.ahead,
         }
     }
+}
 
-    fn find_agent_models<'a>(rows: &'a [AgentModels], target_url: &str) -> Option<&'a AgentModels> {
+struct AgentOptionsLookup<'a>(&'a PaletteOpen);
+
+impl<'a> AgentOptionsLookup<'a> {
+    fn find_agent_models(&self, target_url: &str) -> Option<&'a AgentModels> {
         if target_url.is_empty() {
             return None;
         }
         let target = target_url.trim_end_matches('/');
-        rows.iter()
+        self.0
+            .0
+            .agent_models
+            .iter()
             .find(|row| row.url.trim_end_matches('/') == target)
     }
 
@@ -386,12 +425,15 @@ impl PaletteOpen {
         String::new()
     }
 
-    fn find_agent_modes<'a>(rows: &'a [AgentModes], target_url: &str) -> Option<&'a AgentModes> {
+    fn find_agent_modes(&self, target_url: &str) -> Option<&'a AgentModes> {
         if target_url.is_empty() {
             return None;
         }
         let target = target_url.trim_end_matches('/');
-        rows.iter()
+        self.0
+            .0
+            .agent_modes
+            .iter()
             .find(|row| row.url.trim_end_matches('/') == target)
     }
 

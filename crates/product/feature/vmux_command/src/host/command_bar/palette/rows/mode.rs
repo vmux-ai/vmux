@@ -6,7 +6,9 @@ use vmux_api::open_target::OpenTarget;
 use vmux_path::NavigationText;
 use vmux_ui::i18n::translate;
 
-impl PaletteOpen {
+pub(crate) struct PaletteOpenMode<'a>(pub(crate) &'a PaletteOpen);
+
+impl PaletteOpenMode<'_> {
     pub(crate) fn opens_at_end(url: &str, asserted: Option<&CommandBarPicker>) -> bool {
         if asserted.is_none() && url.trim() == "@" {
             return true;
@@ -28,8 +30,8 @@ impl PaletteOpen {
     pub(super) fn mode(&self, query: &str) -> PaletteMode {
         Self::mode_for(
             query,
-            self.0.picker.clone(),
-            &self.0.prompt_context.slash_commands,
+            self.0.0.picker.clone(),
+            &self.0.0.prompt_context.slash_commands,
         )
     }
 
@@ -67,7 +69,7 @@ impl PaletteOpen {
         if query.trim() == "/" {
             return !slash_commands.is_empty();
         }
-        let Some((name, _)) = PaletteDraftInput::slash_token(query) else {
+        let Some((name, _)) = PaletteDraftRules::slash_token(query) else {
             return false;
         };
         let lowered = name.to_lowercase();
@@ -78,7 +80,7 @@ impl PaletteOpen {
 
     pub(super) fn placeholder(&self, mode: &PaletteMode, surface: CommandPaletteSurface) -> String {
         if matches!(mode, PaletteMode::Picking(_)) {
-            return self.0.picker_placeholder.clone();
+            return self.0.0.picker_placeholder.clone();
         }
         if matches!(mode, PaletteMode::Ex) {
             return translate("command-ex-placeholder");
@@ -86,7 +88,7 @@ impl PaletteOpen {
         match surface {
             CommandPaletteSurface::Start => translate("command-search-ask"),
             CommandPaletteSurface::Modal => {
-                if matches!(self.0.target, Some(OpenTarget::InNewStack)) {
+                if matches!(self.0.0.target, Some(OpenTarget::InNewStack)) {
                     translate("command-new-tab-placeholder")
                 } else {
                     translate("command-placeholder")
@@ -96,7 +98,9 @@ impl PaletteOpen {
     }
 }
 
-impl PaletteDraftInput {
+pub(crate) struct PaletteDraftRules<'a>(#[allow(dead_code)] &'a PaletteDraftInput);
+
+impl PaletteDraftRules<'_> {
     pub(crate) fn only_files(input: &str) -> bool {
         input.trim_start().starts_with('@')
     }

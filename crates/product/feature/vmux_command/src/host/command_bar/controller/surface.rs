@@ -11,8 +11,8 @@ use vmux_flex::Visibility;
 
 use super::{
     CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
-    CommandBarRecreating, CommandBarRenderedOpen, CommandBarSurface, ControllerSet,
-    PendingCommandBarReveal,
+    CommandBarRecreating, CommandBarRenderedOpen, CommandBarRevealState, CommandBarSurface,
+    ControllerSet, PendingCommandBarReveal,
 };
 use crate::CommandBar;
 use crate::host::command_bar::CommandBarDismiss;
@@ -163,7 +163,7 @@ fn resize(
         return;
     };
     if *visibility == Visibility::Hidden
-        && !pending_reveal.is_some_and(PendingCommandBarReveal::accepts_size)
+        && !pending_reveal.is_some_and(|reveal| CommandBarRevealState(reveal).accepts_size())
     {
         return;
     }
@@ -208,7 +208,7 @@ fn retry(mut commands: Commands, browsers: CommandBarBrowsers, mut query: RetryB
         let Some(payload) = pending.payload.as_ref() else {
             continue;
         };
-        if !pending.should_retry(rendered_open_id) {
+        if !CommandBarRevealState(&pending).should_retry(rendered_open_id) {
             pending.last_retry = None;
             continue;
         }
@@ -216,7 +216,7 @@ fn retry(mut commands: Commands, browsers: CommandBarBrowsers, mut query: RetryB
             continue;
         }
         if pending.last_retry.is_some_and(|last| {
-            now.duration_since(last) < PendingCommandBarReveal::OPEN_RETRY_INTERVAL
+            now.duration_since(last) < CommandBarRevealState::OPEN_RETRY_INTERVAL
         }) {
             continue;
         }

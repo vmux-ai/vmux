@@ -41,33 +41,35 @@ struct CompletionIndex {
     generation: u64,
 }
 
-impl CompletionIndex {
+struct CompletionRanker<'a>(&'a [(&'a Path, &'a RootWalkResult)]);
+
+impl CompletionRanker<'_> {
     const MAX_RESULTS: usize = 200;
     const ACTIVE_PROJECT_LIFT: i32 = 40;
     const RECENT_FILE_LIFT: i32 = 16;
 
     fn rank(
-        roots: &[(&Path, &RootWalkResult)],
+        &self,
         active: Option<&Path>,
         recent: &[String],
         query: &str,
         request_id: u64,
     ) -> Option<PathCompleteResponse> {
-        if roots.is_empty() {
+        if self.0.is_empty() {
             return None;
         }
         let mut terms = Vec::new();
         let mut needed = 0u64;
         for term in query.split_whitespace() {
             let term = term.to_lowercase();
-            needed |= RootWalkResult::mask_for(&term);
+            needed |= WalkedPathScorer::mask_for(&term);
             terms.push(term);
         }
         let mut partial = false;
         let mut seen = 0usize;
         let mut best: Vec<(i32, &Path, &WalkedPath)> = Vec::with_capacity(Self::MAX_RESULTS + 1);
         for favoured in [true, false] {
-            for (root, walked) in roots {
+            for (root, walked) in self.0 {
                 let is_favoured = active == Some(*root);
                 if is_favoured != favoured {
                     continue;
@@ -79,14 +81,14 @@ impl CompletionIndex {
                     0
                 };
                 for path in &walked.paths {
-                    let Some(score) = RootWalkResult::score_path(path, &terms, needed) else {
+                    let Some(score) = WalkedPathScorer(path).score(&terms, needed) else {
                         continue;
                     };
                     Self::offer(&mut best, &mut seen, (score + lift, *root, path));
                 }
             }
         }
-        Self::apply_recency(&mut best, recent);
+        CompletionHits(&mut best).apply_recency(recent);
         let mut completions = Vec::with_capacity(best.len());
         for (_, root, path) in best {
             let project = root
@@ -135,13 +137,17 @@ impl CompletionIndex {
         best.insert(at, candidate);
         best.truncate(Self::MAX_RESULTS);
     }
+}
 
-    fn apply_recency(best: &mut [(i32, &Path, &WalkedPath)], recent: &[String]) {
+struct CompletionHits<'a, 'b>(&'a mut [(i32, &'b Path, &'b WalkedPath)]);
+
+impl CompletionHits<'_, '_> {
+    fn apply_recency(&mut self, recent: &[String]) {
         if recent.is_empty() {
             return;
         }
         let mut lifted = false;
-        for (score, root, path) in best.iter_mut() {
+        for (score, root, path) in self.0.iter_mut() {
             let Some(root_str) = root.to_str() else {
                 continue;
             };
@@ -151,12 +157,12 @@ impl CompletionIndex {
                     .is_some_and(|rest| rest.strip_prefix('/').unwrap_or(rest) == path.relative)
             });
             if matched {
-                *score += Self::RECENT_FILE_LIFT;
+                *score += CompletionRanker::RECENT_FILE_LIFT;
                 lifted = true;
             }
         }
         if lifted {
-            best.sort_by(Self::compare_hit);
+            self.0.sort_by(CompletionRanker::compare_hit);
         }
     }
 }
@@ -167,11 +173,13 @@ struct CompletionRoot(PathBuf);
 #[derive(Component)]
 struct RootWalkBuiltAt(Instant);
 
-impl RootWalkBuiltAt {
+struct WalkFreshness<'a>(&'a RootWalkBuiltAt);
+
+impl WalkFreshness<'_> {
     const TTL: Duration = Duration::from_secs(60);
 
     fn expired(&self) -> bool {
-        self.0.elapsed() > Self::TTL
+        self.0.0.elapsed() > Self::TTL
     }
 }
 
@@ -183,7 +191,7 @@ impl RootWalkTask {
         let walked = root.to_path_buf();
         let wake = JobWake::optional_waker(wake);
         Self(IoTaskPool::get().spawn(async move {
-            let result = RootWalkResult::scan(&walked);
+            let result = RootWalkScanner::scan(&walked);
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -206,12 +214,14 @@ struct RootWalkResult {
     partial: bool,
 }
 
-impl RootWalkResult {
+struct RootWalkScanner<'a>(&'a mut RootWalkResult);
+
+impl RootWalkScanner<'_> {
     const MAX_INDEXED_PATHS: usize = 400_000;
 
     fn entry(relative: String, is_dir: bool) -> WalkedPath {
         let lowered = relative.to_lowercase();
-        let mask = Self::mask_for(&lowered);
+        let mask = WalkedPathScorer::mask_for(&lowered);
         let folded = if lowered == relative {
             None
         } else {
@@ -225,27 +235,32 @@ impl RootWalkResult {
         }
     }
 
-    fn scan(root: &Path) -> Self {
+    fn scan(root: &Path) -> RootWalkResult {
         let (entries, partial) =
             crate::driver::CommandBarFsIo::walk_root(root, Self::MAX_INDEXED_PATHS);
-        let mut walked = Self {
+        let mut walked = RootWalkResult {
             paths: Vec::with_capacity(entries.len()),
             partial,
         };
+        let mut scanner = RootWalkScanner(&mut walked);
         for (relative, is_dir) in entries {
-            walked.push_capped(relative, is_dir, Self::MAX_INDEXED_PATHS);
+            scanner.push_capped(relative, is_dir, Self::MAX_INDEXED_PATHS);
         }
         walked
     }
 
     fn push_capped(&mut self, relative: String, is_dir: bool, ceiling: usize) {
-        if self.paths.len() >= ceiling {
-            self.partial = true;
+        if self.0.paths.len() >= ceiling {
+            self.0.partial = true;
             return;
         }
-        self.paths.push(Self::entry(relative, is_dir));
+        self.0.paths.push(Self::entry(relative, is_dir));
     }
+}
 
+struct WalkedPathScorer<'a>(&'a WalkedPath);
+
+impl WalkedPathScorer<'_> {
     fn mask_for(folded: &str) -> u64 {
         let mut held = 0u64;
         for ch in folded.chars() {
@@ -258,13 +273,13 @@ impl RootWalkResult {
         held
     }
 
-    fn score_path(path: &WalkedPath, terms: &[String], needed: u64) -> Option<i32> {
-        if path.mask & needed != needed {
+    fn score(&self, terms: &[String], needed: u64) -> Option<i32> {
+        if self.0.mask & needed != needed {
             return None;
         }
-        let folded = match &path.folded {
+        let folded = match &self.0.folded {
             Some(folded) => folded.as_str(),
-            None => path.relative.as_str(),
+            None => self.0.relative.as_str(),
         };
         let mut total = 0;
         for term in terms {
@@ -336,16 +351,6 @@ struct PendingProjectCompletion {
 struct PathCompletionRequest {
     request_id: u64,
     query: String,
-}
-
-impl PathCompletionRequest {
-    fn list_directory(query: &str, request_id: u64) -> PathCompleteResponse {
-        crate::driver::CommandBarFsIo::list_directory(
-            query,
-            request_id,
-            CompletionIndex::MAX_RESULTS,
-        )
-    }
 }
 
 #[derive(SystemParam)]

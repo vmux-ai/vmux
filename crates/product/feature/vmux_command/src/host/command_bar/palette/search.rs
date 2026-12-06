@@ -1,4 +1,4 @@
-use super::{OpenVersion, PaletteDraftInput, PaletteSnapshot};
+use super::{OpenVersion, PaletteSnapshot};
 use bevy::prelude::Commands;
 use bevy::prelude::*;
 use bevy_cef::prelude::UiInput;
@@ -12,13 +12,17 @@ use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::{Cancel, Ready, Request, SearchPlugin, State};
 
+const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(60);
+const HISTORY_DEBOUNCE: Duration = Duration::from_millis(300);
+const HISTORY_SUGGESTION_LIMIT: u32 = 5;
+
 pub(super) struct PaletteSearchPlugin;
 
 impl Plugin for PaletteSearchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            SearchPlugin::<CompletionSearch>::new(PaletteSearch::COMPLETION_DEBOUNCE),
-            SearchPlugin::<HistorySearch>::new(PaletteSearch::HISTORY_DEBOUNCE),
+            SearchPlugin::<CompletionSearch>::new(COMPLETION_DEBOUNCE),
+            SearchPlugin::<HistorySearch>::new(HISTORY_DEBOUNCE),
         ))
         .add_observer(update)
         .add_observer(receive_files)
@@ -40,13 +44,11 @@ pub(super) struct PaletteSearch {
     query: String,
 }
 
-impl PaletteSearch {
-    const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(60);
-    const HISTORY_DEBOUNCE: Duration = Duration::from_millis(300);
-    const HISTORY_SUGGESTION_LIMIT: u32 = 5;
+struct HistoryQuery<'a>(&'a str);
 
-    fn parse_history_query(query: &str) -> Option<&str> {
-        let trimmed = query.trim();
+impl<'a> HistoryQuery<'a> {
+    fn parse(&self) -> Option<&'a str> {
+        let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('>')
             || trimmed.starts_with('/')
@@ -108,7 +110,7 @@ fn update(
         return;
     }
     search.query.clone_from(&request.query);
-    if let Some(query) = PaletteDraftInput::parse_completion_query(&search.query) {
+    if let Some(query) = super::rows::PaletteDraftRules::parse_completion_query(&search.query) {
         commands.trigger(Request::<CompletionSearch>::new(target, query));
     } else {
         commands.trigger(Cancel::<CompletionSearch>::new(target));
@@ -121,7 +123,7 @@ fn update(
         commands.trigger(Cancel::<HistorySearch>::new(target));
         return;
     }
-    if let Some(query) = PaletteSearch::parse_history_query(&search.query) {
+    if let Some(query) = HistoryQuery(&search.query).parse() {
         commands.trigger(Request::<HistorySearch>::new(target, query.to_string()));
     } else {
         commands.trigger(Cancel::<HistorySearch>::new(target));
@@ -185,7 +187,7 @@ fn request_history(trigger: On<Ready<HistorySearch>>, mut commands: Commands) {
         webview: ready.target,
         payload: HistorySuggestionsRequest {
             query: ready.query.clone(),
-            limit: PaletteSearch::HISTORY_SUGGESTION_LIMIT,
+            limit: HISTORY_SUGGESTION_LIMIT,
             request_id: ready.revision,
         },
     });
@@ -198,20 +200,14 @@ mod tests {
 
     #[test]
     fn history_only_queries_page_like_text() {
-        assert_eq!(
-            PaletteSearch::parse_history_query("rust docs"),
-            Some("rust docs")
-        );
-        assert_eq!(
-            PaletteSearch::parse_history_query("example.com"),
-            Some("example.com")
-        );
-        assert_eq!(PaletteSearch::parse_history_query(""), None);
-        assert_eq!(PaletteSearch::parse_history_query("> close"), None);
-        assert_eq!(PaletteSearch::parse_history_query("/usr/bin"), None);
-        assert_eq!(PaletteSearch::parse_history_query("~/notes"), None);
-        assert_eq!(PaletteSearch::parse_history_query("vmux://settings/"), None);
-        assert_eq!(PaletteSearch::parse_history_query("file:///tmp/a"), None);
+        assert_eq!(HistoryQuery("rust docs").parse(), Some("rust docs"));
+        assert_eq!(HistoryQuery("example.com").parse(), Some("example.com"));
+        assert_eq!(HistoryQuery("").parse(), None);
+        assert_eq!(HistoryQuery("> close").parse(), None);
+        assert_eq!(HistoryQuery("/usr/bin").parse(), None);
+        assert_eq!(HistoryQuery("~/notes").parse(), None);
+        assert_eq!(HistoryQuery("vmux://settings/").parse(), None);
+        assert_eq!(HistoryQuery("file:///tmp/a").parse(), None);
     }
 
     #[test]

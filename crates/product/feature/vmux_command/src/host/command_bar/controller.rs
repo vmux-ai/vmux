@@ -124,14 +124,16 @@ pub struct PendingCommandBarReveal {
     last_retry: Option<Instant>,
 }
 
-impl PendingCommandBarReveal {
+pub(super) struct CommandBarRevealState<'a>(pub(super) &'a PendingCommandBarReveal);
+
+impl CommandBarRevealState<'_> {
     const REVEAL_FRAMES: u8 = 2;
     const REVEAL_FALLBACK_FRAMES: u8 = 10;
     const NATIVE_REVEAL_TIMEOUT: Duration = Duration::from_secs(2);
     const OPEN_RETRY_INTERVAL: Duration = Duration::from_millis(100);
 
-    pub fn is_active(&self) -> bool {
-        self.open_id.is_open()
+    pub(super) fn is_active(&self) -> bool {
+        self.0.open_id.is_open()
     }
 
     fn next_frame(
@@ -142,24 +144,24 @@ impl PendingCommandBarReveal {
         has_native_size: bool,
     ) -> Option<u8> {
         if (native_windowed || native_overlay)
-            && self.open_id.is_open()
-            && (rendered_open_id != Some(self.open_id) || (native_windowed && !has_native_size))
+            && self.0.open_id.is_open()
+            && (rendered_open_id != Some(self.0.open_id) || (native_windowed && !has_native_size))
         {
-            return Some(self.frames.saturating_add(1));
+            return Some(self.0.frames.saturating_add(1));
         }
-        if !self.open_id.is_open() {
-            return Some(self.frames);
+        if !self.0.open_id.is_open() {
+            return Some(self.0.frames);
         }
-        if rendered_open_id != Some(self.open_id) {
-            if self.frames >= Self::REVEAL_FALLBACK_FRAMES {
+        if rendered_open_id != Some(self.0.open_id) {
+            if self.0.frames >= Self::REVEAL_FALLBACK_FRAMES {
                 return None;
             }
-            return Some(self.frames + 1);
+            return Some(self.0.frames + 1);
         }
-        if self.frames >= Self::REVEAL_FRAMES {
+        if self.0.frames >= Self::REVEAL_FRAMES {
             None
         } else {
-            Some(self.frames + 1)
+            Some(self.0.frames + 1)
         }
     }
 
@@ -172,35 +174,24 @@ impl PendingCommandBarReveal {
         has_native_size: bool,
     ) -> bool {
         let elapsed = self
+            .0
             .started_at
             .map(|started_at| now.duration_since(started_at))
             .unwrap_or_default();
         (native_windowed || native_overlay)
-            && self.open_id.is_open()
+            && self.0.open_id.is_open()
             && elapsed >= Self::NATIVE_REVEAL_TIMEOUT
-            && (rendered_open_id != Some(self.open_id) || (native_windowed && !has_native_size))
+            && (rendered_open_id != Some(self.0.open_id) || (native_windowed && !has_native_size))
     }
 
     fn should_retry(&self, rendered_open_id: Option<OpenId>) -> bool {
-        self.open_id.is_open() && self.payload.is_some() && rendered_open_id != Some(self.open_id)
+        self.0.open_id.is_open()
+            && self.0.payload.is_some()
+            && rendered_open_id != Some(self.0.open_id)
     }
 
     fn accepts_size(&self) -> bool {
-        self.open_id.is_open() && self.payload.is_some()
-    }
-
-    #[cfg(test)]
-    fn waiting(frames: u8, open_id: OpenId) -> Self {
-        Self {
-            frames,
-            open_id,
-            payload: Some(CommandBarOpenEvent {
-                open_id,
-                ..Default::default()
-            }),
-            started_at: Some(Instant::now()),
-            last_retry: None,
-        }
+        self.0.open_id.is_open() && self.0.payload.is_some()
     }
 }
 
@@ -290,7 +281,10 @@ impl CommandBarSurface<'_, '_> {
 }
 
 fn wake(wake: Option<Res<vmux_ecs::JobWake>>, pending: Query<&PendingCommandBarReveal>) {
-    if !pending.iter().any(PendingCommandBarReveal::is_active) {
+    if !pending
+        .iter()
+        .any(|reveal| CommandBarRevealState(reveal).is_active())
+    {
         return;
     }
     vmux_ecs::JobWake::wake_if(wake.as_deref());
@@ -391,7 +385,7 @@ fn open(
     payload.picker_typed = picker_typed;
     payload.picker_numbered = picker_numbered;
     payload.caret_at_end =
-        super::palette::PaletteOpen::opens_at_end(&payload.url, payload.picker.as_ref());
+        super::palette::PaletteOpenMode::opens_at_end(&payload.url, payload.picker.as_ref());
     payload.picks = picks;
     commands.trigger(vmux_ecs::UiStateWrite::<
         vmux_api::command_bar::CommandBarUiState,
@@ -434,7 +428,7 @@ fn reveal(mut commands: Commands, mut query: RevealBars) {
     {
         let now = Instant::now();
         let rendered_open_id = rendered.map(|rendered| rendered.0);
-        if pending.timed_out(
+        if CommandBarRevealState(&pending).timed_out(
             now,
             rendered_open_id,
             native_windowed,
@@ -448,7 +442,7 @@ fn reveal(mut commands: Commands, mut query: RevealBars) {
             });
             continue;
         }
-        match pending.next_frame(
+        match CommandBarRevealState(&pending).next_frame(
             rendered_open_id,
             native_windowed,
             native_overlay,

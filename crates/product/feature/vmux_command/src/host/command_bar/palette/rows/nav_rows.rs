@@ -5,7 +5,9 @@ use vmux_path::UrlPresentation;
 use vmux_ui::favicon::FaviconSource;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteNavRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PaletteNavRows<'_> {
     pub(super) fn navigate_row(url: String, is_url: bool) -> PaletteRow {
         let icon = PageIcon::Builtin(if is_url {
             BuiltinIcon::Globe
