@@ -174,8 +174,8 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
-            div { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface lg:grid lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-stretch",
-                div { class: "flex items-center bg-bg",
+            div { class: "mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+                div { class: "overflow-hidden rounded-xl border border-border-strong bg-surface",
                     match item.stage {
                         FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt, .. } => {
                             let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
@@ -213,16 +213,16 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                 }
 
-                ol { class: "m-0 flex list-none flex-col divide-y divide-border border-t border-border lg:border-l lg:border-t-0",
+                ol { class: "m-0 flex list-none flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface/50",
                     for (idx, (head, detail)) in item.steps.iter().enumerate() {
-                        li { class: "flex-1",
+                        li {
                             button {
                                 r#type: "button",
                                 aria_pressed: if idx == current { "true" } else { "false" },
                                 class: if idx == current {
-                                    "flex h-full w-full cursor-pointer items-baseline gap-3 border-l-2 border-text/80 bg-white/[0.045] px-4 py-3 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text/80 bg-text/[0.06] px-4 py-3 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
                                 } else {
-                                    "flex h-full w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent px-4 py-3 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                    "flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent px-4 py-3 text-left transition-colors duration-150 hover:bg-text/[0.03] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
                                 },
                                 onclick: move |_| {
                                     active_step.set(idx);
