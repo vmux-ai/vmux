@@ -8,8 +8,8 @@ use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::quic::{
     Bytes, LengthPrefixed, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
-    QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
-    SelfSignedIdentity, Trust,
+    QuicPeerIo, QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet,
+    RateLimitPolicy, SelfSignedIdentity, Trust,
 };
 use vmux_app::runner::HeadlessTokioRunner;
 
@@ -28,7 +28,7 @@ fn notify_bound(
 ) {
     for bound in &bound {
         if let Some(tx) = channel.0.take() {
-            let _ = tx.send(bound.addr());
+            let _ = tx.send(bound.0);
         }
     }
 }
@@ -49,12 +49,12 @@ fn serve_frames(
             continue;
         };
         if frame.payload.as_ref() == b"stop" {
-            assert!(peer.send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
+            assert!(QuicPeerIo(peer).send_frame_on(frame.stream_id, Bytes::from_static(b"bye")));
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut body = b"ok:".to_vec();
             body.extend_from_slice(&frame.payload);
-            assert!(peer.send_frame(Bytes::from(body)));
+            assert!(QuicPeerIo(peer).send_frame(Bytes::from(body)));
         }
     }
     for _ in disconnected.read() {
