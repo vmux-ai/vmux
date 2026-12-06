@@ -93,7 +93,10 @@ impl OauthCallbackDriver {
         read_timeout: Duration,
         max_request_line_bytes: u64,
         expected_state: &str,
-    ) -> Result<String, String> {
+    ) -> Result<Option<String>, String> {
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
         stream
             .set_read_timeout(Some(read_timeout))
             .map_err(|error| error.to_string())?;
@@ -102,7 +105,10 @@ impl OauthCallbackDriver {
         let length = reader
             .read_line(&mut request)
             .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 || length as u64 > max_request_line_bytes || !request.ends_with('\n') {
+        if length == 0 {
+            return Ok(None);
+        }
+        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
             return Err("invalid OAuth callback".to_string());
         }
         let target = request
@@ -110,13 +116,18 @@ impl OauthCallbackDriver {
             .next()
             .and_then(|line| line.split_whitespace().nth(1))
             .ok_or_else(|| "invalid OAuth callback".to_string())?;
+        let path = target.split('?').next().unwrap_or(target);
+        if path != "/callback" {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+            return Ok(None);
+        }
         let result = OauthCallback::parse_code(target, expected_state);
         let response = match result {
             Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
             Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
         };
         let _ = stream.write_all(response);
-        result
+        result.map(Some)
     }
 }
 
@@ -189,8 +200,7 @@ impl OauthCallback {
                 Self::READ_TIMEOUT,
                 Self::MAX_REQUEST_LINE_BYTES,
                 expected_state,
-            )
-            .map(Some),
+            ),
             None => Ok(None),
         }
     }
@@ -508,6 +518,30 @@ mod tests {
                 "/.well-known/oauth-authorization-server",
             ]
         );
+    }
+
+    #[test]
+    fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
+        let callback = OauthCallback::bind().unwrap();
+        let port = callback.listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            probe
+                .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .unwrap();
+            drop(probe);
+
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            stream
+                .write_all(
+                    b"GET /callback?code=auth123&state=expected HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                )
+                .unwrap();
+        });
+        let code = callback.wait("expected").unwrap();
+        client.join().unwrap();
+        assert_eq!(code, "auth123");
     }
 
     #[test]

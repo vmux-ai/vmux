@@ -23,11 +23,12 @@ impl TranscriptWriter<'_, '_> {
             for block in blocks.iter_mut() {
                 if let AssistantBlock::Diff {
                     call_id: existing,
+                    path: existing_path,
                     old_text: existing_old,
                     new_text: existing_new,
-                    ..
                 } = block
                     && existing == call_id
+                    && existing_path == path
                 {
                     *existing_old = old_text;
                     *existing_new = new_text;
@@ -38,11 +39,12 @@ impl TranscriptWriter<'_, '_> {
         for block in pending.iter_mut() {
             if let AssistantBlock::Diff {
                 call_id: existing,
+                path: existing_path,
                 old_text: existing_old,
                 new_text: existing_new,
-                ..
             } = block
                 && existing == call_id
+                && existing_path == path
             {
                 *existing_old = old_text;
                 *existing_new = new_text;

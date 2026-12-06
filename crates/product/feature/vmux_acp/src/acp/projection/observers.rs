@@ -194,10 +194,16 @@ fn apply_session_update(
                 && let Ok(workspace) =
                     WorkspaceLocation::new(name.to_string(), branch.to_string(), cwd, workspace_cwd)
             {
-                if let Some(session_cwd) = session_cwd.as_deref_mut() {
-                    session_cwd.0 = workspace.working_directory.clone();
+                let current_cwd = session_cwd
+                    .as_deref()
+                    .map(|cwd| cwd.0.clone())
+                    .unwrap_or_else(|| shared.0.cwd());
+                if workspace.allowed_from(&current_cwd) {
+                    if let Some(session_cwd) = session_cwd.as_deref_mut() {
+                        session_cwd.0 = workspace.working_directory.clone();
+                    }
+                    shared.0.publish_workspace_change(&workspace);
                 }
-                shared.0.publish_workspace_change(&workspace);
             }
         }
         _ => {}

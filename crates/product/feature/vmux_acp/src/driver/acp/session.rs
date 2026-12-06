@@ -270,9 +270,7 @@ impl AcpDriver {
                 Some(session_id.clone())
             }
             Err(err) => {
-                shared.projection.status(AgentRunStatus::Errored(format!(
-                    "acp session/new failed: {err}"
-                )));
+                shared.fail_startup(format!("acp session/new failed: {err}"));
                 None
             }
         }

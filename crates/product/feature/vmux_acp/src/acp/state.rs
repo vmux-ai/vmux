@@ -25,6 +25,7 @@ impl AcpSessionConfigs {
     }
 
     pub(super) fn apply_selected(&mut self, input: AcpSelectedConfigInput) -> bool {
+        let mut changed = false;
         if !input.config_options.is_empty() {
             let legacy = self
                 .0
@@ -40,14 +41,17 @@ impl AcpSessionConfigs {
             {
                 next.0.push(legacy);
             }
-            *self = next;
+            if *self != next {
+                *self = next;
+                changed = true;
+            }
         }
         let Some(config) = self
             .0
             .iter_mut()
             .find(|config| config.config_id.as_deref() == input.config_id.as_deref())
         else {
-            return false;
+            return changed;
         };
         if config.current_value == input.value
             || !config
@@ -55,7 +59,7 @@ impl AcpSessionConfigs {
                 .iter()
                 .any(|option| option.value == input.value)
         {
-            return false;
+            return changed;
         }
         config.current_value = input.value;
         true
