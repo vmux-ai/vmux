@@ -32,8 +32,8 @@ impl ExtensionShim {
     ) -> Result<String, String> {
         let manifest_path = directory.join("manifest.json");
         let raw = crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
-            .map_err(|error| error.to_string())?;
-        let mut manifest: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            .map_err(|e| e.to_string())?;
+        let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
             .and_then(Value::as_object_mut)
@@ -42,53 +42,25 @@ impl ExtensionShim {
             .get("service_worker")
             .and_then(Value::as_str)
             .ok_or("manifest has no background service worker")?;
-        let mut paths = [runtime_file, Self::PATCH_FILE, original];
-        for path in &mut paths {
-            while let Some(rest) = path.strip_prefix('/').or_else(|| path.strip_prefix("./")) {
-                *path = rest;
-            }
-            if path.is_empty()
-                || Path::new(path)
-                    .components()
-                    .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
-            {
-                return Err("manifest service worker path is invalid".into());
-            }
-        }
-        let [runtime_path, patch_path, original_path] = paths;
-        if original_path == Self::WORKER_LOADER_FILE
-            || original_path == patch_path
-            || original_path == runtime_path
-        {
-            return Err("manifest service worker is already generated".into());
-        }
         let is_module = background.get("type").and_then(Value::as_str) == Some("module");
-        let patch_source = Self::patch_source()?;
+        let loader = Template::render_worker_loader(
+            runtime_file,
+            Self::PATCH_FILE,
+            original,
+            Self::WORKER_LOADER_FILE,
+            is_module,
+        )?;
         let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        let mut loader = String::new();
-        for path in paths {
-            let encoded = if is_module {
-                serde_json::to_string(&format!("./{path}"))
-            } else {
-                serde_json::to_string(path)
-            }
-            .map_err(|error| error.to_string())?;
-            if is_module {
-                loader.push_str(&format!("import {encoded};\n"));
-            } else {
-                loader.push_str(&format!("importScripts({encoded});\n"));
-            }
-        }
-        crate::driver::fs::ExtensionFsIo::write(directory.join(Self::PATCH_FILE), patch_source)
-            .map_err(|error| error.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
-            .map_err(|error| error.to_string())?;
-        background.insert("service_worker".into(), Value::String(loader_file.clone()));
         crate::driver::fs::ExtensionFsIo::write(
-            manifest_path,
-            serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?,
+            directory.join(Self::PATCH_FILE),
+            Self::patch_source()?,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
+            .map_err(|e| e.to_string())?;
+        background.insert("service_worker".into(), Value::String(loader_file.clone()));
+        let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write(manifest_path, body).map_err(|e| e.to_string())?;
         Ok(loader_file)
     }
 

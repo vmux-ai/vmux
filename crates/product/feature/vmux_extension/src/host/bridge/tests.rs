@@ -1,3 +1,4 @@
+use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 use tungstenite::http::StatusCode;
@@ -320,12 +321,9 @@ fn replacement_session_cancels_old_inbound_route() {
 
 #[test]
 fn rejected_handshake_releases_watchdog_socket_immediately() {
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let mut client = TcpStream::connect(addr).unwrap();
+    let mut client = std::net::TcpStream::connect(addr).unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
@@ -354,11 +352,9 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
 
 #[test]
 fn stalled_handshake_still_times_out_at_deadline() {
-    use std::net::{TcpListener, TcpStream};
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let _client = TcpStream::connect(addr).unwrap();
+    let _client = std::net::TcpStream::connect(addr).unwrap();
     let (server_stream, _) = listener.accept().unwrap();
     let identities = HashMap::new();
     let started = Instant::now();

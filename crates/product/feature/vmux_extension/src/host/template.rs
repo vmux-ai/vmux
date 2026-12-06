@@ -1,3 +1,5 @@
+use std::path::{Component, Path};
+
 pub(crate) struct Template(String);
 
 impl Template {
@@ -19,6 +21,46 @@ impl Template {
             return Err("template contains unresolved vmux placeholder".into());
         }
         Ok(self.0)
+    }
+
+    pub(crate) fn render_worker_loader(
+        runtime: &str,
+        patch: &str,
+        original: &str,
+        loader_file: &str,
+        is_module: bool,
+    ) -> Result<String, String> {
+        let mut paths = [runtime, patch, original];
+        for path in &mut paths {
+            while let Some(rest) = path.strip_prefix('/').or_else(|| path.strip_prefix("./")) {
+                *path = rest;
+            }
+            if path.is_empty()
+                || Path::new(path)
+                    .components()
+                    .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+            {
+                return Err("manifest service worker path is invalid".into());
+            }
+        }
+        if [loader_file, paths[1], paths[0]].contains(&paths[2]) {
+            return Err("manifest service worker is already generated".into());
+        }
+        let mut loader = String::new();
+        for path in paths {
+            let spec = if is_module {
+                serde_json::to_string(&format!("./{path}"))
+            } else {
+                serde_json::to_string(path)
+            }
+            .map_err(|e| e.to_string())?;
+            if is_module {
+                loader.push_str(&format!("import {spec};\n"));
+            } else {
+                loader.push_str(&format!("importScripts({spec});\n"));
+            }
+        }
+        Ok(loader)
     }
 }
 
