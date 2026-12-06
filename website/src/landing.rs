@@ -9,14 +9,27 @@ use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNa
 const CLI_SNIPPET: &str =
     "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
 
+#[derive(Clone, PartialEq)]
+struct PillarStepData {
+    head: String,
+    detail: String,
+    screenshot: String,
+    screenshot_alt: String,
+}
+
+struct PillarStep {
+    head: &'static str,
+    detail: &'static str,
+    screenshot: &'static str,
+    screenshot_alt: &'static str,
+}
+
 struct Pillar {
     index: &'static str,
     label: &'static str,
     title: &'static str,
     body: &'static str,
-    screenshot: &'static str,
-    screenshot_alt: &'static str,
-    steps: [(&'static str, &'static str); 3],
+    steps: [PillarStep; 3],
     links: &'static [(&'static str, &'static str)],
 }
 
@@ -26,21 +39,25 @@ const PILLARS: &[Pillar] = &[
         label: "Browser",
         title: "A real Chromium browser built for side-by-side work",
         body: "Open live web pages, compare sources, keep bookmarks and reusable notes, and let agents see the exact pages on screen—from travel and research to localhost previews.",
-        screenshot: "/screenshots/usecase-flight.png",
-        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
         steps: [
-            (
-                "Open live sites",
-                "Browse, split panes, and keep independent per-pane history.",
-            ),
-            (
-                "Share page context",
-                "Agents inspect the exact Chromium view you are looking at.",
-            ),
-            (
-                "Keep what matters",
-                "Save sources to Bookmarks and reusable summaries to Knowledge.",
-            ),
+            PillarStep {
+                head: "Open live sites",
+                detail: "Browse, split panes, and keep independent per-pane history.",
+                screenshot: "/screenshots/usecase-flight.png",
+                screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
+            },
+            PillarStep {
+                head: "Share page context",
+                detail: "Agents inspect the exact Chromium view you are looking at.",
+                screenshot: "/screenshots/browser-shared.png",
+                screenshot_alt: "Live Chromium web page opened right beside an active Vmux agent session",
+            },
+            PillarStep {
+                head: "Keep what matters",
+                detail: "Save sources to Bookmarks and reusable summaries to Knowledge.",
+                screenshot: "/screenshots/workspace-overview.png",
+                screenshot_alt: "Browser, Sessions, and Knowledge notes side by side in one Vmux workspace",
+            },
         ],
         links: &[
             ("Browser", "browser"),
@@ -54,21 +71,25 @@ const PILLARS: &[Pillar] = &[
         label: "Agent",
         title: "Bring any ACP agent without lock-in",
         body: "Run Claude, Codex, Gemini, or custom ACP agents in persistent Sessions with explicit tool approvals, live browser context, and full visibility into every step.",
-        screenshot: "/screenshots/usecase-cooking.png",
-        screenshot_alt: "Live recipe reference beside a 25-minute dinner plan and step order in Vmux Desktop",
         steps: [
-            (
-                "Prompt any ACP agent",
-                "Pick the right assistant per Session or Project with zero vendor lock-in.",
-            ),
-            (
-                "Approve tool calls",
-                "Review sensitive actions explicitly before they run.",
-            ),
-            (
-                "Steer live results",
-                "Follow edits, diffs, and browser pages side by side in real time.",
-            ),
+            PillarStep {
+                head: "Prompt any ACP agent",
+                detail: "Pick the right assistant per Session or Project with zero vendor lock-in.",
+                screenshot: "/screenshots/projects-sessions.png",
+                screenshot_alt: "Persistent ACP agent Sessions organized alongside Projects in Vmux Desktop",
+            },
+            PillarStep {
+                head: "Approve tool calls",
+                detail: "Review sensitive actions explicitly before they run.",
+                screenshot: "/screenshots/agents-approval.png",
+                screenshot_alt: "ACP agent Session with explicit tool call approval controls in Vmux Desktop",
+            },
+            PillarStep {
+                head: "Steer live results",
+                detail: "Follow edits, diffs, and browser pages side by side in real time.",
+                screenshot: "/screenshots/usecase-shopping.png",
+                screenshot_alt: "Live browser research and structured comparison steered side by side in Vmux Desktop",
+            },
         ],
         links: &[
             ("Agents", "agents"),
@@ -81,21 +102,25 @@ const PILLARS: &[Pillar] = &[
         label: "Harness",
         title: "Tools built around your work—starting with code",
         body: "A harness gives you and your agent the real tools for the job. Programming comes first—editor, terminal, Git, and Docker VMs—on an open workspace built to expand to video creators, photographers, office work, home cooking, travel planning, and whatever people need.",
-        screenshot: "/screenshots/usecase-make-a-pr.png",
-        screenshot_alt: "Vmux Desktop showing live web preview, Rust Code Editor, and Terminal running cargo test",
         steps: [
-            (
-                "Programming first",
-                "Native Code editor, Git diffs, local terminals, and built-in Docker VMs ready today.",
-            ),
-            (
-                "Everyday & creative tasks",
-                "Notes, bookmarks, trip & hotel planning, shopping comparisons, and recipes right beside the live web.",
-            ),
-            (
-                "Built to expand",
-                "An open plugin harness designed to grow for video editors, photographers, office workflows, and custom tools.",
-            ),
+            PillarStep {
+                head: "Programming first",
+                detail: "Native Code editor, Git diffs, local terminals, and built-in Docker VMs ready today.",
+                screenshot: "/screenshots/usecase-make-a-pr.png",
+                screenshot_alt: "Vmux Desktop showing live web preview, Rust Code Editor, and Terminal running cargo test",
+            },
+            PillarStep {
+                head: "Everyday & creative tasks",
+                detail: "Notes, bookmarks, trip & hotel planning, shopping comparisons, and recipes right beside the live web.",
+                screenshot: "/screenshots/usecase-cooking.png",
+                screenshot_alt: "Live recipe reference beside a 25-minute dinner plan and step order in Vmux Desktop",
+            },
+            PillarStep {
+                head: "Built to expand",
+                detail: "An open plugin harness designed to grow for video editors, photographers, office workflows, and custom tools.",
+                screenshot: "/screenshots/containers-vm.png",
+                screenshot_alt: "Built-in Apple Silicon Linux VM and Docker container workspace in Vmux Desktop",
+            },
         ],
         links: &[
             ("Code & Git", "code-and-git"),
@@ -220,6 +245,19 @@ fn DemoFrame() -> Element {
     }
 }
 
+fn pillar_steps(pillar: &Pillar) -> Vec<PillarStepData> {
+    pillar
+        .steps
+        .iter()
+        .map(|step| PillarStepData {
+            head: step.head.to_string(),
+            detail: step.detail.to_string(),
+            screenshot: step.screenshot.to_string(),
+            screenshot_alt: step.screenshot_alt.to_string(),
+        })
+        .collect()
+}
+
 #[component]
 fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
     let current = active_chapter().min(PILLARS.len() - 1);
@@ -257,13 +295,7 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                     label: pillar.label.to_string(),
                                     title: pillar.title.to_string(),
                                     body: pillar.body.to_string(),
-                                    screenshot: pillar.screenshot.to_string(),
-                                    screenshot_alt: pillar.screenshot_alt.to_string(),
-                                    steps: pillar
-                                        .steps
-                                        .iter()
-                                        .map(|(head, detail)| (head.to_string(), detail.to_string()))
-                                        .collect(),
+                                    steps: pillar_steps(pillar),
                                     links: pillar
                                         .links
                                         .iter()
@@ -282,13 +314,7 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                 key: "{current}",
                                 index: active_pillar.index.to_string(),
                                 label: active_pillar.label.to_string(),
-                                screenshot: active_pillar.screenshot.to_string(),
-                                screenshot_alt: active_pillar.screenshot_alt.to_string(),
-                                steps: active_pillar
-                                    .steps
-                                    .iter()
-                                    .map(|(head, detail)| (head.to_string(), detail.to_string()))
-                                    .collect(),
+                                steps: pillar_steps(active_pillar),
                             }
                         }
                     }
@@ -306,9 +332,7 @@ fn StoryChapter(
     label: String,
     title: String,
     body: String,
-    screenshot: String,
-    screenshot_alt: String,
-    steps: Vec<(String, String)>,
+    steps: Vec<PillarStepData>,
     links: Vec<(String, String)>,
     on_focus: EventHandler<()>,
 ) -> Element {
@@ -350,8 +374,6 @@ fn StoryChapter(
                 StickyVisualStage {
                     index,
                     label,
-                    screenshot,
-                    screenshot_alt,
                     steps,
                 }
             }
@@ -363,31 +385,56 @@ fn StoryChapter(
 fn StickyVisualStage(
     index: String,
     label: String,
-    screenshot: String,
-    screenshot_alt: String,
-    steps: Vec<(String, String)>,
+    steps: Vec<PillarStepData>,
 ) -> Element {
+    let mut selected = use_signal(|| 0usize);
+    let active_idx = selected().min(steps.len().saturating_sub(1));
+    let active_step = &steps[active_idx];
+
     rsx! {
         div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
             div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
                 span { class: "text-text", "{index} — {label}" }
-                span { "live workspace" }
+                span { "step 0{active_idx + 1} / 0{steps.len()}" }
             }
             img {
-                src: "{screenshot}",
-                alt: "{screenshot_alt}",
+                key: "{active_step.screenshot}",
+                src: "{active_step.screenshot}",
+                alt: "{active_step.screenshot_alt}",
                 loading: "lazy",
-                class: "block h-auto w-full border-b border-border bg-bg",
+                class: "animate-panel-reveal block h-auto w-full border-b border-border bg-bg",
             }
-            ol { class: "m-0 list-none divide-y divide-border px-5",
-                for (step_idx, (head, detail)) in steps.into_iter().enumerate() {
-                    li { class: "flex items-baseline gap-4 py-3.5",
-                        span { class: "shrink-0 font-mono text-xs text-text-faint",
-                            "0{step_idx + 1}"
-                        }
-                        div {
-                            p { class: "text-sm font-medium text-text", "{head}" }
-                            p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{detail}" }
+            ol { class: "m-0 list-none divide-y divide-border",
+                for (step_idx, step) in steps.iter().enumerate() {
+                    li {
+                        button {
+                            r#type: "button",
+                            aria_pressed: if step_idx == active_idx { "true" } else { "false" },
+                            class: if step_idx == active_idx {
+                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-primary bg-white/[0.045] px-5 py-3.5 text-left transition-colors duration-150"
+                            } else {
+                                "flex w-full cursor-pointer items-baseline gap-4 border-l-2 border-transparent px-5 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025]"
+                            },
+                            onclick: move |_| selected.set(step_idx),
+                            span {
+                                class: if step_idx == active_idx {
+                                    "shrink-0 font-mono text-xs font-medium text-link"
+                                } else {
+                                    "shrink-0 font-mono text-xs text-text-faint"
+                                },
+                                "0{step_idx + 1}"
+                            }
+                            div {
+                                p {
+                                    class: if step_idx == active_idx {
+                                        "text-sm font-medium text-text"
+                                    } else {
+                                        "text-sm font-medium text-text-muted"
+                                    },
+                                    "{step.head}"
+                                }
+                                p { class: "mt-0.5 text-xs leading-relaxed text-text-muted", "{step.detail}" }
+                            }
                         }
                     }
                 }
