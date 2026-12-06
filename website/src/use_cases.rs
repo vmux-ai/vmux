@@ -129,7 +129,12 @@ pub fn UseCases() -> Element {
                                                         }
                                                     },
                                                     DocIcon { slug: case.icon_slug.clone() }
-                                                    span { class: "truncate", {t_or(&format!("demo-{}-title", case.slug), &case.title)} }
+                                                    span { class: "truncate",
+                                                        {t_or(
+                                                            &format!("demo-{}-short", case.slug),
+                                                            &t_or(&format!("demo-{}-title", case.slug), &case.title),
+                                                        )}
+                                                    }
                                                 }
                                             }
                                         }
@@ -207,7 +212,7 @@ fn CaseSection(
                 }
             }
 
-            div { class: "mt-5 flex items-center justify-between gap-3 rounded-xl border border-border bg-code-bg px-4 py-2.5",
+            div { class: "mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
                 p { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
                     "“{prompt}”"
                 }
@@ -250,7 +255,7 @@ fn TryInVmuxButton(prompt: String) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong bg-text/[0.08] px-2.5 py-0.5 font-sans text-xs font-medium text-text hover:bg-text/[0.14] focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.96]",
+            class: "action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-text bg-text px-3 py-1 font-sans text-xs font-medium text-bg hover:opacity-90 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:scale-[0.96]",
             onclick: move |_| {
                 if !open_vmux_deep_link(&deep_link) {
                     toast.info(
