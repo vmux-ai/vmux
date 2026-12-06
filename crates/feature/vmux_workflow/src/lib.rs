@@ -1,0 +1,137 @@
+#[cfg(all(host, feature = "host"))]
+pub use host::WorkflowPagePlugin;
+use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
+use serde::{Deserialize, Serialize};
+
+#[cfg(all(host, feature = "host"))]
+mod driver;
+#[cfg(all(host, feature = "host"))]
+mod host;
+#[cfg(ui)]
+pub mod ui;
+
+pub(crate) struct Feature;
+
+impl vmux_feature::manifest::FeatureManifestSource for Feature {
+    const SOURCE: &'static str = include_str!("feature.ron");
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub enum WorkflowStatus {
+    #[default]
+    Idle,
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    Canceled,
+    Skipped,
+}
+
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct WorkflowSummaryRow {
+    pub id: String,
+    pub name: String,
+    pub relative_path: String,
+    pub job_count: u32,
+    pub step_count: u32,
+}
+
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct StepNodeView {
+    pub name: String,
+    pub status: WorkflowStatus,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct JobNodeView {
+    pub id: String,
+    pub name: String,
+    pub needs: Vec<String>,
+    pub stage: u32,
+    pub status: WorkflowStatus,
+    pub steps: Vec<StepNodeView>,
+}
+
+#[vmux_api::ui_state(Default)]
+pub struct WorkflowUiState {
+    pub address: vmux_api::address::PageAddress,
+    pub root_path: String,
+    pub workflows: Vec<WorkflowSummaryRow>,
+    pub selected_workflow: Option<String>,
+    pub selected_job: Option<String>,
+    pub jobs: Vec<JobNodeView>,
+    pub active_run_status: WorkflowStatus,
+    pub logs: Vec<String>,
+    pub status_error: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct WorkflowRefreshRequest {
+    pub root: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct WorkflowSelectRequest {
+    pub workflow_id: String,
+}
+
+#[vmux_api::ui_event]
+pub struct WorkflowSelectJobRequest {
+    pub job_id: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct WorkflowRunRequest {
+    pub workflow_id: String,
+    pub job_id: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct WorkflowCancelRequest {}

@@ -6,6 +6,7 @@ use crate::Inputs;
 use crate::Lease;
 use crate::Mailbox;
 use crate::NativeSubmitted;
+use crate::Parallel;
 use crate::Pending;
 use crate::Running;
 use crate::Settings;
@@ -61,22 +62,33 @@ impl bevy_app::Plugin for LaunchPlugin {
 
 fn start(
     steps: Pending,
-    running: Query<Entity, With<Running>>,
+    running: Query<(Entity, Has<Parallel>), With<Running>>,
     completed: Query<Entity, With<Completed>>,
     operations: Inputs,
     mailbox: Res<Mailbox>,
     reads: Query<&OperationState, With<driver::repository::Read>>,
     mut commands: Commands,
 ) {
-    if !running.is_empty()
+    let any_running = !running.is_empty();
+    let any_serial_running = running.iter().any(|(_, parallel)| !parallel);
+    if any_serial_running
         || reads
             .iter()
             .any(|state| matches!(state, OperationState::Pending | OperationState::Running))
     {
         return;
     }
-    for (entity, requested, parent, predecessor, attempt) in &steps {
+    let mut started_any = false;
+    for (entity, requested, parent, predecessor, predecessors, parallel, attempt) in &steps {
+        if !parallel && (any_running || started_any) {
+            continue;
+        }
         if predecessor.is_some_and(|previous| !completed.contains(previous.0)) {
+            continue;
+        }
+        if predecessors
+            .is_some_and(|deps| deps.0.iter().any(|previous| !completed.contains(*previous)))
+        {
             continue;
         }
         let Ok((checkout, settings, _storage, lease, executable, state)) =
@@ -112,7 +124,10 @@ fn start(
             step.insert(debug::Lease(lease.map(|lease| lease.0.clone())));
         }
         mailbox.wake.unpark();
-        break;
+        started_any = true;
+        if !parallel {
+            break;
+        }
     }
 }
 

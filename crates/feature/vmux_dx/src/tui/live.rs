@@ -12,7 +12,7 @@ use crate::signals::Signals;
 use crate::tui_render::live_expanded::render_expanded_box;
 use crate::tui_render::progress::{LiveStepRow, LiveStepState, render_live_box};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, TerminalMode};
-use crate::{Artifact, Completed, Predecessor, Running, Step};
+use crate::{Artifact, Completed, Predecessor, Predecessors, Running, Step};
 
 use super::progress::StepCounter;
 use super::{
@@ -51,6 +51,7 @@ type AllSteps<'w, 's> = Query<
         &'static Name,
         &'static ChildOf,
         Option<&'static Predecessor>,
+        Option<&'static Predecessors>,
         Has<Running>,
         Has<Completed>,
         &'static OperationState,
@@ -321,9 +322,10 @@ fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStep
         return Vec::new();
     };
     let live_detail = LiveProgress::current();
-    let mut next_of: HashMap<Option<Entity>, Vec<Entity>> = HashMap::new();
+    let mut indegree: HashMap<Entity, usize> = HashMap::new();
+    let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
     let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-    for (entity, name, parent, pred, running, completed, state, timing) in all_steps {
+    for (entity, name, parent, pred, preds, running, completed, state, timing) in all_steps {
         if parent.parent() != root {
             continue;
         }
@@ -338,20 +340,38 @@ fn collect_steps(root_opt: Option<Entity>, all_steps: &AllSteps) -> Vec<LiveStep
         };
         let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
         let detail = if running { live_detail.clone() } else { None };
-        next_of.entry(pred.map(|p| p.0)).or_default().push(entity);
+        let mut count = 0usize;
+        if let Some(p) = pred {
+            dependents.entry(p.0).or_default().push(entity);
+            count += 1;
+        }
+        if let Some(ps) = preds {
+            for &dep in &ps.0 {
+                dependents.entry(dep).or_default().push(entity);
+                count += 1;
+            }
+        }
+        indegree.insert(entity, count);
         rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
     }
+    let mut queue: VecDeque<Entity> = indegree
+        .iter()
+        .filter_map(|(&entity, &deg)| (deg == 0).then_some(entity))
+        .collect();
     let mut ordered = Vec::with_capacity(rows.len());
-    let mut queue = VecDeque::new();
-    if let Some(roots) = next_of.remove(&None) {
-        queue.extend(roots);
-    }
     while let Some(entity) = queue.pop_front() {
         if let Some(row) = rows.remove(&entity) {
             ordered.push(row);
         }
-        if let Some(children) = next_of.remove(&Some(entity)) {
-            queue.extend(children);
+        if let Some(children) = dependents.remove(&entity) {
+            for child in children {
+                if let Some(deg) = indegree.get_mut(&child) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        queue.push_back(child);
+                    }
+                }
+            }
         }
     }
     for (_, row) in rows {

@@ -71,6 +71,8 @@ pub enum VmuxPlugin {
     Input(vmux_input::InputPlugin),
     #[plugin(feature = "vault", desktop, requires(layout_runtime))]
     Vault(vmux_vault::VaultPlugin),
+    #[plugin(feature = "workflow", desktop, requires(layout_runtime))]
+    Workflow(vmux_workflow::WorkflowPagePlugin),
     #[plugin(feature = "terminal", desktop, requires(layout_runtime, service))]
     Terminal(vmux_terminal::TerminalPlugin),
     #[plugin(feature = "editor", desktop, requires(layout_runtime, project, lsp))]

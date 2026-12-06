@@ -27,6 +27,8 @@ type JobSpec = (
 
 pub(crate) type WorkflowListing = (String, String, PathBuf, usize, usize);
 
+pub(crate) type PlannedJob = (String, Vec<String>, Vec<(String, WorkflowStep)>);
+
 pub(crate) fn discover(root: &Path) -> Vec<WorkflowListing> {
     let io = WorkflowIo::new(root.to_path_buf());
     let mut out = Vec::new();
@@ -46,11 +48,11 @@ pub(crate) fn discover(root: &Path) -> Vec<WorkflowListing> {
     out
 }
 
-pub(crate) fn load_plan(
+pub(crate) fn load_dag(
     root: &Path,
     selector: &str,
     job_filter: Option<&str>,
-) -> Result<(String, Vec<(String, WorkflowStep)>)> {
+) -> Result<(String, Vec<PlannedJob>)> {
     let io = WorkflowIo::new(root.to_path_buf());
     let path = resolve_path(root, &io, selector)?;
     let source = io.read_yaml(&path)?;
@@ -61,9 +63,11 @@ pub(crate) fn load_plan(
     let (wf_name, jobs) = parse_yaml(&source, fallback)?;
     let ordered = order_jobs(&jobs, job_filter)?;
     let multi_job = ordered.len() > 1;
-    let mut planned = Vec::new();
+    let mut planned_jobs = Vec::new();
     let mut skipped_uses = 0usize;
+    let mut total_steps = 0usize;
     for job in ordered {
+        let mut steps = Vec::new();
         for (step_name, run, uses, step_env, step_workdir, continue_on_error) in &job.5 {
             let Some(script) = run else {
                 if uses.is_some() {
@@ -78,7 +82,7 @@ pub(crate) fn load_plan(
             };
             let mut merged = job.3.clone();
             merge_env(&mut merged, step_env);
-            planned.push((
+            steps.push((
                 label,
                 WorkflowStep {
                     script: script.clone(),
@@ -88,8 +92,12 @@ pub(crate) fn load_plan(
                 },
             ));
         }
+        total_steps += steps.len();
+        if !steps.is_empty() {
+            planned_jobs.push((job.0.clone(), job.2.clone(), steps));
+        }
     }
-    if planned.is_empty() {
+    if total_steps == 0 {
         if skipped_uses > 0 {
             return Err(format!(
                 "Workflow '{wf_name}' has no local 'run:' steps ({skipped_uses} external 'uses:' steps skipped)"
@@ -98,7 +106,18 @@ pub(crate) fn load_plan(
         }
         return Err(format!("Workflow '{wf_name}' contains no runnable steps").into());
     }
-    Ok((wf_name, planned))
+    Ok((wf_name, planned_jobs))
+}
+
+#[cfg(test)]
+pub(crate) fn load_plan(
+    root: &Path,
+    selector: &str,
+    job_filter: Option<&str>,
+) -> Result<(String, Vec<(String, WorkflowStep)>)> {
+    let (wf_name, jobs) = load_dag(root, selector, job_filter)?;
+    let steps = jobs.into_iter().flat_map(|(_, _, steps)| steps).collect();
+    Ok((wf_name, steps))
 }
 
 fn resolve_path(root: &Path, io: &WorkflowIo, selector: &str) -> Result<PathBuf> {
