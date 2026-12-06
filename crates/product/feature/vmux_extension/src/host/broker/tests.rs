@@ -246,6 +246,84 @@ fn window_create_rejects_other_extension_origin() {
 }
 
 #[test]
+fn tabs_create_resolves_relative_extension_url_without_spawning_virtual_window() {
+    let mut fixture = Fixture::new(Fixture::conformance_server(), None);
+    let request = ApiRequest {
+        request_id: "tab-create-relative".into(),
+        namespace: "tabs".into(),
+        method: "create".into(),
+        arguments: serde_json::json!([{ "url": "popup/options.html?tab=1#sec" }]),
+        caller_context: Fixture::caller_context(),
+    };
+
+    let response = fixture.dispatch_direct(request, &BridgeAuthorization::default(), false);
+
+    assert_eq!(
+        response,
+        BridgeServerMessage::Response(ApiResponse::success(
+            "tab-create-relative",
+            serde_json::Value::Null
+        ))
+    );
+    let open = fixture
+        .app
+        .world_mut()
+        .resource_mut::<Messages<vmux_layout::stack::OpenRequest>>()
+        .drain()
+        .next()
+        .unwrap();
+    assert_eq!(
+        open.url.as_deref(),
+        Some(format!("chrome-extension://{EXTENSION_ID}/popup/options.html?tab=1#sec").as_str())
+    );
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<crate::host::windows::OpenExtensionWindowRequest>>()
+            .is_empty()
+    );
+}
+
+#[test]
+fn tabs_create_rejects_protocol_relative_and_foreign_extension_urls() {
+    let mut fixture = Fixture::new(Fixture::conformance_server(), None);
+    for url in [
+        "//evil.example/phish",
+        "javascript:alert(1)",
+        "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/popup.html",
+    ] {
+        let request = ApiRequest {
+            request_id: format!("tab-create-{url}"),
+            namespace: "tabs".into(),
+            method: "create".into(),
+            arguments: serde_json::json!([{ "url": url }]),
+            caller_context: Fixture::caller_context(),
+        };
+
+        let response = fixture.dispatch_direct(request, &BridgeAuthorization::default(), false);
+
+        assert_eq!(
+            response,
+            BridgeServerMessage::Response(ApiResponse::failure(
+                format!("tab-create-{url}"),
+                ExtensionApiError::new(
+                    "invalid_url",
+                    "extension page URL uses an unsupported scheme"
+                ),
+            ))
+        );
+    }
+    assert!(
+        fixture
+            .app
+            .world()
+            .resource::<Messages<vmux_layout::stack::OpenRequest>>()
+            .is_empty()
+    );
+}
+
+#[test]
 fn rejects_untested_api_request() {
     let server = Fixture::conformance_server();
     let identity = server.identity(EXTENSION_ID).unwrap().clone();

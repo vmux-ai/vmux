@@ -1,7 +1,11 @@
 (function (installedInput, nonce) {
+  var nextInstalled = Array.isArray(installedInput) ? installedInput.slice() : [];
+  if (typeof window.__vmuxExtInjected === "function") {
+    window.__vmuxExtInjected(nextInstalled);
+    return;
+  }
   if (window.__vmuxExtInjected) return;
-  window.__vmuxExtInjected = true;
-  var installed = Array.isArray(installedInput) ? installedInput.slice() : [];
+  var installed = nextInstalled;
   var activeRequest = null;
   function extId() {
     var s = location.pathname.split("/");
@@ -162,5 +166,9 @@
     childList: true,
     subtree: true,
   });
+  window.__vmuxExtInjected = function (updatedInstalled) {
+    installed = Array.isArray(updatedInstalled) ? updatedInstalled.slice() : [];
+    tick();
+  };
   tick();
 })(__VMUX_WEBSTORE_INSTALLED__, __VMUX_WEBSTORE_NONCE__);

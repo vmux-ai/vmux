@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::net::TcpStream;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -20,24 +19,59 @@ impl ExtensionBridgeServer {
         identities: &HashMap<String, BridgeIdentity>,
         deadline: Instant,
     ) -> Result<(WebSocket<TcpStream>, String), String> {
+        struct WatchdogGuard {
+            state: Arc<(Mutex<bool>, Condvar)>,
+            handle: Option<std::thread::JoinHandle<()>>,
+        }
+
+        impl Drop for WatchdogGuard {
+            fn drop(&mut self) {
+                let (lock, cvar) = &*self.state;
+                let mut completed = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+                *completed = true;
+                cvar.notify_all();
+                drop(completed);
+                if let Some(handle) = self.handle.take() {
+                    let _ = handle.join();
+                }
+            }
+        }
+
         let config = WebSocketConfig::default()
             .read_buffer_size(Self::READ_BUFFER_SIZE)
             .write_buffer_size(Self::WRITE_BUFFER_SIZE)
             .max_write_buffer_size(Self::MAX_WRITE_BUFFER_SIZE)
             .max_frame_size(Some(BRIDGE_MAX_FRAME_SIZE))
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
-        let completed = Arc::new(AtomicBool::new(false));
-        let watchdog_completed = Arc::clone(&completed);
+        let state = Arc::new((Mutex::new(false), Condvar::new()));
+        let watchdog_state = Arc::clone(&state);
         let watchdog_stream = BridgeSocketDriver::try_clone(&stream)?;
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("extension-bridge-handshake-timeout".into())
             .spawn(move || {
-                std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-                if !watchdog_completed.load(Ordering::Acquire) {
-                    BridgeSocketDriver::shutdown(&watchdog_stream);
+                let (lock, cvar) = &*watchdog_state;
+                let mut completed = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+                while !*completed {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        BridgeSocketDriver::shutdown(&watchdog_stream);
+                        return;
+                    }
+                    let (guard, result) = cvar
+                        .wait_timeout(completed, remaining)
+                        .unwrap_or_else(|poison| poison.into_inner());
+                    completed = guard;
+                    if result.timed_out() && !*completed {
+                        BridgeSocketDriver::shutdown(&watchdog_stream);
+                        return;
+                    }
                 }
             })
             .map_err(|error| error.to_string())?;
+        let watchdog = WatchdogGuard {
+            state,
+            handle: Some(handle),
+        };
         let mut origin_extension_id = None;
         let socket = tungstenite::accept_hdr_with_config(
             stream,
@@ -53,7 +87,7 @@ impl ExtensionBridgeServer {
             },
             Some(config),
         );
-        completed.store(true, Ordering::Release);
+        drop(watchdog);
         let socket = socket.map_err(|error| error.to_string())?;
         origin_extension_id
             .map(|origin| (socket, origin))
