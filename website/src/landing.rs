@@ -9,8 +9,7 @@ use crate::markdown;
 use crate::site::{CopyButton, DownloadButton, InstallCommand, SiteFooter, SiteNav};
 use crate::video_player::ChapterVideoPlayer;
 
-const CLI_SNIPPET: &str =
-    "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
+const CLI_SNIPPET: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
 
 #[derive(Clone, PartialEq)]
 struct PillarStepData {

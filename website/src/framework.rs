@@ -9,8 +9,7 @@ use crate::site::{
     SiteNav,
 };
 
-const CLI_QUICKSTART: &str =
-    "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
+const CLI_QUICKSTART: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
 
 const DESKTOP_APP_CODE: &str = r#"use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
