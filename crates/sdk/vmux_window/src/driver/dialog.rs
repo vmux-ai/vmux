@@ -3,12 +3,10 @@ use crate::dialog::{
     FolderPickResult, MessageDialogRequest, MessageDialogResult,
 };
 
-pub(crate) struct NativeDialog;
+pub struct NativeDialog;
 
 impl NativeDialog {
-    pub(crate) async fn pick_folder(
-        request: FolderPickRequest,
-    ) -> Result<FolderPickResult, String> {
+    pub async fn pick_folder(request: FolderPickRequest) -> Result<FolderPickResult, String> {
         #[cfg(not(target_os = "ios"))]
         {
             let mut dialog = rfd::AsyncFileDialog::new();
@@ -91,7 +89,7 @@ impl NativeDialog {
         }
     }
 
-    pub(crate) fn show_message_blocking(request: MessageDialogRequest) -> bool {
+    pub fn show_message_blocking(request: MessageDialogRequest) -> bool {
         #[cfg(not(target_os = "ios"))]
         {
             let result = rfd::MessageDialog::new()

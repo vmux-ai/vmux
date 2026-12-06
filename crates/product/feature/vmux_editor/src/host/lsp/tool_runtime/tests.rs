@@ -372,17 +372,21 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
         b"installed package",
     )
     .unwrap();
-    Receipt {
-        name: name.clone(),
-        version: Some("1".into()),
-        source_id: "fixture".into(),
-        bin: std::collections::BTreeMap::from([(
-            name.clone(),
-            super::super::package_path::PackagePath::parse("server").unwrap(),
-        )]),
-    }
-    .write_to(&fixture.packages.package_dir(&name))
-    .unwrap();
+    fixture
+        .packages
+        .write_receipt(
+            &name,
+            &Receipt {
+                name: name.clone(),
+                version: Some("1".into()),
+                source_id: "fixture".into(),
+                bin: std::collections::BTreeMap::from([(
+                    name.clone(),
+                    super::super::package_path::PackagePath::parse("server").unwrap(),
+                )]),
+            },
+        )
+        .unwrap();
     std::fs::create_dir_all(fixture.packages.bin_dir()).unwrap();
     std::fs::write(
         fixture.packages.bin_dir().join("server"),

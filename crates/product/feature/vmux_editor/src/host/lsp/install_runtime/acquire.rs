@@ -54,7 +54,7 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
         if *state != OperationState::Running {
             continue;
         }
-        let package = staging.path().join("package");
+        let package = staging.path.join("package");
         let version = source.purl.version.as_deref().unwrap_or("latest");
         let name = match &source.purl.namespace {
             Some(namespace) => format!("{namespace}/{}", source.purl.name),

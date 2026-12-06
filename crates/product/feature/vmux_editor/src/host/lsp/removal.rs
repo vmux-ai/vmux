@@ -350,18 +350,17 @@ mod tests {
                     PackagePath::parse("server").unwrap(),
                 );
             }
-            Receipt {
-                name,
-                version: Some("1".into()),
-                source_id: "fixture".into(),
-                bin,
-            }
-            .write_to(
-                &self
-                    .store
-                    .package_dir(&PackageName::parse("server").unwrap()),
-            )
-            .unwrap();
+            self.store
+                .write_receipt(
+                    &PackageName::parse("server").unwrap(),
+                    &Receipt {
+                        name,
+                        version: Some("1".into()),
+                        source_id: "fixture".into(),
+                        bin,
+                    },
+                )
+                .unwrap();
         }
     }
 

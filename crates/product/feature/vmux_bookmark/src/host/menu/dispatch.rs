@@ -40,7 +40,7 @@ fn forward_message<M: Message + Clone>(
     mut messages: MessageWriter<M>,
 ) {
     for selection in selections.read() {
-        let Ok(message) = menu_messages.get(selection.target()) else {
+        let Ok(message) = menu_messages.get(selection.0) else {
             continue;
         };
         messages.write(message.0.clone());

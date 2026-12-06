@@ -45,7 +45,7 @@ fn observe_staged(
             if parent.parent() != owner {
                 continue;
             }
-            let path = staging.0.path().join(name.as_str());
+            let path = staging.0.path.join(name.as_str());
             commands.entity(entity).insert((
                 ObservingStaged,
                 StagedPath(path.clone()),

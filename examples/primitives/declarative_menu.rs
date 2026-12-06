@@ -1,6 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::menu::{About, EventSender, MenuAction, MenuActionPlugin, MenuSet, Selected};
+use vmux_app::menu::{
+    About, EventDispatch, EventSender, MenuAction, MenuActionPlugin, MenuSet, Selected,
+};
 use vmux_app::prelude::*;
 
 // Solves declarative, typed application menus by deriving ECS menu entities and dispatching
@@ -110,7 +112,7 @@ fn MenuView() -> Element {
 }
 
 fn on_trigger_menu(trigger: On<UiEvent<TriggerMenuEvent>>, sender: Res<EventSender>) {
-    sender.send(trigger.event().action_id.as_str());
+    EventDispatch(&sender).send(trigger.event().action_id.as_str());
 }
 
 fn on_clear_log(_trigger: On<UiEvent<ClearMenuLogEvent>>, mut log: ResMut<MenuLog>) {

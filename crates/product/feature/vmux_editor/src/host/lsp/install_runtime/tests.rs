@@ -360,8 +360,8 @@ fn cancellation_retains_temporary_and_lease_until_native_holders_drain() {
             .world()
             .get::<TemporaryDirectory>(fixture.operation)
             .unwrap()
-            .path()
-            .to_path_buf();
+            .path
+            .clone();
         if interruption == "cancel" {
             fixture
                 .app

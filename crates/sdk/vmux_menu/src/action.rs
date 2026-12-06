@@ -90,7 +90,7 @@ fn forward<A: MenuAction>(
     mut selected: MessageWriter<Selected<A>>,
 ) {
     for selection in selections.read() {
-        if let Ok(&action) = actions.get(selection.target()) {
+        if let Ok(&action) = actions.get(selection.0) {
             selected.write(Selected(action));
         }
     }

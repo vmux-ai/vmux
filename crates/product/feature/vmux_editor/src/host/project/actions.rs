@@ -161,7 +161,7 @@ fn import(
     let wake = JobWake::optional_waker(wake.as_deref());
     let root = root.to_path_buf();
     let task = IoTaskPool::get().spawn(async move {
-        let result = ProjectImport::select(&root).await;
+        let result = ProjectImport(&root).select().await;
         if let Some(wake) = wake {
             wake.wake();
         }

@@ -14,7 +14,8 @@ pub use crate::driver::http::{Authorization, Get};
 pub use crate::driver::links::{CleanupPath, LinkPath, PathChanged, PathReceipt, UnlinkPath};
 pub use crate::process::Execute;
 pub use vmux_artifact::temporary::{
-    CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryTransfer,
+    CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryDirectoryHandle,
+    TemporaryTransfer,
 };
 
 pub struct ObservationIoPlugin;

@@ -48,9 +48,6 @@ impl|vmux_acp::host::navigation::WorkspaceCheckRequest
 impl|vmux_acp::host::runtime::AcpSessionConfigState
 impl|vmux_acp::host::tidy::PendingTidy
 impl|vmux_acp::remote_media::Media
-impl|vmux_artifact::driver::store::Receipt
-impl|vmux_artifact::driver::temporary::TemporaryDirectory
-impl|vmux_artifact::driver::temporary::TemporaryTransfer
 impl|vmux_browser::HostedPageLifecycle
 impl|vmux_browser::command::OpenRequest
 impl|vmux_browser::command::bar::OpenPageTarget
@@ -387,11 +384,6 @@ impl|vmux_layout::host::zoom::PaneZoomTransition
 impl|vmux_layout::modal::OverlayBounds
 impl|vmux_layout::settings::LayoutSettings
 impl|vmux_layout::topology::PaneSplit
-impl|vmux_menu::ContextMenu
-impl|vmux_menu::Entry
-impl|vmux_menu::EventSender
-impl|vmux_menu::Selection
-impl|vmux_menu::Submenu
 impl|vmux_page::host::components::HostedPage
 impl|vmux_page::registration::entry::PageRegistration
 impl|vmux_process::driver::runtime::ProcessRuntime
@@ -560,9 +552,3 @@ impl|vmux_vault::host::reconcile::TextMergeTask
 impl|vmux_vault::host::reconcile::VerifyFingerprintsTask
 impl|vmux_vault::host::sync::SyncRemoteBranch
 impl|vmux_vault::storage::keys::port::KeyPort
-impl|vmux_window::WindowHostConfig
-impl|vmux_window::diagnostics::DiagnosticsConfig
-impl|vmux_window::dialog::FolderPickRequest
-impl|vmux_window::dialog::MessageDialogRequest
-impl|vmux_window::notify::NotificationSequence
-impl|vmux_window::wake::ReactiveWakePolicy

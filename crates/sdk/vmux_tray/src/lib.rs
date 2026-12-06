@@ -208,7 +208,7 @@ fn dispatch_selections(
     mut selected: MessageWriter<TrayItemSelected>,
 ) {
     for selection in selections.read() {
-        if let Ok(item) = items.get(selection.target()) {
+        if let Ok(item) = items.get(selection.0) {
             selected.write(TrayItemSelected {
                 id: item.id.clone(),
             });
@@ -318,13 +318,11 @@ mod tests {
             let mut query = app.world_mut().query::<(&Entry, &TrayItem)>();
             query
                 .iter(app.world())
-                .find_map(|(entry, item)| {
-                    (item.id == "toggle").then(|| entry.id().unwrap().to_string())
-                })
+                .find_map(|(entry, item)| (item.id == "toggle").then(|| entry.id.clone().unwrap()))
                 .expect("toggle tray item entity exists")
         };
 
-        app.world().resource::<EventSender>().send(toggle_native_id);
+        vmux_menu::EventDispatch(app.world().resource::<EventSender>()).send(toggle_native_id);
         app.world_mut()
             .resource_mut::<Messages<TrayItemUpdate>>()
             .write(TrayItemUpdate {

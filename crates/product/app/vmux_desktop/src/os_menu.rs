@@ -179,7 +179,7 @@ fn sync_close_item(
     }
     state.close_item_enabled = any_visible;
     for mut entry in &mut close_entries {
-        entry.set_enabled(any_visible);
+        entry.enabled = any_visible;
     }
 }
 
@@ -202,9 +202,9 @@ fn dispatch_command_selection(
     let caller = users.iter().next().unwrap_or(Entity::PLACEHOLDER);
     for selection in selections.read() {
         let target = command_entries
-            .get(selection.target())
+            .get(selection.0)
             .map(|entry| entry.0)
-            .unwrap_or_else(|_| selection.target());
+            .unwrap_or(selection.0);
         let Ok(definition) = definitions.get(target) else {
             continue;
         };
@@ -218,7 +218,7 @@ fn hide_windows_from_selection(
     mut hide_windows: MessageWriter<crate::runtime::HideAllWindowsRequest>,
 ) {
     for selection in selections.read() {
-        if menu_items.contains(selection.target()) {
+        if menu_items.contains(selection.0) {
             hide_windows.write(crate::runtime::HideAllWindowsRequest);
         }
     }

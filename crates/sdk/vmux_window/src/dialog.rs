@@ -8,7 +8,7 @@ use vmux_ecs::{
     OperationState, OperationTarget, TaskError,
 };
 
-use crate::driver::dialog::NativeDialog;
+pub use crate::driver::dialog::NativeDialog;
 
 pub struct NativeDialogPlugin;
 
@@ -97,13 +97,6 @@ impl FolderPickRequest {
         self.directory = Some(directory.into());
         self
     }
-
-    pub async fn pick(self) -> Option<PathBuf> {
-        NativeDialog::pick_folder(self)
-            .await
-            .ok()
-            .and_then(|result| result.0)
-    }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
@@ -156,10 +149,6 @@ impl MessageDialogRequest {
     pub fn buttons(mut self, buttons: DialogButtons) -> Self {
         self.buttons = buttons;
         self
-    }
-
-    pub fn show_blocking(self) -> bool {
-        NativeDialog::show_message_blocking(self)
     }
 }
 

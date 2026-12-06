@@ -76,7 +76,7 @@ fn staging_created(
         commands
             .entity(entity)
             .remove::<(CreatingStaging, JobResult<CreateTemporary>)>();
-        if let Some(staging) = transfer.take() {
+        if let Some(staging) = transfer.0.lock().unwrap().take() {
             commands.entity(entity).insert(Staging(staging));
         }
         match result.map(|result| &result.0) {
@@ -143,7 +143,7 @@ fn copy(
         let Ok(name) = packages.get(package.entity()) else {
             continue;
         };
-        let target = staging.0.path().join(name.as_str()).join(&relative.0);
+        let target = staging.0.path.join(name.as_str()).join(&relative.0);
         if directory {
             commands.entity(entry).insert((
                 CreatingDirectory,

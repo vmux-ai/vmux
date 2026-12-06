@@ -427,8 +427,8 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .world()
             .get::<Staging>(fixture.operation)
             .unwrap()
-            .path()
-            .to_path_buf();
+            .path
+            .clone();
         let (native_release, native_wait) = std::sync::mpsc::channel();
         let (native_started, native_entered) = std::sync::mpsc::channel();
         fixture.app.add_plugins(JobPlugin::<Held>::default());

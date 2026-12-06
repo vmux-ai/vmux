@@ -23,7 +23,7 @@ impl Plugin for ReactiveWakePlugin {
             .copied()
             .unwrap_or_default();
         app.init_resource::<ReactiveWakePolicy>()
-            .insert_resource(initial.foreground_settings(false, false))
+            .insert_resource(WakeSettings(&initial).foreground(false, false))
             .add_systems(Update, sync_power_mode);
     }
 }
@@ -47,12 +47,15 @@ impl ReactiveWakePolicy {
         unfocused_frame_interval: Duration::from_secs(1),
         hidden_frame_interval: Duration::from_secs(60),
     };
+}
 
-    #[cfg(all(feature = "winit", not(target_os = "ios")))]
+pub struct WakeSettings<'a>(pub &'a ReactiveWakePolicy);
+
+#[cfg(all(feature = "winit", not(target_os = "ios")))]
+impl WakeSettings<'_> {
     const LIVE_RESIZE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
-    #[cfg(all(feature = "winit", not(target_os = "ios")))]
-    pub fn foreground_settings(
+    pub fn foreground(
         &self,
         live_resize: bool,
         pointer_inside_windowed_page: bool,
@@ -66,7 +69,7 @@ impl ReactiveWakePolicy {
             }
         } else {
             UpdateMode::Reactive {
-                wait: self.focused_frame_interval,
+                wait: self.0.focused_frame_interval,
                 react_to_device_events: false,
                 react_to_user_events: true,
                 react_to_window_events: !pointer_inside_windowed_page,
@@ -74,15 +77,14 @@ impl ReactiveWakePolicy {
         };
         WinitSettings {
             focused_mode,
-            unfocused_mode: UpdateMode::reactive_low_power(self.unfocused_frame_interval),
+            unfocused_mode: UpdateMode::reactive_low_power(self.0.unfocused_frame_interval),
         }
     }
 
-    #[cfg(all(feature = "winit", not(target_os = "ios")))]
-    pub fn hidden_settings(&self) -> WinitSettings {
+    pub fn hidden(&self) -> WinitSettings {
         WinitSettings {
-            focused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
-            unfocused_mode: UpdateMode::reactive_low_power(self.hidden_frame_interval),
+            focused_mode: UpdateMode::reactive_low_power(self.0.hidden_frame_interval),
+            unfocused_mode: UpdateMode::reactive_low_power(self.0.hidden_frame_interval),
         }
     }
 }
@@ -95,9 +97,9 @@ fn sync_power_mode(
 ) {
     let all_hidden = windows.iter().all(|window| !window.visible);
     let next = if all_hidden {
-        policy.hidden_settings()
+        WakeSettings(&policy).hidden()
     } else {
-        policy.foreground_settings(false, false)
+        WakeSettings(&policy).foreground(false, false)
     };
     if settings.focused_mode != next.focused_mode || settings.unfocused_mode != next.unfocused_mode
     {
@@ -122,7 +124,7 @@ mod tests {
     fn foreground_and_hidden_settings_use_reactive_modes() {
         let policy = ReactiveWakePolicy::default();
 
-        let idle = policy.foreground_settings(false, false);
+        let idle = WakeSettings(&policy).foreground(false, false);
         assert_eq!(
             idle.focused_mode,
             UpdateMode::Reactive {
@@ -137,7 +139,7 @@ mod tests {
             UpdateMode::reactive_low_power(Duration::from_secs(1))
         );
 
-        let resize = policy.foreground_settings(true, false);
+        let resize = WakeSettings(&policy).foreground(true, false);
         assert_eq!(
             resize.focused_mode,
             UpdateMode::Reactive {
@@ -148,7 +150,7 @@ mod tests {
             }
         );
 
-        let pointer = policy.foreground_settings(false, true);
+        let pointer = WakeSettings(&policy).foreground(false, true);
         assert_eq!(
             pointer.focused_mode,
             UpdateMode::Reactive {
@@ -159,7 +161,7 @@ mod tests {
             }
         );
 
-        let hidden = policy.hidden_settings();
+        let hidden = WakeSettings(&policy).hidden();
         assert_eq!(
             hidden.focused_mode,
             UpdateMode::reactive_low_power(Duration::from_secs(60))
@@ -180,7 +182,7 @@ mod tests {
         let initial = app.world().resource::<WinitSettings>();
         assert_eq!(
             initial.focused_mode,
-            policy.foreground_settings(false, false).focused_mode
+            WakeSettings(&policy).foreground(false, false).focused_mode
         );
 
         let window = app.world_mut().spawn(Window::default()).id();
@@ -188,16 +190,19 @@ mod tests {
         let visible = app.world().resource::<WinitSettings>();
         assert_eq!(
             visible.focused_mode,
-            policy.foreground_settings(false, false).focused_mode
+            WakeSettings(&policy).foreground(false, false).focused_mode
         );
 
         app.world_mut().get_mut::<Window>(window).unwrap().visible = false;
         app.update();
         let hidden = app.world().resource::<WinitSettings>();
-        assert_eq!(hidden.focused_mode, policy.hidden_settings().focused_mode);
+        assert_eq!(
+            hidden.focused_mode,
+            WakeSettings(&policy).hidden().focused_mode
+        );
         assert_eq!(
             hidden.unfocused_mode,
-            policy.hidden_settings().unfocused_mode
+            WakeSettings(&policy).hidden().unfocused_mode
         );
 
         app.world_mut().get_mut::<Window>(window).unwrap().visible = true;
@@ -205,7 +210,7 @@ mod tests {
         let restored = app.world().resource::<WinitSettings>();
         assert_eq!(
             restored.focused_mode,
-            policy.foreground_settings(false, false).focused_mode
+            WakeSettings(&policy).foreground(false, false).focused_mode
         );
     }
 }

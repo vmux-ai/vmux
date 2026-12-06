@@ -14,7 +14,7 @@ use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
 use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet};
 
 #[cfg(feature = "diagnostics")]
-pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
+pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin, DiagnosticsSetup};
 pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "relaunch")]
 pub use driver::relaunch;
@@ -22,7 +22,7 @@ pub use driver::relaunch;
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
 pub use wake::ReactiveWakePlugin;
-pub use wake::ReactiveWakePolicy;
+pub use wake::{ReactiveWakePolicy, WakeSettings};
 
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
@@ -131,29 +131,33 @@ impl WindowHostConfig {
         self.headless = true;
         self
     }
+}
 
+pub struct WindowSpec<'a>(pub &'a WindowHostConfig);
+
+impl WindowSpec<'_> {
     pub fn primary_window(&self) -> Window {
-        self.window_with_title(&self.title, false)
+        self.window_with_title(&self.0.title, false)
     }
 
     pub fn window_with_title(&self, title: &str, secondary: bool) -> Window {
         Window {
             title: title.to_string(),
-            transparent: self.transparent,
-            composite_alpha_mode: if self.transparent {
+            transparent: self.0.transparent,
+            composite_alpha_mode: if self.0.transparent {
                 CompositeAlphaMode::PostMultiplied
             } else {
                 CompositeAlphaMode::Auto
             },
             decorations: true,
             resizable: true,
-            ime_enabled: self.ime_enabled,
+            ime_enabled: self.0.ime_enabled,
             position: if secondary {
                 WindowPosition::Automatic
             } else {
                 WindowPosition::Centered(MonitorSelection::Primary)
             },
-            resolution: WindowResolution::new(self.width, self.height),
+            resolution: WindowResolution::new(self.0.width, self.0.height),
             ..Default::default()
         }
     }
@@ -177,7 +181,7 @@ impl WindowHostPlugin {
 
     fn window_plugin(&self) -> WindowPlugin {
         WindowPlugin {
-            primary_window: Some(self.config.primary_window()),
+            primary_window: Some(WindowSpec(&self.config).primary_window()),
             close_when_requested: true,
             exit_condition: if self.config.exit_on_last_window_close {
                 ExitCondition::OnAllClosed
@@ -313,7 +317,7 @@ fn open(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let mut window = config.window_with_title(&request.title, true);
+        let mut window = WindowSpec(&config).window_with_title(&request.title, true);
         if request.width.is_some() || request.height.is_some() {
             let width = request.width.unwrap_or(config.width);
             let height = request.height.unwrap_or(config.height);
@@ -598,10 +602,10 @@ mod tests {
     fn window_host_never_uses_continuous_update_mode() {
         let policy = ReactiveWakePolicy::default();
         for settings in [
-            policy.foreground_settings(false, false),
-            policy.foreground_settings(true, false),
-            policy.foreground_settings(false, true),
-            policy.hidden_settings(),
+            WakeSettings(&policy).foreground(false, false),
+            WakeSettings(&policy).foreground(true, false),
+            WakeSettings(&policy).foreground(false, true),
+            WakeSettings(&policy).hidden(),
         ] {
             assert!(matches!(
                 settings.focused_mode,

@@ -59,9 +59,10 @@ impl Command for Warning {
         let path = self.path.to_string_lossy();
         let description =
             translate_with(self.message, &[("path", TranslationValue::String(&path))]);
-        MessageDialogRequest::new(translate("workspace-store-title"), description)
-            .level(DialogLevel::Warning)
-            .show_blocking();
+        vmux_window::dialog::NativeDialog::show_message_blocking(
+            MessageDialogRequest::new(translate("workspace-store-title"), description)
+                .level(DialogLevel::Warning),
+        );
     }
 }
 

@@ -92,7 +92,7 @@ fn receipt(
         commands.entity(entity).remove::<Files>().insert((
             Writing,
             JobRequest(WriteReceipt {
-                directory: staging.path().join("package"),
+                directory: staging.path.join("package"),
                 receipt: receipt.clone(),
                 staging: Some(staging.clone()),
             }),
@@ -134,7 +134,7 @@ fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
                             owner: entity,
                             store: request.store.clone(),
                             name: source.name.clone(),
-                            backup: staging.path().join("previous"),
+                            backup: staging.path.join("previous"),
                         },
                         staging.clone(),
                     ))
@@ -330,7 +330,7 @@ fn drain(
             commands
                 .entity(entity)
                 .remove::<(Creating, TemporaryTransfer)>();
-            if let Some(staging) = transfer.take() {
+            if let Some(staging) = transfer.0.lock().unwrap().take() {
                 commands.entity(entity).insert(staging);
                 continue;
             }
@@ -352,7 +352,7 @@ fn drain(
             .map(|outcome| outcome.0.clone())
             .unwrap_or_else(|| Err("LSP install canceled".into()));
         if let Some(staging) = staging {
-            if !staging.exclusive() {
+            if !vmux_tool::io::TemporaryDirectoryHandle(staging).exclusive() {
                 continue;
             }
             commands.spawn((

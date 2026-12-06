@@ -29,7 +29,7 @@ fn adopt(
     mut commands: Commands,
 ) {
     for (entity, transfer, pending) in &transfers {
-        if let Some(staging) = transfer.take() {
+        if let Some(staging) = transfer.0.lock().unwrap().take() {
             commands.spawn((
                 Name::new("ACP staging custody"),
                 Operation::bundle("acp.package.staging").unwrap().running(),
@@ -84,7 +84,7 @@ fn close_staging(
     mut commands: Commands,
 ) {
     for (entity, staging) in &staging {
-        if staging.exclusive() {
+        if vmux_artifact::temporary::TemporaryDirectoryHandle(staging).exclusive() {
             commands.entity(entity).insert((
                 ClosingStaging,
                 JobRequest(CloseStaging {
