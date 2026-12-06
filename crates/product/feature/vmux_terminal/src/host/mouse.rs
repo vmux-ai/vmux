@@ -8,7 +8,7 @@ use vmux_ecs::service::ServiceRequest;
 use crate::Terminal;
 use crate::event::{MOD_ALT, MOD_CTRL, MOD_SHIFT, TermMouseEvent, TermSelectionRange};
 
-use super::state::{TerminalCopyMode, TerminalMode};
+use super::state::{CopyModeState, TerminalCopyMode, TerminalMode};
 
 pub(super) struct MousePlugin;
 
@@ -36,10 +36,9 @@ struct MouseClickRecord {
     count: u8,
 }
 
-impl TerminalMouseState {
-    const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(300);
-    const MULTI_CLICK_CELL_TOLERANCE: i32 = 1;
+struct MouseSession<'a>(&'a mut TerminalMouseState);
 
+impl MouseSession<'_> {
     fn apply(
         &mut self,
         process_id: ProcessId,
@@ -50,14 +49,19 @@ impl TerminalMouseState {
     ) -> Vec<ClientMessage> {
         let shift = event.modifiers & MOD_SHIFT != 0;
         let select_mode = (event.button == 0 && (!mouse_capture || shift))
-            || (self.drag_active && (event.moving || !event.pressed));
+            || (self.0.drag_active && (event.moving || !event.pressed));
         if !select_mode {
-            return self.forward_captured(process_id, event, mouse_capture);
+            return MousePress(self.0).forward_captured(process_id, event, mouse_capture);
         }
         if event.pressed && !event.moving {
-            return vec![self.handle_press(process_id, event, shift && !mouse_capture, now)];
+            return vec![MousePress(self.0).handle_press(
+                process_id,
+                event,
+                shift && !mouse_capture,
+                now,
+            )];
         }
-        if event.moving && self.drag_active {
+        if event.moving && self.0.drag_active {
             return self.handle_drag(process_id, event, copy_mode);
         }
         if !event.pressed {
@@ -65,6 +69,65 @@ impl TerminalMouseState {
         }
         Vec::new()
     }
+
+    fn handle_drag(
+        &mut self,
+        process_id: ProcessId,
+        event: &TermMouseEvent,
+        copy_mode: &mut TerminalCopyMode,
+    ) -> Vec<ClientMessage> {
+        if self.0.last_extend_cell == Some((event.col, event.row)) {
+            return Vec::new();
+        }
+        self.0.last_extend_cell = Some((event.col, event.row));
+        if let Some((start_col, start_row)) = self.0.pending_anchor.take() {
+            self.0.drag_visual_active = true;
+            CopyModeState(copy_mode).set(true);
+            return vec![
+                ClientMessage::EnterCopyMode { process_id },
+                ClientMessage::SetSelection {
+                    process_id,
+                    range: Some(TermSelectionRange {
+                        start_col,
+                        start_row,
+                        end_col: event.col,
+                        end_row: event.row,
+                        is_block: false,
+                    }),
+                },
+            ];
+        }
+        vec![ClientMessage::ExtendSelectionTo {
+            process_id,
+            col: event.col,
+            row: event.row,
+        }]
+    }
+
+    fn handle_release(
+        &mut self,
+        process_id: ProcessId,
+        copy_mode: &mut TerminalCopyMode,
+    ) -> Vec<ClientMessage> {
+        let messages = if self.0.drag_visual_active {
+            CopyModeState(copy_mode).set(false);
+            vec![ClientMessage::ExitCopyMode { process_id }]
+        } else {
+            Vec::new()
+        };
+        self.0.drag_active = false;
+        self.0.drag_visual_active = false;
+        self.0.last_extend_cell = None;
+        self.0.pending_anchor = None;
+        messages
+    }
+}
+
+struct MousePress<'a>(&'a mut TerminalMouseState);
+
+impl MousePress<'_> {
+    const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(300);
+    const MULTI_CLICK_CELL_TOLERANCE: i32 = 1;
 
     fn forward_captured(
         &self,
@@ -95,7 +158,7 @@ impl TerminalMouseState {
         shift: bool,
         now: Instant,
     ) -> ClientMessage {
-        let count = match self.last_click {
+        let count = match self.0.last_click {
             Some(previous)
                 if now.duration_since(previous.when) <= Self::MULTI_CLICK_WINDOW
                     && (previous.col as i32 - event.col as i32).abs()
@@ -111,19 +174,19 @@ impl TerminalMouseState {
             }
             _ => 1,
         };
-        self.last_click = Some(MouseClickRecord {
+        self.0.last_click = Some(MouseClickRecord {
             when: now,
             col: event.col,
             row: event.row,
             count,
         });
-        self.drag_active = count == 1;
-        self.drag_visual_active = false;
-        self.last_extend_cell = Some((event.col, event.row));
+        self.0.drag_active = count == 1;
+        self.0.drag_visual_active = false;
+        self.0.last_extend_cell = Some((event.col, event.row));
 
         match count {
             1 if shift => {
-                self.pending_anchor = None;
+                self.0.pending_anchor = None;
                 ClientMessage::ExtendSelectionTo {
                     process_id,
                     col: event.col,
@@ -131,14 +194,14 @@ impl TerminalMouseState {
                 }
             }
             1 => {
-                self.pending_anchor = Some((event.col, event.row));
+                self.0.pending_anchor = Some((event.col, event.row));
                 ClientMessage::SetSelection {
                     process_id,
                     range: None,
                 }
             }
             2 => {
-                self.pending_anchor = None;
+                self.0.pending_anchor = None;
                 ClientMessage::SelectWordAt {
                     process_id,
                     col: event.col,
@@ -146,65 +209,13 @@ impl TerminalMouseState {
                 }
             }
             _ => {
-                self.pending_anchor = None;
+                self.0.pending_anchor = None;
                 ClientMessage::SelectLineAt {
                     process_id,
                     row: event.row,
                 }
             }
         }
-    }
-
-    fn handle_drag(
-        &mut self,
-        process_id: ProcessId,
-        event: &TermMouseEvent,
-        copy_mode: &mut TerminalCopyMode,
-    ) -> Vec<ClientMessage> {
-        if self.last_extend_cell == Some((event.col, event.row)) {
-            return Vec::new();
-        }
-        self.last_extend_cell = Some((event.col, event.row));
-        if let Some((start_col, start_row)) = self.pending_anchor.take() {
-            self.drag_visual_active = true;
-            copy_mode.set(true);
-            return vec![
-                ClientMessage::EnterCopyMode { process_id },
-                ClientMessage::SetSelection {
-                    process_id,
-                    range: Some(TermSelectionRange {
-                        start_col,
-                        start_row,
-                        end_col: event.col,
-                        end_row: event.row,
-                        is_block: false,
-                    }),
-                },
-            ];
-        }
-        vec![ClientMessage::ExtendSelectionTo {
-            process_id,
-            col: event.col,
-            row: event.row,
-        }]
-    }
-
-    fn handle_release(
-        &mut self,
-        process_id: ProcessId,
-        copy_mode: &mut TerminalCopyMode,
-    ) -> Vec<ClientMessage> {
-        let messages = if self.drag_visual_active {
-            copy_mode.set(false);
-            vec![ClientMessage::ExitCopyMode { process_id }]
-        } else {
-            Vec::new()
-        };
-        self.drag_active = false;
-        self.drag_visual_active = false;
-        self.last_extend_cell = None;
-        self.pending_anchor = None;
-        messages
     }
 
     fn sgr_mouse_sequence(button: u8, col: u16, row: u16, modifiers: u8, pressed: bool) -> Vec<u8> {
@@ -254,7 +265,7 @@ fn term(
         return;
     }
 
-    for message in selection.apply(
+    for message in MouseSession(&mut selection).apply(
         process_id,
         event,
         mode.mouse_capture,
@@ -269,7 +280,9 @@ fn term(
 mod tests {
     use super::*;
 
-    impl TerminalMouseState {
+    struct MouseTest;
+
+    impl MouseTest {
         fn event(button: u8, col: u16, row: u16, pressed: bool, moving: bool) -> TermMouseEvent {
             TermMouseEvent {
                 button,
@@ -289,8 +302,9 @@ mod tests {
         let process_id = ProcessId([1; 16]);
         let now = Instant::now();
 
-        let down = TerminalMouseState::event(0, 2, 3, true, false);
-        let down_messages = state.apply(process_id, &down, false, now, &mut copy_mode);
+        let down = MouseTest::event(0, 2, 3, true, false);
+        let down_messages =
+            MouseSession(&mut state).apply(process_id, &down, false, now, &mut copy_mode);
         assert!(matches!(
             down_messages.as_slice(),
             [ClientMessage::SetSelection {
@@ -300,8 +314,8 @@ mod tests {
         ));
         assert!(!copy_mode.active);
 
-        let drag = TerminalMouseState::event(0, 5, 3, true, true);
-        let drag_messages = state.apply(
+        let drag = MouseTest::event(0, 5, 3, true, true);
+        let drag_messages = MouseSession(&mut state).apply(
             process_id,
             &drag,
             false,
@@ -326,8 +340,8 @@ mod tests {
         ));
         assert!(copy_mode.active);
 
-        let release = TerminalMouseState::event(0, 5, 3, false, false);
-        let release_messages = state.apply(
+        let release = MouseTest::event(0, 5, 3, false, false);
+        let release_messages = MouseSession(&mut state).apply(
             process_id,
             &release,
             false,
@@ -348,8 +362,9 @@ mod tests {
         let process_id = ProcessId([2; 16]);
         let now = Instant::now();
 
-        let down = TerminalMouseState::event(0, 2, 3, true, false);
-        let down_messages = state.apply(process_id, &down, false, now, &mut copy_mode);
+        let down = MouseTest::event(0, 2, 3, true, false);
+        let down_messages =
+            MouseSession(&mut state).apply(process_id, &down, false, now, &mut copy_mode);
         assert!(matches!(
             down_messages.as_slice(),
             [ClientMessage::SetSelection {
@@ -358,8 +373,8 @@ mod tests {
             }] if *pid == process_id
         ));
 
-        let release = TerminalMouseState::event(0, 2, 3, false, false);
-        let release_messages = state.apply(
+        let release = MouseTest::event(0, 2, 3, false, false);
+        let release_messages = MouseSession(&mut state).apply(
             process_id,
             &release,
             false,
@@ -375,9 +390,15 @@ mod tests {
         let mut state = TerminalMouseState::default();
         let mut copy_mode = TerminalCopyMode::default();
         let process_id = ProcessId([3; 16]);
-        let event = TerminalMouseState::event(0, 4, 5, true, true);
-        let expected = TerminalMouseState::sgr_mouse_sequence(32, 4, 5, 0, true);
-        let messages = state.apply(process_id, &event, true, Instant::now(), &mut copy_mode);
+        let event = MouseTest::event(0, 4, 5, true, true);
+        let expected = MousePress::sgr_mouse_sequence(32, 4, 5, 0, true);
+        let messages = MouseSession(&mut state).apply(
+            process_id,
+            &event,
+            true,
+            Instant::now(),
+            &mut copy_mode,
+        );
         assert!(matches!(
             messages.as_slice(),
             [ClientMessage::ProcessInput {
@@ -392,9 +413,9 @@ mod tests {
         let mut state = TerminalMouseState::default();
         let mut copy_mode = TerminalCopyMode::default();
         let process_id = ProcessId([4; 16]);
-        let hover = TerminalMouseState::event(3, 9, 4, true, true);
+        let hover = MouseTest::event(3, 9, 4, true, true);
         assert!(
-            state
+            MouseSession(&mut state)
                 .apply(process_id, &hover, false, Instant::now(), &mut copy_mode)
                 .is_empty()
         );
@@ -405,9 +426,15 @@ mod tests {
         let mut state = TerminalMouseState::default();
         let mut copy_mode = TerminalCopyMode::default();
         let process_id = ProcessId([5; 16]);
-        let hover = TerminalMouseState::event(3, 9, 4, true, true);
-        let expected = TerminalMouseState::sgr_mouse_sequence(35, 9, 4, 0, true);
-        let messages = state.apply(process_id, &hover, true, Instant::now(), &mut copy_mode);
+        let hover = MouseTest::event(3, 9, 4, true, true);
+        let expected = MousePress::sgr_mouse_sequence(35, 9, 4, 0, true);
+        let messages = MouseSession(&mut state).apply(
+            process_id,
+            &hover,
+            true,
+            Instant::now(),
+            &mut copy_mode,
+        );
         assert!(matches!(
             messages.as_slice(),
             [ClientMessage::ProcessInput {
@@ -424,13 +451,13 @@ mod tests {
         let process_id = ProcessId([6; 16]);
         let now = Instant::now();
 
-        let mut down = TerminalMouseState::event(0, 1, 1, true, false);
+        let mut down = MouseTest::event(0, 1, 1, true, false);
         down.modifiers = MOD_SHIFT;
-        let _ = state.apply(process_id, &down, true, now, &mut copy_mode);
+        let _ = MouseSession(&mut state).apply(process_id, &down, true, now, &mut copy_mode);
 
-        let mut drag = TerminalMouseState::event(0, 5, 1, true, true);
+        let mut drag = MouseTest::event(0, 5, 1, true, true);
         drag.modifiers = MOD_SHIFT;
-        let _ = state.apply(
+        let _ = MouseSession(&mut state).apply(
             process_id,
             &drag,
             true,
@@ -439,8 +466,8 @@ mod tests {
         );
         assert!(copy_mode.active);
 
-        let release_without_shift = TerminalMouseState::event(0, 5, 1, false, false);
-        let messages = state.apply(
+        let release_without_shift = MouseTest::event(0, 5, 1, false, false);
+        let messages = MouseSession(&mut state).apply(
             process_id,
             &release_without_shift,
             true,

@@ -11,10 +11,12 @@ use vmux_layout::placement::PlacementCommitSet;
 use vmux_setting::AppSettings;
 use vmux_space::WorkspaceCwd;
 
-use super::allocation::PendingAgentPlacement;
-use super::targeting::{AgentRunContext, AgentTerminalRegion, NextPaneSpawnSequence, RunTerminals};
-use super::{AgentRun, AgentRunWithPlacementOverride, PlacementMode};
-use crate::{TerminalReinputRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet};
+use super::allocation::{PendingAgentPlacement, PendingAgentPlacementMut};
+use super::targeting::{
+    AgentRunContext, AgentTerminalRegion, AgentTerminalSelector, NextPaneSpawnSequence,
+};
+use super::{AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode};
+use crate::{TerminalReinputRequest, TerminalStackSpawnSet};
 
 pub(super) struct AgentRunDispatchPlugin;
 
@@ -34,12 +36,15 @@ impl Plugin for AgentRunDispatchPlugin {
 #[derive(Component)]
 struct ReceivedRun(AgentRequestReady);
 
-impl ReceivedRun {
+struct ReceivedRunDecoder<'a>(&'a ReceivedRun);
+
+impl ReceivedRunDecoder<'_> {
     fn decode_run(&self) -> Option<(AgentRun, bool)> {
-        if let Ok(Some(payload)) = self.0.decode::<AgentRun>() {
+        if let Ok(Some(payload)) = self.0.0.decode::<AgentRun>() {
             return Some((payload, false));
         }
         let payload = self
+            .0
             .0
             .decode::<AgentRunWithPlacementOverride>()
             .ok()
@@ -114,7 +119,8 @@ fn run_agent_commands(
                 ReceivedRun(request),
             ))
             .id();
-        if let Some((run, _)) = world.get::<ReceivedRun>(operation).unwrap().decode_run()
+        if let Some((run, _)) =
+            ReceivedRunDecoder(world.get::<ReceivedRun>(operation).unwrap()).decode_run()
             && let Some(reason) = blocked.iter().find(|reason| reason.anchor == run.anchor)
         {
             world
@@ -147,7 +153,7 @@ fn prepare_run(
         return;
     };
     let request = &received.0;
-    let Some((run, placement_override)) = received.decode_run() else {
+    let Some((run, placement_override)) = ReceivedRunDecoder(received).decode_run() else {
         commands.entity(operation).despawn();
         return;
     };
@@ -161,7 +167,18 @@ fn prepare_run(
         }
         let focus = request.origin.allows_focus(run.focus);
         if let Some(process_id) = run.terminal {
-            break 'run reinput(&run, process_id, &context.terminals, &mut terminal_reinput);
+            let launch = match context.terminals.launch(process_id) {
+                Ok(launch) => launch,
+                Err(error) => break 'run AgentCommandResult::Error(error),
+            };
+            terminal_reinput.write(AgentRunShell::reinput(
+                process_id,
+                &launch,
+                &run.command,
+                run.done_marker.as_deref(),
+                false,
+            ));
+            break 'run AgentCommandResult::Text(process_id.to_string());
         }
         let Some((owner, pane)) = context.resolve_pane(run.anchor) else {
             break 'run AgentCommandResult::Error("self process not found".into());
@@ -180,7 +197,7 @@ fn prepare_run(
         };
         if run.beside.is_none() && run.mode == PlacementMode::Auto {
             for (placement, mut pending, state) in &mut pending {
-                if !pending.append(owner, &run, &cwd, state) {
+                if !PendingAgentPlacementMut(&mut pending).append(owner, &run, &cwd, state) {
                     continue;
                 }
                 commands
@@ -192,13 +209,14 @@ fn prepare_run(
         let candidates = context.terminals.candidates(pane, &context.panes, &cwd);
         if run.beside.is_none()
             && run.mode == PlacementMode::Auto
-            && let Some(candidate) = region.choose_reusable_terminal(pane, &candidates)
+            && let Some(candidate) =
+                AgentTerminalSelector(&region).choose_reusable_terminal(pane, &candidates)
         {
             let launch = match context.terminals.launch(candidate.pid) {
                 Ok(launch) => launch,
                 Err(error) => break 'run AgentCommandResult::Error(error),
             };
-            terminal_reinput.write(TerminalStackSpawnRequest::reinput(
+            terminal_reinput.write(AgentRunShell::reinput(
                 candidate.pid,
                 &launch,
                 &run.command,
@@ -228,24 +246,4 @@ fn prepare_run(
     };
     responses.write(reply.response(result));
     commands.entity(operation).despawn();
-}
-
-fn reinput(
-    run: &AgentRun,
-    process_id: ProcessId,
-    terminals: &RunTerminals,
-    writer: &mut MessageWriter<TerminalReinputRequest>,
-) -> AgentCommandResult {
-    let launch = match terminals.launch(process_id) {
-        Ok(launch) => launch,
-        Err(error) => return AgentCommandResult::Error(error),
-    };
-    writer.write(TerminalStackSpawnRequest::reinput(
-        process_id,
-        &launch,
-        &run.command,
-        run.done_marker.as_deref(),
-        false,
-    ));
-    AgentCommandResult::Text(process_id.to_string())
 }

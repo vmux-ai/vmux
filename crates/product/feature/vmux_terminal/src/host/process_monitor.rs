@@ -24,9 +24,9 @@ use super::process_sampler::{LocalProcess, ProcSample};
 use formatting::{ProcessMemory, Sparkline};
 use interaction::MonitorInteractionPlugin;
 use polling::MonitorPollingPlugin;
-#[cfg(test)]
-use process::LocalVmuxProcess;
 use process::ServiceProcess;
+#[cfg(test)]
+use process::{LocalProcessRow, LocalVmuxProcess, ServiceProcessRow};
 
 mod formatting;
 mod interaction;
@@ -180,18 +180,21 @@ fn reconcile_service_processes(
     }
 }
 
-impl ProcessMonitorView {
+struct MonitorViewMut<'a>(&'a mut ProcessMonitorView);
+
+impl MonitorViewMut<'_> {
     const HISTORY_LIMIT: usize = 72;
 
     fn record_sample(&mut self, total_cpu_percent: f32, total_memory_bytes: u64) {
-        self.cpu_history.push_back(total_cpu_percent.max(0.0));
-        self.memory_history_mb
+        self.0.cpu_history.push_back(total_cpu_percent.max(0.0));
+        self.0
+            .memory_history_mb
             .push_back(total_memory_bytes as f32 / (1024.0 * 1024.0));
-        while self.cpu_history.len() > Self::HISTORY_LIMIT {
-            self.cpu_history.pop_front();
+        while self.0.cpu_history.len() > Self::HISTORY_LIMIT {
+            self.0.cpu_history.pop_front();
         }
-        while self.memory_history_mb.len() > Self::HISTORY_LIMIT {
-            self.memory_history_mb.pop_front();
+        while self.0.memory_history_mb.len() > Self::HISTORY_LIMIT {
+            self.0.memory_history_mb.pop_front();
         }
     }
 
@@ -207,7 +210,7 @@ impl ProcessMonitorView {
         processes: &[ProcessEntry],
         locale: &Locale,
     ) -> ProcessesUiState {
-        let query = self.query.trim().to_ascii_lowercase();
+        let query = self.0.query.trim().to_ascii_lowercase();
         let mut visible = processes
             .iter()
             .filter(|process| {
@@ -226,21 +229,22 @@ impl ProcessMonitorView {
                 .then_with(|| right.mem_bytes.cmp(&left.mem_bytes))
                 .then_with(|| left.pid.cmp(&right.pid))
         });
-        let peak_cpu_percent = self.cpu_history.iter().copied().fold(0.0_f32, f32::max);
+        let peak_cpu_percent = self.0.cpu_history.iter().copied().fold(0.0_f32, f32::max);
         let peak_memory_bytes = (self
+            .0
             .memory_history_mb
             .iter()
             .copied()
             .fold(0.0_f32, f32::max)
             * 1024.0
             * 1024.0) as u64;
-        let cpu_history = self.cpu_history.iter().copied().collect::<Vec<_>>();
-        let memory_history = self.memory_history_mb.iter().copied().collect::<Vec<_>>();
+        let cpu_history = self.0.cpu_history.iter().copied().collect::<Vec<_>>();
+        let memory_history = self.0.memory_history_mb.iter().copied().collect::<Vec<_>>();
         let cpu_graph = Sparkline::plot(&cpu_history, 5.0);
         let memory_graph = Sparkline::plot(&memory_history, 64.0);
         ProcessesUiState {
             connected,
-            query: self.query.clone(),
+            query: self.0.query.clone(),
             total_count,
             managed_count,
             cpu: ProcessUsageUiState {
@@ -404,7 +408,8 @@ mod tests {
     fn service_process_entry_attaches_usage() {
         let id = process_id(1);
         let locale = Locale::from("en-US");
-        let entry = ServiceProcess::from(&process_info(id)).entry(
+        let service = ServiceProcess::from(&process_info(id));
+        let entry = ServiceProcessRow(&service).entry(
             id,
             ProcessPid(42),
             Usage {
@@ -424,13 +429,9 @@ mod tests {
     fn service_process_entry_defaults_usage() {
         let id = process_id(1);
         let locale = Locale::from("en-US");
-        let entry = ServiceProcess::from(&process_info(id)).entry(
-            id,
-            ProcessPid(42),
-            Usage::default(),
-            false,
-            &locale,
-        );
+        let service = ServiceProcess::from(&process_info(id));
+        let entry =
+            ServiceProcessRow(&service).entry(id, ProcessPid(42), Usage::default(), false, &locale);
         assert_eq!(entry.cpu_percent, 0.0);
         assert_eq!(entry.mem_bytes, 0);
     }
@@ -443,7 +444,7 @@ mod tests {
             cwd: "/tmp".to_string(),
             uptime_secs: 10,
         });
-        let entry = process.entry(
+        let entry = LocalProcessRow(&process).entry(
             ProcessPid(42),
             Usage {
                 cpu_percent: 3.0,

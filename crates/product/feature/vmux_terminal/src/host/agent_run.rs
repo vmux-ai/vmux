@@ -61,28 +61,34 @@ impl Plugin for AgentRunPlugin {
     }
 }
 
-impl TerminalStackSpawnRequest {
-    fn append_input(
+pub(super) struct PendingSpawnInput<'a>(pub(super) &'a mut TerminalStackSpawnRequest);
+
+impl PendingSpawnInput<'_> {
+    pub(super) fn append(
         &mut self,
         desired_cwd: &Path,
         command: &str,
         marker: Option<&str>,
     ) -> Option<ProcessId> {
-        let process_id = self.process_id?;
-        let shell = self.shell.as_deref()?;
-        let request_cwd = self.cwd.as_deref()?.canonicalize().ok()?;
+        let process_id = self.0.process_id?;
+        let shell = self.0.shell.as_deref()?;
+        let request_cwd = self.0.cwd.as_deref()?.canonicalize().ok()?;
         let desired_cwd = desired_cwd.canonicalize().ok()?;
         if request_cwd != desired_cwd {
             return None;
         }
-        let data = Self::format_input(shell, command, marker, false);
-        match &mut self.pending_input {
+        let data = AgentRunShell(shell).format_input(command, marker, false);
+        match &mut self.0.pending_input {
             Some(input) => input.extend(data),
-            None => self.pending_input = Some(data),
+            None => self.0.pending_input = Some(data),
         }
         Some(process_id)
     }
+}
 
+pub(super) struct AgentRunShell<'a>(pub(super) &'a str);
+
+impl AgentRunShell<'_> {
     fn pager_prefix(base: &str, set_pager: bool) -> &'static str {
         if !set_pager {
             return "";
@@ -96,11 +102,16 @@ impl TerminalStackSpawnRequest {
         }
     }
 
-    fn command_with_marker(shell: &str, command: &str, token: &str, set_pager: bool) -> String {
-        let base = Path::new(shell)
+    pub(super) fn command_with_marker(
+        &self,
+        command: &str,
+        token: &str,
+        set_pager: bool,
+    ) -> String {
+        let base = Path::new(self.0)
             .file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or(shell);
+            .unwrap_or(self.0);
         let pager = Self::pager_prefix(base, set_pager);
         let osc = RUN_OSC;
         match base {
@@ -116,20 +127,30 @@ impl TerminalStackSpawnRequest {
         }
     }
 
-    fn format_line(shell: &str, command: &str, token: Option<&str>, set_pager: bool) -> String {
+    pub(super) fn format_line(
+        &self,
+        command: &str,
+        token: Option<&str>,
+        set_pager: bool,
+    ) -> String {
         match token {
-            Some(token) => Self::command_with_marker(shell, command, token, set_pager),
+            Some(token) => self.command_with_marker(command, token, set_pager),
             None => command.to_string(),
         }
     }
 
-    fn format_input(shell: &str, command: &str, token: Option<&str>, set_pager: bool) -> Vec<u8> {
-        let mut data = Self::format_line(shell, command, token, set_pager).into_bytes();
+    pub(super) fn format_input(
+        &self,
+        command: &str,
+        token: Option<&str>,
+        set_pager: bool,
+    ) -> Vec<u8> {
+        let mut data = self.format_line(command, token, set_pager).into_bytes();
         data.push(b'\r');
         data
     }
 
-    fn reinput(
+    pub(super) fn reinput(
         process_id: ProcessId,
         launch: &TerminalLaunch,
         command: &str,
@@ -138,26 +159,27 @@ impl TerminalStackSpawnRequest {
     ) -> TerminalReinputRequest {
         TerminalReinputRequest {
             process_id,
-            data: Self::format_input(&launch.command, command, token, set_pager),
+            data: AgentRunShell(&launch.command).format_input(command, token, set_pager),
         }
     }
 
-    fn for_new_terminal(
+    pub(super) fn for_new_terminal(
         settings: &AppSettings,
         command: &str,
         token: Option<&str>,
     ) -> (String, Vec<u8>) {
         let shell = settings.shell();
-        let input = Self::format_input(&shell, command, token, true);
+        let input = AgentRunShell(&shell).format_input(command, token, true);
         (shell, input)
     }
 
-    fn validate_shell(shell: &str) -> Result<(), String> {
-        if vmux_path::Executable::find(shell).is_some() {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if vmux_path::Executable::find(self.0).is_some() {
             Ok(())
         } else {
             Err(format!(
-                "terminal shell not found or not executable: {shell}"
+                "terminal shell not found or not executable: {}",
+                self.0
             ))
         }
     }

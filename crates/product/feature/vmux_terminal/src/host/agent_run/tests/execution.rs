@@ -14,7 +14,10 @@ use vmux_space::WorkspaceCwd;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};
-use super::super::{AgentRun, AgentRunPlugin, AgentRunWithPlacementOverride, PlacementMode};
+use super::super::{
+    AgentRun, AgentRunPlugin, AgentRunShell, AgentRunWithPlacementOverride, PendingSpawnInput,
+    PlacementMode,
+};
 use super::{NativeSpawns, PlacementFixture, test_settings};
 use crate::launch::TerminalLaunch;
 use crate::{Terminal, TerminalContractPlugin, TerminalReinputRequest, TerminalStackSpawnRequest};
@@ -267,10 +270,8 @@ fn run_terminal_cwd_rejects_relative_stored_tab_directory() {
 
 #[test]
 fn only_the_first_command_in_a_terminal_sets_the_pager() {
-    let primed =
-        TerminalStackSpawnRequest::command_with_marker("/opt/homebrew/bin/nu", "ls", "abc", true);
-    let later =
-        TerminalStackSpawnRequest::command_with_marker("/opt/homebrew/bin/nu", "ls", "abc", false);
+    let primed = AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("ls", "abc", true);
+    let later = AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("ls", "abc", false);
 
     assert!(primed.starts_with("$env.GIT_PAGER"), "got: {primed}");
     assert!(
@@ -284,19 +285,19 @@ fn only_the_first_command_in_a_terminal_sets_the_pager() {
 #[test]
 fn command_with_marker_is_shell_aware() {
     assert_eq!(
-        TerminalStackSpawnRequest::command_with_marker("/opt/homebrew/bin/nu", "ls", "abc", true),
+        AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("ls", "abc", true),
         "$env.GIT_PAGER = \"cat\"; $env.PAGER = \"cat\"; $env.LESS = \"FRX\"; $env.LAST_EXIT_CODE = 0; let __vmux_status = try { ls; $env.LAST_EXIT_CODE } catch {|error| $error.exit_code? | default 1 }; print -rn $\"\\u{1b}]6973;abc;($__vmux_status)\\u{7}\""
     );
     assert_eq!(
-        TerminalStackSpawnRequest::command_with_marker("/usr/local/bin/fish", "ls", "abc", true),
+        AgentRunShell("/usr/local/bin/fish").command_with_marker("ls", "abc", true),
         "set -gx GIT_PAGER cat; set -gx PAGER cat; set -gx LESS FRX; ls; set __vmux_status $status; printf '\\033]6973;abc;%s\\007' $__vmux_status"
     );
     assert_eq!(
-        TerminalStackSpawnRequest::command_with_marker("/bin/zsh", "ls", "abc", true),
+        AgentRunShell("/bin/zsh").command_with_marker("ls", "abc", true),
         "export GIT_PAGER=cat PAGER=cat LESS=FRX; ls; __vmux_status=\"$?\"; printf '\\033]6973;abc;%s\\007' \"$__vmux_status\""
     );
     assert_eq!(
-        TerminalStackSpawnRequest::command_with_marker("/usr/bin/xonsh", "ls", "abc", true),
+        AgentRunShell("/usr/bin/xonsh").command_with_marker("ls", "abc", true),
         "export GIT_PAGER=cat PAGER=cat LESS=FRX; ls; __vmux_status=\"$?\"; printf '\\033]6973;abc;%s\\007' \"$__vmux_status\""
     );
 }
@@ -304,14 +305,14 @@ fn command_with_marker_is_shell_aware() {
 #[test]
 fn run_command_line_noop_when_token_absent() {
     assert_eq!(
-        TerminalStackSpawnRequest::format_line("/bin/zsh", "ls -la", None, true),
+        AgentRunShell("/bin/zsh").format_line("ls -la", None, true),
         "ls -la"
     );
 }
 
 #[test]
 fn run_command_line_embeds_marker_when_token_present() {
-    let out = TerminalStackSpawnRequest::format_line("/bin/zsh", "ls -la", Some("tok9"), true);
+    let out = AgentRunShell("/bin/zsh").format_line("ls -la", Some("tok9"), true);
     assert!(out.contains("ls -la"), "got: {out}");
     assert!(out.contains("]6973;tok9;"), "got: {out}");
     assert!(
@@ -339,8 +340,7 @@ fn new_agent_run_terminal_uses_configured_shell_for_launch_and_input() {
         ..Default::default()
     });
 
-    let (shell, input) =
-        TerminalStackSpawnRequest::for_new_terminal(&settings, "cd /tmp", Some("tok9"));
+    let (shell, input) = AgentRunShell::for_new_terminal(&settings, "cd /tmp", Some("tok9"));
 
     assert_eq!(shell.as_str(), "/opt/homebrew/bin/nu");
     let input = String::from_utf8(input).unwrap();
@@ -356,12 +356,7 @@ fn new_agent_run_terminal_uses_configured_shell_for_launch_and_input() {
 
 #[test]
 fn nushell_marker_shares_one_submission_with_a_stdin_command() {
-    let line = TerminalStackSpawnRequest::command_with_marker(
-        "/opt/homebrew/bin/nu",
-        "input",
-        "tok",
-        false,
-    );
+    let line = AgentRunShell("/opt/homebrew/bin/nu").command_with_marker("input", "tok", false);
 
     assert_eq!(line.matches('\r').count(), 0);
     assert!(line.contains("try { input; $env.LAST_EXIT_CODE }"));
@@ -373,7 +368,7 @@ fn new_agent_run_terminal_rejects_missing_configured_shell() {
     let shell = "/definitely/missing/vmux-terminal-shell";
 
     assert_eq!(
-        TerminalStackSpawnRequest::validate_shell(shell),
+        AgentRunShell(shell).validate(),
         Err(format!(
             "terminal shell not found or not executable: {shell}"
         ))
@@ -389,7 +384,7 @@ fn existing_agent_run_terminal_uses_launch_shell_for_input() {
         env: vec![],
     };
 
-    let input = TerminalStackSpawnRequest::format_input(&launch.command, "pwd", Some("tok2"), true);
+    let input = AgentRunShell(&launch.command).format_input("pwd", Some("tok2"), true);
     let input = String::from_utf8(input).unwrap();
 
     assert!(input.contains("set __vmux_status $status"), "got: {input}");
@@ -435,14 +430,13 @@ fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
         cwd: String::new(),
         env: vec![],
     };
-    app.world_mut()
-        .write_message(TerminalStackSpawnRequest::reinput(
-            process_id,
-            &launch,
-            "pwd",
-            Some("tok4"),
-            false,
-        ));
+    app.world_mut().write_message(AgentRunShell::reinput(
+        process_id,
+        &launch,
+        "pwd",
+        Some("tok4"),
+        false,
+    ));
 
     let captured = app
         .world_mut()
@@ -472,7 +466,11 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
         activate: false,
     }];
 
-    let picked = terminal_spawns[0].append_input(&std::env::temp_dir(), "pwd", Some("tok2"));
+    let picked = PendingSpawnInput(&mut terminal_spawns[0]).append(
+        &std::env::temp_dir(),
+        "pwd",
+        Some("tok2"),
+    );
 
     assert_eq!(picked, Some(terminal));
     let input = String::from_utf8(terminal_spawns[0].pending_input.clone().unwrap()).unwrap();
@@ -503,7 +501,7 @@ fn pending_run_terminal_spawn_rejects_changed_cwd() {
         activate: false,
     }];
 
-    let picked = terminal_spawns[0].append_input(&new_cwd, "pwd", Some("tok2"));
+    let picked = PendingSpawnInput(&mut terminal_spawns[0]).append(&new_cwd, "pwd", Some("tok2"));
 
     let _ = std::fs::remove_dir_all(&old_cwd);
     let _ = std::fs::remove_dir_all(&new_cwd);

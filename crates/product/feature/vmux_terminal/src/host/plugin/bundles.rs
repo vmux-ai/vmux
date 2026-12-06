@@ -187,10 +187,6 @@ pub struct PendingServiceCreate;
 
 impl PendingServiceCreate {
     pub(super) const MAX_CONCURRENT: usize = 8;
-
-    pub(super) fn budget(in_flight: usize, max_concurrent: usize) -> usize {
-        max_concurrent.saturating_sub(in_flight)
-    }
 }
 
 #[derive(Component)]
@@ -199,9 +195,14 @@ pub(super) struct PendingServiceAttach;
 #[derive(Component)]
 pub(crate) struct ShellOutputSeen;
 
-impl ShellOutputSeen {
-    pub(super) fn ready(has_content: bool, cursor_col: u16) -> bool {
-        has_content && cursor_col > 0
+pub(super) struct ShellOutputCheck {
+    pub(super) has_content: bool,
+    pub(super) cursor_col: u16,
+}
+
+impl ShellOutputCheck {
+    pub(super) fn is_ready(&self) -> bool {
+        self.has_content && self.cursor_col > 0
     }
 }
 
@@ -243,7 +244,7 @@ mod tests {
     use bevy::ecs::message::Messages;
 
     use super::super::tests::process_id;
-    use crate::host::input_queue::{InputQueuePlugin, QueueTerminalInput, TerminalProcessIndex};
+    use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe, QueueTerminalInput};
 
     #[test]
     fn terminal_reinput_preserves_existing_queued_input() {
@@ -262,7 +263,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            PendingInputProbe::pending_input(app.world_mut(), terminal),
             [b"initial\r".to_vec(), b"next\r".to_vec()]
         );
     }
@@ -289,7 +290,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            PendingInputProbe::pending_input(app.world_mut(), terminal),
             [b"one\r".to_vec(), b"two\r".to_vec()]
         );
     }
@@ -318,44 +319,35 @@ mod tests {
         app.update();
 
         assert_eq!(
-            TerminalProcessIndex::pending_input(app.world_mut(), terminal),
+            PendingInputProbe::pending_input(app.world_mut(), terminal),
             [b"hi".to_vec()]
         );
     }
 
     #[test]
-    fn process_create_budget_bounds_in_flight() {
-        assert_eq!(
-            PendingServiceCreate::budget(0, 8),
-            8,
-            "full budget when nothing in flight"
-        );
-        assert_eq!(PendingServiceCreate::budget(3, 8), 5);
-        assert_eq!(
-            PendingServiceCreate::budget(8, 8),
-            0,
-            "no budget at the cap"
-        );
-        assert_eq!(
-            PendingServiceCreate::budget(99, 8),
-            0,
-            "never negative when over the cap"
-        );
-    }
-
-    #[test]
     fn shell_prompt_ready_only_once_cursor_is_past_column_zero() {
-        assert!(!ShellOutputSeen::ready(false, 0), "no output yet");
         assert!(
-            !ShellOutputSeen::ready(true, 0),
+            !ShellOutputCheck {
+                has_content: false,
+                cursor_col: 0
+            }
+            .is_ready(),
+            "no output yet"
+        );
+        assert!(
+            !ShellOutputCheck {
+                has_content: true,
+                cursor_col: 0
+            }
+            .is_ready(),
             "banner line ends in a newline (cursor at column 0)"
         );
         assert!(
-            !ShellOutputSeen::ready(true, 0),
-            "further banner lines are still column 0"
-        );
-        assert!(
-            ShellOutputSeen::ready(true, 3),
+            ShellOutputCheck {
+                has_content: true,
+                cursor_col: 3
+            }
+            .is_ready(),
             "drawn prompt leaves the cursor after the prompt string"
         );
     }

@@ -8,13 +8,13 @@ use vmux_command::{CommandInvocation, Keymap};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JobWake, PageMetadata};
 
-use super::{TerminalInput, TerminalPlugin};
+use super::{CopyModeKeyMapper, TerminalInput, TerminalPlugin};
 use crate::Terminal;
 use crate::host::link::LinkPlugin;
 use crate::host::mouse::{MousePlugin, TerminalMouseState};
 use crate::host::process_control::ProcessControlPlugin;
-use crate::host::state::{TerminalCopyMode, TerminalMode, TerminalShortcutState};
-use crate::pid::{Pid, PidIndexSet};
+use crate::host::state::{CopyModeState, TerminalCopyMode, TerminalMode, TerminalShortcutState};
+use crate::pid::{Pid, PidIndexSet, PidUrl};
 
 pub(super) struct TerminalInputPlugin;
 
@@ -73,7 +73,7 @@ fn format_url(
 ) {
     for (pid, mut meta) in &mut q {
         let next = match pid {
-            Some(pid) => pid.page_url(),
+            Some(pid) => PidUrl(*pid).page_url(),
             None => TerminalPlugin::url().to_string(),
         };
         if meta.url != next {
@@ -82,65 +82,26 @@ fn format_url(
     }
 }
 
-pub(super) fn resolve_terminal_input_targets(
-    targeted_terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
-    any_keyboard_target_active: bool,
-    focused_stack: Option<Entity>,
-    terminal_ids_by_stack: impl IntoIterator<Item = (Entity, ProcessId)>,
-) -> Vec<ProcessId> {
-    let targeted: Vec<(Entity, ProcessId)> = targeted_terminal_ids_by_stack.into_iter().collect();
-    let focused = focused_stack.and_then(|focused_stack| {
-        let focused: Vec<ProcessId> = terminal_ids_by_stack
-            .into_iter()
-            .filter_map(|(stack, process_id)| (stack == focused_stack).then_some(process_id))
-            .collect();
-        (!focused.is_empty()).then_some(focused)
-    });
-    if !targeted.is_empty() {
-        if let Some(focused_stack) = focused_stack {
-            let focused: Vec<ProcessId> = targeted
-                .iter()
-                .filter_map(|(stack, process_id)| (*stack == focused_stack).then_some(*process_id))
-                .collect();
-            if !focused.is_empty() {
-                return focused;
-            }
-        }
-        if let Some(focused) = focused {
-            return focused;
-        }
-        if focused_stack.is_some() {
-            return Vec::new();
-        }
-        return targeted
-            .into_iter()
-            .map(|(_, process_id)| process_id)
-            .collect();
-    }
-    if any_keyboard_target_active {
-        return Vec::new();
-    }
-    focused.unwrap_or_default()
-}
+struct ShortcutResolver<'a>(&'a mut TerminalShortcutState);
 
-impl TerminalShortcutState {
+impl ShortcutResolver<'_> {
     fn resolve(&mut self, event: &KeyStroke, map: &Keymap) -> (bool, Option<String>) {
         let Some(combo) = TerminalInput::shortcut(event) else {
             return (false, None);
         };
         let now = Instant::now();
-        if let Some((_, started)) = self.pending_prefix.as_ref()
+        if let Some((_, started)) = self.0.pending_prefix.as_ref()
             && now.duration_since(*started) > Duration::from_millis(map.chord_timeout_ms)
         {
-            self.pending_prefix = None;
+            self.0.pending_prefix = None;
         }
 
-        if let Some((prefix, _)) = self.pending_prefix {
+        if let Some((prefix, _)) = self.0.pending_prefix {
             if let Some(cmd) = map.chord(&prefix, &combo) {
-                self.pending_prefix = None;
+                self.0.pending_prefix = None;
                 return (true, Some(cmd));
             }
-            self.pending_prefix = None;
+            self.0.pending_prefix = None;
         }
 
         if let Some(cmd) = map.direct(&combo)
@@ -150,7 +111,7 @@ impl TerminalShortcutState {
         }
 
         if map.has_chord_prefix(&combo) {
-            self.pending_prefix = Some((combo, now));
+            self.0.pending_prefix = Some((combo, now));
             return (true, None);
         }
 
@@ -180,7 +141,7 @@ fn term_key(
     let Ok((pid, mode, mut copy_mode, mut shortcuts)) = terminals.get_mut(entity) else {
         return;
     };
-    let (consumed, command) = shortcuts.resolve(event, &keymap);
+    let (consumed, command) = ShortcutResolver(&mut shortcuts).resolve(event, &keymap);
     if let Some(id) = command {
         let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
@@ -216,17 +177,17 @@ fn term_key(
         }
     }
 
-    if copy_mode.is_active_with(mode) {
+    if CopyModeKeyMapper(&mut copy_mode).is_active_with(mode) {
         let key = TerminalInput::key(event);
-        let mapped = copy_mode.map_keys(CopyModeKeyInput {
+        let mapped = CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput {
             key: &key,
             key_code: TerminalInput::key_code(&event.code),
             ctrl: event.mods.ctrl,
             shift: event.mods.shift,
         });
         for k in mapped {
-            if TerminalCopyMode::key_exits(k) {
-                copy_mode.set(false);
+            if CopyModeKeyMapper::key_exits(k) {
+                CopyModeState(&mut copy_mode).set(false);
             }
             service_requests.write(ServiceRequest(ClientMessage::CopyModeKey {
                 process_id,
@@ -251,78 +212,6 @@ mod tests {
     use vmux_api::input::KeyModifiers;
     use vmux_command::CommandDefinition;
 
-    use super::super::tests::process_id;
-
-    #[test]
-    fn terminal_input_targets_fallback_to_focused_terminal_in_user_mode() {
-        let stack = Entity::from_bits(1);
-        let process_id = process_id(7);
-
-        let targets = resolve_terminal_input_targets([], false, Some(stack), [(stack, process_id)]);
-
-        assert_eq!(targets, vec![process_id]);
-    }
-
-    #[test]
-    fn terminal_input_targets_do_not_steal_input_from_non_terminal_target() {
-        let stack = Entity::from_bits(1);
-
-        let targets =
-            resolve_terminal_input_targets([], true, Some(stack), [(stack, process_id(7))]);
-
-        assert!(targets.is_empty());
-    }
-
-    #[test]
-    fn terminal_input_targets_choose_focused_terminal_when_multiple_targets_exist() {
-        let stale_stack = Entity::from_bits(1);
-        let focused_stack = Entity::from_bits(2);
-        let stale_pid = process_id(7);
-        let focused_pid = process_id(8);
-
-        let targets = resolve_terminal_input_targets(
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-            true,
-            Some(focused_stack),
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-        );
-
-        assert_eq!(targets, vec![focused_pid]);
-    }
-
-    #[test]
-    fn terminal_input_targets_choose_focused_terminal_when_targets_are_stale() {
-        let stale_stack = Entity::from_bits(1);
-        let focused_stack = Entity::from_bits(2);
-        let stale_pid = process_id(7);
-        let focused_pid = process_id(8);
-
-        let targets = resolve_terminal_input_targets(
-            [(stale_stack, stale_pid)],
-            true,
-            Some(focused_stack),
-            [(stale_stack, stale_pid), (focused_stack, focused_pid)],
-        );
-
-        assert_eq!(targets, vec![focused_pid]);
-    }
-
-    #[test]
-    fn terminal_input_targets_ignore_stale_targets_when_focus_is_not_terminal() {
-        let stale_stack = Entity::from_bits(1);
-        let focused_stack = Entity::from_bits(2);
-        let stale_pid = process_id(7);
-
-        let targets = resolve_terminal_input_targets(
-            [(stale_stack, stale_pid)],
-            true,
-            Some(focused_stack),
-            [(stale_stack, stale_pid)],
-        );
-
-        assert!(targets.is_empty());
-    }
-
     #[test]
     fn web_terminal_shortcuts_emit_command_before_pty_input() {
         let event = KeyStroke {
@@ -344,7 +233,7 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            state.resolve(&event, &keymap),
+            ShortcutResolver(&mut state).resolve(&event, &keymap),
             (true, Some("command_bar_edit_page".to_string()))
         );
     }
@@ -371,7 +260,7 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            state.resolve(&event, &keymap),
+            ShortcutResolver(&mut state).resolve(&event, &keymap),
             (true, Some("toggle_layout".to_string()))
         );
     }

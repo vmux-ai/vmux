@@ -95,9 +95,9 @@ fn open(
     let webview = trigger.event().target;
     let value = &trigger.event().value;
     let running = pid_indexes.iter().find_map(|index| {
-        index
-            .iter()
-            .find_map(|(pid, entity)| (Pid(pid).page_url() == *value).then_some(entity))
+        pid::PidLookup(index).iter().find_map(|(pid, entity)| {
+            (pid::PidUrl(Pid(pid)).page_url() == *value).then_some(entity)
+        })
     });
     if let Some(entity) = running {
         commands.trigger(vmux_ecs::ActivateRequest { entity });

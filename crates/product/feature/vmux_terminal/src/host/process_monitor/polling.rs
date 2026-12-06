@@ -9,9 +9,9 @@ use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{KeyboardOwner, Order, UiStateWrite};
 use vmux_ui::i18n::Locale;
 
-use super::process::{LocalVmuxProcess, ServiceProcess, Usage};
+use super::process::{LocalProcessRow, LocalVmuxProcess, ServiceProcess, ServiceProcessRow, Usage};
 use super::{
-    MonitorReconcileSet, ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView,
+    MonitorReconcileSet, MonitorViewMut, ProcessMonitor, ProcessMonitorDirty, ProcessMonitorView,
     ProcessMonitorViewDirty, ProcessPid,
 };
 use crate::Terminal;
@@ -162,7 +162,7 @@ fn broadcast_to_monitors(
         managed_pids.insert(pid.0);
         ordered.push((
             order.0,
-            process.entry(*id, *pid, *usage, attached_ids.contains(id), &locale),
+            ServiceProcessRow(process).entry(*id, *pid, *usage, attached_ids.contains(id), &locale),
         ));
     }
     ordered.sort_by_key(|(order, _)| *order);
@@ -174,7 +174,7 @@ fn broadcast_to_monitors(
     let mut local = Vec::new();
     for (pid, process, usage) in &local_processes {
         if !managed_pids.contains(&pid.0) {
-            local.push((pid.0, process.entry(*pid, *usage, &locale)));
+            local.push((pid.0, LocalProcessRow(process).entry(*pid, *usage, &locale)));
         }
     }
     local.sort_by_key(|(pid, _)| *pid);
@@ -199,10 +199,11 @@ fn broadcast_to_monitors(
         .sum::<u64>();
 
     for (entity, mut monitor, view_dirty) in &mut monitors {
-        if dirty || monitor.cpu_history.is_empty() {
-            monitor.record_sample(total_cpu_percent, total_memory_bytes);
+        let mut view = MonitorViewMut(&mut monitor);
+        if dirty || view.0.cpu_history.is_empty() {
+            view.record_sample(total_cpu_percent, total_memory_bytes);
         }
-        let state = monitor.project_ui_state(
+        let state = view.project_ui_state(
             connected,
             runtime.cpu_ready,
             total_count,

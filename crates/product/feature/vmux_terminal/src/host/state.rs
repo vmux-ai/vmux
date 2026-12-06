@@ -15,11 +15,13 @@ pub(crate) struct TerminalCopyMode {
     pub(crate) input: CopyModeInputState,
 }
 
-impl TerminalCopyMode {
+pub(crate) struct CopyModeState<'a>(pub(crate) &'a mut TerminalCopyMode);
+
+impl CopyModeState<'_> {
     pub(crate) fn set(&mut self, active: bool) {
-        self.active = active;
+        self.0.active = active;
         if !active {
-            self.input = CopyModeInputState::default();
+            self.0.input = CopyModeInputState::default();
         }
     }
 }

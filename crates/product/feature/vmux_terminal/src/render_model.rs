@@ -20,6 +20,7 @@ pub(crate) struct TermSpanPresentation {
 }
 
 impl TermSpanPresentation {
+    #[cfg(test)]
     pub(crate) fn new(span: &TermSpan) -> Self {
         let mut presentation = Self::foreground(span);
         presentation.background = Self::background_overlay(span);

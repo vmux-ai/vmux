@@ -302,7 +302,7 @@ mod tests {
     use bevy::ecs::message::Messages;
 
     use super::super::tests::test_settings;
-    use crate::host::input_queue::{InputQueuePlugin, TerminalProcessIndex};
+    use crate::host::input_queue::InputQueuePlugin;
 
     #[test]
     fn terminal_stack_spawn_uses_requested_shell() {
@@ -363,7 +363,7 @@ mod tests {
         assert!(app.world().get::<ShellOutputSeen>(entity).is_none());
         assert!(app.world().get::<AwaitingProcessCreated>(entity).is_some());
         assert_eq!(
-            TerminalProcessIndex::pending_input(app.world_mut(), entity),
+            crate::host::input_queue::PendingInputProbe::pending_input(app.world_mut(), entity),
             [b"queued\r".to_vec()]
         );
     }
