@@ -8,7 +8,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Chromium Browser & Agent Toolbar",
         lead: "Real Chromium panes with full web compatibility, shared live DOM context for connected agents, and one-click address-bar workflows.",
         command: Some("/note Summarize this page with references and save to Knowledge"),
-        steps: [
+        steps: &[
             (
                 "Full Chromium engine",
                 "Standard rendering, cookies, sign-in, search bar, reload, and independent Back/Forward history per split pane.",
@@ -20,10 +20,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Address-bar Agent Toolbar",
                 "Trigger one-shot feature.ron page workflows like /note with selectable tool permissions next to Bookmark.",
-            ),
-            (
-                "Web & native vmux:// isolation",
-                "External websites run as standard web views beside native Vmux tool pages inside the same layout tree.",
             ),
         ],
         links: &[
@@ -56,7 +52,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Space → Tab → Pane → Stack",
         lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Space",
                 "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
@@ -97,7 +93,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Prompt-First Start Page",
         lead: "One clean entry point at vmux://start/—enter a URL, run a slash workflow, or prompt any ACP agent with @ file references.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "One input for web & agents",
                 "Type any website URL to browse immediately, or describe a task to launch a Session.",
@@ -109,10 +105,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Pick provider & project",
                 "Select Claude, Codex, Gemini, or any ACP provider and working directory before launching.",
-            ),
-            (
-                "Zero modal clutter",
-                "Starts straight inside your active Space and pane layout.",
             ),
         ],
         links: &[
@@ -145,7 +137,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Command Bar & Keyboard Shortcuts",
         lead: "Navigate Spaces, open URLs, trigger workflows, and customize every direct or tmux-style chord shortcut without leaving the keyboard.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Fuzzy Command Bar",
                 "Search pages, commands, tabs, and slash workflows in one keystroke.",
@@ -193,7 +185,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "3-Tier Knowledge Notes",
         lead: "Local Markdown notes with progressive 3-tier indexing so agents read only the exact section they need and patch updates live beside your workspace.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Tier 0: Compact index",
                 "list_knowledge returns paths, titles, tags, and summaries without filling context windows.",
@@ -241,7 +233,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Bookmarks & Pins",
         lead: "Top-level quick-access Pins and hierarchical Bookmark folders for organizing external URLs and internal vmux:// pages.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Top-level quick-access Pins",
                 "Anchor high-frequency websites and workspace pages at the top of the sidebar across Spaces.",
@@ -253,10 +245,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Unified URL & vmux:// support",
                 "Save live websites alongside internal routes like vmux://vm/docker/containers or Knowledge notes.",
-            ),
-            (
-                "Agent bookmark tools",
-                "Connected agents can list bookmarks, create folders, file links, and pin references on request.",
             ),
         ],
         links: &[
@@ -289,7 +277,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Unified Workspace History",
         lead: "Search and reopen any visited website or internal vmux:// tool page across Spaces while keeping all history strictly local.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Web & vmux:// timeline",
                 "Browse visited websites and internal tool pages together at vmux://history/.",
@@ -297,14 +285,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Instant title & URL search",
                 "Filter past research, docs, and local previews in milliseconds.",
-            ),
-            (
-                "Per-pane navigation stack",
-                "Every split pane retains its own Back/Forward trail independently.",
-            ),
-            (
-                "Local-only storage",
-                "Browsing history stays encrypted on your Mac and never uploads to external servers.",
             ),
         ],
         links: &[
@@ -337,7 +317,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Chrome Extensions",
         lead: "Install Chrome WebExtensions inside Vmux Chromium with per-profile isolation and transparent host and API permissions.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "WebExtension runtime",
                 "Install Chrome extensions directly into Vmux Chromium alongside built-in features.",
@@ -349,10 +329,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Transparent permission grants",
                 "Inspect host and browser API permissions before enabling any extension.",
-            ),
-            (
-                "Address-bar popups",
-                "Access extension actions and popups right from the browser toolbar.",
             ),
         ],
         links: &[
@@ -389,7 +365,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Projects & Persistent Sessions",
         lead: "Bind local folders or Git repositories to Projects, run multiple isolated ACP Sessions per Project, and synchronize selected Profile identities across devices.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "Project folder & repo bindings",
                 "Group related Sessions under one local directory or Git repository with explicit approval for new folders.",
@@ -401,10 +377,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "Archive, delete & restore",
                 "Archive completed Sessions or restore deleted provider Sessions without interrupting background tasks.",
-            ),
-            (
-                "Opt-in Profile identity sync",
-                "Sync selected Profile names across devices while keeping files, credentials, and browser data strictly local.",
             ),
         ],
         links: &[
@@ -441,7 +413,7 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
         title: "Themes, Profiles & 15 Languages",
         lead: "Tailor Vmux with 6 curated theme presets, Light/Dark/System appearance, isolated Chromium Profiles, and 15 bundled UI languages.",
         command: None,
-        steps: [
+        steps: &[
             (
                 "6 built-in themes",
                 "Switch live between Default, Paper, Latte, Sakura, Ocean, and Studio Dusk in Light, Dark, or System mode.",
@@ -453,10 +425,6 @@ pub const WORKSPACE_FEATURES: &[FeatureItem] = &[
             (
                 "15 bundled languages",
                 "Instant localization across English, Japanese, German, French, Spanish, Korean, Chinese, Arabic, and more.",
-            ),
-            (
-                "Live preferences",
-                "Adjust editor keymaps, terminal color schemes, and layout density without restarting.",
             ),
         ],
         links: &[

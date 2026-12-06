@@ -42,7 +42,7 @@ pub struct FeatureItem {
     pub title: &'static str,
     pub lead: &'static str,
     pub command: Option<&'static str>,
-    pub steps: [(&'static str, &'static str); 4],
+    pub steps: &'static [(&'static str, &'static str)],
     pub links: &'static [(&'static str, &'static str, &'static str)],
     pub stage: FeatureStage,
 }
