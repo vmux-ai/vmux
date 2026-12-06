@@ -36,7 +36,7 @@ impl<'a> CliParser<'a> {
                     .hide(true),
             );
         for child in &self.catalog.commands {
-            command = command.subcommand(build_command(child));
+            command = command.subcommand(CommandBuilder(child).build());
         }
         let matches = command.try_get_matches_from(arguments)?;
         let Some((name, child_matches)) = matches.subcommand() else {
@@ -52,7 +52,7 @@ impl<'a> CliParser<'a> {
             .find(|command| command.name == name)
             .expect("Clap returned an unregistered command");
         let mut arguments = BTreeMap::new();
-        let command = resolve_command(child, child_matches, &mut arguments);
+        let command = CommandBuilder(child).resolve(child_matches, &mut arguments);
         Ok(CliInvocation {
             command: command.id.clone(),
             arguments,
@@ -73,103 +73,114 @@ impl<'a> CliParser<'a> {
     }
 }
 
-fn build_command(manifest: &CliCommandManifest) -> Command {
-    let mut command = Command::new(manifest.name.clone()).hide(manifest.hidden);
-    if let Some(about) = &manifest.about {
-        command = command.about(about.clone());
-    }
-    for argument in &manifest.arguments {
-        command = command.arg(build_argument(argument));
-    }
-    for child in &manifest.commands {
-        command = command.subcommand(build_command(child));
-    }
-    if manifest.subcommand_required {
-        command = command.subcommand_required(true);
-    }
-    command
-}
+struct CommandBuilder<'a>(&'a CliCommandManifest);
 
-fn build_argument(manifest: &CliArgumentManifest) -> Arg {
-    let mut argument = Arg::new(manifest.id.clone());
-    if let Some(long) = &manifest.long {
-        argument = argument.long(long.clone());
-    }
-    if let Some(short) = manifest.short {
-        argument = argument.short(short);
-    }
-    if let Some(value_name) = &manifest.value_name {
-        argument = argument.value_name(value_name.clone());
-    }
-    if let Some(index) = manifest.index {
-        argument = argument.index(index);
-    }
-    if manifest.trailing {
-        argument = argument.num_args(0..).last(true);
-    } else if manifest.multiple {
-        if manifest.index.is_some() {
-            argument = argument.num_args(1..);
-        } else {
-            argument = argument.action(ArgAction::Append);
+impl<'a> CommandBuilder<'a> {
+    fn build(&self) -> Command {
+        let manifest = self.0;
+        let mut command = Command::new(manifest.name.clone()).hide(manifest.hidden);
+        if let Some(about) = &manifest.about {
+            command = command.about(about.clone());
         }
+        for argument in &manifest.arguments {
+            command = command.arg(ArgumentBuilder(argument).build());
+        }
+        for child in &manifest.commands {
+            command = command.subcommand(Self(child).build());
+        }
+        if manifest.subcommand_required {
+            command = command.subcommand_required(true);
+        }
+        command
     }
-    if manifest.allow_hyphen_values {
-        argument = argument.allow_hyphen_values(true);
-    }
-    if manifest.global {
-        argument = argument.global(true);
-    }
-    if manifest.required {
-        argument = argument.required(true);
-    }
-    if let Some(default) = &manifest.default {
-        argument = argument.default_value(default.clone());
-    }
-    if !manifest.values.is_empty() {
-        argument = argument.value_parser(PossibleValuesParser::new(manifest.values.clone()));
-    } else if !manifest.flag {
-        argument = argument.value_parser(OsStringValueParser::new());
-    }
-    if manifest.flag {
-        argument = argument.action(ArgAction::SetTrue);
-    }
-    if let Some(help) = &manifest.help {
-        argument = argument.help(help.clone());
-    }
-    argument
-}
 
-fn resolve_command<'b>(
-    command: &'b CliCommandManifest,
-    matches: &ArgMatches,
-    arguments: &mut BTreeMap<String, Vec<OsString>>,
-) -> &'b CliCommandManifest {
-    for manifest in &command.arguments {
-        if manifest.flag {
-            if matches.get_flag(&manifest.id) {
-                arguments.insert(manifest.id.clone(), vec![OsString::from("true")]);
+    fn resolve(
+        &self,
+        matches: &ArgMatches,
+        arguments: &mut BTreeMap<String, Vec<OsString>>,
+    ) -> &'a CliCommandManifest {
+        let command = self.0;
+        for manifest in &command.arguments {
+            if manifest.flag {
+                if matches.get_flag(&manifest.id) {
+                    arguments.insert(manifest.id.clone(), vec![OsString::from("true")]);
+                }
+                continue;
             }
-            continue;
+            if manifest.values.is_empty() {
+                let Some(values) = matches.get_many::<OsString>(&manifest.id) else {
+                    continue;
+                };
+                arguments.insert(manifest.id.clone(), values.cloned().collect());
+            } else {
+                let Some(values) = matches.get_many::<String>(&manifest.id) else {
+                    continue;
+                };
+                arguments.insert(manifest.id.clone(), values.map(OsString::from).collect());
+            }
         }
-        if manifest.values.is_empty() {
-            let Some(values) = matches.get_many::<OsString>(&manifest.id) else {
-                continue;
-            };
-            arguments.insert(manifest.id.clone(), values.cloned().collect());
-        } else {
-            let Some(values) = matches.get_many::<String>(&manifest.id) else {
-                continue;
-            };
-            arguments.insert(manifest.id.clone(), values.map(OsString::from).collect());
-        }
+        let Some((name, child_matches)) = matches.subcommand() else {
+            return command;
+        };
+        let child = command
+            .commands
+            .iter()
+            .find(|child| child.name == name)
+            .expect("Clap returned an unregistered nested command");
+        Self(child).resolve(child_matches, arguments)
     }
-    let Some((name, child_matches)) = matches.subcommand() else {
-        return command;
-    };
-    let child = command
-        .commands
-        .iter()
-        .find(|child| child.name == name)
-        .expect("Clap returned an unregistered nested command");
-    resolve_command(child, child_matches, arguments)
+}
+
+struct ArgumentBuilder<'a>(&'a CliArgumentManifest);
+
+impl ArgumentBuilder<'_> {
+    fn build(&self) -> Arg {
+        let manifest = self.0;
+        let mut argument = Arg::new(manifest.id.clone());
+        if let Some(long) = &manifest.long {
+            argument = argument.long(long.clone());
+        }
+        if let Some(short) = manifest.short {
+            argument = argument.short(short);
+        }
+        if let Some(value_name) = &manifest.value_name {
+            argument = argument.value_name(value_name.clone());
+        }
+        if let Some(index) = manifest.index {
+            argument = argument.index(index);
+        }
+        if manifest.trailing {
+            argument = argument.num_args(0..).last(true);
+        } else if manifest.multiple {
+            if manifest.index.is_some() {
+                argument = argument.num_args(1..);
+            } else {
+                argument = argument.action(ArgAction::Append);
+            }
+        }
+        if manifest.allow_hyphen_values {
+            argument = argument.allow_hyphen_values(true);
+        }
+        if manifest.global {
+            argument = argument.global(true);
+        }
+        if manifest.required {
+            argument = argument.required(true);
+        }
+        if let Some(default) = &manifest.default {
+            argument = argument.default_value(default.clone());
+        }
+        if !manifest.values.is_empty() {
+            argument = argument.value_parser(PossibleValuesParser::new(manifest.values.clone()));
+        } else if !manifest.flag {
+            argument = argument.value_parser(OsStringValueParser::new());
+        }
+        if manifest.flag {
+            argument = argument.action(ArgAction::SetTrue);
+        }
+        if let Some(help) = &manifest.help {
+            argument = argument.help(help.clone());
+        }
+        argument
+    }
 }

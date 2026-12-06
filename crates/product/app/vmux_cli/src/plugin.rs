@@ -35,29 +35,24 @@ fn open(
 ) {
     for (entity, invocation) in &invocations {
         if invocation.is("app.open") {
-            commands.entity(entity).insert(CliResult::from(launch()));
+            #[cfg(target_os = "macos")]
+            let result = match std::process::Command::new("open")
+                .arg("-a")
+                .arg("Vmux")
+                .status()
+            {
+                Ok(status) if status.success() => Ok(()),
+                Ok(status) => Err(io::Error::other(format!(
+                    "open -a Vmux exited with {status}"
+                ))),
+                Err(error) => Err(error),
+            };
+            #[cfg(not(target_os = "macos"))]
+            let result = Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "launching the Vmux app is not supported on this platform yet",
+            ));
+            commands.entity(entity).insert(CliResult::from(result));
         }
     }
-}
-
-fn launch() -> io::Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        let status = std::process::Command::new("open")
-            .arg("-a")
-            .arg("Vmux")
-            .status()?;
-        if status.success() {
-            return Ok(());
-        }
-        Err(io::Error::other(format!(
-            "open -a Vmux exited with {status}"
-        )))
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "launching the Vmux app is not supported on this platform yet",
-    ))
 }

@@ -181,15 +181,15 @@ pub(super) enum Phase {
     Complete,
 }
 
-impl Phase {
-    pub(super) fn status(&self) -> &'static str {
-        match self {
-            Self::Locating => "locating",
-            Self::Booted | Self::Available | Self::Booting | Self::BootReady => "booting",
-            Self::Points | Self::Pixels | Self::Hid | Self::Clipboard | Self::Keyboard => {
+impl From<Phase> for &'static str {
+    fn from(phase: Phase) -> Self {
+        match phase {
+            Phase::Locating => "locating",
+            Phase::Booted | Phase::Available | Phase::Booting | Phase::BootReady => "booting",
+            Phase::Points | Phase::Pixels | Phase::Hid | Phase::Clipboard | Phase::Keyboard => {
                 "connecting"
             }
-            Self::Stream | Self::Complete => "streaming",
+            Phase::Stream | Phase::Complete => "streaming",
         }
     }
 }
@@ -289,7 +289,9 @@ fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
             continue;
         };
         let matches = attached.is_some_and(|current| current.0 == route)
-            || device.is_some_and(|device| device.matches_route(&route));
+            || device.is_some_and(|device| {
+                super::device::SimulatorDeviceOps(device).matches_route(&route)
+            });
         if matches && (pending.is_some() || failed || device.is_some()) {
             continue;
         }

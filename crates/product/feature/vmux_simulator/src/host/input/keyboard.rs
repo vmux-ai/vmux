@@ -50,13 +50,13 @@ impl AxeKeyboardStep {
 
 #[derive(Component)]
 pub(crate) struct SimulatorKeyboard {
-    sender: mpsc::Sender<AxeKeyboardStep>,
+    pub(super) sender: mpsc::Sender<AxeKeyboardStep>,
 }
 
 impl SimulatorKeyboard {
     pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
         let runner = SimulatorKeyboardRunner {
-            axe: axe.path().to_path_buf(),
+            axe: axe.path.clone(),
             udid: device.udid.clone(),
         };
         let (sender, receiver) = mpsc::channel();
@@ -64,12 +64,6 @@ impl SimulatorKeyboard {
             .name("vmux-simulator-keyboard".into())
             .spawn(move || runner.run(receiver))?;
         Ok(Self { sender })
-    }
-
-    pub(super) fn dispatch(&self, input: AxeKeyboardStep) {
-        if self.sender.send(input).is_err() {
-            error!("simulator keyboard worker stopped");
-        }
     }
 }
 

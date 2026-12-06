@@ -269,7 +269,7 @@ fn update_hardware_keyboard(
             .view
             .filter(|entity| devices.contains(*entity))
             .or_else(|| {
-                ActiveSimulatorView::select(active, devices.iter().map(|(entity, _, _)| entity))
+                super::ViewSelector(active).select(devices.iter().map(|(entity, _, _)| entity))
             });
         let Some(target) = target else {
             continue;

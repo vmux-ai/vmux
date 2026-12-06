@@ -43,10 +43,6 @@ free_fn|vmux_browser::present::layout::sync_child_transform
 free_fn|vmux_browser::present::windowed_page_is_visible
 free_fn|vmux_browser::present::windowed_page_needs_reveal
 free_fn|vmux_browser::present::windowed_page_z_position
-free_fn|vmux_cli::command::parser::build_argument
-free_fn|vmux_cli::command::parser::build_command
-free_fn|vmux_cli::command::parser::resolve_command
-free_fn|vmux_cli::plugin::launch
 free_fn|vmux_command::core::definition::attach
 free_fn|vmux_command::host::command_bar::palette::dispatch::dispatch_row_payload
 free_fn|vmux_command::host::command_bar::palette::dispatch::submit_typed_fallback
@@ -328,7 +324,6 @@ free_fn|vmux_session::ui::item::subagent::subagent_status_class
 free_fn|vmux_session::ui::item::subagent::subagent_status_label
 free_fn|vmux_session::ui::manager_model::runtime_label
 free_fn|vmux_session::ui::state::pickers::use_composer_draft
-free_fn|vmux_simulator::host::input::normalized_point
 free_fn|vmux_spawn::driver::git::scrub_git_env
 free_fn|vmux_terminal::host::agent_run::dispatch::reinput
 free_fn|vmux_terminal::host::plugin::input::resolve_terminal_input_targets

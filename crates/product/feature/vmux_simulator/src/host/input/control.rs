@@ -2,11 +2,11 @@ use super::super::device::{Axe, SimulatorDevice};
 use super::super::{
     ActiveSimulatorView, DevicePixels, DevicePoints, SimulatorButton, SimulatorButtonPressRequest,
     SimulatorControlResponse, SimulatorKeyPressRequest, SimulatorSwipeRequest, SimulatorTapRequest,
-    SimulatorTypeTextRequest,
+    SimulatorTypeTextRequest, ViewSelector,
 };
 use super::keyboard::AxeKeyboardStep;
 use super::{ControlInputSet, SimulatorInputRequest};
-use crate::driver::hid::{HidBroker, HidRequest};
+use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::HardwareButton;
 use bevy::prelude::*;
 
@@ -85,8 +85,7 @@ fn handle_tap_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let target =
-            ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
             responses.write(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -99,7 +98,8 @@ fn handle_tap_requests(
         };
         let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
             (Ok(coordinates), Some(hid)) => {
-                hid.dispatch(HidRequest::tap(coordinates.point((request.x, request.y))));
+                HidBrokerIo(hid)
+                    .dispatch(HidRequest::tap(coordinates.point((request.x, request.y))));
                 Ok(format!(
                     "tapped simulator at ({}, {})",
                     request.x, request.y
@@ -123,8 +123,7 @@ fn handle_swipe_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let target =
-            ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
             responses.write(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -139,7 +138,7 @@ fn handle_swipe_requests(
             (Ok(coordinates), Some(hid)) => {
                 let from = coordinates.point((request.start_x, request.start_y));
                 let to = coordinates.point((request.end_x, request.end_y));
-                hid.dispatch(HidRequest::swipe(from, to, request.duration_ms));
+                HidBrokerIo(hid).dispatch(HidRequest::swipe(from, to, request.duration_ms));
                 Ok(format!(
                     "swiped simulator from ({}, {}) to ({}, {})",
                     request.start_x, request.start_y, request.end_x, request.end_y
@@ -164,8 +163,7 @@ fn handle_type_text_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let target =
-            ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
             responses.write(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -193,8 +191,7 @@ fn handle_key_press_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let target =
-            ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
             responses.write(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -222,8 +219,7 @@ fn handle_button_press_requests(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let target =
-            ActiveSimulatorView::select(active, attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
         let Some(target) = target else {
             responses.write(SimulatorControlResponse {
                 request_id: request.request_id,
