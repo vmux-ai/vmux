@@ -59,10 +59,6 @@ struct Pinned;
 #[derive(Component, Default)]
 struct PickerRevision(u64);
 
-fn next_picker_revision(current: Option<&PickerRevision>) -> u64 {
-    current.map_or(1, |revision| revision.0.wrapping_add(1).max(1))
-}
-
 #[derive(Component)]
 struct Selection {
     operation: Entity,

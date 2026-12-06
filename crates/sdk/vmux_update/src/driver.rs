@@ -3,7 +3,7 @@ use std::task::Waker;
 
 use vmux_ecs::channel::ChannelSender;
 
-use crate::{UpdateEvent, UpdateStatus, progress_step};
+use crate::{UpdateEvent, UpdateSchedule, UpdateStatus};
 
 pub(crate) struct UpdateDriver;
 
@@ -88,7 +88,9 @@ impl UpdateDriver {
                 total.set(content_len);
             }
             downloaded.set(downloaded.get().saturating_add(chunk_len as u64));
-            if let Some(next_marker) = progress_step(downloaded.get(), total.get(), marker.get()) {
+            if let Some(next_marker) =
+                UpdateSchedule::progress_step(downloaded.get(), total.get(), marker.get())
+            {
                 marker.set(next_marker);
                 let _ = sender.send(UpdateEvent::Progress(UpdateStatus::downloading(
                     version.clone(),
@@ -123,21 +125,21 @@ mod tests {
 
     #[test]
     fn progress_step_emits_on_percent_increase() {
-        assert_eq!(progress_step(50, 100, 0), Some(50));
-        assert_eq!(progress_step(50, 100, 50), None);
-        assert_eq!(progress_step(100, 100, 50), Some(100));
+        assert_eq!(UpdateSchedule::progress_step(50, 100, 0), Some(50));
+        assert_eq!(UpdateSchedule::progress_step(50, 100, 50), None);
+        assert_eq!(UpdateSchedule::progress_step(100, 100, 50), Some(100));
     }
 
     #[test]
     fn progress_step_caps_at_100() {
-        assert_eq!(progress_step(250, 100, 0), Some(100));
+        assert_eq!(UpdateSchedule::progress_step(250, 100, 0), Some(100));
     }
 
     #[test]
     fn progress_step_unknown_total_buckets_by_512k() {
         let bucket = 512 * 1024;
-        assert_eq!(progress_step(0, 0, 0), None);
-        assert_eq!(progress_step(bucket + 1, 0, 0), Some(1));
-        assert_eq!(progress_step(bucket + 1, 0, 1), None);
+        assert_eq!(UpdateSchedule::progress_step(0, 0, 0), None);
+        assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 0), Some(1));
+        assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 1), None);
     }
 }

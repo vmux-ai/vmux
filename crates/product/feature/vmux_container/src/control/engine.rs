@@ -44,7 +44,7 @@ fn start(trigger: On<Start>, mut admission: Admission) {
         .commands
         .entity(entity)
         .insert(ControlTask(IoTaskPool::get().spawn(async move {
-            let result = super::execute_start(&request, &helper, &owner);
+            let result = Admission::execute_start(&request, &helper, &owner);
             if let Some(wake) = wake {
                 wake.wake();
             }

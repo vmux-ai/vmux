@@ -27,8 +27,6 @@ free_fn|vmux_api::deep_link::strip_vmux_scheme
 free_fn|vmux_api::deep_link::validate_http_url
 free_fn|vmux_api::deep_link::validate_identifier
 free_fn|vmux_api::deep_link::validate_prompt
-free_fn|vmux_bookmark::host::menu::pin_menu
-free_fn|vmux_bookmark::host::menu::root_menu
 free_fn|vmux_browser::dom_snapshot::heading_level
 free_fn|vmux_browser::dom_snapshot::normalize_whitespace
 free_fn|vmux_browser::driver::macos::presentation::sync_presentation_readiness
@@ -65,11 +63,6 @@ free_fn|vmux_command::core::definition::attach
 free_fn|vmux_command::host::command_bar::palette::dispatch::dispatch_row_payload
 free_fn|vmux_command::host::command_bar::palette::dispatch::submit_typed_fallback
 free_fn|vmux_command::ui::use_command_bar_ui
-free_fn|vmux_container::control::execute_start
-free_fn|vmux_container::host::clear_last_error
-free_fn|vmux_container::host::default_engine_share
-free_fn|vmux_container::host::fail_last_error
-free_fn|vmux_container::host::resolve_last_error
 free_fn|vmux_desktop::macos::activate_app
 free_fn|vmux_desktop::macos::activate_window
 free_fn|vmux_desktop::macos::observe_notification
@@ -193,8 +186,6 @@ free_fn|vmux_git::host::controller::keyboard::dispatch_file_key
 free_fn|vmux_git::host::watch::info_maintenance::schedule_deadline
 free_fn|vmux_git::tui::panels::file_status_badge
 free_fn|vmux_git::tui::root::handle_tui_key
-free_fn|vmux_history::host::state::load_more
-free_fn|vmux_history::host::state::search
 free_fn|vmux_input::driver::close_transport
 free_fn|vmux_input::driver::install_transport
 free_fn|vmux_inspect::detail::extract_entity_value
@@ -329,7 +320,6 @@ free_fn|vmux_menu::driver::clear_bar
 free_fn|vmux_menu::driver::ensure_native_handler
 free_fn|vmux_page::webview::linux::ensure_gtk_initialized
 free_fn|vmux_page::webview::linux::pump_events
-free_fn|vmux_path::driver::symlink::read_link_target
 free_fn|vmux_profile::build_profile
 free_fn|vmux_profile::git_hash
 free_fn|vmux_remote::client::actions::clear_composer_effect
@@ -405,20 +395,11 @@ free_fn|vmux_space::host::workspace::selection::git_ready_continuation
 free_fn|vmux_space::host::workspace::selection::new_git_ready_continuation
 free_fn|vmux_space::host::workspace::selection::plain_ready_continuation
 free_fn|vmux_spawn::driver::git::scrub_git_env
-free_fn|vmux_start::branches::bridge::cancel_work
-free_fn|vmux_start::branches::bridge::request_is_current
-free_fn|vmux_start::host::next_focus_effect
-free_fn|vmux_start::roster::launcher_snapshot
-free_fn|vmux_start::workspace::next_picker_revision
-free_fn|vmux_team::host::intent::open_team_stack_in_space
-free_fn|vmux_team::host::intent::parse_member_entity
 free_fn|vmux_terminal::host::agent_run::dispatch::reinput
 free_fn|vmux_terminal::host::plugin::input::resolve_terminal_input_targets
 free_fn|vmux_terminal::host::plugin::update::should_close_terminal_stack_on_exit
 free_fn|vmux_tool::registry::parse_input
 free_fn|vmux_transport::quic::endpoint::resolve_preferring_ipv4
-free_fn|vmux_tray::driver::decode_rgba
-free_fn|vmux_tray::driver::install_tray
 free_fn|vmux_tui::cli::execute_tui_cli
 free_fn|vmux_tui::cli::run_tui_session
 free_fn|vmux_tui::driver::tui_raster::present_to_window
@@ -489,8 +470,6 @@ free_fn|vmux_ui::i18n::translate
 free_fn|vmux_ui::i18n::translate_humanized
 free_fn|vmux_ui::i18n::translate_with
 free_fn|vmux_ui::transport::event_listener::send
-free_fn|vmux_update::progress_step
-free_fn|vmux_update::should_start_check
 free_fn|vmux_vault::driver::key::poll_call
 free_fn|vmux_vault::host::operation::dispatch::cloud_storage_roots
 free_fn|vmux_vault::host::operation::dispatch::connect_cloud_storage

@@ -127,7 +127,7 @@ impl QrScanResult {
 }
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct QrScannerSupport(Option<String>);
+pub struct QrScannerSupport(pub Option<String>);
 
 impl QrScannerSupport {
     pub fn detect(permitted: bool, camera_unavailable: &str, unsupported: &str) -> Self {
@@ -141,23 +141,11 @@ impl QrScannerSupport {
     pub fn detect_with_copy(permitted: bool, copy: &QrScannerCopy) -> Self {
         Self::detect(permitted, &copy.camera_unavailable, &copy.unsupported)
     }
-
-    pub fn unavailable(&self) -> Option<&str> {
-        self.0.as_deref()
-    }
-
-    pub fn into_unavailable(self) -> Option<String> {
-        self.0
-    }
-
-    pub fn is_available(&self) -> bool {
-        self.0.is_none()
-    }
 }
 
 #[derive(Resource)]
 pub struct QrScannerInbox {
-    sender: Sender<QrScanResult>,
+    pub sender: Sender<QrScanResult>,
     receiver: Mutex<Receiver<QrScanResult>>,
 }
 
@@ -171,27 +159,12 @@ impl Default for QrScannerInbox {
     }
 }
 
-impl QrScannerInbox {
-    pub fn push(&self, result: QrScanResult) {
-        let _ = self.sender.send(result);
-    }
-
-    pub fn callback(&self) -> QrResultCallback {
-        let sender = self.sender.clone();
+impl From<&QrScannerInbox> for QrResultCallback {
+    fn from(inbox: &QrScannerInbox) -> Self {
+        let sender = inbox.sender.clone();
         Arc::new(move |result| {
             let _ = sender.send(result);
         })
-    }
-
-    fn drain(&self) -> Vec<QrScanResult> {
-        let Ok(receiver) = self.receiver.lock() else {
-            return Vec::new();
-        };
-        let mut results = Vec::new();
-        while let Ok(item) = receiver.try_recv() {
-            results.push(item);
-        }
-        results
     }
 }
 
@@ -235,7 +208,10 @@ pub struct QrScanCompleted {
 }
 
 fn drain_completed(inbox: Res<QrScannerInbox>, mut completed: MessageWriter<QrScanCompleted>) {
-    for result in inbox.drain() {
+    let Ok(receiver) = inbox.receiver.lock() else {
+        return;
+    };
+    while let Ok(result) = receiver.try_recv() {
         completed.write(QrScanCompleted { result });
     }
 }
@@ -330,11 +306,11 @@ mod tests {
             ..QrScannerCopy::default()
         };
         assert_eq!(
-            QrScannerSupport::detect_with_copy(false, &copy).into_unavailable(),
+            QrScannerSupport::detect_with_copy(false, &copy).0,
             Some("no camera".to_string())
         );
         assert_eq!(
-            QrScannerSupport::detect_with_copy(true, &copy).into_unavailable(),
+            QrScannerSupport::detect_with_copy(true, &copy).0,
             Some("not supported".to_string())
         );
 
@@ -343,7 +319,7 @@ mod tests {
             .init_resource::<RecordedResults>()
             .add_systems(Update, record_results.after(QrScannerSet::Cancel));
 
-        let callback = app.world().resource::<QrScannerInbox>().callback();
+        let callback = QrResultCallback::from(app.world().resource::<QrScannerInbox>());
         callback(QrScanResult::payload(11, "vmux://pair?token=abc"));
         app.world_mut()
             .resource_mut::<Messages<QrScanRequest>>()
@@ -363,7 +339,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            app.world().resource::<QrScannerSupport>().unavailable(),
+            app.world().resource::<QrScannerSupport>().0.as_deref(),
             Some("not supported")
         );
     }

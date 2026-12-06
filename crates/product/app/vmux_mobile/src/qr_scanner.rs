@@ -31,8 +31,7 @@ pub(crate) struct MobileQrCopy(QrScannerCopy);
 impl MobileQrCopy {
     pub(crate) fn unavailable() -> Option<String> {
         let copy = Self::localized();
-        QrScannerSupport::detect_with_copy(vmux_app::host::Product::camera(), &copy.0)
-            .into_unavailable()
+        QrScannerSupport::detect_with_copy(vmux_app::host::Product::camera(), &copy.0).0
     }
 
     fn localized() -> Self {

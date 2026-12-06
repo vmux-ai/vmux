@@ -33,25 +33,6 @@ impl Default for HistoryPageState {
     }
 }
 
-pub(super) fn search(state: &mut HistoryPageState, query: &str) {
-    let query = query.trim();
-    state.query = if query.is_empty() {
-        None
-    } else {
-        Some(query.to_string())
-    };
-    state.limit = 50;
-    state.has_more = false;
-}
-
-pub(super) fn load_more(state: &mut HistoryPageState) {
-    if !state.has_more {
-        return;
-    }
-    state.has_more = false;
-    state.limit = state.limit.saturating_add(50);
-}
-
 fn page_ready(
     trigger: On<UiInput<PageReady>>,
     pages: Query<&vmux_ecs::PageMetadata>,
@@ -70,22 +51,54 @@ fn page_ready(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event::{HistoryLoadMoreRequest, HistoryQueryRequest};
+    use crate::host::query::HistoryQueryPlugin;
 
     #[test]
     fn search_resets_pagination_and_duplicate_load_more_is_ignored() {
-        let mut state = HistoryPageState {
-            has_more: true,
-            ..Default::default()
-        };
-        load_more(&mut state);
-        load_more(&mut state);
-        assert_eq!(state.limit, 100);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatePlugin, HistoryQueryPlugin));
+        let page = app
+            .world_mut()
+            .spawn(HistoryPageState {
+                has_more: true,
+                ..Default::default()
+            })
+            .id();
 
-        search(&mut state, " git ");
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: HistoryLoadMoreRequest,
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: HistoryLoadMoreRequest,
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            app.world().get::<HistoryPageState>(page).unwrap().limit,
+            100
+        );
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: HistoryQueryRequest {
+                query: " git ".into(),
+            },
+        });
+        app.world_mut().flush();
+        let state = app.world().get::<HistoryPageState>(page).unwrap();
         assert_eq!(state.query.as_deref(), Some("git"));
         assert_eq!(state.limit, 50);
 
-        search(&mut state, "  ");
-        assert_eq!(state.query, None);
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: HistoryQueryRequest { query: "  ".into() },
+        });
+        app.world_mut().flush();
+        assert_eq!(
+            app.world().get::<HistoryPageState>(page).unwrap().query,
+            None
+        );
     }
 }

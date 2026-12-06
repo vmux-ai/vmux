@@ -1,4 +1,5 @@
-use super::Preview;
+use super::{Preview, PreviewMutation};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::{App, On, Plugin, Query};
 use bevy_cef::prelude::UiInput;
 
@@ -12,8 +13,13 @@ impl Plugin for PreviewArgsPlugin {
     }
 }
 
-impl Preview {
-    pub(super) fn allows_args(&self, args: &ArgsPatch) -> bool {
+#[derive(SystemParam)]
+pub(super) struct ArgsAccess<'w, 's> {
+    previews: Query<'w, 's, &'static mut Preview>,
+}
+
+impl ArgsAccess<'_, '_> {
+    pub(super) fn allows_args(args: &ArgsPatch) -> bool {
         if args.progress.is_some_and(|value| !value.is_finite())
             || args.cursor.is_some_and(|value| value > 16)
         {
@@ -88,33 +94,33 @@ impl Preview {
     }
 }
 
-fn configure(event: On<UiInput<GalleryConfigureRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn configure(event: On<UiInput<GalleryConfigureRequest>>, mut access: ArgsAccess) {
+    let Ok(mut preview) = access.previews.get_mut(event.webview) else {
         return;
     };
-    if preview.revision != event.payload.revision || !preview.allows_args(&event.payload.args) {
+    if preview.revision != event.payload.revision || !ArgsAccess::allows_args(&event.payload.args) {
         return;
     }
-    preview.apply_args(&event.payload.args);
-    preview.record("GalleryConfigureRequest");
+    PreviewMutation::apply_args(&mut preview, &event.payload.args);
+    PreviewMutation::record(&mut preview, "GalleryConfigureRequest");
 }
 
-fn preset(event: On<UiInput<GalleryPresetRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn preset(event: On<UiInput<GalleryPresetRequest>>, mut access: ArgsAccess) {
+    let Ok(mut preview) = access.previews.get_mut(event.webview) else {
         return;
     };
     if preview.revision != event.payload.revision {
         return;
     }
-    let definition = preview.definition();
+    let definition = PreviewMutation::definition(preview.story);
     let Some(selected) = definition.presets.get(event.payload.index) else {
         return;
     };
-    if !preview.allows_args(&selected.args) {
+    if !ArgsAccess::allows_args(&selected.args) {
         return;
     }
     let story = preview.story;
-    preview.reset(story);
-    preview.apply_args(&selected.args);
-    preview.record("GalleryPresetRequest");
+    PreviewMutation::reset(&mut preview, story);
+    PreviewMutation::apply_args(&mut preview, &selected.args);
+    PreviewMutation::record(&mut preview, "GalleryPresetRequest");
 }

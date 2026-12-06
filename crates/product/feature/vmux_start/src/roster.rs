@@ -67,33 +67,6 @@ fn project(mut runtimes: Query<(&Roster, &mut Launcher), (With<Runtime>, Changed
     let Ok((roster, mut launcher)) = runtimes.single_mut() else {
         return;
     };
-    launcher.snapshot = launcher_snapshot(roster);
-}
-
-fn emit(
-    mut refreshes: MessageReader<RepublishLauncher>,
-    mut runtimes: Query<&mut Launcher, With<Runtime>>,
-    mut emits: MessageWriter<UiStateEmit>,
-) {
-    let refresh = refreshes.read().count() > 0;
-    let Ok(mut launcher) = runtimes.single_mut() else {
-        return;
-    };
-    if !refresh && !launcher.is_changed() {
-        return;
-    }
-    launcher.sequence = launcher.sequence.wrapping_add(1).max(1);
-    let state = CommandBarUiState {
-        snapshot: launcher.snapshot.clone(),
-        ..Default::default()
-    };
-    let Some(emit) = UiStateEmit::from_state(&state) else {
-        return;
-    };
-    emits.write(emit);
-}
-
-fn launcher_snapshot(roster: &Roster) -> CommandBarOpenEvent {
     let mut tabs = Vec::with_capacity(roster.sessions.len());
     for (index, session) in roster.sessions.iter().enumerate() {
         let cwd = vmux_ui::file_icon::FilePath(&session.cwd).name();
@@ -127,12 +100,35 @@ fn launcher_snapshot(roster: &Roster) -> CommandBarOpenEvent {
             startup: false,
         });
     }
-    CommandBarOpenEvent {
+    launcher.snapshot = CommandBarOpenEvent {
         open_id: OpenId::NONE,
         tabs,
         pages,
         ..CommandBarOpenEvent::default()
+    };
+}
+
+fn emit(
+    mut refreshes: MessageReader<RepublishLauncher>,
+    mut runtimes: Query<&mut Launcher, With<Runtime>>,
+    mut emits: MessageWriter<UiStateEmit>,
+) {
+    let refresh = refreshes.read().count() > 0;
+    let Ok(mut launcher) = runtimes.single_mut() else {
+        return;
+    };
+    if !refresh && !launcher.is_changed() {
+        return;
     }
+    launcher.sequence = launcher.sequence.wrapping_add(1).max(1);
+    let state = CommandBarUiState {
+        snapshot: launcher.snapshot.clone(),
+        ..Default::default()
+    };
+    let Some(emit) = UiStateEmit::from_state(&state) else {
+        return;
+    };
+    emits.write(emit);
 }
 
 #[cfg(test)]

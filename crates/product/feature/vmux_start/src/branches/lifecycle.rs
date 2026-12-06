@@ -73,7 +73,7 @@ fn request(
 
 fn retire(
     requests: Query<(Entity, &BranchRequest), Without<RequestRetired>>,
-    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
+    current: super::bridge::BranchRequestCheck,
     reads: Query<
         (
             Entity,
@@ -87,10 +87,7 @@ fn retire(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        if !current
-            .get(request.owner)
-            .is_ok_and(|(current, page)| super::bridge::request_is_current(request, current, page))
-        {
+        if !current.is_current(request) {
             commands
                 .entity(entity)
                 .insert((RequestRetired, OperationState::Canceled));
@@ -104,7 +101,7 @@ fn retire(
                 .is_some_and(|discovered| !discovered.source.matches(discovered.source.path()))
         {
             if let Some(work) = work {
-                super::bridge::cancel_work(work);
+                super::bridge::BranchRequestCheck::cancel(work);
             }
             commands.entity(entity).insert((
                 ReadRetired,
@@ -115,7 +112,7 @@ fn retire(
             .any(|(subscriber, retired, refused)| !retired && !refused && subscriber.0 == entity)
         {
             if let Some(work) = work {
-                super::bridge::cancel_work(work);
+                super::bridge::BranchRequestCheck::cancel(work);
             }
             commands.entity(entity).insert(ReadRetired);
         }

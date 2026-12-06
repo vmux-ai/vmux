@@ -167,15 +167,6 @@ pub(crate) struct RemoveContainers {
     pub(crate) ids: Vec<String>,
 }
 
-pub(super) fn execute_start(request: &Start, helper: &Path, owner: &Owner) -> io::Result<Started> {
-    let client = EngineClient::new(request.target.settings.clone());
-    let status = match request.ownership {
-        Ownership::Independent => client.start(helper)?,
-        Ownership::Application => client.start_owned(helper, owner)?,
-    };
-    Ok(Started(status))
-}
-
 #[derive(EntityEvent)]
 pub(crate) struct Finished<R: Send + Sync + 'static> {
     #[event_target]
@@ -227,6 +218,19 @@ struct Admission<'w, 's> {
 }
 
 impl Admission<'_, '_> {
+    pub(super) fn execute_start(
+        request: &Start,
+        helper: &Path,
+        owner: &Owner,
+    ) -> io::Result<Started> {
+        let client = EngineClient::new(request.target.settings.clone());
+        let status = match request.ownership {
+            Ownership::Independent => client.start(helper)?,
+            Ownership::Application => client.start_owned(helper, owner)?,
+        };
+        Ok(Started(status))
+    }
+
     fn accept<R: Send + Sync + 'static>(
         &mut self,
         entity: Entity,
@@ -446,7 +450,7 @@ mod tests {
         settings.cpus = 0;
         let owner = Owner::new(directory.path().join("profile"));
         owner.cancel();
-        let application = execute_start(
+        let application = Admission::execute_start(
             &Start {
                 entity: Entity::PLACEHOLDER,
                 target: Target {
@@ -463,7 +467,7 @@ mod tests {
             panic!("cancelled application start was accepted");
         };
         assert_eq!(application.kind(), io::ErrorKind::Interrupted);
-        let independent = execute_start(
+        let independent = Admission::execute_start(
             &Start {
                 entity: Entity::PLACEHOLDER,
                 target: Target {

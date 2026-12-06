@@ -145,11 +145,19 @@ mod tests {
         let updater = UpdatePlugin::default();
 
         assert_eq!(
-            updater.config.endpoint(STABLE_CHANNEL),
+            updater
+                .config
+                .endpoints
+                .get(STABLE_CHANNEL)
+                .map(String::as_str),
             Some("https://vmux.ai/updates.json")
         );
         assert_eq!(
-            updater.config.endpoint(PREVIEW_CHANNEL),
+            updater
+                .config
+                .endpoints
+                .get(PREVIEW_CHANNEL)
+                .map(String::as_str),
             Some("https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json")
         );
     }

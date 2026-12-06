@@ -97,7 +97,7 @@ fn select(
     {
         return;
     }
-    let revision = super::next_picker_revision(current_revision);
+    let revision = current_revision.map_or(1, |revision| revision.0.wrapping_add(1).max(1));
     commands.entity(webview).insert(PickerRevision(revision));
     let initial_dir = projects
         .path()

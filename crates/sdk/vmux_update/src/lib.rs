@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
@@ -92,13 +93,6 @@ impl UpdateConfig {
     pub fn with_poll_interval(mut self, poll_interval: Duration) -> Self {
         self.poll_interval = poll_interval;
         self
-    }
-
-    pub fn endpoint(&self, channel: &str) -> Option<&str> {
-        self.endpoints
-            .get(channel)
-            .map(String::as_str)
-            .filter(|endpoint| !endpoint.is_empty())
     }
 }
 
@@ -223,21 +217,40 @@ struct UpdateChecker {
     channel: Option<String>,
 }
 
-pub(crate) fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
-    let marker = match downloaded.saturating_mul(100).checked_div(total) {
-        Some(pct) => pct.min(100),
-        None => downloaded / (512 * 1024),
-    };
-    (marker > last_marker).then_some(marker)
+#[derive(SystemParam)]
+struct UpdateSchedule<'w> {
+    config: Res<'w, UpdateConfig>,
+    policy: Res<'w, UpdatePolicy>,
+    clock: Res<'w, Clock>,
+    wake: Option<Res<'w, JobWake>>,
+    status: ResMut<'w, UpdateStatus>,
 }
 
-fn should_start_check(
-    manual_requested: bool,
-    auto_check: bool,
-    automatic_due: bool,
-    channel_changed: bool,
-) -> bool {
-    manual_requested || channel_changed || (auto_check && automatic_due)
+impl UpdateSchedule<'_> {
+    pub(crate) fn progress_step(downloaded: u64, total: u64, last_marker: u64) -> Option<u64> {
+        let marker = match downloaded.saturating_mul(100).checked_div(total) {
+            Some(pct) => pct.min(100),
+            None => downloaded / (512 * 1024),
+        };
+        (marker > last_marker).then_some(marker)
+    }
+
+    fn endpoint(&self, channel: &str) -> Option<&str> {
+        self.config
+            .endpoints
+            .get(channel)
+            .map(String::as_str)
+            .filter(|endpoint| !endpoint.is_empty())
+    }
+
+    fn should_start(
+        manual_requested: bool,
+        auto_check: bool,
+        automatic_due: bool,
+        channel_changed: bool,
+    ) -> bool {
+        manual_requested || channel_changed || (auto_check && automatic_due)
+    }
 }
 
 fn spawn_checker(mut commands: Commands, config: Res<UpdateConfig>) {
@@ -301,18 +314,13 @@ fn apply_progress(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn schedule_check(
     checker: Single<(
         Entity,
         &mut UpdateChecker,
         Option<&Deadline<UpdatePollDeadline>>,
     )>,
-    config: Res<UpdateConfig>,
-    policy: Res<UpdatePolicy>,
-    clock: Res<Clock>,
-    wake: Option<Res<JobWake>>,
-    mut status: ResMut<UpdateStatus>,
+    mut schedule: UpdateSchedule,
     mut requests: MessageReader<CheckUpdatesRequest>,
     mut commands: Commands,
 ) {
@@ -339,12 +347,12 @@ fn schedule_check(
     let channel_changed = checker
         .channel
         .as_deref()
-        .is_some_and(|channel| channel != policy.active_channel);
+        .is_some_and(|channel| channel != schedule.policy.active_channel);
     if channel_changed {
         checker.done = false;
     }
     if checker.channel.is_none() || channel_changed {
-        checker.channel = Some(policy.active_channel.clone());
+        checker.channel = Some(schedule.policy.active_channel.clone());
     }
     if force {
         checker.done = false;
@@ -360,21 +368,21 @@ fn schedule_check(
     }
     let target_channel = requested_channel
         .as_deref()
-        .unwrap_or(policy.active_channel.as_str());
-    let Some(endpoint) = config.endpoint(target_channel) else {
+        .unwrap_or(schedule.policy.active_channel.as_str());
+    let Some(endpoint) = schedule.endpoint(target_channel).map(str::to_owned) else {
         if deadline.is_some() {
             commands
                 .entity(entity)
                 .remove::<Deadline<UpdatePollDeadline>>();
         }
         checker.poll_due = false;
-        if status.phase != UpdatePhase::Unavailable {
-            *status = UpdateStatus::unavailable();
+        if schedule.status.phase != UpdatePhase::Unavailable {
+            *schedule.status = UpdateStatus::unavailable();
         }
         return;
     };
-    let automatic_due = policy.auto_check && checker.poll_due;
-    if !policy.auto_check {
+    let automatic_due = schedule.policy.auto_check && checker.poll_due;
+    if !schedule.policy.auto_check {
         if deadline.is_some() {
             commands
                 .entity(entity)
@@ -382,17 +390,17 @@ fn schedule_check(
         }
         checker.poll_due = false;
     }
-    if !should_start_check(
+    if !UpdateSchedule::should_start(
         manual_requested,
-        policy.auto_check,
+        schedule.policy.auto_check,
         automatic_due,
         channel_changed,
     ) {
-        if policy.auto_check && deadline.is_none() {
+        if schedule.policy.auto_check && deadline.is_none() {
             commands
                 .entity(entity)
                 .insert(Deadline::<UpdatePollDeadline>::after(
-                    &clock,
+                    &schedule.clock,
                     checker.next_poll_delay,
                 ));
         }
@@ -403,16 +411,16 @@ fn schedule_check(
             .entity(entity)
             .remove::<Deadline<UpdatePollDeadline>>();
     }
-    checker.next_poll_delay = config.poll_interval;
+    checker.next_poll_delay = schedule.config.poll_interval;
     checker.poll_due = false;
     checker.in_flight = true;
-    *status = UpdateStatus::checking();
+    *schedule.status = UpdateStatus::checking();
     UpdateDriver::spawn(
-        config.current_version.clone(),
-        endpoint.to_string(),
-        config.pubkey.clone(),
+        schedule.config.current_version.clone(),
+        endpoint,
+        schedule.config.pubkey.clone(),
         checker.sender.clone(),
-        wake.as_deref().map(|wake| wake.0.clone()),
+        schedule.wake.as_deref().map(|wake| wake.0.clone()),
     );
 }
 
@@ -442,30 +450,34 @@ mod tests {
         let config = UpdateConfig::new("1.0.0")
             .with_endpoint("stable", "https://example.com/stable.json")
             .with_endpoint("empty", "");
+        let lookup = |channel: &str| {
+            config
+                .endpoints
+                .get(channel)
+                .map(String::as_str)
+                .filter(|endpoint| !endpoint.is_empty())
+        };
 
-        assert_eq!(
-            config.endpoint("stable"),
-            Some("https://example.com/stable.json")
-        );
-        assert_eq!(config.endpoint("empty"), None);
-        assert_eq!(config.endpoint("missing"), None);
+        assert_eq!(lookup("stable"), Some("https://example.com/stable.json"));
+        assert_eq!(lookup("empty"), None);
+        assert_eq!(lookup("missing"), None);
     }
 
     #[test]
     fn manual_update_check_bypasses_auto_check_policy() {
-        assert!(should_start_check(true, false, false, false));
+        assert!(UpdateSchedule::should_start(true, false, false, false));
     }
 
     #[test]
     fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
-        assert!(should_start_check(false, true, true, false));
-        assert!(!should_start_check(false, false, true, false));
-        assert!(!should_start_check(false, true, false, false));
+        assert!(UpdateSchedule::should_start(false, true, true, false));
+        assert!(!UpdateSchedule::should_start(false, false, true, false));
+        assert!(!UpdateSchedule::should_start(false, true, false, false));
     }
 
     #[test]
     fn changing_release_channel_checks_immediately() {
-        assert!(should_start_check(false, false, false, true));
+        assert!(UpdateSchedule::should_start(false, false, false, true));
     }
 
     #[test]

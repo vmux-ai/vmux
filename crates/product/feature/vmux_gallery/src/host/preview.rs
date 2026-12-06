@@ -1,6 +1,6 @@
 use super::args::PreviewArgsPlugin;
 use super::interaction::PreviewInteractionPlugin;
-use super::{GalleryPlugin, Preview};
+use super::{GalleryPlugin, Preview, PreviewMutation};
 use bevy::prelude::{
     Add, App, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Plugin, Query,
     Update,
@@ -8,7 +8,7 @@ use bevy::prelude::{
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::{PageMetadata, UiStatePlugin, UiStateWrite};
 
-use crate::{GalleryUiState, Story};
+use crate::{Examples, GalleryUiState, Story};
 
 pub(super) struct PreviewPlugin;
 
@@ -29,11 +29,11 @@ impl Plugin for PreviewPlugin {
     }
 }
 
-impl Preview {
-    pub(super) fn address(&self, url: &str) -> PageAddress {
+impl From<(&Preview, &str)> for GalleryUiState {
+    fn from((preview, url): (&Preview, &str)) -> Self {
         let mut options = Vec::new();
         for story in Story::ALL {
-            if story.category() != self.story.category() {
+            if story.category() != preview.story.category() {
                 continue;
             }
             options.push(AddressOption {
@@ -42,7 +42,7 @@ impl Preview {
                 ..Default::default()
             });
         }
-        PageAddress {
+        let address = PageAddress {
             url: url.to_string(),
             current: AddressOption {
                 label_key: "gallery-title".into(),
@@ -55,7 +55,7 @@ impl Preview {
             fixed: vec![
                 AddressCrumb {
                     entry: AddressOption {
-                        label_key: self.story.category().into(),
+                        label_key: preview.story.category().into(),
                         ..Default::default()
                     },
                     options,
@@ -63,14 +63,14 @@ impl Preview {
                 },
                 AddressCrumb {
                     entry: AddressOption {
-                        label: self.story.name().into(),
-                        label_key: if self.story == Story::Icon {
+                        label: preview.story.name().into(),
+                        label_key: if preview.story == Story::Icon {
                             "gallery-all-icons".into()
                         } else {
                             String::new()
                         },
                         intent: Some(AddressIntent::Navigate {
-                            url: self.story.url(),
+                            url: preview.story.url(),
                         }),
                         ..Default::default()
                     },
@@ -79,6 +79,35 @@ impl Preview {
                 },
             ],
             ..Default::default()
+        };
+        GalleryUiState {
+            address,
+            examples: Examples::from(preview),
+            story: preview.story,
+            disabled: preview.disabled,
+            text: preview.text.clone(),
+            checked: preview.checked,
+            choice: preview.choice.clone(),
+            dialog_open: preview.dialog_open,
+            progress: preview.progress,
+            interaction_count: preview.interaction_count,
+            last_event: preview.last_event.clone(),
+            revision: preview.revision,
+            menu: preview.menu.clone(),
+            cursor: preview.cursor,
+            agent: preview.agent.clone(),
+            model: preview.model.clone(),
+            effort: preview.effort.clone(),
+            permission: preview.permission.clone(),
+            project: preview.project.clone(),
+            branch: preview.branch.clone(),
+            running: preview.running,
+            has_attachment: preview.has_attachment,
+            status: preview.status.clone(),
+            submitted: preview.submitted.clone(),
+            presets: PreviewMutation::definition(preview.story).presets,
+            button_variant: preview.button_variant.clone(),
+            button_size: preview.button_size.clone(),
         }
     }
 }
@@ -88,14 +117,14 @@ fn initialize(event: On<Add<Preview>>, mut previews: Query<(&PageMetadata, &mut 
         return;
     };
     let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
-    preview.reset(story);
+    PreviewMutation::reset(&mut preview, story);
 }
 
 fn sync(mut previews: Query<(&PageMetadata, &mut Preview), Changed<PageMetadata>>) {
     for (metadata, mut preview) in &mut previews {
         let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
         if preview.story != story {
-            preview.reset(story);
+            PreviewMutation::reset(&mut preview, story);
         }
     }
 }
@@ -110,9 +139,7 @@ type ChangedViews<'w, 's> = Query<
 fn publish(previews: ChangedViews, mut commands: Commands) {
     for (entity, preview, metadata) in &previews {
         let url = metadata.map_or_else(|| preview.story.url(), |metadata| metadata.url.clone());
-        commands.trigger(UiStateWrite::<GalleryUiState>::from_event(
-            entity,
-            &preview.project(&url),
-        ));
+        let state = GalleryUiState::from((preview, url.as_str()));
+        commands.trigger(UiStateWrite::<GalleryUiState>::from_event(entity, &state));
     }
 }

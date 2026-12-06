@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::{IoTask, PageMetadata};
 use vmux_git::worktree::{CheckoutInfo, WorktreeRegistration};
@@ -26,14 +27,31 @@ pub(super) struct BranchRequest {
     pub(super) accepted: Instant,
 }
 
-pub(super) fn request_is_current(
-    request: &BranchRequest,
-    current: &CurrentRequest,
-    page: Option<&PageMetadata>,
-) -> bool {
-    request.request_id == current.request_id
-        && request.project == current.project
-        && current.page_url.as_deref() == page.map(|page| page.url.as_str())
+#[derive(SystemParam)]
+pub(super) struct BranchRequestCheck<'w, 's> {
+    current: Query<'w, 's, (&'static CurrentRequest, Option<&'static PageMetadata>)>,
+}
+
+impl BranchRequestCheck<'_, '_> {
+    pub(super) fn is_current(&self, request: &BranchRequest) -> bool {
+        self.current
+            .get(request.owner)
+            .is_ok_and(|(current, page)| {
+                request.request_id == current.request_id
+                    && request.project == current.project
+                    && current.page_url.as_deref() == page.map(|page| page.url.as_str())
+            })
+    }
+
+    pub(super) fn cancel(work: &CancelWork) {
+        for task in [&work.discovery, &work.refs, &work.registrations] {
+            if let Some(task) = task
+                && let Ok(mut task) = task.lock()
+            {
+                task.cancel();
+            }
+        }
+    }
 }
 
 #[derive(Component)]
@@ -62,16 +80,6 @@ pub(super) struct CancelWork {
     pub(super) discovery: Option<Arc<Mutex<GitTask<()>>>>,
     pub(super) refs: Option<Arc<Mutex<GitTask<()>>>>,
     pub(super) registrations: Option<Arc<Mutex<GitTask<()>>>>,
-}
-
-pub(super) fn cancel_work(work: &CancelWork) {
-    for task in [&work.discovery, &work.refs, &work.registrations] {
-        if let Some(task) = task
-            && let Ok(mut task) = task.lock()
-        {
-            task.cancel();
-        }
-    }
 }
 
 struct BridgeState<T> {

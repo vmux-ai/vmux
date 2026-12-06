@@ -111,22 +111,6 @@ struct LastError {
     completion: Option<std::any::TypeId>,
 }
 
-fn clear_last_error(error: &mut LastError) {
-    error.message.clear();
-    error.completion = None;
-}
-
-fn fail_last_error<R: 'static>(error: &mut LastError, message: &str) {
-    error.message = message.into();
-    error.completion = Some(std::any::TypeId::of::<R>());
-}
-
-fn resolve_last_error<R: 'static>(error: &mut LastError) {
-    if error.completion == Some(std::any::TypeId::of::<R>()) {
-        clear_last_error(error);
-    }
-}
-
 #[derive(Component, Default)]
 struct ConfigurationRevision(u64);
 
@@ -149,10 +133,14 @@ fn spawn(source: Res<Source>, mut commands: Commands) {
         .parent()
         .expect("VM configuration parent")
         .to_path_buf();
+    let default_share = match std::env::var_os("HOME") {
+        Some(path) => PathBuf::from(path),
+        None => vmux_profile::ProfilePaths::current().projects(),
+    };
     let (settings, error) = match Settings::load(&source.0) {
         Ok(settings) => (Some(settings), String::new()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
-            Some(Settings::new(directory.clone(), default_engine_share())),
+            Some(Settings::new(directory.clone(), default_share)),
             String::new(),
         ),
         Err(error) => (
@@ -187,13 +175,6 @@ fn spawn(source: Res<Source>, mut commands: Commands) {
     ));
     if let Some(settings) = settings {
         entity.insert(settings);
-    }
-}
-
-fn default_engine_share() -> PathBuf {
-    match std::env::var_os("HOME") {
-        Some(path) => PathBuf::from(path),
-        None => vmux_profile::ProfilePaths::current().projects(),
     }
 }
 

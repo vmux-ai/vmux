@@ -47,7 +47,14 @@ fn request(trigger: On<UiInput<HistoryQueryRequest>>, mut pages: Query<&mut Hist
     let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
         return;
     };
-    super::state::search(&mut state, &trigger.event().payload.query);
+    let query = trigger.event().payload.query.trim();
+    state.query = if query.is_empty() {
+        None
+    } else {
+        Some(query.to_string())
+    };
+    state.limit = 50;
+    state.has_more = false;
 }
 
 fn load_more(
@@ -57,7 +64,11 @@ fn load_more(
     let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
         return;
     };
-    super::state::load_more(&mut state);
+    if !state.has_more {
+        return;
+    }
+    state.has_more = false;
+    state.limit = state.limit.saturating_add(50);
 }
 
 fn clear_confirm(
