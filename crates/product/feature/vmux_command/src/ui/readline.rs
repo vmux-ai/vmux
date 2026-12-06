@@ -63,7 +63,7 @@ impl Edited {
             "command_bar_backspace" => cut(prev(), caret),
             "command_bar_delete_word" => {
                 let bytes = value.as_bytes();
-                let mut start = caret.saturating_sub(1);
+                let mut start = caret;
                 while start > 0 && bytes[start - 1] == b' ' {
                     start -= 1;
                 }
@@ -220,5 +220,16 @@ mod tests {
                 .value,
             "git.co"
         );
+    }
+
+    #[test]
+    fn ctrl_w_deletes_single_char_word_without_eating_previous_word() {
+        let single = Edited::apply_command("command_bar_delete_word", "foo a", 5, "").unwrap();
+        assert_eq!(single.value, "foo ");
+        assert_eq!(single.caret, 4);
+
+        let mid = Edited::apply_command("command_bar_delete_word", "foo bar", 5, "").unwrap();
+        assert_eq!(mid.value, "foo ar");
+        assert_eq!(mid.caret, 4);
     }
 }

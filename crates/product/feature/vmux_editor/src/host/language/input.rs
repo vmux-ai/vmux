@@ -227,7 +227,7 @@ fn request_rename(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let (line, utf16_col, _, _) = edit.lsp_position_at_char(request.line, request.col as usize);
     let request = manager.rename(
         entity,
         &edit.core.buffer.path,

@@ -71,6 +71,8 @@ impl EditCoreItem<'_, '_> {
         self.buffer.remove(0..len);
         self.buffer.insert(0, &t);
         self.navigation.marks.clear();
+        self.carets.selections.truncate(1);
+        self.carets.active = 0;
         self.set_caret(next_caret);
         (true, None)
     }

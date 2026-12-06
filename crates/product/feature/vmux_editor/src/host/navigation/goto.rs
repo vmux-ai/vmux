@@ -242,9 +242,8 @@ fn apply(
     mut messages: MessageReader<crate::lsp::manager::LspGoto>,
     mut view_params: ParamSet<(
         crate::lsp::manager::LspManager,
-        Query<(Edit, &mut FileViewport, &mut FileView, &mut PageMetadata)>,
+        Query<(Edit, &mut FileViewport, &FileView)>,
     )>,
-    mut lsp_closes: Option<MessageWriter<crate::lsp::manager::LspDocumentCloseRequest>>,
     mut actions: GotoActions,
 ) {
     if !actions.browsers.available() {
@@ -258,8 +257,7 @@ fn apply(
             continue;
         }
         let mut views = view_params.p1();
-        let Ok((mut edit, mut viewport, mut view, mut metadata)) = views.get_mut(goto.entity)
-        else {
+        let Ok((mut edit, mut viewport, view)) = views.get_mut(goto.entity) else {
             continue;
         };
         if vmux_path::PathIdentity::resolve(&view.path)
@@ -280,39 +278,14 @@ fn apply(
                 .trigger(CursorRenderRequest::new(goto.entity));
             continue;
         }
-        if let Some(lsp_closes) = lsp_closes.as_mut() {
-            lsp_closes.write(crate::lsp::manager::LspDocumentCloseRequest {
-                path: view.path.clone(),
-                owner: goto.entity,
-            });
-        }
-        metadata.title = goto
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        metadata.url = url::Url::from_file_path(&goto.path)
-            .map(|url| url.to_string())
-            .unwrap_or_else(|_| format!("file://{}", goto.path.to_string_lossy()));
-        view.path = goto.path.clone();
-        viewport.top_row = 0;
         actions
             .commands
-            .entity(goto.entity)
-            .remove::<crate::host::editor::EditorBundle>()
-            .remove::<vmux_git::GitDiffSource>()
-            .remove::<FileBuffer>()
-            .remove::<FileMedia>()
-            .remove::<FileDir>()
-            .remove::<NoteSent>()
-            .remove::<FileInitialMetaSent>()
-            .remove::<crate::lsp::manager::LspOpened>()
-            .remove::<crate::lsp::manager::LintRan>()
-            .insert(PendingGoto {
-                line: goto.line,
-                utf16_col: goto.utf16_col,
-                select_end_col: None,
-            });
+            .trigger(FileNavigateRequest::new(goto.entity, goto.path.clone(), 0));
+        actions.commands.entity(goto.entity).insert(PendingGoto {
+            line: goto.line,
+            utf16_col: goto.utf16_col,
+            select_end_col: None,
+        });
     }
 }
 

@@ -109,7 +109,8 @@ fn select(
                     let Ok(&candidate_layout) = pane_layout.get(*pane) else {
                         continue;
                     };
-                    if (candidate_layout.center - current_layout.center).dot(direction) <= 0.0 {
+                    let delta = (candidate_layout.center - current_layout.center).dot(direction);
+                    if delta <= 0.0 {
                         continue;
                     }
                     let overlaps = if direction.x.abs() > 0.5 {
@@ -118,13 +119,23 @@ fn select(
                         current_layout.overlaps_columns(candidate_layout)
                     };
                     if overlaps {
-                        candidates.push(*pane);
+                        let gap = (delta
+                            - 0.5
+                                * (candidate_layout.size + current_layout.size)
+                                    .dot(direction.abs()))
+                        .max(0.0);
+                        candidates.push((*pane, gap));
                     }
                 }
+                let min_gap = candidates
+                    .iter()
+                    .map(|(_, gap)| *gap)
+                    .fold(f32::INFINITY, f32::min);
                 let Some(target) = LastActivatedAt::latest(
                     candidates
                         .iter()
-                        .filter_map(|&entity| pane_activity.get(entity).ok())
+                        .filter(|(_, gap)| *gap <= min_gap + 1.0)
+                        .filter_map(|&(entity, _)| pane_activity.get(entity).ok())
                         .map(|(entity, activated_at)| (entity, *activated_at)),
                 ) else {
                     continue;

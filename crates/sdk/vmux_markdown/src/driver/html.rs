@@ -29,11 +29,10 @@ impl HtmlRenderer {
                     if end <= stable {
                         events.push(Event::Text(CowStr::Boxed(text.into_boxed_str())));
                     } else {
-                        let split = stable.saturating_sub(visible_offset).min(text.len());
+                        let raw = stable.saturating_sub(visible_offset).min(text.len());
+                        let split = text.floor_char_boundary(raw);
                         if split > 0 {
-                            events.push(Event::Text(CowStr::Boxed(
-                                text[..split].to_string().into_boxed_str(),
-                            )));
+                            events.push(Event::Text(CowStr::Boxed(text[..split].into())));
                         }
                         Self::push_animated_words(&mut events, &text[split..], &mut word_index);
                     }
@@ -53,10 +52,10 @@ impl HtmlRenderer {
 
     pub fn plain_text(source: &str) -> String {
         let mut visible = String::new();
-        for event in Parser::new_ext(source, MarkdownParser::base_options()) {
-            match event {
-                Event::Text(text) | Event::Code(text) => visible.push_str(&text),
-                _ => {}
+        let opts = MarkdownParser::base_options();
+        for event in Parser::new_ext(source, opts).filter_map(MarkdownUrl::filter_event) {
+            if let Event::Text(text) | Event::Code(text) = event {
+                visible.push_str(&text);
             }
         }
         visible
@@ -147,5 +146,17 @@ mod tests {
 
         let streamed = HtmlRenderer::render_streaming("[click](JaVaScRiPt:alert(1))", "");
         assert!(!streamed.to_ascii_lowercase().contains("javascript:"));
+    }
+
+    #[test]
+    fn streaming_multibyte_markdown_never_panics_on_char_boundaries() {
+        let html = HtmlRenderer::render_streaming("~~a~~ テストです", "~~a~~ テスト");
+        assert!(html.contains("<del>a</del>"));
+        assert!(html.contains("テスト"));
+        let table = HtmlRenderer::render_streaming(
+            "| 列 |\n| --- |\n| 日本語テキスト |",
+            "| 列 |\n| --- |\n| 日本語 |",
+        );
+        assert!(table.contains("日本語"));
     }
 }
