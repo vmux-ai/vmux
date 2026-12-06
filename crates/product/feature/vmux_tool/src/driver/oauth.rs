@@ -88,11 +88,10 @@ impl OauthCallbackDriver {
         }
     }
 
-    fn read_stream(
+    fn read_request_line(
         stream: &mut TcpStream,
         read_timeout: Duration,
         max_request_line_bytes: u64,
-        expected_state: &str,
     ) -> Result<Option<String>, String> {
         stream
             .set_nonblocking(false)
@@ -101,8 +100,8 @@ impl OauthCallbackDriver {
             .set_read_timeout(Some(read_timeout))
             .map_err(|error| error.to_string())?;
         let mut request = String::new();
-        let mut reader = BufReader::new(&mut *stream).take(max_request_line_bytes + 1);
-        let length = reader
+        let length = BufReader::new(&mut *stream)
+            .take(max_request_line_bytes + 1)
             .read_line(&mut request)
             .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
         if length == 0 {
@@ -111,23 +110,11 @@ impl OauthCallbackDriver {
         if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
             return Err("invalid OAuth callback".to_string());
         }
-        let target = request
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .ok_or_else(|| "invalid OAuth callback".to_string())?;
-        let path = target.split('?').next().unwrap_or(target);
-        if path != "/callback" {
-            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
-            return Ok(None);
-        }
-        let result = OauthCallback::parse_code(target, expected_state);
-        let response = match result {
-            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
-            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
-        };
+        Ok(Some(request))
+    }
+
+    fn write_response(stream: &mut TcpStream, response: &[u8]) {
         let _ = stream.write_all(response);
-        result.map(Some)
     }
 }
 
@@ -194,15 +181,36 @@ impl OauthCallback {
     }
 
     pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        match OauthCallbackDriver::accept_once(&self.listener)? {
-            Some(mut stream) => OauthCallbackDriver::read_stream(
+        let Some(mut stream) = OauthCallbackDriver::accept_once(&self.listener)? else {
+            return Ok(None);
+        };
+        let Some(request) = OauthCallbackDriver::read_request_line(
+            &mut stream,
+            Self::READ_TIMEOUT,
+            Self::MAX_REQUEST_LINE_BYTES,
+        )?
+        else {
+            return Ok(None);
+        };
+        let target = request
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .ok_or_else(|| "invalid OAuth callback".to_string())?;
+        if target.split('?').next().unwrap_or(target) != "/callback" {
+            OauthCallbackDriver::write_response(
                 &mut stream,
-                Self::READ_TIMEOUT,
-                Self::MAX_REQUEST_LINE_BYTES,
-                expected_state,
-            ),
-            None => Ok(None),
+                b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
+            );
+            return Ok(None);
         }
+        let result = Self::parse_code(target, expected_state);
+        let response = match result {
+            Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
+            Err(_) => b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
+        };
+        OauthCallbackDriver::write_response(&mut stream, response);
+        result.map(Some)
     }
 
     pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
