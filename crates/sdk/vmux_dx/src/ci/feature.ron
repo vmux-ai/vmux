@@ -4,6 +4,7 @@
     cli: Some((commands: [(
         id: "dx.ci",
         name: "ci",
+        about: Some("Run CI planning, caching, and verification tasks"),
         subcommand_required: true,
         arguments: [(id: "root", long: Some("root"), global: true, value_name: Some("PATH"))],
         commands: [
