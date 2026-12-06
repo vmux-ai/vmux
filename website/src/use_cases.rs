@@ -282,7 +282,7 @@ pub fn UseCases() -> Element {
                             "Use cases · Categorized workflows · Browser + Agent + Harness"
                         }
                         h1 { class: "mt-4 max-w-4xl font-display text-4xl font-semibold tracking-[-0.03em] text-text sm:text-5xl",
-                            "Real tasks, end to end."
+                            "Get sh*t done."
                         }
                         p { class: "mt-4 max-w-2xl text-base leading-relaxed text-text-muted",
                             "Organized by how people actually work—starting with developers, expanding to research, creators, and everyday life."

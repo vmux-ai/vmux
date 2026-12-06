@@ -131,17 +131,6 @@ const PILLARS: &[Pillar] = &[
     },
 ];
 
-const HARNESS_DOMAINS: &[(&str, bool)] = &[
-    ("Programming", true),
-    ("Travel & Hotels", true),
-    ("Home Cooking", true),
-    ("Shopping & Research", true),
-    ("Video Creators", false),
-    ("Photographers", false),
-    ("Office Work", false),
-    ("+ Whatever you need", false),
-];
-
 const ACP_AGENTS: &[(&str, &str)] = &[
     ("Claude", "claude-color.svg"),
     ("Codex", "codex-color.svg"),
@@ -536,84 +525,25 @@ fn AcpAgentLogos() -> Element {
 fn UseCases() -> Element {
     rsx! {
         section { class: "border-b border-border",
-            div { class: "mx-auto max-w-6xl px-6 py-16 sm:py-24",
-                div { class: "flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between",
-                    div {
-                        p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
-                            "Use cases"
-                        }
-                        h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
-                            "Built for real tasks—from everyday life to shipping code"
-                        }
+            div { class: "mx-auto flex max-w-6xl flex-col gap-6 px-6 py-16 sm:flex-row sm:items-center sm:justify-between sm:py-20",
+                div { class: "max-w-xl",
+                    p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
+                        "Use cases"
                     }
-                    Link {
-                        class: "action-spring group inline-flex items-center gap-1.5 text-sm text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::UseCasesPage {},
-                        "All use cases"
-                        span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                    h2 { class: "mt-2 text-2xl font-semibold tracking-tight text-text sm:text-3xl",
+                        "Built for real tasks—from everyday life to shipping code."
+                    }
+                    p { class: "mt-2 text-sm leading-relaxed text-text-muted",
+                        "Explore real end-to-end workflows across developers, research, travel, shopping, and cooking."
                     }
                 }
-                div { class: "mt-6 flex flex-wrap items-center gap-2",
-                    span { class: "mr-1 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
-                        "Today → Expanding"
-                    }
-                    for (domain, available) in HARNESS_DOMAINS {
-                        if *available {
-                            span { class: "inline-flex items-center rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-text",
-                                "{domain}"
-                            }
-                        } else {
-                            span { class: "inline-flex items-center rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-text-faint",
-                                "{domain}"
-                            }
-                        }
-                    }
-                }
-                div { class: "mt-8 divide-y divide-border border-y border-border",
-                    UseCaseRow {
-                        category: "Engineering",
-                        title: "Fix a bug and open a PR",
-                        summary: "Reproduce in the browser, edit files, run checks in Terminal, and review the diff before opening a pull request.",
-                        slug: "make-a-pr",
-                    }
-                    UseCaseRow {
-                        category: "Travel",
-                        title: "Compare and book a flight",
-                        summary: "Keep live airline pages, baggage rules, and total prices open side by side before checking out yourself.",
-                        slug: "book-a-flight",
-                    }
-                    UseCaseRow {
-                        category: "Research",
-                        title: "Compare options before buying",
-                        summary: "Track specs, reviews, and return policies across tabs and keep a concise shortlist in Knowledge.",
-                        slug: "shopping",
-                    }
-                    UseCaseRow {
-                        category: "Personal",
-                        title: "Plan and cook dinner",
-                        summary: "Adapt recipes to ingredients on hand, keep timers and substitutions in notes, and reuse what worked.",
-                        slug: "cooking",
-                    }
+                Link {
+                    class: "vmux-primary-action action-spring group inline-flex shrink-0 items-center gap-2 self-start rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] sm:self-auto",
+                    to: Route::UseCasesPage {},
+                    "Explore use cases"
+                    span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                 }
             }
-        }
-    }
-}
-
-#[component]
-fn UseCaseRow(category: String, title: String, summary: String, slug: String) -> Element {
-    let href = format!("/use-cases#{slug}");
-    rsx! {
-        a {
-            class: "interactive-row group grid gap-2 py-5 no-underline hover:bg-surface/75 active:scale-[0.995] sm:grid-cols-[8.5rem_14.5rem_1fr_auto] sm:items-center sm:gap-6 sm:px-3",
-            href: "{href}",
-            span { class: "inline-flex items-center gap-2 font-mono text-xs text-text-faint transition-colors duration-200 group-hover:text-link",
-                DocIcon { slug }
-                "{category}"
-            }
-            span { class: "text-sm font-medium text-text transition-colors duration-200 group-hover:text-link", "{title}" }
-            span { class: "text-sm text-text-muted", "{summary}" }
-            span { class: "hidden text-sm text-text-faint transition-all duration-200 group-hover:translate-x-1.5 group-hover:text-link sm:inline", "→" }
         }
     }
 }

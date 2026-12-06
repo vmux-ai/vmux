@@ -5,7 +5,7 @@ use crate::{docs, framework, icons, landing, markdown, site, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
-const USE_CASES_TITLE: &str = "Vmux Use Cases — Real tasks, end to end";
+const USE_CASES_TITLE: &str = "Vmux Use Cases — Get sh*t done";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and server applications with MIT / Apache-2.0 SDK crates.";
@@ -413,14 +413,7 @@ mod spy {
             if current.is_empty() || *active.peek() == current {
                 return;
             }
-            active.set(current.clone());
-            if let Ok(history) = update_window.history() {
-                let _ = history.replace_state_with_url(
-                    &JsValue::NULL,
-                    "",
-                    Some(&format!("#{current}")),
-                );
-            }
+            active.set(current);
         };
         update();
         let unpin = Closure::<dyn FnMut()>::new(move || {
