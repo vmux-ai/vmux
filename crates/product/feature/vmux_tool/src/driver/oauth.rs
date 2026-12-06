@@ -80,12 +80,34 @@ impl OauthCallbackDriver {
         listener.try_clone().map_err(|error| error.to_string())
     }
 
-    fn accept_once(listener: &TcpListener) -> Result<Option<TcpStream>, String> {
-        match listener.accept() {
-            Ok((stream, _)) => Ok(Some(stream)),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(format!("OAuth callback failed: {error}")),
+    fn accept_and_read(
+        listener: &TcpListener,
+        read_timeout: Duration,
+        max_request_line_bytes: u64,
+    ) -> Result<Option<(TcpStream, String)>, String> {
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) => return Err(format!("OAuth callback failed: {error}")),
+        };
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
+        stream
+            .set_read_timeout(Some(read_timeout))
+            .map_err(|error| error.to_string())?;
+        let mut request = String::new();
+        let length = BufReader::new(&mut stream)
+            .take(max_request_line_bytes + 1)
+            .read_line(&mut request)
+            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
+        if length == 0 {
+            return Ok(None);
         }
+        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
+            return Err("invalid OAuth callback".to_string());
+        }
+        Ok(Some((stream, request)))
     }
 
     fn write_response(stream: &mut TcpStream, response: &[u8]) {
@@ -156,26 +178,14 @@ impl OauthCallback {
     }
 
     pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
-        let Some(mut stream) = OauthCallbackDriver::accept_once(&self.listener)? else {
+        let Some((mut stream, request)) = OauthCallbackDriver::accept_and_read(
+            &self.listener,
+            Self::READ_TIMEOUT,
+            Self::MAX_REQUEST_LINE_BYTES,
+        )?
+        else {
             return Ok(None);
         };
-        stream
-            .set_nonblocking(false)
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(Self::READ_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        let mut request = String::new();
-        let length = BufReader::new(&mut stream)
-            .take(Self::MAX_REQUEST_LINE_BYTES + 1)
-            .read_line(&mut request)
-            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 {
-            return Ok(None);
-        }
-        if length as u64 > Self::MAX_REQUEST_LINE_BYTES || !request.ends_with('\n') {
-            return Err("invalid OAuth callback".to_string());
-        }
         let target = request
             .lines()
             .next()
