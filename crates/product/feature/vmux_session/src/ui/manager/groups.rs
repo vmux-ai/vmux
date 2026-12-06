@@ -347,7 +347,7 @@ pub(super) fn SessionListItem(
                 if presentation.runtime.visible {
                     MetadataPill {
                         dot: presentation.runtime.dot.to_string(),
-                        label: runtime_label(&session.runtime),
+                        label: RuntimeVisual::label(&session.runtime),
                     }
                 }
                 time { class: "w-10 text-right text-[10px] tabular-nums text-muted-foreground/65", "{presentation.updated}" }
@@ -407,7 +407,7 @@ pub(super) fn SessionBoardItem(
                     class: "size-4 shrink-0 text-[5px]".to_string(),
                 }
                 if presentation.runtime.visible {
-                    MetadataPill { dot: presentation.runtime.dot.to_string(), label: runtime_label(&session.runtime) }
+                    MetadataPill { dot: presentation.runtime.dot.to_string(), label: RuntimeVisual::label(&session.runtime) }
                 }
                 SessionContextView {
                     context: presentation.context.clone(),

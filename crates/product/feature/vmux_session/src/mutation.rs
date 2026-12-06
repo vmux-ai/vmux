@@ -204,13 +204,92 @@ impl Journal<'_, '_> {
     }
 }
 
-fn commit(
-    event: On<Request>,
-    journal: Journal,
-    stages: Query<(Option<&Stage>, Option<&StageChangedAt>)>,
-    mut replies: Replies,
-    mut commands: Commands,
-) {
+#[derive(SystemParam)]
+struct SessionMutator<'w, 's> {
+    stages: Query<'w, 's, (Option<&'static Stage>, Option<&'static StageChangedAt>)>,
+    commands: Commands<'w, 's>,
+}
+
+impl SessionMutator<'_, '_> {
+    fn change(&mut self, request: &Request, entity: Entity) {
+        match request.mutation.kind {
+            MutationKind::Create => {}
+            MutationKind::Rename => {
+                if let Some(name) = &request.mutation.name {
+                    self.commands
+                        .entity(entity)
+                        .insert((
+                            Name::new(name.clone()),
+                            AgentConversationTitle(name.clone()),
+                        ))
+                        .remove::<TitlePending>();
+                }
+            }
+            MutationKind::Describe => {
+                if let Some(description) = &request.mutation.description {
+                    self.commands
+                        .entity(entity)
+                        .insert(Description(description.clone()));
+                }
+            }
+            MutationKind::Summarize => {
+                if let (Some(title), Some(description)) =
+                    (&request.mutation.name, &request.mutation.description)
+                {
+                    self.commands
+                        .entity(entity)
+                        .insert((
+                            Name::new(title.clone()),
+                            AgentConversationTitle(title.clone()),
+                            Description(description.clone()),
+                        ))
+                        .remove::<TitlePending>();
+                }
+            }
+            MutationKind::ChangeWorkspace => {
+                if let Some(cwd) = &request.mutation.cwd {
+                    self.commands.entity(entity).insert(Cwd(cwd.clone()));
+                }
+            }
+            MutationKind::BindAgent => {
+                if let (Some(agent), Some(cwd)) = (&request.mutation.agent, &request.mutation.cwd) {
+                    self.commands
+                        .entity(entity)
+                        .insert((agent.clone(), Cwd(cwd.clone())));
+                }
+            }
+            MutationKind::ChangeStage => {
+                let Some(stage) = &request.mutation.stage else {
+                    return;
+                };
+                let current = self.stages.get(entity).ok();
+                if current
+                    .is_some_and(|(current, _)| current.is_some_and(|current| current.0 == *stage))
+                {
+                    return;
+                }
+                let previous = current
+                    .and_then(|(_, at)| at)
+                    .map(|at| at.0)
+                    .unwrap_or_default();
+                self.commands.entity(entity).insert((
+                    Stage(stage.clone()),
+                    StageChangedAt(UnixMillis::now().0.max(previous.saturating_add(1))),
+                ));
+            }
+            MutationKind::Archive => match request.mutation.archived_at {
+                Some(at) => {
+                    self.commands.entity(entity).insert(ArchivedAt(at.max(1)));
+                }
+                None => {
+                    self.commands.entity(entity).remove::<ArchivedAt>();
+                }
+            },
+        }
+    }
+}
+
+fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutator: SessionMutator) {
     let request = event.event();
     if request.operation.trim().is_empty() {
         replies.reject(request, Rejection::InvalidOperation);
@@ -247,7 +326,9 @@ fn commit(
             return;
         }
         (Some(created), None) => {
-            let mut entity = commands.spawn(created.bundle(request.session.clone()));
+            let mut entity = mutator
+                .commands
+                .spawn(created.bundle(request.session.clone()));
             if created.local {
                 entity.insert(LocalTask);
             }
@@ -262,8 +343,8 @@ fn commit(
             return;
         }
     };
-    change(request, entity, &stages, &mut commands);
-    commands.entity(entity).insert(next);
+    mutator.change(request, entity);
+    mutator.commands.entity(entity).insert(next);
     let record = Record::bundle(
         entity,
         Uuid(request.operation.clone()),
@@ -272,96 +353,14 @@ fn commit(
         CreatedAt(UnixMillis::now().0),
     )
     .unwrap();
-    commands.spawn((record, request.mutation.clone()));
+    mutator.commands.spawn((record, request.mutation.clone()));
     if request.creation().is_some() {
-        commands.trigger(Created {
+        mutator.commands.trigger(Created {
             entity,
             id: request.session.clone(),
         });
     }
     replies.commit(request, next);
-}
-
-fn change(
-    request: &Request,
-    entity: Entity,
-    stages: &Query<(Option<&Stage>, Option<&StageChangedAt>)>,
-    commands: &mut Commands,
-) {
-    match request.mutation.kind {
-        MutationKind::Create => {}
-        MutationKind::Rename => {
-            if let Some(name) = &request.mutation.name {
-                commands
-                    .entity(entity)
-                    .insert((
-                        Name::new(name.clone()),
-                        AgentConversationTitle(name.clone()),
-                    ))
-                    .remove::<TitlePending>();
-            }
-        }
-        MutationKind::Describe => {
-            if let Some(description) = &request.mutation.description {
-                commands
-                    .entity(entity)
-                    .insert(Description(description.clone()));
-            }
-        }
-        MutationKind::Summarize => {
-            if let (Some(title), Some(description)) =
-                (&request.mutation.name, &request.mutation.description)
-            {
-                commands
-                    .entity(entity)
-                    .insert((
-                        Name::new(title.clone()),
-                        AgentConversationTitle(title.clone()),
-                        Description(description.clone()),
-                    ))
-                    .remove::<TitlePending>();
-            }
-        }
-        MutationKind::ChangeWorkspace => {
-            if let Some(cwd) = &request.mutation.cwd {
-                commands.entity(entity).insert(Cwd(cwd.clone()));
-            }
-        }
-        MutationKind::BindAgent => {
-            if let (Some(agent), Some(cwd)) = (&request.mutation.agent, &request.mutation.cwd) {
-                commands
-                    .entity(entity)
-                    .insert((agent.clone(), Cwd(cwd.clone())));
-            }
-        }
-        MutationKind::ChangeStage => {
-            let Some(stage) = &request.mutation.stage else {
-                return;
-            };
-            let current = stages.get(entity).ok();
-            if current
-                .is_some_and(|(current, _)| current.is_some_and(|current| current.0 == *stage))
-            {
-                return;
-            }
-            let previous = current
-                .and_then(|(_, at)| at)
-                .map(|at| at.0)
-                .unwrap_or_default();
-            commands.entity(entity).insert((
-                Stage(stage.clone()),
-                StageChangedAt(UnixMillis::now().0.max(previous.saturating_add(1))),
-            ));
-        }
-        MutationKind::Archive => match request.mutation.archived_at {
-            Some(at) => {
-                commands.entity(entity).insert(ArchivedAt(at.max(1)));
-            }
-            None => {
-                commands.entity(entity).remove::<ArchivedAt>();
-            }
-        },
-    }
 }
 
 fn receive(mut requests: MessageReader<Request>, mut commands: Commands) {

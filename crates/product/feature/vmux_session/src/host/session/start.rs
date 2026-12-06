@@ -336,7 +336,7 @@ fn submit_from_command_bar(
     let webview = trigger.event().webview;
     let mut request = trigger.event().payload.clone();
     if let Some(expanded) =
-        crate::host::workflow::expand_slash_workflow(manifests.iter(), &request.text)
+        crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &request.text)
     {
         request.text = expanded;
     }

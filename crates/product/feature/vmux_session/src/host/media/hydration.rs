@@ -7,7 +7,7 @@ use super::super::session::ChatAttachmentProjection;
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
 
 #[derive(Component)]
-pub(super) struct ChatAttachmentTask {
+pub(crate) struct ChatAttachmentTask {
     pub(super) webview: Entity,
     pub(super) delivery: ChatAttachmentDelivery,
     pub(super) paths: Vec<String>,
@@ -189,10 +189,10 @@ impl ChatAttachmentProjection {
 
 impl ChatAttachmentTask {
     const THUMBNAIL_SOURCE_LIMIT: u64 = crate::MediaThumbnail::SOURCE_LIMIT;
-    pub(super) const THUMBNAIL_TOTAL_LIMIT: u64 = crate::MediaThumbnail::TOTAL_LIMIT;
+    pub(crate) const THUMBNAIL_TOTAL_LIMIT: u64 = crate::MediaThumbnail::TOTAL_LIMIT;
     pub(super) const THUMBNAIL_MAX_EDGE: u32 = crate::MediaThumbnail::MAX_EDGE;
 
-    pub(super) fn mime(path: &Path) -> String {
+    pub(crate) fn mime(path: &Path) -> String {
         vmux_api::media::MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
 
@@ -210,7 +210,7 @@ impl ChatAttachmentTask {
         })
     }
 
-    pub(super) fn thumbnail_data_url(path: &Path, source_size: u64) -> String {
+    pub(crate) fn thumbnail_data_url(path: &Path, source_size: u64) -> String {
         if source_size > Self::THUMBNAIL_SOURCE_LIMIT {
             return String::new();
         }

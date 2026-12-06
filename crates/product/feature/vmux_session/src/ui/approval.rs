@@ -52,7 +52,16 @@ pub fn ApprovalPanel(
                                 div {
                                     key: "approval-detail-{i}",
                                     class: "grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-3 border-b border-border px-3 py-2 last:border-b-0",
-                                    span { class: "pt-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground/75", "{approval_detail_label(&detail.label)}" }
+                                    span {
+                                        class: "pt-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground/75",
+                                        {match detail.label.as_str() {
+                                            "Details" => translate("agent-details"),
+                                            "Path" => translate("agent-path"),
+                                            "Tool" => translate("agent-tool"),
+                                            "Server" => translate("agent-server"),
+                                            label => label.to_string(),
+                                        }}
+                                    }
                                     pre { class: "overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground", "{detail.value}" }
                                 }
                             }
@@ -67,7 +76,14 @@ pub fn ApprovalPanel(
                             class: if selected == Some(index) { "flex items-center gap-3 rounded-xl bg-foreground/[0.08] px-3 py-2 text-left text-sm font-medium text-foreground ring-1 ring-inset ring-foreground/20 transition-colors duration-150" } else { "flex items-center gap-3 rounded-xl bg-transparent px-3 py-2 text-left text-sm text-foreground/80 ring-1 ring-inset ring-border transition-colors duration-150 hover:bg-foreground/[0.04] hover:text-foreground" },
                             onclick: move |_| on_answer.call(decision),
                             span { class: "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border font-mono text-[10px] tabular-nums text-muted-foreground", "{index + 1}" }
-                            span { class: "min-w-0 flex-1", {approval_answer_label(decision)} }
+                            span {
+                                class: "min-w-0 flex-1",
+                                {match decision {
+                                    ApprovalDecision::Allow => translate("agent-allow"),
+                                    ApprovalDecision::AllowAlways => translate("agent-allow-always"),
+                                    ApprovalDecision::Deny => translate("agent-deny"),
+                                }}
+                            }
                         }
                     }
                     if selected.is_some() {
@@ -76,24 +92,6 @@ pub fn ApprovalPanel(
                 }
             }
         }
-    }
-}
-
-fn approval_answer_label(decision: ApprovalDecision) -> String {
-    match decision {
-        ApprovalDecision::Allow => translate("agent-allow"),
-        ApprovalDecision::AllowAlways => translate("agent-allow-always"),
-        ApprovalDecision::Deny => translate("agent-deny"),
-    }
-}
-
-fn approval_detail_label(label: &str) -> String {
-    match label {
-        "Details" => translate("agent-details"),
-        "Path" => translate("agent-path"),
-        "Tool" => translate("agent-tool"),
-        "Server" => translate("agent-server"),
-        _ => label.to_string(),
     }
 }
 

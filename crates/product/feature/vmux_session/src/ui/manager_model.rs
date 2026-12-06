@@ -284,6 +284,18 @@ impl RuntimeVisual {
         let visible = matches!(id, "streaming" | "awaiting" | "installing" | "errored");
         Self { dot, visible }
     }
+
+    pub fn label(runtime: &str) -> String {
+        let id = match runtime {
+            "idle" => "session-runtime-idle",
+            "installing" => "session-runtime-installing",
+            "streaming" => "session-runtime-streaming",
+            "awaiting" => "session-runtime-awaiting",
+            "errored" => "session-runtime-errored",
+            _ => "session-runtime-inactive",
+        };
+        translate(id)
+    }
 }
 
 pub(super) struct SessionIdentity<'a>(&'a str);
@@ -304,18 +316,6 @@ impl<'a> SessionIdentity<'a> {
             .collect::<String>();
         format!("{start}…{end}")
     }
-}
-
-pub(super) fn runtime_label(runtime: &str) -> String {
-    let id = match runtime {
-        "idle" => "session-runtime-idle",
-        "installing" => "session-runtime-installing",
-        "streaming" => "session-runtime-streaming",
-        "awaiting" => "session-runtime-awaiting",
-        "errored" => "session-runtime-errored",
-        _ => "session-runtime-inactive",
-    };
-    translate(id)
 }
 
 #[cfg(test)]

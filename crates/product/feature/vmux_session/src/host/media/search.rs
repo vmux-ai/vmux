@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::hydration::ChatAttachmentTask;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
-pub(super) struct ComposerFileQuery {
+pub(crate) struct ComposerFileQuery {
     root: PathBuf,
     query: String,
 }
@@ -17,7 +17,7 @@ impl ComposerFileQuery {
         Self { root, query }
     }
 
-    pub(super) fn decode_path(value: &str) -> PathBuf {
+    pub(crate) fn decode_path(value: &str) -> PathBuf {
         let bytes = value.as_bytes();
         let mut decoded = Vec::with_capacity(bytes.len());
         let mut index = 0;

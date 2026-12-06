@@ -15,8 +15,9 @@ use crate::activity::{ActivityIcon, ToolPresentation};
 pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active: bool) -> Element {
     let key = BlockIdentity::key(subagent.index);
     let disclosure = BlockIdentity::disclosure(subagent.index, "subagent");
-    let status_label = subagent_status_label(subagent.status);
-    let status_class = subagent_status_class(subagent.status);
+    let status = SubagentStatusView(subagent.status);
+    let status_label = status.label();
+    let status_class = status.class();
     let title = if subagent.title.is_empty() {
         translate("agent-subagent")
     } else {
@@ -165,8 +166,9 @@ pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
 #[component]
 fn SubagentChild(subagent: ChatSubagentSummary) -> Element {
     let disclosure = BlockIdentity::disclosure(subagent.index, "subagent");
-    let status_label = subagent_status_label(subagent.status);
-    let status_class = subagent_status_class(subagent.status);
+    let status = SubagentStatusView(subagent.status);
+    let status_label = status.label();
+    let status_class = status.class();
     let title = if subagent.title.is_empty() {
         translate("agent-subagent")
     } else {
@@ -192,20 +194,25 @@ fn SubagentChild(subagent: ChatSubagentSummary) -> Element {
     }
 }
 
-fn subagent_status_label(status: ChatSubagentStatus) -> String {
-    match status {
-        ChatSubagentStatus::Running => translate("agent-status-running"),
-        ChatSubagentStatus::Complete => translate("agent-status-done"),
-        ChatSubagentStatus::Failed => translate("agent-status-failed"),
-        ChatSubagentStatus::Pending => translate("agent-status-pending"),
-    }
-}
+#[derive(Clone, Copy)]
+struct SubagentStatusView(ChatSubagentStatus);
 
-fn subagent_status_class(status: ChatSubagentStatus) -> &'static str {
-    match status {
-        ChatSubagentStatus::Running => "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-        ChatSubagentStatus::Complete => "bg-success/10 text-success",
-        ChatSubagentStatus::Failed => "bg-red-500/10 text-red-700 dark:text-red-300",
-        ChatSubagentStatus::Pending => "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+impl SubagentStatusView {
+    fn label(self) -> String {
+        match self.0 {
+            ChatSubagentStatus::Running => translate("agent-status-running"),
+            ChatSubagentStatus::Complete => translate("agent-status-done"),
+            ChatSubagentStatus::Failed => translate("agent-status-failed"),
+            ChatSubagentStatus::Pending => translate("agent-status-pending"),
+        }
+    }
+
+    fn class(self) -> &'static str {
+        match self.0 {
+            ChatSubagentStatus::Running => "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+            ChatSubagentStatus::Complete => "bg-success/10 text-success",
+            ChatSubagentStatus::Failed => "bg-red-500/10 text-red-700 dark:text-red-300",
+            ChatSubagentStatus::Pending => "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        }
     }
 }

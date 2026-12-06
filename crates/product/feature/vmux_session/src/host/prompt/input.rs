@@ -73,7 +73,7 @@ fn submit(
 ) {
     let webview = trigger.event().webview;
     let raw_text = trigger.event().payload.text.clone();
-    let text = crate::host::workflow::expand_slash_workflow(manifests.iter(), &raw_text)
+    let text = crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &raw_text)
         .unwrap_or(raw_text);
     let Ok((_, mut selected, mut composer)) = views.get_mut(webview) else {
         return;
