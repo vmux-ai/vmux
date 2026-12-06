@@ -5,8 +5,6 @@ on:
     branches: [main]
     paths:
       - "website/**"
-      - "crates/sdk/vmux_ui/assets/theme.css"
-      - "crates/sdk/vmux_markdown/**"
       - "docs/**"
       - "scripts/install.sh"
       - "rust-toolchain.toml"
@@ -16,68 +14,150 @@ on:
       - ".github/actions/setup-rust/action.yml"
       - ".github/actions/setup-web/action.yml"
       - ".github/workflows/deploy-website.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "docs/**"
+      - "scripts/install.sh"
+      - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  deployments: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   DX_HOME: ${{ github.workspace }}/.dx
 
 jobs:
-  deploy:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      cloudflare: ${{ steps.target.outputs.cloudflare }}
     steps:
+      - name: Detect deploy target
+        id: target
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "cloudflare=true" >> "$GITHUB_OUTPUT"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "cloudflare=false" >> "$GITHUB_OUTPUT"
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "cloudflare=false" >> "$GITHUB_OUTPUT"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.target.outputs.should_run == 'true'
         uses: actions/checkout@v5
 
       - uses: ./.github/actions/setup-web
+        if: steps.target.outputs.should_run == 'true'
         with:
           cache-key: deploy-website
           tailwind: "true"
 
       - name: Build Tailwind CSS
+        if: steps.target.outputs.should_run == 'true'
         working-directory: website
         run: tailwindcss -i tailwind.input.css -o public/style.css --minify
 
       - name: Build website (SSG)
+        if: steps.target.outputs.should_run == 'true'
         working-directory: website
         run: |
           rm -rf target/dx
           dx build --platform web --ssg --release
 
       - name: Promote SSG home to root
+        if: steps.target.outputs.should_run == 'true'
         working-directory: website
         run: |
           cp target/dx/vmux_website/release/web/public/_home/index.html target/dx/vmux_website/release/web/public/index.html
           rm -rf target/dx/vmux_website/release/web/public/_home
 
-      - name: Copy CNAME to dist
+      - name: Copy static host files to dist
+        if: steps.target.outputs.should_run == 'true'
+        run: |
+          install -m 0644 scripts/install.sh website/target/dx/vmux_website/release/web/public/install
+          install -m 0644 website/public/_headers website/target/dx/vmux_website/release/web/public/_headers
+          install -m 0644 website/public/_redirects website/target/dx/vmux_website/release/web/public/_redirects
+
+      - name: Resolve Cloudflare Pages branch
+        id: cf_branch
+        if: steps.target.outputs.should_run == 'true' && steps.target.outputs.cloudflare == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$HEAD_REF" ]; then
+            safe=$(printf '%s' "$HEAD_REF" | tr -cs 'A-Za-z0-9._/-' '-')
+            echo "name=$safe" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=main" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        id: cf_deploy
+        if: steps.target.outputs.should_run == 'true' && steps.target.outputs.cloudflare == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy website/target/dx/vmux_website/release/web/public --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'vmux-website' }} --branch=${{ steps.cf_branch.outputs.name }} --commit-dirty=true
+
+      - name: Write Cloudflare Pages deployment summary
+        if: steps.target.outputs.should_run == 'true' && steps.target.outputs.cloudflare == 'true'
+        env:
+          DEPLOY_URL: ${{ steps.cf_deploy.outputs.deployment-url }}
+          ALIAS_URL: ${{ steps.cf_deploy.outputs.pages-deployment-alias-url }}
+        run: |
+          if [ -n "$DEPLOY_URL" ]; then
+            echo "Cloudflare Pages deployment: $DEPLOY_URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$ALIAS_URL" ]; then
+            echo "Cloudflare Pages alias: $ALIAS_URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Copy CNAME to dist (GitHub Pages fallback)
+        if: steps.target.outputs.should_run == 'true' && steps.target.outputs.cloudflare == 'false' && github.event_name != 'pull_request'
         run: cp website/CNAME website/target/dx/vmux_website/release/web/public/CNAME
 
-      - name: Copy install script to dist
-        run: install -m 0644 scripts/install.sh website/target/dx/vmux_website/release/web/public/install
-
-      - name: Upload Pages artifact
+      - name: Upload Pages artifact (GitHub Pages fallback)
+        if: steps.target.outputs.should_run == 'true' && steps.target.outputs.cloudflare == 'false' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: website/target/dx/vmux_website/release/web/public
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
-
       - name: Save validated compiler artifacts
+        if: steps.target.outputs.should_run == 'true'
         uses: ./.github/actions/save-workspace
         with:
           cache-key: deploy-website
+
+  deploy-github-pages:
+    needs: build
+    if: needs.build.outputs.cloudflare == 'false' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
