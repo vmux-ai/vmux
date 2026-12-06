@@ -130,7 +130,7 @@ impl<'a> InlineSource<'a> {
                         Self::push_node(&mut stack, &mut roots, escape);
                     }
                 }
-                Event::SoftBreak | Event::HardBreak if image_depth == 0 => {
+                Event::SoftBreak | Event::HardBreak | Event::InlineHtml(_) if image_depth == 0 => {
                     self.record_child_bounds(&mut stack, range.start, range.end);
                 }
                 _ => {}

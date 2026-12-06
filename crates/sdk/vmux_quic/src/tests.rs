@@ -538,9 +538,18 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
         );
     app.world_mut().spawn(server_spec);
 
+    struct ShutdownOnDrop(vmux_runner::RunnerHandle);
+
+    impl Drop for ShutdownOnDrop {
+        fn drop(&mut self) {
+            self.0.shutdown();
+        }
+    }
+
     let client_identity = identity.clone();
     let driver_handle = handle.clone();
     let client_task = tokio::spawn(async move {
+        let _guard = ShutdownOnDrop(driver_handle);
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
@@ -551,10 +560,12 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
         assert_eq!(reply, b"0123456789abcdef");
         conn.close(0u32.into(), b"done");
         client.wait_idle().await;
-        driver_handle.shutdown();
     });
 
-    assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
+    let exit = tokio::time::timeout(Duration::from_secs(15), runner.run_async(&mut app))
+        .await
+        .expect("runner did not finish before timeout");
+    assert_eq!(exit, AppExit::Success);
     client_task.await.unwrap();
 
     let checks = app.world().resource::<OversizedSendChecks>();
