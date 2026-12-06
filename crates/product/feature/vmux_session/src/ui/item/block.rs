@@ -326,7 +326,11 @@ pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let previous = use_hook(|| RefCell::new(text.clone()));
     let html = if streaming {
         let previous_text = previous.borrow().clone();
-        md_to_streaming_html(&text, &previous_text)
+        if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
+            md_to_html(&text)
+        } else {
+            md_to_streaming_html(&text, &previous_text)
+        }
     } else {
         md_to_html(&text)
     };

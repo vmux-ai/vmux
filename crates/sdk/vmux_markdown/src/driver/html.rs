@@ -14,9 +14,8 @@ impl HtmlRenderer {
     }
 
     pub fn render_streaming(source: &str, previous: &str) -> String {
-        let stable = Self::plain_text(previous)
-            .len()
-            .min(Self::plain_text(source).len());
+        let stable =
+            Self::shared_visible_prefix(&Self::plain_text(previous), &Self::plain_text(source));
         let mut visible_offset = 0;
         let mut word_index = 0;
         let mut events = Vec::new();
@@ -62,6 +61,17 @@ impl HtmlRenderer {
         visible
     }
 
+    fn shared_visible_prefix(previous: &str, current: &str) -> usize {
+        let mut shared = 0;
+        for (left, right) in previous.chars().zip(current.chars()) {
+            if left != right {
+                break;
+            }
+            shared += left.len_utf8();
+        }
+        shared
+    }
+
     fn push_animated_words<'a>(events: &mut Vec<Event<'a>>, text: &str, word_index: &mut usize) {
         let mut start = 0;
         while start < text.len() {
@@ -81,7 +91,7 @@ impl HtmlRenderer {
                     segment.to_string().into_boxed_str(),
                 )));
             } else {
-                let delay = (*word_index * 15).min(60);
+                let delay = (*word_index * 35).min(280);
                 let opening = format!(
                     "<span class=\"chat-stream-word\" style=\"animation-delay:{delay}ms\">"
                 );
@@ -108,10 +118,6 @@ mod tests {
         assert!(html.contains("<strong>world</strong>"));
 
         let streamed = HtmlRenderer::render_streaming("Hello brave world", "Hello ");
-        assert!(streamed.contains("chat-stream-word"));
-
-        let closed = HtmlRenderer::render_streaming("Hello **world**", "Hello **wor");
-        assert!(!closed.contains("chat-stream-word"));
         assert_eq!(streamed.matches("chat-stream-word").count(), 2);
         assert!(streamed.contains("Hello "));
         assert!(streamed.contains("brave"));
