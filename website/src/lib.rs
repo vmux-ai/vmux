@@ -12,6 +12,7 @@ pub mod landing;
 pub mod legal;
 pub mod markdown;
 pub mod site;
+pub mod theme;
 pub mod use_cases;
 pub mod video_hooks;
 pub mod video_player;
