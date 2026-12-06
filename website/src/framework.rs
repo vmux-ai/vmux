@@ -9,8 +9,7 @@ use crate::site::{
     SiteNav,
 };
 
-const CLI_QUICKSTART: &str =
-    "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
+const CLI_QUICKSTART: &str = "vmux new my_app\ncd my_app && vmux serve\nvmux bundle";
 
 const DESKTOP_APP_CODE: &str = r#"use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
@@ -445,13 +444,14 @@ fn ExampleCard(
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(summary_key)}" }
                 }
-                div { class: "group flex items-center justify-between gap-2 rounded-lg border border-border bg-code-bg px-3 py-1.5",
-                    code { class: "min-w-0 truncate font-mono text-[11px] text-text",
+                div { class: "code-surface group flex items-center justify-between gap-2 rounded-lg border px-3 py-1.5",
+                    code { class: "min-w-0 truncate font-mono text-[11px] text-[#f0f3f7]",
                         "{command}"
                     }
                     CopyButton {
                         text: command,
                         toast_message: t("toast-command-copied").to_string(),
+                        dark_surface: true,
                     }
                 }
             }
@@ -550,12 +550,13 @@ fn TargetIcon(target: &'static str) -> Element {
 fn CodeBlock(label: String, lang: String, code: String, toast: String) -> Element {
     let html = markdown::highlight_code(&lang, &code);
     rsx! {
-        div { class: "group relative overflow-hidden rounded-xl border border-border bg-code-bg transition-colors duration-200 hover:border-border-strong",
-            div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
+        div { class: "code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200",
+            div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                 span { "{label}" }
                 CopyButton {
                     text: code,
                     toast_message: toast,
+                    dark_surface: true,
                 }
             }
             pre { class: "overflow-x-auto p-4",

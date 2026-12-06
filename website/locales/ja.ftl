@@ -86,13 +86,13 @@ dx-license-product = ブラウザ、エージェント、エディタ、ター�
 nav-features = 機能
 features-kicker = 機能
 features-title = Vmux でできること。
-features-subtitle = 自由な画面レイアウト、Chromium ブラウザ、ノート、エージェント、開発ツール。すべてが気持ちよくつながります。
+features-subtitle = 自由な画面レイアウト、Chromium ブラウザ、ノート、エージェント、開発ツール。すべてがシームレスにつながります。
 features-group-workspace = ワークスペース
 features-group-agents = エージェント
 features-group-tools = ツール
 nav-framework = Framework
 fw-kicker = Framework
-fw-title = ひとつの Rust で、あらゆる環境へ。
+fw-title = Rust 1つで、あらゆる環境へ。
 fw-subtitle = Desktop・Web・TUI・Mobile・Service を、ひとつの Bevy ECS + Dioxus コアで。MIT / Apache-2.0。
 
 ui-copy = コピー

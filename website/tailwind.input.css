@@ -78,6 +78,53 @@
     .syn-punctuation {
         color: var(--muted-foreground);
     }
+
+    .code-surface {
+        background: #14161a;
+        color: #f0f3f7;
+        border-color: rgba(255, 255, 255, 0.12);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+    }
+
+    html[data-theme="dark"] .code-surface {
+        background: #111317;
+        border-color: var(--border);
+        box-shadow: none;
+    }
+
+    .code-surface pre code {
+        color: #f0f3f7;
+    }
+
+    .code-surface .syn-comment {
+        color: #8b949e;
+    }
+
+    .code-surface .syn-keyword,
+    .code-surface .syn-storage {
+        color: #ff7b72;
+    }
+
+    .code-surface .syn-string {
+        color: #a5d6ff;
+    }
+
+    .code-surface .syn-constant {
+        color: #79c0ff;
+    }
+
+    .code-surface .syn-entity,
+    .code-surface .syn-support {
+        color: #d2a8ff;
+    }
+
+    .code-surface .syn-variable {
+        color: #ffa657;
+    }
+
+    .code-surface .syn-punctuation {
+        color: #c9d1d9;
+    }
 }
 
 @keyframes fade-in {
