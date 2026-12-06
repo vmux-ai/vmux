@@ -169,22 +169,6 @@ impl SpaceOverrides {
             .or(self.startup_dir.as_deref())
     }
 
-    pub(super) fn activate_project(&mut self, path: &str) -> bool {
-        let Some(p) = self
-            .projects
-            .iter()
-            .find(|p| p.in_use() == path || p.path == path)
-        else {
-            return false;
-        };
-        let in_use = p.in_use().to_string();
-        if self.active_project.as_deref() == Some(in_use.as_str()) {
-            return false;
-        }
-        self.active_project = Some(in_use);
-        true
-    }
-
     pub(super) fn forget_project(&mut self, path: &str) -> bool {
         let Some(at) = self
             .projects

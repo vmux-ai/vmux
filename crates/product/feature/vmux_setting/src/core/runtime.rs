@@ -308,9 +308,22 @@ impl AppSettings {
         let Some(key) = self.space_key(space_id) else {
             return false;
         };
-        self.spaces
-            .get_mut(&key)
-            .is_some_and(|overrides| overrides.activate_project(path))
+        let Some(overrides) = self.spaces.get_mut(&key) else {
+            return false;
+        };
+        let Some(p) = overrides
+            .projects
+            .iter()
+            .find(|p| p.in_use() == path || p.path == path)
+        else {
+            return false;
+        };
+        let in_use = p.in_use().to_string();
+        if overrides.active_project.as_deref() == Some(in_use.as_str()) {
+            return false;
+        }
+        overrides.active_project = Some(in_use);
+        true
     }
 
     pub fn forget_space_project(&mut self, space_id: &str, path: &str) -> bool {
