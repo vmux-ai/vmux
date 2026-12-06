@@ -42,13 +42,6 @@ pub(super) struct ServiceRuntimeCatalog {
 #[derive(Resource, Default)]
 struct RemoteInspectSeq(u64);
 
-impl RemoteInspectSeq {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1);
-        self.0
-    }
-}
-
 #[derive(Message, Clone)]
 pub(super) struct ServiceInspectControlRequest {
     pub(super) page: Entity,
@@ -75,7 +68,8 @@ fn send_remote(
     let Ok(payload_json) = serde_json::to_string(request) else {
         return;
     };
-    let correlation_id = seq.next();
+    seq.0 = seq.0.wrapping_add(1);
+    let correlation_id = seq.0;
     commands.spawn(RemoteInspectOperation {
         correlation_id,
         page,

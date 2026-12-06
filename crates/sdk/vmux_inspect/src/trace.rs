@@ -47,99 +47,93 @@ pub struct TraceSession {
 
 #[derive(Resource, Clone, Debug, Default)]
 pub struct TraceRing {
-    entries: VecDeque<TraceEntry>,
-    ring_bytes: u64,
-    total_recorded: u64,
-    dropped_count: u64,
+    pub entries: VecDeque<TraceEntry>,
+    pub ring_bytes: u64,
+    pub total_recorded: u64,
+    pub dropped_count: u64,
 }
 
-impl TraceRing {
-    pub fn push(&mut self, entry: TraceEntry) {
-        let entry_bytes = Self::estimate_bytes(&entry);
-        self.ring_bytes = self.ring_bytes.saturating_add(entry_bytes);
-        self.total_recorded = self.total_recorded.saturating_add(1);
-        self.entries.push_back(entry);
-        while self.entries.len() > MAX_TRACE_ENTRIES || self.ring_bytes > MAX_TRACE_BYTES {
-            let Some(evicted) = self.entries.pop_front() else {
-                break;
-            };
-            self.ring_bytes = self
-                .ring_bytes
-                .saturating_sub(Self::estimate_bytes(&evicted));
-            self.dropped_count = self.dropped_count.saturating_add(1);
+fn push_ring(ring: &mut TraceRing, entry: TraceEntry) {
+    let entry_bytes = estimate_entry_bytes(&entry);
+    ring.ring_bytes = ring.ring_bytes.saturating_add(entry_bytes);
+    ring.total_recorded = ring.total_recorded.saturating_add(1);
+    ring.entries.push_back(entry);
+    while ring.entries.len() > MAX_TRACE_ENTRIES || ring.ring_bytes > MAX_TRACE_BYTES {
+        let Some(evicted) = ring.entries.pop_front() else {
+            break;
+        };
+        ring.ring_bytes = ring
+            .ring_bytes
+            .saturating_sub(estimate_entry_bytes(&evicted));
+        ring.dropped_count = ring.dropped_count.saturating_add(1);
+    }
+}
+
+fn clear_ring(ring: &mut TraceRing) {
+    ring.entries.clear();
+    ring.ring_bytes = 0;
+    ring.dropped_count = 0;
+}
+
+pub(crate) fn query_trace_ring(
+    ring: &TraceRing,
+    session: &TraceSession,
+    filter: &TraceQuery,
+) -> TracePage {
+    let needle = filter.search.trim().to_ascii_lowercase();
+    let limit = filter.effective_limit();
+    let mut matched = Vec::new();
+    for entry in ring.entries.iter().rev() {
+        if let Some(boundary) = filter.boundary
+            && entry.boundary != boundary
+        {
+            continue;
+        }
+        if let Some(entity) = filter.entity
+            && entry.entity != Some(entity)
+        {
+            continue;
+        }
+        if let Some(from_seq) = filter.from_seq
+            && entry.sequence < from_seq
+        {
+            continue;
+        }
+        if let Some(to_seq) = filter.to_seq
+            && entry.sequence > to_seq
+        {
+            continue;
+        }
+        if !needle.is_empty()
+            && !entry.type_name.to_ascii_lowercase().contains(&needle)
+            && !entry.short_name.to_ascii_lowercase().contains(&needle)
+            && !entry.summary.to_ascii_lowercase().contains(&needle)
+            && !entry.producer.to_ascii_lowercase().contains(&needle)
+            && !entry.consumer.to_ascii_lowercase().contains(&needle)
+        {
+            continue;
+        }
+        matched.push(entry.clone());
+        if matched.len() >= limit {
+            break;
         }
     }
-
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.ring_bytes = 0;
-        self.dropped_count = 0;
+    TracePage {
+        recording: session.recording,
+        total_recorded: ring.total_recorded,
+        dropped_count: ring.dropped_count,
+        ring_bytes: ring.ring_bytes,
+        entries: matched,
     }
+}
 
-    pub fn query(&self, session: &TraceSession, filter: &TraceQuery) -> TracePage {
-        let needle = filter.search.trim().to_ascii_lowercase();
-        let limit = filter.effective_limit();
-        let mut matched = Vec::new();
-        for entry in self.entries.iter().rev() {
-            if let Some(boundary) = filter.boundary
-                && entry.boundary != boundary
-            {
-                continue;
-            }
-            if let Some(entity) = filter.entity
-                && entry.entity != Some(entity)
-            {
-                continue;
-            }
-            if let Some(from_seq) = filter.from_seq
-                && entry.sequence < from_seq
-            {
-                continue;
-            }
-            if let Some(to_seq) = filter.to_seq
-                && entry.sequence > to_seq
-            {
-                continue;
-            }
-            if !needle.is_empty()
-                && !entry.type_name.to_ascii_lowercase().contains(&needle)
-                && !entry.short_name.to_ascii_lowercase().contains(&needle)
-                && !entry.summary.to_ascii_lowercase().contains(&needle)
-                && !entry.producer.to_ascii_lowercase().contains(&needle)
-                && !entry.consumer.to_ascii_lowercase().contains(&needle)
-            {
-                continue;
-            }
-            matched.push(entry.clone());
-            if matched.len() >= limit {
-                break;
-            }
-        }
-        TracePage {
-            recording: session.recording,
-            total_recorded: self.total_recorded,
-            dropped_count: self.dropped_count,
-            ring_bytes: self.ring_bytes,
-            entries: matched,
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    fn estimate_bytes(entry: &TraceEntry) -> u64 {
-        (entry.type_name.len()
-            + entry.short_name.len()
-            + entry.summary.len()
-            + entry.producer.len()
-            + entry.consumer.len()
-            + 96) as u64
-    }
+fn estimate_entry_bytes(entry: &TraceEntry) -> u64 {
+    (entry.type_name.len()
+        + entry.short_name.len()
+        + entry.summary.len()
+        + entry.producer.len()
+        + entry.consumer.len()
+        + 96) as u64
 }
 
 #[derive(Message, Clone, Debug)]
@@ -190,7 +184,7 @@ fn handle_control(
             session.recording = recording;
         }
         if req.clear {
-            ring.clear();
+            clear_ring(&mut ring);
         }
         responses.write(InspectTraceControlResponse {
             correlation_id: req.correlation_id,
@@ -250,7 +244,7 @@ fn handle_queries(
     for req in requests.read() {
         responses.write(InspectTraceQueryResponse {
             correlation_id: req.correlation_id,
-            page: ring.query(&session, &req.query),
+            page: query_trace_ring(&ring, &session, &req.query),
         });
     }
 }
@@ -264,7 +258,7 @@ fn project_traces(
         if !sub.dirty && !session.recording {
             continue;
         }
-        let page = ring.query(&session, &sub.trace_query);
+        let page = query_trace_ring(&ring, &session, &sub.trace_query);
         if projection.trace != page {
             projection.trace = page;
             projection.revision = projection.revision.wrapping_add(1);
@@ -294,18 +288,21 @@ fn record_entry(
         req.summary.clone()
     };
     session.next_sequence = session.next_sequence.saturating_add(1);
-    ring.push(TraceEntry {
-        sequence: session.next_sequence,
-        timestamp_ms,
-        boundary: req.boundary,
-        type_name: req.type_name.clone(),
-        short_name: short_type_name(&req.type_name),
-        summary,
-        entity: req.entity,
-        correlation_id: req.correlation_id,
-        producer: req.producer.clone(),
-        consumer: req.consumer.clone(),
-        byte_size: req.byte_size,
-        redacted,
-    });
+    push_ring(
+        ring,
+        TraceEntry {
+            sequence: session.next_sequence,
+            timestamp_ms,
+            boundary: req.boundary,
+            type_name: req.type_name.clone(),
+            short_name: short_type_name(&req.type_name),
+            summary,
+            entity: req.entity,
+            correlation_id: req.correlation_id,
+            producer: req.producer.clone(),
+            consumer: req.consumer.clone(),
+            byte_size: req.byte_size,
+            redacted,
+        },
+    );
 }
