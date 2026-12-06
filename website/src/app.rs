@@ -246,7 +246,8 @@ mod tests {
         let ja = crate::i18n::Locale::Ja;
         for key in [
             "ui-copy",
-            "feat-layout-title",
+            "uc-title",
+            "feat-layout-lead",
             "demo-make-a-pr-title",
             "fw-qs-title",
             "pillar-01-title",
@@ -261,7 +262,7 @@ mod tests {
         }
 
         let features_html = render_route("/features");
-        assert!(features_html.contains("tmux-like"));
+        assert!(features_html.contains("Space → Tab → Pane → Stack"));
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
