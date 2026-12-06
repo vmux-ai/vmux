@@ -24,9 +24,10 @@ pub use crate::registry::Registry;
 #[cfg(feature = "ecs")]
 use crate::registry::RegistryPlugin;
 pub use declarations::{
-    AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer,
-    SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure,
-    ToolProviderManifest, WorkflowExecution, WorkflowSurface,
+    AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
+    DemoChapterManifest, DemoManifest, McpServer, SearchEngineManifest, Shortcut, ShortcutKind,
+    Tool, ToolAvailability, ToolDisclosure, ToolProviderManifest, WorkflowExecution,
+    WorkflowSurface,
 };
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
@@ -62,6 +63,8 @@ pub struct FeatureManifest {
     pub tools: Vec<Tool>,
     #[serde(default)]
     pub workflows: Vec<AgentWorkflow>,
+    #[serde(default)]
+    pub demos: Vec<DemoManifest>,
     #[serde(default)]
     pub cli: Option<CliManifest>,
     #[serde(default)]
@@ -226,6 +229,15 @@ fn validate_manifest(manifest: &FeatureManifest) -> Result<(), String> {
         tool.validate()?;
     }
     validate_workflows(&manifest.workflows)?;
+    for (index, demo) in manifest.demos.iter().enumerate() {
+        demo.validate()?;
+        if manifest.demos[..index]
+            .iter()
+            .any(|previous| previous.slug == demo.slug)
+        {
+            return Err(format!("duplicate demo declaration {}", demo.slug));
+        }
+    }
     Ok(())
 }
 
@@ -613,6 +625,45 @@ mod tests {
                         description: "Bad group",
                         input_schema: (type: Object),
                         group: Some("   "),
+                    )],
+                )"#,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn demo_manifest_declarations_parse_and_reject_unrealistic_prompts() {
+        let manifest = FeatureManifest::try_parse(
+            r#"(
+                demos: [(
+                    slug: "containers",
+                    category: Developers,
+                    tags: ["docker", "vm"],
+                    title: "Run local containers",
+                    lead: "Boot Linux VM and inspect Compose logs.",
+                    prompt: "Start Postgres and Redis Compose stack.",
+                    chapters: [
+                        (title: "Boot VM", detail: "Start Apple Silicon Linux VM."),
+                    ],
+                )],
+            )"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.demos.len(), 1);
+        assert_eq!(manifest.demos[0].slug, "containers");
+        assert_eq!(manifest.demos[0].category, DemoCategory::Developers);
+
+        assert!(
+            FeatureManifest::try_parse(
+                r#"(
+                    demos: [(
+                        slug: "bad-self-ref",
+                        category: Developers,
+                        title: "Bad demo",
+                        lead: "Self-referential opener",
+                        prompt: "Open https://vmux.ai/ and summarize it.",
+                        chapters: [(title: "Open", detail: "Open")],
                     )],
                 )"#,
             )

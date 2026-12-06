@@ -185,4 +185,20 @@
             ]),
         ])
     ])),
+    demos: [
+        (
+            slug: "extend-vmux",
+            category: Developers,
+            tags: ["sdk", "rust", "bevy", "dioxus", "feature.ron", "mcp", "plugin"],
+            title: "Extend Vmux or build a custom app",
+            lead: "Start a Session to declare custom slash workflows and MCP tools in feature.ron, or scaffold standalone Rust apps on the MIT / Apache-2.0 Vmux SDK.",
+            prompt: "Create a feature.ron workflow for /changelog that reads merged PRs, writes release notes to Knowledge, and exposes a typed MCP tool.",
+            chapters: [
+                (title: "Start Session → open manifest", detail: "Begin on Start page and let the agent open feature.ron in Code Editor."),
+                (title: "Declare workflow & MCP tool", detail: "Add typed slash workflow and MCP schema declarations with Rust LSP."),
+                (title: "Iterate with vmux serve", detail: "Run hot-reload Dioxus + Tailwind builds and unit tests in Terminal."),
+                (title: "Invoke live & bundle", detail: "Trigger the new workflow live or package native artifacts with vmux bundle."),
+            ],
+        ),
+    ],
 )

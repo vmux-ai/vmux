@@ -558,4 +558,20 @@
                 shortcuts: [(shortcut: Direct("Escape"), when: Some("files.panel"))],
             ),
     ],
+    demos: [
+        (
+            slug: "make-a-pr",
+            category: Developers,
+            tags: ["git", "github", "linear", "lsp", "terminal", "worktree", "acp"],
+            title: "Ship a PR from issue to merge",
+            lead: "Start from the Start page, launch a Session on a real issue, and move through an isolated git worktree, native LSP edits, terminal checks, and GitHub PR review in one window.",
+            prompt: "Take VMX-391 from Linear, create a clean git worktree, implement the fix with regression tests, run cargo test, and open a GitHub PR with the diff summary.",
+            chapters: [
+                (title: "Start page → Start Session", detail: "Launch a Session from the Start page and pull the Linear issue context."),
+                (title: "Worktree & native LSP edit", detail: "Agent creates an isolated git worktree and opens Code with inline diffs."),
+                (title: "Approve & run cargo test", detail: "Approve the shell command and watch live PTY test output beside the code."),
+                (title: "Push branch & GitHub PR", detail: "Open the GitHub PR in Browser and track CI checks in the same Space."),
+            ],
+        ),
+    ],
 )

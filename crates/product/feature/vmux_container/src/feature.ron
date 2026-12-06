@@ -71,4 +71,20 @@
             ]),
         ],
     )])),
+    demos: [
+        (
+            slug: "containers",
+            category: Developers,
+            tags: ["docker", "vm", "compose", "postgres", "redis", "localhost", "terminal"],
+            title: "Run local containers & services",
+            lead: "Start a Session to boot Vmux's Apple Silicon Linux VM, bring up Compose services, stream live logs, and inspect forwarded localhost endpoints beside your agent.",
+            prompt: "Start the local Postgres and Redis Compose stack, check container health and logs, and verify the API health endpoint in the browser.",
+            chapters: [
+                (title: "Start Session & boot VM", detail: "Prompt the agent from Start page to launch the built-in Apple Silicon Linux VM."),
+                (title: "Start Compose stack", detail: "Bring up Postgres and Redis services with automatic dependency readiness."),
+                (title: "Stream container logs", detail: "Inspect live stdout and service health in the VM & Docker hierarchy."),
+                (title: "Verify localhost in Browser", detail: "Open forwarded localhost routes in Chromium directly beside the logs."),
+            ],
+        ),
+    ],
 )

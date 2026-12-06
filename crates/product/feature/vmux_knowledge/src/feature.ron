@@ -128,4 +128,48 @@
             prompt: "Read the active browser page in one shot with browser_read_page, analyze key takeaways and source references, and save a concise structured Markdown note via write_knowledge with source frontmatter and reference links.",
         ),
     ],
+    demos: [
+        (
+            slug: "shopping",
+            category: Everyday,
+            tags: ["browser", "knowledge", "bookmarks", "research", "comparison"],
+            title: "Compare purchases before buying",
+            lead: "Start a Session with your budget and specs, let the agent open live seller pages beside a Knowledge comparison table, and verify checkout yourself.",
+            prompt: "Compare three 14-inch laptops under 2000 EUR for coding and travel. Include weight, battery life, RAM, and links, and save the shortlist in Knowledge.",
+            chapters: [
+                (title: "Start page → set constraints", detail: "Enter budget, delivery country, and hardware constraints in a fresh Session."),
+                (title: "Open live product pages", detail: "Agent opens real seller and spec pages in Chromium beside the conversation."),
+                (title: "Patch Knowledge shortlist", detail: "Save weight, battery, price, and return links into a structured Markdown note."),
+                (title: "Verify & check out yourself", detail: "Inspect final cart totals and shipping terms directly in your own Browser pane."),
+            ],
+        ),
+        (
+            slug: "book-a-flight",
+            category: Everyday,
+            tags: ["travel", "flights", "browser", "knowledge", "bookmarks"],
+            title: "Find and book a flight",
+            lead: "Start a Session with dates and baggage constraints, compare real airline pages side by side with a Knowledge shortlist, and book directly in Chromium.",
+            prompt: "Find a weekend round-trip flight from Paris to Lisbon next month, nonstop preferred, under 260 EUR with carry-on included. Compare the top 3 options and total prices.",
+            chapters: [
+                (title: "Start page → trip constraints", detail: "State route, dates, carry-on rules, and budget cap in a fresh Session."),
+                (title: "Inspect live airline pages", detail: "Agent opens real airline pages beside the Session to verify total fares."),
+                (title: "Save comparison in Knowledge", detail: "Write top 3 nonstop options, baggage fees, and booking links into Knowledge."),
+                (title: "Book directly in Chromium", detail: "Review final fare rules and complete checkout yourself in Browser."),
+            ],
+        ),
+        (
+            slug: "cooking",
+            category: Everyday,
+            tags: ["recipes", "cooking", "knowledge", "browser", "everyday"],
+            title: "Plan and cook dinner",
+            lead: "Start a Session with ingredients on hand, open a live recipe beside a timed step order and missing-items list in Knowledge, and keep your tweaks for next time.",
+            prompt: "Find a vegetarian dinner for two using chickpeas, spinach, and rice, ready in about 25 minutes. Show a recipe source, what else I need, and a practical step order.",
+            chapters: [
+                (title: "Start page → list ingredients", detail: "Prompt a Session with ingredients on hand, time limit, and dietary notes."),
+                (title: "Open live recipe source", detail: "Keep the real recipe page open in Browser beside the conversation."),
+                (title: "Build missing-items & order", detail: "Patch a compact shopping list and 25-minute cooking timeline into Knowledge."),
+                (title: "Reuse adapted note later", detail: "Keep portion tweaks and substitutions searchable across future Sessions."),
+            ],
+        ),
+    ],
 )
