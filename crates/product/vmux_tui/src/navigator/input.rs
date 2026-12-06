@@ -69,15 +69,10 @@ impl FileNavigator {
                     .iter()
                     .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
                     .count();
-                let len = if rest
+                let has_final = rest
                     .get(params)
-                    .is_some_and(|byte| (0x40..=0x7e).contains(byte))
-                {
-                    params + 3
-                } else {
-                    params + 2
-                };
-                (len, None)
+                    .is_some_and(|byte| (0x40..=0x7e).contains(byte));
+                (params + 2 + usize::from(has_final), None)
             }
             [0x1b, b'O', _, ..] => (3, None),
             [0x1b, ..] => {

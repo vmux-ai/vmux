@@ -183,7 +183,7 @@ impl TuiPageHostRunner {
         };
         let mut app = App::new();
         app.add_plugins(TuiPlugin::interactive(options));
-        if let Err(error) = Self::configure_page(&mut app, url, start_init, true) {
+        if let Err(error) = Self.configure_page(&mut app, url, start_init, true) {
             return CliResult(Err(error));
         }
         match TuiRunner::new(options).run(app) {
@@ -194,6 +194,7 @@ impl TuiPageHostRunner {
     }
 
     fn configure_page(
+        &self,
         app: &mut App,
         url: &str,
         start_init: Option<StartInitRequest>,
@@ -289,7 +290,8 @@ mod tests {
             agent: Some("claude".to_string()),
             ..StartInitRequest::default()
         };
-        TuiPageHostRunner::configure_page(&mut app, SESSIONS_PAGE_URL, Some(init), false)
+        TuiPageHostRunner
+            .configure_page(&mut app, SESSIONS_PAGE_URL, Some(init), false)
             .expect("sessions route should configure");
 
         for _ in 0..4 {

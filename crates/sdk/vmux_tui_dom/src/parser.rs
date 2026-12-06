@@ -4,91 +4,24 @@ use crate::input::{
 };
 
 #[derive(Default)]
-pub struct InputParser {
-    in_paste: bool,
-    paste_buffer: String,
-    pending: Vec<u8>,
-}
+struct PendingBuffer(Vec<u8>);
 
-impl InputParser {
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<TuiTerminalInput> {
-        if self.pending.is_empty() {
-            return self.consume(bytes, false);
+impl PendingBuffer {
+    fn is_incomplete_utf8(slice: &[u8]) -> bool {
+        if slice.is_empty() || slice[0] < 0x80 {
+            return false;
         }
-        let mut combined = std::mem::take(&mut self.pending);
-        combined.extend_from_slice(bytes);
-        self.consume(&combined, false)
+        matches!(
+            std::str::from_utf8(slice),
+            Err(error) if error.valid_up_to() == 0 && error.error_len().is_none()
+        )
     }
 
-    pub fn flush_pending(&mut self) -> Vec<TuiTerminalInput> {
-        if self.pending.is_empty() || self.in_paste {
-            return Vec::new();
-        }
-        let buffered = std::mem::take(&mut self.pending);
-        self.consume(&buffered, true)
-    }
-
-    fn consume(&mut self, bytes: &[u8], flush: bool) -> Vec<TuiTerminalInput> {
-        let mut output = Vec::new();
-        let mut idx = 0;
-        while idx < bytes.len() {
-            let rest = &bytes[idx..];
-            if self.in_paste {
-                if rest.starts_with(b"\x1b[201~") {
-                    self.in_paste = false;
-                    output.push(TuiTerminalInput::Paste(std::mem::take(
-                        &mut self.paste_buffer,
-                    )));
-                    idx += 6;
-                    continue;
-                }
-                if !flush
-                    && ((rest.len() < 6 && b"\x1b[201~".starts_with(rest))
-                        || Self::is_incomplete_utf8(rest))
-                {
-                    self.pending.extend_from_slice(rest);
-                    break;
-                }
-                let (ch, len) = decode_utf8_char(rest);
-                self.paste_buffer.push(ch);
-                idx += len;
-                continue;
-            }
-            if rest.starts_with(b"\x1b[200~") {
-                self.in_paste = true;
-                self.paste_buffer.clear();
-                idx += 6;
-                continue;
-            }
-            if !flush && rest.len() < 6 && b"\x1b[200~".starts_with(rest) {
-                self.pending.extend_from_slice(rest);
-                break;
-            }
-            if rest[0] == 0x1b {
-                match self.consume_escape(rest, flush, &mut output) {
-                    Some(consumed) => {
-                        idx += consumed;
-                        continue;
-                    }
-                    None => {
-                        self.pending.extend_from_slice(rest);
-                        break;
-                    }
-                }
-            }
-            if !flush && Self::is_incomplete_utf8(rest) {
-                self.pending.extend_from_slice(rest);
-                break;
-            }
-            let (event, consumed) = parse_plain_byte(rest);
-            output.push(event);
-            idx += consumed;
-        }
-        output
+    fn is_incomplete_csi(params: &[u8]) -> bool {
+        params.len() < 64 && params.iter().all(|&byte| (0x20..=0x3f).contains(&byte))
     }
 
     fn consume_escape(
-        &self,
         rest: &[u8],
         flush: bool,
         output: &mut Vec<TuiTerminalInput>,
@@ -139,19 +72,90 @@ impl InputParser {
         )));
         Some(1 + len)
     }
+}
 
-    fn is_incomplete_utf8(slice: &[u8]) -> bool {
-        if slice.is_empty() || slice[0] < 0x80 {
-            return false;
+#[derive(Default)]
+pub struct InputParser {
+    in_paste: bool,
+    paste_buffer: String,
+    pending: PendingBuffer,
+}
+
+impl InputParser {
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<TuiTerminalInput> {
+        if self.pending.0.is_empty() {
+            return self.consume(bytes, false);
         }
-        matches!(
-            std::str::from_utf8(slice),
-            Err(error) if error.valid_up_to() == 0 && error.error_len().is_none()
-        )
+        let mut combined = std::mem::take(&mut self.pending.0);
+        combined.extend_from_slice(bytes);
+        self.consume(&combined, false)
     }
 
-    fn is_incomplete_csi(params: &[u8]) -> bool {
-        params.len() < 64 && params.iter().all(|&byte| (0x20..=0x3f).contains(&byte))
+    pub fn flush_pending(&mut self) -> Vec<TuiTerminalInput> {
+        if self.pending.0.is_empty() || self.in_paste {
+            return Vec::new();
+        }
+        let buffered = std::mem::take(&mut self.pending.0);
+        self.consume(&buffered, true)
+    }
+
+    fn consume(&mut self, bytes: &[u8], flush: bool) -> Vec<TuiTerminalInput> {
+        let mut output = Vec::new();
+        let mut idx = 0;
+        while idx < bytes.len() {
+            let rest = &bytes[idx..];
+            if self.in_paste {
+                if rest.starts_with(b"\x1b[201~") {
+                    self.in_paste = false;
+                    output.push(TuiTerminalInput::Paste(std::mem::take(
+                        &mut self.paste_buffer,
+                    )));
+                    idx += 6;
+                    continue;
+                }
+                if !flush
+                    && ((rest.len() < 6 && b"\x1b[201~".starts_with(rest))
+                        || PendingBuffer::is_incomplete_utf8(rest))
+                {
+                    self.pending.0.extend_from_slice(rest);
+                    break;
+                }
+                let (ch, len) = decode_utf8_char(rest);
+                self.paste_buffer.push(ch);
+                idx += len;
+                continue;
+            }
+            if rest.starts_with(b"\x1b[200~") {
+                self.in_paste = true;
+                self.paste_buffer.clear();
+                idx += 6;
+                continue;
+            }
+            if !flush && rest.len() < 6 && b"\x1b[200~".starts_with(rest) {
+                self.pending.0.extend_from_slice(rest);
+                break;
+            }
+            if rest[0] == 0x1b {
+                match PendingBuffer::consume_escape(rest, flush, &mut output) {
+                    Some(consumed) => {
+                        idx += consumed;
+                        continue;
+                    }
+                    None => {
+                        self.pending.0.extend_from_slice(rest);
+                        break;
+                    }
+                }
+            }
+            if !flush && PendingBuffer::is_incomplete_utf8(rest) {
+                self.pending.0.extend_from_slice(rest);
+                break;
+            }
+            let (event, consumed) = parse_plain_byte(rest);
+            output.push(event);
+            idx += consumed;
+        }
+        output
     }
 }
 
