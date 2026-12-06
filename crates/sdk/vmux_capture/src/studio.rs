@@ -54,6 +54,7 @@ pub enum StudioExportFormat {
     WebM,
     Gif,
     PosterJpg,
+    PosterWebp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +66,47 @@ pub struct StudioExportPlan {
     pub crf: u8,
     pub max_width: u32,
     pub faststart: bool,
+    #[serde(default)]
+    pub keyframe_interval_frames: Option<u32>,
+}
+
+impl StudioExportPlan {
+    pub fn r2_object_key(slug: &str, sha256_hex: &str, ext: &str) -> String {
+        let safe_slug: String = slug
+            .trim()
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+            .collect();
+        let short_hash: String = sha256_hex
+            .trim()
+            .chars()
+            .filter(|ch| ch.is_ascii_hexdigit())
+            .take(8)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let clean_ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        format!("demos/{safe_slug}-{short_hash}.{clean_ext}")
+    }
+
+    pub fn r2_upload_args(
+        bucket: &str,
+        key: &str,
+        local_path: &std::path::Path,
+        content_type: &str,
+    ) -> Vec<String> {
+        vec![
+            "r2".to_string(),
+            "object".to_string(),
+            "put".to_string(),
+            format!("{bucket}/{key}"),
+            "--file".to_string(),
+            local_path.to_string_lossy().into_owned(),
+            "--content-type".to_string(),
+            content_type.to_string(),
+            "--cache-control".to_string(),
+            "public, max-age=31536000, immutable".to_string(),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -179,6 +221,17 @@ fn build_ffmpeg_args(primary: &StudioClip, plan: &StudioExportPlan) -> Vec<Strin
                 plan.crf.clamp(14, 34).to_string(),
                 "-an".to_string(),
             ]);
+            if let Some(gop) = plan.keyframe_interval_frames {
+                let gop = gop.clamp(1, 120).to_string();
+                args.extend([
+                    "-g".to_string(),
+                    gop.clone(),
+                    "-keyint_min".to_string(),
+                    gop,
+                    "-sc_threshold".to_string(),
+                    "0".to_string(),
+                ]);
+            }
             if plan.faststart {
                 args.extend(["-movflags".to_string(), "+faststart".to_string()]);
             }
@@ -203,6 +256,16 @@ fn build_ffmpeg_args(primary: &StudioClip, plan: &StudioExportPlan) -> Vec<Strin
                 "1".to_string(),
                 "-q:v".to_string(),
                 "2".to_string(),
+            ]);
+        }
+        StudioExportFormat::PosterWebp => {
+            args.extend([
+                "-vframes".to_string(),
+                "1".to_string(),
+                "-c:v".to_string(),
+                "libwebp".to_string(),
+                "-quality".to_string(),
+                "82".to_string(),
             ]);
         }
     }
@@ -318,17 +381,48 @@ mod tests {
             format: StudioExportFormat::WebMp4,
             output_path: PathBuf::from("/tmp/out.mp4"),
             chapters_json_path: Some(PathBuf::from("/tmp/out.chapters.json")),
-            poster_path: Some(PathBuf::from("/tmp/out.jpg")),
+            poster_path: Some(PathBuf::from("/tmp/out.webp")),
             crf: 23,
             max_width: 1440,
             faststart: true,
+            keyframe_interval_frames: Some(15),
         };
         let args = timeline.ffmpeg_export_args(&plan).unwrap();
         assert!(args.contains(&"+faststart".to_string()));
+        assert!(args.windows(2).any(|pair| pair == ["-g", "15"]));
+        assert!(args.windows(2).any(|pair| pair == ["-keyint_min", "15"]));
+        assert!(args.windows(2).any(|pair| pair == ["-sc_threshold", "0"]));
         assert!(args.iter().any(|arg| arg.contains("setpts=PTS/2.000")));
         assert!(
             args.iter()
                 .any(|arg| arg.contains("scale='min(1440,iw)':-2"))
+        );
+
+        let webp_plan = StudioExportPlan {
+            format: StudioExportFormat::PosterWebp,
+            output_path: PathBuf::from("/tmp/out.webp"),
+            ..plan
+        };
+        let webp_args = timeline.ffmpeg_export_args(&webp_plan).unwrap();
+        assert!(webp_args.windows(2).any(|pair| pair == ["-c:v", "libwebp"]));
+
+        let key = StudioExportPlan::r2_object_key("make-a-pr", "A1B2C3D4E5F60000", "mp4");
+        assert_eq!(key, "demos/make-a-pr-a1b2c3d4.mp4");
+        let r2_args = StudioExportPlan::r2_upload_args(
+            "vmux-media",
+            &key,
+            std::path::Path::new("/tmp/out.mp4"),
+            "video/mp4",
+        );
+        assert!(
+            r2_args
+                .windows(2)
+                .any(|pair| pair == ["--cache-control", "public, max-age=31536000, immutable"])
+        );
+        assert!(
+            r2_args
+                .windows(2)
+                .any(|pair| pair == ["--content-type", "video/mp4"])
         );
     }
 
