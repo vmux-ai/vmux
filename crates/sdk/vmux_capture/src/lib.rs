@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::Entity;
 
+pub mod demo;
 #[cfg(any(feature = "screenshots", feature = "recording"))]
 pub(crate) mod driver;
 #[cfg(feature = "recording")]

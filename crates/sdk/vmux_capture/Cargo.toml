@@ -49,6 +49,8 @@ bevy_window = { workspace = true }
 chrono = { workspace = true }
 crossbeam-channel = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = "0.1"
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
