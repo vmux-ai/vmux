@@ -17,10 +17,10 @@ bevy_reflect = "0.20"
 moonshine-save = "0.8"
 vmux_app = { path = "../../../crates/product/vmux_app", features = ["contracts", "manifest", "hosting", "project", "jobs", "watch", "runner", "http-server", "quic-server", "store", "flex", "layout", "menu", "extension-core", "lsp"] }
 vmux_ecs = { path = "../../../crates/sdk/vmux_ecs", features = ["store", "watch"] }
-vmux_layout = { path = "../../../crates/feature/vmux_layout", features = ["store"] }
+vmux_layout = { path = "../../../crates/product/feature/vmux_layout", features = ["store"] }
 vmux_store = { path = "../../../crates/sdk/vmux_store" }
 
-vmux_extension = { path = "../../../crates/feature/vmux_extension" }
+vmux_extension = { path = "../../../crates/product/feature/vmux_extension" }
 vmux_api = { path = "../../../crates/sdk/vmux_api" }
 
 [dev-dependencies]

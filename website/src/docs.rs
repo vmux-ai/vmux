@@ -290,8 +290,8 @@ mod tests {
             ),
             ("../not-published.md", "../not-published.md"),
             (
-                "../../crates/app/vmux_cli/src/main.rs",
-                "../../crates/app/vmux_cli/src/main.rs",
+                "../../crates/product/app/vmux_cli/src/main.rs",
+                "../../crates/product/app/vmux_cli/src/main.rs",
             ),
         ] {
             assert_eq!(Doc::target(source), expected, "{source}");

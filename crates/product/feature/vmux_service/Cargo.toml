@@ -1,0 +1,73 @@
+[package]
+name = "vmux_service"
+description = "Background service daemon hosting persistent sessions and processes for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["daemon", "service", "ipc", "bevy", "vmux"]
+categories = ["network-programming", "asynchronous"]
+[features]
+default = []
+winit = ["dep:bevy_winit"]
+
+[lib]
+name = "vmux_service"
+path = "src/lib.rs"
+
+[dependencies]
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "http"] }
+rkyv = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+base64 = "0.22"
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_time = "0.20.1"
+bevy_winit = { workspace = true, optional = true }
+libc = "0.2"
+async-io = "2"
+socket2 = "0.6"
+tokio = { workspace = true, features = ["process", "io-util"] }
+quinn = { workspace = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+chrono = { workspace = true }
+crossbeam-channel = "0.5"
+ring = { workspace = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["headless-host", "product"] }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
+vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
+vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
+vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["host"] }
+vmux_spawn = { version = "=0.0.35", path = "../../../sdk/vmux_spawn" }
+tempfile = "3.27.0"
+uuid = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSString",
+] }
+objc2-service-management = { version = "0.3", default-features = false, features = [
+    "std",
+    "SMAppService",
+    "objc2",
+    "objc2-foundation",
+] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }
+mockito = "1"
+serial_test = "3"
+
+[lints]
+workspace = true

@@ -221,19 +221,19 @@ jobs:
               - '.github/workflows/nightly.yml'
               - '.github/workflows/build-cef.yml'
               - '.github/workflows/release.yml'
-              - '!crates/app/vmux_mobile/**'
+              - '!crates/product/app/vmux_mobile/**'
               - '!packaging/ios/**'
               - '!crates/sdk/vmux_dx/src/driver/native/ios.rs'
-              - '!crates/app/vmux_cli/tests/dx.rs'
+              - '!crates/product/app/vmux_cli/tests/dx.rs'
             macos_main:
               - 'crates/sdk/vmux_dx/src/driver/native/ios.rs'
-              - 'crates/app/vmux_cli/tests/dx.rs'
+              - 'crates/product/app/vmux_cli/tests/dx.rs'
             macos_tooling:
               - '.cargo/**'
               - '.gitattributes'
               - '.env'
               - '.env.*'
-              - 'crates/app/vmux_cli/**'
+              - 'crates/product/app/vmux_cli/**'
               - 'crates/sdk/vmux_dx/**'
               - 'crates/sdk/vmux_profile/**'
               - 'crates/**/Cargo.toml'
@@ -258,9 +258,9 @@ jobs:
               - 'crates/sdk/vmux_dx/src/driver/native/ios.rs'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
-              - '!crates/app/vmux_desktop/**'
+              - '!crates/product/app/vmux_desktop/**'
               - '!crates/util/vmux_native/**'
-              - '!crates/app/vmux_cli/tests/dx.rs'
+              - '!crates/product/app/vmux_cli/tests/dx.rs'
               - '!patches/**'
 
       - uses: ./.github/actions/setup-rust
@@ -871,8 +871,8 @@ jobs:
       - name: Generate the tailwind bundle dx would
         run: |
           tailwindcss \
-            -i crates/app/vmux_mobile/assets/tailwind.css \
-            -o crates/app/vmux_mobile/assets/tailwind.out.css
+            -i crates/product/app/vmux_mobile/assets/tailwind.css \
+            -o crates/product/app/vmux_mobile/assets/tailwind.out.css
 
       - name: Build the phone app
         run: cargo build --locked -p vmux_mobile --target aarch64-apple-ios --features mobile --bin vmux_mobile

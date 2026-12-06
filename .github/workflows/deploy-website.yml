@@ -9,7 +9,7 @@ on:
       - "scripts/install.sh"
       - "rust-toolchain.toml"
       - "crates/sdk/vmux_dx/**"
-      - "crates/app/vmux_cli/**"
+      - "crates/product/app/vmux_cli/**"
       - "tool-versions.env"
       - ".github/actions/setup-rust/action.yml"
       - ".github/actions/setup-web/action.yml"

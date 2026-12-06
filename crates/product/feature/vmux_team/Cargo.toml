@@ -1,0 +1,64 @@
+[package]
+name = "vmux_team"
+description = "Shared team collaboration and sync feature for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["team", "collaboration", "bevy", "ecs", "vmux"]
+categories = ["gui", "network-programming"]
+[features]
+default = ["host"]
+host = [
+    "vmux_feature/page-binding",
+    "dep:dioxus",
+    "dep:vmux_page",
+    "dep:vmux_ui",
+    "dep:vmux_account",
+    "dep:uuid",
+    "dep:serde_json",
+    "dep:vmux_ecs",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:ron",
+    "dep:vmux_command",
+    "dep:vmux_layout",
+    "dep:vmux_session",
+    "dep:vmux_tool",
+    "dep:vmux_space",
+]
+profile-sync = ["host", "vmux_account/profile-sync"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+rkyv = { workspace = true }
+serde = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
+uuid = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
+vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
+vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+dioxus = { workspace = true, optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+
+[lints]
+workspace = true

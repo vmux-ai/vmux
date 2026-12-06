@@ -264,7 +264,7 @@ pub fn Framework() -> Element {
                             }
                             div { class: "mt-5",
                                 CodeBlock {
-                                    label: "crates/feature/my_feature/src/feature.ron".to_string(),
+                                    label: "crates/product/feature/my_feature/src/feature.ron".to_string(),
                                     lang: "rust".to_string(),
                                     code: FEATURE_RON_CODE.to_string(),
                                     toast: "Manifest copied".to_string(),

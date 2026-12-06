@@ -216,10 +216,10 @@ impl Fixture {
     }
 
     pub(super) fn cli(&self) {
-        self.write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/app/vmux_cli\"]\n[workspace.package]\nversion = \"1.0.0\"\n");
-        self.write("crates/app/vmux_cli/Cargo.toml", "[package]\nname = \"vmux_cli\"\nversion = \"1.0.0\"\nedition = \"2021\"\n[features]\ndx = []\nci-syntax = []\n");
+        self.write("Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"crates/product/app/vmux_cli\"]\n[workspace.package]\nversion = \"1.0.0\"\n");
+        self.write("crates/product/app/vmux_cli/Cargo.toml", "[package]\nname = \"vmux_cli\"\nversion = \"1.0.0\"\nedition = \"2021\"\n[features]\ndx = []\nci-syntax = []\n");
         self.write(
-            "crates/app/vmux_cli/src/main.rs",
+            "crates/product/app/vmux_cli/src/main.rs",
             "fn main() { println!(\"fixture\"); }\n",
         );
         self.execute("cargo", &["generate-lockfile", "--offline"]);
@@ -319,7 +319,7 @@ impl IdentityFixture {
             .ancestors()
             .nth(3)
             .unwrap()
-            .join("crates/feature/vmux_layout/build.rs");
+            .join("crates/product/feature/vmux_layout/build.rs");
         fixture.write("build.rs", std::fs::read_to_string(layout_build).unwrap());
         let fixture = Self { fixture };
         fixture.source("initial");

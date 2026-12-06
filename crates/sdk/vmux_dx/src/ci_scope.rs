@@ -47,6 +47,8 @@ impl Scope {
             Some(
                 "crates/app"
                     | "crates/feature"
+                    | "crates/product/app"
+                    | "crates/product/feature"
                     | "crates/product"
                     | "crates/sdk"
                     | "crates/util"

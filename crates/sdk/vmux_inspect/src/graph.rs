@@ -57,7 +57,7 @@ pub fn source_for_crate(crate_name: &str) -> Option<String> {
         return None;
     }
     let bucket = match crate_name {
-        "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/app",
+        "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/product/app",
         "vmux_app" | "vmux_browser" | "vmux_mcp" | "vmux_process" | "vmux_tui"
         | "vmux_tui_core" | "vmux_vm" => "crates/product",
         "vmux_api" | "vmux_artifact" | "vmux_capture" | "vmux_channel" | "vmux_clipboard"
@@ -67,7 +67,7 @@ pub fn source_for_crate(crate_name: &str) -> Option<String> {
         | "vmux_runner" | "vmux_sdk" | "vmux_spawn" | "vmux_store" | "vmux_syntax"
         | "vmux_task" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_tray"
         | "vmux_tui_dom" | "vmux_ui" | "vmux_update" | "vmux_watch" | "vmux_window" => "crates/sdk",
-        _ => "crates/feature",
+        _ => "crates/product/feature",
     };
     let dir = if crate_name == "vmux_tui_core" {
         "vmux_tui"

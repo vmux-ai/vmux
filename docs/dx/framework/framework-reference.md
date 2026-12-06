@@ -51,7 +51,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
 - **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 37 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, including `vmux_artifact`, `vmux_nav`, `vmux_qr`, `vmux_update`, `vmux_capture`, `vmux_tray`, `vmux_feature`, `vmux_project`, `vmux_tui_dom`, `vmux_git`) plus `vmux_cef_core` and `vmux_cef`. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
-- **`GPL-3.0-or-later` (client applications & product crates)**: `crates/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), `crates/feature/*` (including `vmux_remote` host & client, `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
+- **`GPL-3.0-or-later` (client applications & product crates)**: `crates/product/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), `crates/product/feature/*` (including `vmux_remote` host & client, `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_core`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
 Exact topological SDK crates.io publish order (Layer 0–9):
@@ -67,4 +67,4 @@ Exact topological SDK crates.io publish order (Layer 0–9):
 9. **Layer 8**: `vmux_git`
 10. **Layer 9**: `vmux_sdk`
 
-Full workspace publish order (all `crates/sdk/*`, `vmux_cef_core`, `vmux_cef`, `crates/feature/*`, and `crates/app/*`) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.
+Full workspace publish order (all `crates/sdk/*`, `vmux_cef_core`, `vmux_cef`, `crates/product/feature/*`, and `crates/product/app/*`) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.

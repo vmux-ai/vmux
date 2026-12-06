@@ -1,0 +1,60 @@
+[package]
+name = "vmux_bookmark"
+description = "Bookmarks and grouped web references feature for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["bookmarks", "browser", "bevy", "ecs", "vmux"]
+categories = ["gui"]
+[features]
+default = ["host"]
+host = [
+    "vmux_ecs/host",
+    "vmux_layout/host",
+    "vmux_setting/host",
+    "dep:bevy",
+    "dep:raw-window-handle",
+    "dep:rkyv",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:vmux_menu",
+    "dep:vmux_page",
+    "dep:vmux_shortcut",
+    "dep:vmux_tool",
+    "dep:vmux_ui",
+]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true }
+bevy_asset = { workspace = true }
+bevy_ecs = { workspace = true }
+bevy_reflect = { workspace = true }
+moonshine-save = { workspace = true }
+raw-window-handle = { version = "0.6", optional = true }
+rkyv = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tracing = "0.1"
+uuid = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", default-features = false, features = ["settings"] }
+vmux_menu = { version = "=0.0.35", path = "../../../sdk/vmux_menu", optional = true }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_setting = { version = "=0.0.35", path = "../vmux_setting", default-features = false }
+vmux_shortcut = { version = "=0.0.35", path = "../vmux_shortcut", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

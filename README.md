@@ -29,4 +29,4 @@ All product guides, use cases, architecture diagrams, and framework documentatio
 Copyright (c) 2024-2026 Junichi Sugiura
 
 - **SDK crates** (`crates/sdk/*`, `vmux_cef*`): dual-licensed under `MIT OR Apache-2.0`.
-- **Vmux applications and product features** (`crates/app/*`, `crates/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [Licensing](https://vmux.ai/docs/framework-reference#publishable-crates-licensing-and-publish-order) and [TRADEMARK.md](TRADEMARK.md).
+- **Vmux applications and product features** (`crates/product/app/*`, `crates/product/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [Licensing](https://vmux.ai/docs/framework-reference#publishable-crates-licensing-and-publish-order) and [TRADEMARK.md](TRADEMARK.md).
