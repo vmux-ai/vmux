@@ -219,27 +219,25 @@ enum StdinPollOutcome {
 }
 
 #[cfg(unix)]
-fn classify_poll_result(
-    ready: libc::c_int,
-    revents: libc::c_short,
-    errno: Option<i32>,
-) -> StdinPollOutcome {
-    if ready == 0 {
-        return StdinPollOutcome::Timeout;
-    }
-    if ready < 0 {
-        if errno == Some(libc::EINTR) {
-            return StdinPollOutcome::Interrupted;
+impl StdinPollOutcome {
+    fn classify(ready: libc::c_int, revents: libc::c_short, errno: Option<i32>) -> Self {
+        if ready == 0 {
+            return Self::Timeout;
         }
-        return StdinPollOutcome::Error;
+        if ready < 0 {
+            if errno == Some(libc::EINTR) {
+                return Self::Interrupted;
+            }
+            return Self::Error;
+        }
+        if (revents & libc::POLLIN) != 0 {
+            return Self::Readable;
+        }
+        if (revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
+            return Self::Eof;
+        }
+        Self::Timeout
     }
-    if (revents & libc::POLLIN) != 0 {
-        return StdinPollOutcome::Readable;
-    }
-    if (revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
-        return StdinPollOutcome::Eof;
-    }
-    StdinPollOutcome::Timeout
 }
 
 #[cfg(unix)]
@@ -270,7 +268,7 @@ fn read_stdin_loop(
         let errno = (ready < 0)
             .then(|| io::Error::last_os_error().raw_os_error())
             .flatten();
-        match classify_poll_result(ready, pfd.revents, errno) {
+        match StdinPollOutcome::classify(ready, pfd.revents, errno) {
             StdinPollOutcome::Timeout => {
                 for event in parser.flush_pending() {
                     let _ = tx.send(event);
@@ -316,33 +314,36 @@ mod tests {
 
     #[test]
     fn classify_poll_result_distinguishes_timeout_readable_eof_and_errors() {
-        assert_eq!(classify_poll_result(0, 0, None), StdinPollOutcome::Timeout);
         assert_eq!(
-            classify_poll_result(1, libc::POLLIN, None),
+            StdinPollOutcome::classify(0, 0, None),
+            StdinPollOutcome::Timeout
+        );
+        assert_eq!(
+            StdinPollOutcome::classify(1, libc::POLLIN, None),
             StdinPollOutcome::Readable
         );
         assert_eq!(
-            classify_poll_result(1, libc::POLLIN | libc::POLLHUP, None),
+            StdinPollOutcome::classify(1, libc::POLLIN | libc::POLLHUP, None),
             StdinPollOutcome::Readable
         );
         assert_eq!(
-            classify_poll_result(1, libc::POLLHUP, None),
+            StdinPollOutcome::classify(1, libc::POLLHUP, None),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            classify_poll_result(1, libc::POLLERR, None),
+            StdinPollOutcome::classify(1, libc::POLLERR, None),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            classify_poll_result(1, libc::POLLNVAL, None),
+            StdinPollOutcome::classify(1, libc::POLLNVAL, None),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            classify_poll_result(-1, 0, Some(libc::EINTR)),
+            StdinPollOutcome::classify(-1, 0, Some(libc::EINTR)),
             StdinPollOutcome::Interrupted
         );
         assert_eq!(
-            classify_poll_result(-1, 0, Some(libc::EBADF)),
+            StdinPollOutcome::classify(-1, 0, Some(libc::EBADF)),
             StdinPollOutcome::Error
         );
     }
