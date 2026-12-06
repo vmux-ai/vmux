@@ -15,7 +15,7 @@ use vmux_inspect::{
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 
 use super::InspectorSession;
-use super::session::set_session_effect;
+use super::session::InspectorSessions;
 use crate::{
     InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
     InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
@@ -184,7 +184,7 @@ fn collect_captures(
                     session.compare_live = false;
                 }
                 session.status_error = None;
-                set_session_effect(
+                InspectorSessions::set_effect(
                     &mut session,
                     InspectorEffectKind::CapturedSnapshot,
                     summary.id.clone(),
@@ -192,7 +192,11 @@ fn collect_captures(
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
+                InspectorSessions::set_effect(
+                    &mut session,
+                    InspectorEffectKind::Error,
+                    error.clone(),
+                );
             }
         }
     }
@@ -246,7 +250,7 @@ fn collect_pins(
         };
         if let Err(error) = &event.result {
             session.status_error = Some(error.clone());
-            set_session_effect(&mut session, InspectorEffectKind::Error, error.clone());
+            InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, error.clone());
         } else {
             session.status_error = None;
             session.dirty = true;

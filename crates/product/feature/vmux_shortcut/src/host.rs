@@ -2,9 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use inspector::{
-    ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin,
-    phase_is_contextual, phase_is_pending, sequence_accepts, sequence_matches,
-    sequence_starts_with,
+    ProbeEval, ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin,
 };
 use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
 use std::collections::{BTreeMap, HashMap};
@@ -144,7 +142,7 @@ impl CanonicalBindings<'_, '_> {
                 .or_default()
                 .entry((name, binding.command.clone()))
                 .or_default();
-            let mut shortcut = binding_from_shortcut(&binding.shortcut);
+            let mut shortcut = ShortcutBinding::from(&binding.shortcut);
             shortcut.resolves = view.resolves(&binding.shortcut, &binding.command);
             if let Some(when) = binding.when.as_ref() {
                 shortcut.contexts.push(when.to_string());
@@ -180,212 +178,220 @@ impl CanonicalBindings<'_, '_> {
     }
 }
 
-fn resolve_groups(
-    groups: &[ShortcutGroup],
-    sequence: &[ShortcutStroke],
-) -> Option<(Vec<ShortcutStroke>, ProbeMatch)> {
-    for group in groups {
-        for entry in &group.entries {
-            for shortcut in &entry.shortcuts {
-                if shortcut.resolves
-                    && shortcut.strokes.len() > sequence.len()
-                    && sequence_starts_with(&shortcut.strokes, sequence)
-                {
-                    return Some((
-                        shortcut.strokes[..sequence.len()].to_vec(),
-                        ProbeMatch::Pending,
-                    ));
-                }
-            }
-        }
-    }
-    for group in groups {
-        for entry in &group.entries {
-            for shortcut in &entry.shortcuts {
-                if shortcut.resolves && sequence_matches(&shortcut.strokes, sequence) {
-                    return Some((shortcut.strokes.clone(), ProbeMatch::Direct));
-                }
-            }
-        }
-    }
-    for group in groups {
-        for entry in &group.entries {
-            for shortcut in &entry.shortcuts {
-                if shortcut.strokes.len() > sequence.len()
-                    && sequence_starts_with(&shortcut.strokes, sequence)
-                {
-                    return Some((
-                        shortcut.strokes[..sequence.len()].to_vec(),
-                        ProbeMatch::PendingContextual,
-                    ));
-                }
-            }
-        }
-    }
-    for group in groups {
-        for entry in &group.entries {
-            for shortcut in &entry.shortcuts {
-                if sequence_matches(&shortcut.strokes, sequence) {
-                    return Some((shortcut.strokes.clone(), ProbeMatch::Contextual));
-                }
-            }
-        }
-    }
-    None
-}
+struct GroupResolver<'a>(&'a [ShortcutGroup]);
 
-fn probe_status(
-    groups: &[ShortcutGroup],
-    sequence: &ProbeSequence,
-    phase: ProbeMatch,
-) -> ShortcutProbeStatus {
-    if sequence.0.is_empty() {
-        return ShortcutProbeStatus::Idle;
-    }
-    if phase == ProbeMatch::Missed {
-        return ShortcutProbeStatus::Miss;
-    }
-    if phase_is_pending(phase) {
-        return ShortcutProbeStatus::Pending;
-    }
-    if phase_is_contextual(phase) {
-        let mut labels = Vec::new();
-        for group in groups {
+impl GroupResolver<'_> {
+    fn resolve(&self, sequence: &[ShortcutStroke]) -> Option<(Vec<ShortcutStroke>, ProbeMatch)> {
+        for group in self.0 {
             for entry in &group.entries {
                 for shortcut in &entry.shortcuts {
-                    if !sequence_matches(&shortcut.strokes, &sequence.0) {
-                        continue;
-                    }
-                    let contexts = shortcut.contexts.join(" / ");
-                    let label = if contexts.is_empty() {
-                        entry.name.clone()
-                    } else {
-                        format!("{} · {}", entry.name, contexts)
-                    };
-                    if !labels.contains(&label) {
-                        labels.push(label);
+                    if shortcut.resolves
+                        && shortcut.strokes.len() > sequence.len()
+                        && ProbeEval(&shortcut.strokes).starts_with(sequence)
+                    {
+                        return Some((
+                            shortcut.strokes[..sequence.len()].to_vec(),
+                            ProbeMatch::Pending,
+                        ));
                     }
                 }
             }
         }
-        return ShortcutProbeStatus::Contextual(labels);
+        for group in self.0 {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.resolves && ProbeEval(&shortcut.strokes).matches(sequence) {
+                        return Some((shortcut.strokes.clone(), ProbeMatch::Direct));
+                    }
+                }
+            }
+        }
+        for group in self.0 {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.strokes.len() > sequence.len()
+                        && ProbeEval(&shortcut.strokes).starts_with(sequence)
+                    {
+                        return Some((
+                            shortcut.strokes[..sequence.len()].to_vec(),
+                            ProbeMatch::PendingContextual,
+                        ));
+                    }
+                }
+            }
+        }
+        for group in self.0 {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if ProbeEval(&shortcut.strokes).matches(sequence) {
+                        return Some((shortcut.strokes.clone(), ProbeMatch::Contextual));
+                    }
+                }
+            }
+        }
+        None
     }
-    let mut names = Vec::new();
-    for group in groups {
-        for entry in &group.entries {
-            for shortcut in &entry.shortcuts {
-                if shortcut.resolves
-                    && sequence_matches(&shortcut.strokes, &sequence.0)
-                    && !names.contains(&entry.name)
+
+    fn probe_status(&self, sequence: &ProbeSequence, phase: ProbeMatch) -> ShortcutProbeStatus {
+        if sequence.0.is_empty() {
+            return ShortcutProbeStatus::Idle;
+        }
+        if phase == ProbeMatch::Missed {
+            return ShortcutProbeStatus::Miss;
+        }
+        if ProbeEval::is_pending(phase) {
+            return ShortcutProbeStatus::Pending;
+        }
+        if ProbeEval::is_contextual(phase) {
+            let mut labels = Vec::new();
+            for group in self.0 {
+                for entry in &group.entries {
+                    for shortcut in &entry.shortcuts {
+                        if !ProbeEval(&shortcut.strokes).matches(&sequence.0) {
+                            continue;
+                        }
+                        let contexts = shortcut.contexts.join(" / ");
+                        let label = if contexts.is_empty() {
+                            entry.name.clone()
+                        } else {
+                            format!("{} · {}", entry.name, contexts)
+                        };
+                        if !labels.contains(&label) {
+                            labels.push(label);
+                        }
+                    }
+                }
+            }
+            return ShortcutProbeStatus::Contextual(labels);
+        }
+        let mut names = Vec::new();
+        for group in self.0 {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.resolves
+                        && ProbeEval(&shortcut.strokes).matches(&sequence.0)
+                        && !names.contains(&entry.name)
+                    {
+                        names.push(entry.name.clone());
+                    }
+                }
+            }
+        }
+        ShortcutProbeStatus::Match(names)
+    }
+}
+
+impl From<(&[ShortcutGroup], &ProbeSequence, ProbeMatch, CollectionView)> for ShortcutUiState {
+    fn from(
+        (all_groups, sequence, phase, collection_view): (
+            &[ShortcutGroup],
+            &ProbeSequence,
+            ProbeMatch,
+            CollectionView,
+        ),
+    ) -> Self {
+        let active = !sequence.0.is_empty();
+        let eval = ProbeEval(&sequence.0);
+        let mut shortcut_count = 0u32;
+        let mut groups = Vec::new();
+        for group in all_groups {
+            let mut entries = Vec::new();
+            for entry in &group.entries {
+                shortcut_count = shortcut_count.saturating_add(entry.shortcuts.len() as u32);
+                if !entry
+                    .shortcuts
+                    .iter()
+                    .any(|shortcut| eval.accepts(phase, shortcut))
                 {
-                    names.push(entry.name.clone());
+                    continue;
                 }
+                let mut entry = entry.clone();
+                for shortcut in &mut entry.shortcuts {
+                    shortcut.emphasized = active && eval.accepts(phase, shortcut);
+                }
+                entries.push(entry);
             }
+            if !entries.is_empty() {
+                groups.push(ShortcutGroup {
+                    name: group.name.clone(),
+                    entries,
+                });
+            }
+        }
+        let status = GroupResolver(all_groups).probe_status(sequence, phase);
+        ShortcutUiState {
+            groups,
+            probe_sequence: sequence.0.clone(),
+            probe_status: status,
+            shortcut_count,
+            collection_view,
         }
     }
-    ShortcutProbeStatus::Match(names)
 }
 
-fn project_groups(
-    all_groups: &[ShortcutGroup],
-    sequence: &ProbeSequence,
-    phase: ProbeMatch,
-    collection_view: CollectionView,
-) -> ShortcutUiState {
-    let active = !sequence.0.is_empty();
-    let mut shortcut_count = 0u32;
-    let mut groups = Vec::new();
-    for group in all_groups {
-        let mut entries = Vec::new();
-        for entry in &group.entries {
-            shortcut_count = shortcut_count.saturating_add(entry.shortcuts.len() as u32);
-            if !entry
-                .shortcuts
-                .iter()
-                .any(|shortcut| sequence_accepts(sequence, phase, shortcut))
-            {
-                continue;
+impl From<&Shortcut> for ShortcutBinding {
+    fn from(shortcut: &Shortcut) -> Self {
+        let strokes = match shortcut {
+            Shortcut::Direct(combo) => vec![ShortcutStroke::from(combo)],
+            Shortcut::Chord(prefix, second) => {
+                vec![ShortcutStroke::from(prefix), ShortcutStroke::from(second)]
             }
-            let mut entry = entry.clone();
-            for shortcut in &mut entry.shortcuts {
-                shortcut.emphasized = active && sequence_accepts(sequence, phase, shortcut);
-            }
-            entries.push(entry);
+        };
+        Self {
+            label: shortcut.display(),
+            strokes,
+            resolves: false,
+            contexts: Vec::new(),
+            emphasized: false,
         }
-        if !entries.is_empty() {
-            groups.push(ShortcutGroup {
-                name: group.name.clone(),
-                entries,
+    }
+}
+
+impl From<&KeyCombo> for ShortcutStroke {
+    fn from(combo: &KeyCombo) -> Self {
+        Self {
+            code: combo.code(),
+            label: combo.key_label(),
+            ctrl: combo.modifiers.ctrl,
+            shift: combo.modifiers.shift,
+            alt: combo.modifiers.alt,
+            super_key: combo.modifiers.super_key,
+        }
+    }
+}
+
+impl From<&NativeKeyInput> for ShortcutStroke {
+    fn from(input: &NativeKeyInput) -> Self {
+        let modifiers = Modifiers {
+            ctrl: input.modifiers.ctrl,
+            shift: input.modifiers.shift,
+            alt: input.modifiers.alt,
+            super_key: input.modifiers.super_key,
+        };
+        let resolved = input
+            .key
+            .map(|key| KeyCombo { key, modifiers })
+            .or_else(|| {
+                ResolvedKey::parse(&input.text).map(|key| KeyCombo {
+                    key: key.key,
+                    modifiers,
+                })
             });
+        if let Some(combo) = resolved {
+            return Self::from(&combo);
         }
-    }
-    let status = probe_status(all_groups, sequence, phase);
-    ShortcutUiState {
-        groups,
-        probe_sequence: sequence.0.clone(),
-        probe_status: status,
-        shortcut_count,
-        collection_view,
-    }
-}
-
-fn binding_from_shortcut(shortcut: &Shortcut) -> ShortcutBinding {
-    let strokes = match shortcut {
-        Shortcut::Direct(combo) => vec![stroke_from_key_combo(combo)],
-        Shortcut::Chord(prefix, second) => {
-            vec![stroke_from_key_combo(prefix), stroke_from_key_combo(second)]
+        Self {
+            code: format!("NativeKeyCode{}", input.native_code),
+            label: if input.text.is_empty() {
+                format!("0x{:02X}", input.native_code)
+            } else {
+                input.text.to_uppercase()
+            },
+            ctrl: modifiers.ctrl,
+            shift: modifiers.shift,
+            alt: modifiers.alt,
+            super_key: modifiers.super_key,
         }
-    };
-    ShortcutBinding {
-        label: shortcut.display(),
-        strokes,
-        resolves: false,
-        contexts: Vec::new(),
-        emphasized: false,
-    }
-}
-
-fn stroke_from_key_combo(combo: &KeyCombo) -> ShortcutStroke {
-    ShortcutStroke {
-        code: combo.code(),
-        label: combo.key_label(),
-        ctrl: combo.modifiers.ctrl,
-        shift: combo.modifiers.shift,
-        alt: combo.modifiers.alt,
-        super_key: combo.modifiers.super_key,
-    }
-}
-
-fn stroke_from_native_input(input: &NativeKeyInput) -> ShortcutStroke {
-    let modifiers = Modifiers {
-        ctrl: input.modifiers.ctrl,
-        shift: input.modifiers.shift,
-        alt: input.modifiers.alt,
-        super_key: input.modifiers.super_key,
-    };
-    let resolved = input
-        .key
-        .map(|key| KeyCombo { key, modifiers })
-        .or_else(|| {
-            ResolvedKey::parse(&input.text).map(|key| KeyCombo {
-                key: key.key,
-                modifiers,
-            })
-        });
-    if let Some(combo) = resolved {
-        return stroke_from_key_combo(&combo);
-    }
-    ShortcutStroke {
-        code: format!("NativeKeyCode{}", input.native_code),
-        label: if input.text.is_empty() {
-            format!("0x{:02X}", input.native_code)
-        } else {
-            input.text.to_uppercase()
-        },
-        ctrl: modifiers.ctrl,
-        shift: modifiers.shift,
-        alt: modifiers.alt,
-        super_key: modifiers.super_key,
     }
 }
 
@@ -455,7 +461,8 @@ fn publish_state(views: ProjectedViews, bindings: CanonicalBindings, mut command
         }
         let context = context.as_deref().unwrap_or(KeyContext::NONE);
         let all_groups = bindings.groups(context);
-        let state = project_groups(&all_groups, &sequence, *phase, *collection_view);
+        let state =
+            ShortcutUiState::from((all_groups.as_slice(), &*sequence, *phase, *collection_view));
         commands.trigger(UiStateWrite::<ShortcutUiState>::from_event(entity, &state));
     }
 }
