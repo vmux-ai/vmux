@@ -3,45 +3,19 @@ use std::path::Path;
 
 use crate::crx::{ChromeExtensionId, CrxHeader, SpkiKey};
 
-pub struct CrxArchive(Vec<u8>);
+pub(crate) struct CrxArchive(Vec<u8>);
 
 impl CrxArchive {
     const MAX_ENTRIES: usize = 4_096;
     const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
     const MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
 
-    pub fn new(bytes: Vec<u8>) -> Self {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
     }
 
-    pub fn zip_offset(&self) -> Result<usize, String> {
-        if self.0.len() < 16 || &self.0[0..4] != b"Cr24" {
-            return Err("not a crx (bad magic)".into());
-        }
-        let version = u32::from_le_bytes(self.0[4..8].try_into().unwrap());
-        match version {
-            3 => {
-                let header_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap()) as usize;
-                12usize
-                    .checked_add(header_len)
-                    .filter(|offset| *offset <= self.0.len())
-                    .ok_or_else(|| "crx3 header length out of range".to_string())
-            }
-            2 => {
-                let public_key_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap()) as usize;
-                let signature_len = u32::from_le_bytes(self.0[12..16].try_into().unwrap()) as usize;
-                16usize
-                    .checked_add(public_key_len)
-                    .and_then(|offset| offset.checked_add(signature_len))
-                    .filter(|offset| *offset <= self.0.len())
-                    .ok_or_else(|| "crx2 header length out of range".to_string())
-            }
-            version => Err(format!("unsupported crx version {version}")),
-        }
-    }
-
-    pub fn unpack(&self, destination: &Path) -> Result<(), String> {
-        let offset = self.zip_offset()?;
+    pub(crate) fn unpack(&self, destination: &Path) -> Result<(), String> {
+        let offset = CrxHeader::zip_offset(&self.0)?;
         let cursor = std::io::Cursor::new(&self.0[offset..]);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|error| error.to_string())?;
         if archive.len() > Self::MAX_ENTRIES {
@@ -84,26 +58,11 @@ impl CrxArchive {
         Ok(())
     }
 
-    pub fn verify_for(&self, expected_id: &str) -> Result<Vec<u8>, String> {
+    pub(crate) fn verify_for(&self, expected_id: &str) -> Result<Vec<u8>, String> {
         let Some(expected_raw_id) = ChromeExtensionId::decode_raw_id(expected_id) else {
             return Err(format!("invalid extension id {expected_id}"));
         };
-        if self.0.len() < 12 || &self.0[0..4] != b"Cr24" {
-            return Err("not a crx (bad magic)".into());
-        }
-        let version = u32::from_le_bytes(self.0[4..8].try_into().unwrap());
-        if version != 3 {
-            return Err(format!(
-                "crx version {version} is not supported for verified install"
-            ));
-        }
-        let header_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap()) as usize;
-        let header_end = 12usize
-            .checked_add(header_len)
-            .filter(|end| *end <= self.0.len())
-            .ok_or_else(|| "crx3 header length out of range".to_string())?;
-        let header = CrxHeader(&self.0[12..header_end]);
-        let zip_bytes = &self.0[header_end..];
+        let (header, zip_bytes) = CrxHeader::split_v3(&self.0)?;
         let (proofs, signed_header_data) = header.parse()?;
         let Some(signed_header_data) = signed_header_data else {
             return Err("crx3 header missing signed_header_data".to_string());
@@ -135,29 +94,6 @@ impl CrxArchive {
         Err(format!(
             "CRX signature verification failed for extension {expected_id}"
         ))
-    }
-
-    pub fn public_key_for(&self, expected_id: &str) -> Option<Vec<u8>> {
-        self.public_keys().into_iter().find(|public_key| {
-            ChromeExtensionId::from_public_key(public_key).as_str() == expected_id
-        })
-    }
-
-    pub fn public_keys(&self) -> Vec<Vec<u8>> {
-        if self.0.len() < 12 || &self.0[0..4] != b"Cr24" {
-            return Vec::new();
-        }
-        if u32::from_le_bytes(self.0[4..8].try_into().unwrap_or_default()) != 3 {
-            return Vec::new();
-        }
-        let header_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap_or_default()) as usize;
-        let Some(end) = 12usize.checked_add(header_len) else {
-            return Vec::new();
-        };
-        if end > self.0.len() {
-            return Vec::new();
-        }
-        CrxHeader(&self.0[12..end]).rsa_public_keys()
     }
 
     fn verify_signature(&self, is_rsa: bool, spki: &[u8], payload: &[u8], sig: &[u8]) -> bool {
