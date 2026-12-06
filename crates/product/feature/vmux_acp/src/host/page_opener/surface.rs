@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_ecs::{PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
-use vmux_session::host::{SessionManagerView, SessionView};
+use vmux_session::host::{SessionManagerView, SessionView, SetupView};
 use vmux_ui::i18n::translate;
 
 use super::PageOpener;
@@ -9,12 +9,25 @@ use super::PageOpener;
 impl PageOpener<'_, '_> {
     pub(super) fn open_manager(
         &mut self,
+        task_entity: Entity,
         task: &PageOpenTask,
         transition_webview: Option<Entity>,
         url: &str,
     ) {
-        let stack = task.stack;
         let title = translate("sessions-title");
+        let view = self.open_surface(task_entity, task, transition_webview, url, &title);
+        self.commands.entity(view).insert(SessionManagerView);
+    }
+
+    pub(super) fn open_surface(
+        &mut self,
+        task_entity: Entity,
+        task: &PageOpenTask,
+        transition_webview: Option<Entity>,
+        url: &str,
+        title: &str,
+    ) -> Entity {
+        let stack = task.stack;
         self.retarget_handoff(transition_webview, task.id);
         let view = transition_webview.unwrap_or_else(|| {
             let previous = self.previous_surfaces(stack, None);
@@ -23,25 +36,32 @@ impl PageOpener<'_, '_> {
                     .entity(*surface)
                     .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
             }
+            let handoff = self.new_handoff(previous, task.id);
+            if let Some(view) = self.renderer_pool.take(url, task_entity) {
+                self.commands
+                    .entity(view)
+                    .insert((handoff, ChildOf(stack), Visibility::Hidden));
+                return view;
+            }
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page(url, &title),
-                    self.new_handoff(previous, task.id),
-                    SessionManagerView,
+                    vmux_layout::Browser::hosted_page(url, title),
+                    handoff,
                     ChildOf(stack),
                 ))
                 .insert(Visibility::Hidden)
                 .id()
         });
-        self.commands.entity(view).remove::<SessionView>().insert((
-            PageMetadata {
+        self.commands
+            .entity(view)
+            .remove::<(SessionView, SessionManagerView, SetupView)>()
+            .insert(PageMetadata {
                 url: url.to_string(),
-                title,
+                title: title.to_string(),
                 bg_color: None,
                 icon: default(),
-            },
-            SessionManagerView,
-        ));
+            });
+        view
     }
 
     pub(super) fn open_provider(

@@ -25,7 +25,7 @@ pub(super) type ChangedSession = (
     Option<Ref<'static, ImportedConversation>>,
     Option<Ref<'static, AgentConversationTitle>>,
     Has<vmux_session::TranscriptLoading>,
-    Ref<'static, Children>,
+    Option<Ref<'static, Children>>,
 );
 
 pub(super) type ChangedConversationEvents<'w, 's> = Query<
@@ -67,6 +67,8 @@ pub(super) type ChangedHandoffEvents<'w, 's> = Query<
 #[derive(SystemParam)]
 pub(super) struct PushWorld<'w, 's> {
     pub(super) sessions: Query<'w, 's, ChangedSession>,
+    pub(super) authentication: Query<'w, 's, Ref<'static, crate::Authentication>>,
+    pub(super) preparation: Query<'w, 's, Ref<'static, crate::Preparation>>,
     pub(super) stacks: Query<
         'w,
         's,
@@ -93,6 +95,9 @@ pub(super) struct PushWorld<'w, 's> {
     pub(super) approvals: Query<'w, 's, Ref<'static, crate::RunApproval>>,
     pub(super) errors: Query<'w, 's, Ref<'static, crate::RunError>>,
     pub(super) queued: QueuedPromptReads<'w, 's>,
+    pub(super) setup: Query<'w, 's, (), With<vmux_session::SetupPending>>,
+    pub(super) setup_started: Query<'w, 's, Entity, Added<vmux_session::SetupPending>>,
+    pub(super) setup_finished: RemovedComponents<'w, 's, vmux_session::SetupPending>,
 }
 
 impl PushWorld<'_, '_> {
@@ -147,6 +152,9 @@ impl PushWorld<'_, '_> {
         for session in &self.loading_started {
             loading.insert(session);
         }
+        for session in &self.setup_started {
+            loading.insert(session);
+        }
         (transcripts, loading)
     }
 
@@ -182,5 +190,15 @@ impl PushWorld<'_, '_> {
                 .get(session)
                 .ok()
                 .is_some_and(|error| error.is_changed())
+            || self
+                .preparation
+                .get(session)
+                .ok()
+                .is_some_and(|preparation| preparation.is_changed())
+            || self
+                .authentication
+                .get(session)
+                .ok()
+                .is_some_and(|authentication| authentication.is_changed())
     }
 }

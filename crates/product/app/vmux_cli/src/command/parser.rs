@@ -67,7 +67,7 @@ fn build_command(manifest: &CliCommandManifest) -> Command {
 }
 
 fn build_argument(manifest: &CliArgumentManifest) -> Arg {
-    let mut argument = Arg::new(manifest.id.clone());
+    let mut argument = Arg::new(manifest.id.clone()).hide(manifest.hidden);
     if let Some(long) = &manifest.long {
         argument = argument.long(long.clone());
     }

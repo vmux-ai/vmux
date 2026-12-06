@@ -177,7 +177,9 @@ fn apply_shared_event(session: &mut StartSession, event: &SharedEvent) {
             }
             session.phase = StartPhase::Active;
             session.run_status = match status {
-                AgentRunStatus::Idle => RunStatusKind::Idle,
+                AgentRunStatus::Idle
+                | AgentRunStatus::Starting
+                | AgentRunStatus::AuthenticationRequired { .. } => RunStatusKind::Idle,
                 AgentRunStatus::Streaming => RunStatusKind::Streaming,
                 AgentRunStatus::Interrupted => RunStatusKind::Interrupted,
                 AgentRunStatus::Errored(message) => {

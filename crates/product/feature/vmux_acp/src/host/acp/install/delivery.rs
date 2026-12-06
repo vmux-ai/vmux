@@ -210,14 +210,17 @@ fn deliver(
                     *state = RunState::Idle;
                     commands
                         .entity(entity)
-                        .insert(AcpSpawnQueued)
+                        .insert((AcpSpawnQueued, vmux_session::Preparation::starting()))
                         .remove::<(AcpInstallWaiter, vmux_tool::McpResolveResult)>();
                 }
                 Err(message) => {
                     *state = RunState::Errored;
                     commands
                         .entity(entity)
-                        .insert(vmux_session::RunError(message.clone()))
+                        .insert((
+                            vmux_session::RunError(format!("ACP installation failed: {message}")),
+                            vmux_session::Preparation::default(),
+                        ))
                         .remove::<(
                             AcpInstallWaiter,
                             vmux_tool::McpResolveRequest,

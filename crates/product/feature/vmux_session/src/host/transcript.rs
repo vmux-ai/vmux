@@ -193,7 +193,7 @@ impl PushWorld<'_, '_> {
             Option<Ref<'_, ImportedConversation>>,
             Option<Ref<'_, AgentConversationTitle>>,
             bool,
-            Ref<'_, Children>,
+            Option<Ref<'_, Children>>,
         ),
         user_profile: Option<&Profile>,
         user_moved: bool,
@@ -225,7 +225,10 @@ impl PushWorld<'_, '_> {
         let Ok(mut push) = pushes.get_mut(session) else {
             return None;
         };
-        let conversation_changed = children.is_changed() || changed_transcripts.contains(&session);
+        let conversation_changed = children
+            .as_ref()
+            .is_some_and(|children| children.is_changed())
+            || changed_transcripts.contains(&session);
         let context_changed = Self::context_changed(
             user_moved,
             loading_changes.contains(&session) || self.run_details_changed(session),
@@ -333,6 +336,9 @@ fn push_to_page(mut world: PushWorld, mut pushes: Query<&mut PushState>, mut com
     for session in world.loading_finished.read() {
         loading_changes.insert(session);
     }
+    for session in world.setup_finished.read() {
+        loading_changes.insert(session);
+    }
     let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes);
     world.publish_updates(updates, &mut pushes, &mut commands);
 }
@@ -362,6 +368,29 @@ impl QueuedPromptReads<'_, '_> {
 }
 
 impl ChatProjection {
+    pub(super) fn prepare(&mut self, preparation: &crate::Preparation) {
+        if !preparation.active() {
+            return;
+        }
+        self.snapshot.status = if preparation.phase == crate::PreparationPhase::Installing {
+            "installing"
+        } else {
+            "preparing"
+        }
+        .into();
+        self.snapshot.error = preparation.detail.clone();
+        self.snapshot.install_percent = preparation.percent;
+    }
+
+    pub(super) fn authenticate(&mut self, authentication: &crate::Authentication) {
+        if !authentication.active {
+            return;
+        }
+        self.snapshot.status = "authentication".into();
+        self.snapshot.authentication_methods = authentication.methods.clone();
+        self.snapshot.authentication_pending = authentication.pending;
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         agent_id: &AgentId,

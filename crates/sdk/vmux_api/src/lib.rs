@@ -10,6 +10,8 @@ pub use page_metadata::{PageIdentity, PageMetadata};
 pub use process_id::ProcessId;
 pub use project::{ProjectBranch, ProjectRow, ProjectRowKind};
 pub use route::{InvalidVmuxRoute, RoutePattern, VmuxRoute};
+#[cfg(feature = "product")]
+pub use secret::Secret;
 pub use terminal::{
     AnsiPalette, CursorShape, CursorStyle, FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC,
     FLAG_STRIKETHROUGH, FLAG_UNDERLINE, LinkRange, RgbColor, TermColor, TermCursor, TermLine,
@@ -32,6 +34,8 @@ pub mod avatar;
 pub mod bin_event;
 #[cfg(feature = "product")]
 pub mod bookmark;
+#[cfg(feature = "product")]
+pub mod browser;
 #[cfg(feature = "product")]
 pub mod chat;
 #[cfg(feature = "product")]
@@ -78,6 +82,8 @@ pub mod protocol;
 #[cfg(feature = "product")]
 pub mod remote;
 pub mod route;
+#[cfg(feature = "product")]
+mod secret;
 #[cfg(feature = "product")]
 pub mod service;
 #[cfg(feature = "product")]

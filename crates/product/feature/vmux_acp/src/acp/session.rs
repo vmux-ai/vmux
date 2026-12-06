@@ -10,9 +10,9 @@ use vmux_process::ProcessRuntime;
 
 use super::{
     AcpSessionAgentInfo, AcpSessionConfigRequest, AcpSessionRuntime, AcpSessionStatusRequest,
-    AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession, CloseAcpSession,
-    FindAcpSession, ListAcpSessions, RebindAcpSession, SendAcpPrompt, SetAcpConfig,
-    SnapshotAcpSession, SpawnAcpSession, SubscribeAcpSession,
+    AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, AuthenticateAcpSession, CancelAcpSession,
+    CloseAcpSession, FindAcpSession, ListAcpSessions, RebindAcpSession, SendAcpPrompt,
+    SetAcpConfig, SnapshotAcpSession, SpawnAcpSession, SubscribeAcpSession,
 };
 use crate::driver::acp::AcpMcpServers;
 
@@ -154,6 +154,22 @@ impl AcpSessions {
                 request_id,
                 config_id,
                 value,
+                response: Some(response),
+            })
+            .is_err()
+        {
+            return false;
+        }
+        receiver.await.unwrap_or(false)
+    }
+
+    pub async fn authenticate(&self, sid: String, method_id: String) -> bool {
+        let (response, receiver) = oneshot::channel();
+        if self
+            .auths
+            .send(AuthenticateAcpSession {
+                sid,
+                method_id,
                 response: Some(response),
             })
             .is_err()

@@ -1,10 +1,9 @@
 use bevy::{prelude::*, window::WindowResized};
-use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
-use vmux_ecs::overlay::WindowOverlay;
+use bevy_cef::prelude::{Browsers, HostWindow};
 use vmux_flex::prelude::LayoutSystems;
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
-use super::{CloseRequest, ExtensionPopupBounds, ExtensionPopupPresented};
+use super::CloseRequest;
 
 pub(super) struct SurfacePlugin;
 
@@ -13,7 +12,7 @@ impl Plugin for SurfacePlugin {
         app.add_systems(Update, inject_sizing.after(vmux_browser::BrowserLoadSet))
             .add_systems(
                 PostUpdate,
-                present
+                close_resized
                     .in_set(vmux_browser::BrowserOverlaySet)
                     .after(LayoutSystems::Layout),
             );
@@ -35,68 +34,17 @@ fn inject_sizing(
     }
 }
 
-fn present(
-    browsers: NonSend<Browsers>,
-    popups: Query<
-        (
-            Entity,
-            &ExtensionPopupBounds,
-            Option<&HostWindow>,
-            Option<&ExtensionWindowId>,
-            Has<ExtensionPopupPresented>,
-        ),
-        (
-            With<ExtensionPopup>,
-            With<WindowOverlay>,
-            With<WebviewWindowed>,
-        ),
-    >,
-    windows: Query<&Window>,
-    focused_window: vmux_layout::window::FocusedWindow,
+fn close_resized(
+    popups: Query<(Entity, &HostWindow, &ExtensionWindowId), With<ExtensionPopup>>,
     mut resized: MessageReader<WindowResized>,
+    mut requests: MessageWriter<CloseRequest>,
     mut commands: Commands,
 ) {
-    let resized_windows = resized.read().map(|event| event.window).collect::<Vec<_>>();
-    if !resized_windows.is_empty() {
-        for (entity, _, host, id, _) in &popups {
-            if host.is_some_and(|host| resized_windows.contains(&host.0))
-                && let Some(id) = id
-            {
-                commands.write_message(CloseRequest { window_id: id.0 });
-                browsers.hide_child_window(&entity);
-            }
+    let windows: Vec<_> = resized.read().map(|event| event.window).collect();
+    for (entity, host, id) in &popups {
+        if windows.contains(&host.0) {
+            requests.write(CloseRequest { window_id: id.0 });
+            commands.trigger(vmux_browser::PopupHideRequest { webview: entity });
         }
-        return;
-    }
-    for (entity, bounds, host_window, _, presented) in &popups {
-        let window_entity = host_window.map(|host| host.0).or(focused_window.entity());
-        let Some(window_entity) = window_entity else {
-            continue;
-        };
-        let Ok(window) = windows.get(window_entity) else {
-            continue;
-        };
-        if !browsers.has_browser(entity) {
-            continue;
-        }
-        let scale = window.resolution.scale_factor();
-        browsers.resize(&entity, Vec2::new(bounds.width, bounds.height), scale);
-        browsers.set_windowed_corner_radius(&entity, 14.0 * scale, scale, true);
-        if !browsers.host_in_child_window(
-            &entity,
-            bounds.left as f64,
-            bounds.top as f64,
-            bounds.width as f64,
-            bounds.height as f64,
-        ) {
-            continue;
-        }
-        browsers.set_windowed_hidden(&entity, false);
-        if presented {
-            continue;
-        }
-        browsers.set_windowed_focus(&entity, true);
-        browsers.nudge_windowed_repaint(&entity);
-        commands.entity(entity).insert(ExtensionPopupPresented);
     }
 }

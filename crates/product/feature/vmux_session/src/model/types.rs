@@ -10,9 +10,14 @@ use vmux_ecs::{Cwd, Description};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[require(Save, Cwd, Description)]
+#[require(Save, Cwd, Description, crate::Authentication, crate::Preparation)]
 #[type_path = "vmux_session"]
 pub struct Session;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[type_path = "vmux_session"]
+pub struct SetupPending;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionDuplicate(pub Entity);

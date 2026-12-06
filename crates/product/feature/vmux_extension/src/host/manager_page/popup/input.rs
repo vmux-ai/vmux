@@ -54,7 +54,10 @@ fn bounds_request(
     popups: Query<(Entity, &ExtensionPopup)>,
     mut commands: Commands,
 ) {
-    let Some(bounds) = ExtensionPopupBounds::from_request(&trigger.event().payload) else {
+    let payload = &trigger.event().payload;
+    let Some(bounds) =
+        ExtensionPopupBounds::new(payload.left, payload.top, payload.width, payload.height)
+    else {
         return;
     };
     for (entity, popup) in &popups {

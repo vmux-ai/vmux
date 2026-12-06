@@ -51,7 +51,7 @@ impl EnvironmentCache {
         if let Some(values) = self.values.get() {
             return values;
         }
-        let Some(values) = LoginShellEnvironment::capture_via_pty(shell) else {
+        let Some(values) = LoginShellEnvironment::capture_snapshot(shell) else {
             return &[];
         };
         if vmux_job::BlockingCancellation::canceled() {
@@ -85,9 +85,154 @@ impl LoginShellEnvironment {
         Self::dedup(env);
     }
 
+    pub fn apply_isolation(command: &mut Command) {
+        let paths = vmux_profile::ProfilePaths::current();
+        if paths.isolated() {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+            command.env_clear().envs(Self::get(&shell).iter().cloned());
+        }
+    }
+
+    pub fn protect_isolated_configuration(command: &mut Command) {
+        let paths = vmux_profile::ProfilePaths::current();
+        if !paths.isolated() {
+            return;
+        }
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        Self::protect_configuration(command, Self::get(&shell));
+    }
+
+    fn protect_configuration(command: &mut Command, environment: &[(String, String)]) {
+        for (key, value) in environment {
+            if matches!(
+                key.as_str(),
+                "HOME"
+                    | "CARGO_HOME"
+                    | "XDG_CONFIG_HOME"
+                    | "XDG_CACHE_HOME"
+                    | "XDG_DATA_HOME"
+                    | "XDG_STATE_HOME"
+                    | "CODEX_HOME"
+                    | "CLAUDE_CONFIG_DIR"
+                    | "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+                    | "VIBE_HOME"
+                    | "VIBE_TEST_DISABLE_KEYRING"
+            ) {
+                command.env(key, value);
+            }
+        }
+    }
+
+    pub fn apply_pty_isolation(command: &mut CommandBuilder) {
+        if vmux_profile::ProfilePaths::current().isolated() {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+            Self::isolate_pty(command, Self::get(&shell));
+        }
+    }
+
+    fn isolate_pty(command: &mut CommandBuilder, environment: &[(String, String)]) {
+        command.env_clear();
+        for (key, value) in environment {
+            command.env(key, value);
+        }
+    }
+
+    fn capture_snapshot(shell: &str) -> Option<Vec<(String, String)>> {
+        let paths = vmux_profile::ProfilePaths::current();
+        if paths.isolated() {
+            return Some(Self::isolated(&paths.tool_home(), std::env::vars()));
+        }
+        Self::capture_via_pty(shell)
+    }
+
     #[cfg(test)]
     fn capture(shell: &str) -> Vec<(String, String)> {
-        Self::capture_via_pty(shell).unwrap_or_default()
+        Self::capture_snapshot(shell).unwrap_or_default()
+    }
+
+    fn isolated(
+        home: &Path,
+        inherited: impl IntoIterator<Item = (String, String)>,
+    ) -> Vec<(String, String)> {
+        let keys = std::env::var("VMUX_TEST_ENV_KEYS").ok().as_deref() == Some("1");
+        let mut environment = Vec::new();
+        let mut original_home = None;
+        let mut rustup_home = None;
+        for (key, value) in inherited {
+            if key == "HOME" {
+                original_home = Some(std::path::PathBuf::from(value));
+                continue;
+            }
+            if key == "RUSTUP_HOME" {
+                rustup_home = Some(value);
+                continue;
+            }
+            if matches!(
+                key.as_str(),
+                "PATH"
+                    | "TMPDIR"
+                    | "LANG"
+                    | "LC_ALL"
+                    | "LC_CTYPE"
+                    | "SHELL"
+                    | "VMUX_DATA_DIR"
+                    | "VMUX_PROFILE"
+                    | "VMUX_TEST"
+                    | "VMUX_TEST_ENV_KEYS"
+            ) || (keys
+                && matches!(
+                    key.as_str(),
+                    "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "MISTRAL_API_KEY"
+                ))
+            {
+                environment.push((key, value));
+            }
+        }
+        if let Some(rustup_home) = rustup_home {
+            environment.push(("RUSTUP_HOME".into(), rustup_home));
+        } else if let Some(original_home) = original_home {
+            environment.push((
+                "RUSTUP_HOME".into(),
+                original_home.join(".rustup").to_string_lossy().into_owned(),
+            ));
+        }
+        environment.push((
+            "CARGO_HOME".into(),
+            home.join(".cargo").to_string_lossy().into_owned(),
+        ));
+        environment.push(("HOME".into(), home.to_string_lossy().into_owned()));
+        environment.push((
+            "VIBE_HOME".into(),
+            home.join(".vibe").to_string_lossy().into_owned(),
+        ));
+        environment.push(("VIBE_TEST_DISABLE_KEYRING".into(), "1".into()));
+        environment.push((
+            "CODEX_HOME".into(),
+            home.join(".codex").to_string_lossy().into_owned(),
+        ));
+        for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"] {
+            environment.push((
+                key.into(),
+                home.join(".claude").to_string_lossy().into_owned(),
+            ));
+        }
+        environment.push((
+            "XDG_CONFIG_HOME".into(),
+            home.join(".config").to_string_lossy().into_owned(),
+        ));
+        environment.push((
+            "XDG_CACHE_HOME".into(),
+            home.join(".cache").to_string_lossy().into_owned(),
+        ));
+        environment.push((
+            "XDG_DATA_HOME".into(),
+            home.join(".local/share").to_string_lossy().into_owned(),
+        ));
+        environment.push((
+            "XDG_STATE_HOME".into(),
+            home.join(".local/state").to_string_lossy().into_owned(),
+        ));
+        environment
     }
 
     #[cfg(unix)]

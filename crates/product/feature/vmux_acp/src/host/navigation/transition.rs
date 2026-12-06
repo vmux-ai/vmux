@@ -45,7 +45,7 @@ pub(super) struct TransitionProjection<'w, 's> {
 }
 
 impl TransitionProjection<'_, '_> {
-    fn capture(&self, view: Entity, commands: &mut Commands) {
+    pub(super) fn capture(&self, view: Entity, commands: &mut Commands) {
         if let Ok((
             metadata,
             session_view,
@@ -119,6 +119,11 @@ impl TransitionProjection<'_, '_> {
 
     pub(super) fn target_metadata(route: &Route, url: &str) -> PageMetadata {
         match route {
+            Route::Setup => PageMetadata {
+                url: Route::Setup.url(),
+                title: translate("onboarding-setup"),
+                ..default()
+            },
             Route::Manager => PageMetadata {
                 url: Route::manager_url(url).unwrap_or_else(|| Route::Manager.url()),
                 title: translate("sessions-title"),

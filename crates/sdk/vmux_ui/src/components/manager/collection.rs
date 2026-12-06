@@ -175,6 +175,8 @@ pub fn ManagerRow(
     #[props(default = true)] show_icon: bool,
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
+    #[props(default)] disabled: bool,
+    #[props(default)] aria_label: Option<String>,
     #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
     let interactive = onselect.is_some();
@@ -193,14 +195,22 @@ pub fn ManagerRow(
         div {
             class,
             role: if interactive { "button" } else { "group" },
-            tabindex: if interactive { "0" } else { "-1" },
+            tabindex: if interactive && !disabled { "0" } else { "-1" },
             aria_selected: selected,
+            aria_disabled: disabled,
+            aria_label,
             onclick: move |event| {
+                if disabled {
+                    return;
+                }
                 if let Some(handler) = &onselect {
                     handler.call(NavigationGesture::from_mouse(&event));
                 }
             },
             onkeydown: move |event| {
+                if disabled {
+                    return;
+                }
                 let activate = event.key() == Key::Enter
                     || matches!(event.key(), Key::Character(key) if key == " ");
                 if !activate {
@@ -244,6 +254,8 @@ pub fn ManagerCard(
     #[props(default = true)] show_icon: bool,
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
+    #[props(default)] disabled: bool,
+    #[props(default)] aria_label: Option<String>,
     onselect: EventHandler<NavigationGesture>,
 ) -> Element {
     let keyboard_select = onselect;
@@ -255,10 +267,19 @@ pub fn ManagerCard(
                 "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl bg-foreground/[0.03] p-3 transition-colors hover:bg-foreground/[0.06]"
             },
             role: "button",
-            tabindex: "0",
+            tabindex: if disabled { "-1" } else { "0" },
             aria_selected: selected,
-            onclick: move |event| onselect.call(NavigationGesture::from_mouse(&event)),
+            aria_disabled: disabled,
+            aria_label,
+            onclick: move |event| {
+                if !disabled {
+                    onselect.call(NavigationGesture::from_mouse(&event));
+                }
+            },
             onkeydown: move |event| {
+                if disabled {
+                    return;
+                }
                 let activate = event.key() == Key::Enter
                     || matches!(event.key(), Key::Character(key) if key == " ");
                 if !activate {

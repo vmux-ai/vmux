@@ -29,6 +29,10 @@ pub fn use_transcript(root: Signal<ChatUiState>, session: String) -> Transcript 
 }
 
 impl Transcript {
+    pub(in super::super) fn session_id(self) -> String {
+        (self.session)()
+    }
+
     pub fn current(self) -> ChatTranscriptState {
         self.root.read().transcript.clone()
     }
