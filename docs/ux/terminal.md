@@ -1,19 +1,20 @@
 # Terminal
 
-Terminal runs commands on your computer and keeps their output beside the task. Use it when you need to start a development server, run a test, or work with a command-line tool.
+Vmux provides **persistent native local PTYs** linked directly to each Project's working directory and visible to both the user and connected agents.
 
-## Run and watch a command
+## Native Local PTYs
 
-Open Terminal in the Project's working folder. Use the project's normal instructions for the command you need. A connected agent can also run a command in a visible terminal, where you can follow it or take over.
+- Full local shell sessions (Zsh shell integration, wide characters, selection, copy-mode) scoped to the active Project or Git worktree.
+- Side-by-side layout beside Code Editor, Git diffs, Browser previews, and Sessions.
 
-For a web-app change, keep Terminal's development server beside Browser and Code. For a test, read the result and any failure details before treating the change as finished.
+## Shared Agent and User Control
 
-## Return to a running process
+- Connected ACP agents can execute commands inside visible Terminal panes (subject to explicit approval).
+- Users can watch live stdout/stderr, inspect failures, or take direct interactive keyboard control of the same PTY at any time.
 
-Moving to another page does not recreate the process. Return to the same terminal to see its output or continue using it. Use an explicit stop action when the process should end; closing its view alone does not necessarily stop the work.
+## Background Persistence
 
-## Connect the output to the task
+- Switching Tabs, Spaces, or views preserves running shell processes without restarting them.
+- Closing a Terminal pane does not automatically kill background processes; explicit stop controls terminate running processes cleanly.
 
-Ask the agent to explain a failure or use the output in its next step. Run builds and tests one at a time when they share the same project output directory.
-
-See [Fix a bug and make a PR](/use-cases#make-a-pr) and [DX build and test commands](../dx/validation-and-release.md).
+See [Code and Git](code-and-git.md), [VM and Docker](containers.md), and [DX validation and release](../dx/validation-and-release.md).

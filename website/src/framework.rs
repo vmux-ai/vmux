@@ -1,11 +1,13 @@
 use dioxus::prelude::*;
 
-use crate::Route;
 use crate::hooks::use_section_spy;
 use crate::i18n::t;
 use crate::icons::DocIcon;
 use crate::markdown;
-use crate::site::{CopyButton, GITHUB_URL, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter,
+    SiteNav,
+};
 
 const CLI_QUICKSTART: &str =
     "vmux new my_app --template desktop\ncd my_app && vmux serve\nvmux bundle --platform macos";
@@ -116,6 +118,8 @@ struct CuratedExample {
     target: &'static str,
     name: &'static str,
     summary_key: &'static str,
+    screenshot: &'static str,
+    alt: &'static str,
 }
 
 const CURATED_EXAMPLES: &[CuratedExample] = &[
@@ -123,21 +127,29 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         target: "Desktop",
         name: "desktop_counter",
         summary_key: "dx-ex-desktop",
+        screenshot: "/screenshots/workspace-overview.png",
+        alt: "Native macOS Desktop app built with Bevy ECS and Dioxus",
     },
     CuratedExample {
         target: "Web",
         name: "web",
         summary_key: "dx-ex-web",
+        screenshot: "/screenshots/browser-shared.png",
+        alt: "SSR and hydrated Web target rendered in Chromium",
     },
     CuratedExample {
         target: "TUI",
         name: "tui",
         summary_key: "dx-ex-tui",
+        screenshot: "/screenshots/code-and-git.png",
+        alt: "Terminal UI rendered through vmux_tui_dom alongside Rust source",
     },
     CuratedExample {
         target: "Service",
         name: "service",
         summary_key: "dx-ex-service",
+        screenshot: "/screenshots/containers-vm.png",
+        alt: "Headless Tokio and HTTP service daemon running beside container logs",
     },
 ];
 
@@ -163,15 +175,22 @@ pub fn Framework() -> Element {
                             "{t(\"fw-subtitle\")}"
                         }
                         div { class: "mt-7 flex flex-wrap items-center gap-3",
-                            Link {
+                            a {
                                 class: "vmux-primary-action action-spring inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]",
-                                to: Route::DocPage { slug: "framework-quickstart".into() },
+                                href: "#quickstart",
                                 "{t(\"dx-quickstart\")} →"
                             }
-                            Link {
+                            a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                to: Route::DocPage { slug: "framework-reference".into() },
-                                "{t(\"dx-reference\")}"
+                                href: "#examples",
+                                "Runnable examples"
+                            }
+                            a {
+                                class: "action-spring inline-flex items-center gap-1.5 px-2 py-2 text-sm text-link no-underline hover:text-link-hover",
+                                href: FRAMEWORK_DOCS_URL,
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                "{t(\"dx-reference\")} ↗"
                             }
                         }
                     }
@@ -187,9 +206,9 @@ pub fn Framework() -> Element {
                                     li {
                                         a {
                                             class: if current_slug == item.slug {
-                                                "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                SIDEBAR_LINK_ACTIVE
                                             } else {
-                                                "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                SIDEBAR_LINK_IDLE
                                             },
                                             href: "#{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.to_string()),
@@ -203,148 +222,11 @@ pub fn Framework() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
-                        section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
-                            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                                "Create, run, and bundle in 3 commands"
-                            }
-                            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                                "Scaffold a Desktop, Web, TUI, Mobile, or Service app on one Bevy ECS + Dioxus core with automatic Tailwind builds and hot reload."
-                            }
-                            div { class: "mt-5 grid gap-5",
-                                CodeBlock {
-                                    label: "Terminal".to_string(),
-                                    lang: "bash".to_string(),
-                                    code: CLI_QUICKSTART.to_string(),
-                                    toast: "Commands copied".to_string(),
-                                }
-                                CodeBlock {
-                                    label: "src/main.rs".to_string(),
-                                    lang: "rust".to_string(),
-                                    code: DESKTOP_APP_CODE.to_string(),
-                                    toast: "Code copied".to_string(),
-                                }
-                            }
-                            DocLinks {
-                                links: vec![
-                                    ("Framework quickstart".to_string(), "framework-quickstart".to_string()),
-                                    ("Windows & pages".to_string(), "framework-windows-and-pages".to_string()),
-                                ],
-                            }
-                        }
-
-                        section { id: "state-and-events", "data-framework": "state-and-events", class: "scroll-mt-24 py-12 sm:py-16",
-                            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                                "Typed UiState & UiEvent — zero IPC glue"
-                            }
-                            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                                "Keep state in Bevy ECS entities, project typed snapshots to Dioxus views, and send explicit events back to ECS observers."
-                            }
-                            div { class: "mt-5",
-                                CodeBlock {
-                                    label: "src/counter.rs".to_string(),
-                                    lang: "rust".to_string(),
-                                    code: IPC_CONTRACT_CODE.to_string(),
-                                    toast: "Code copied".to_string(),
-                                }
-                            }
-                            DocLinks {
-                                links: vec![
-                                    ("Core concepts".to_string(), "framework-core-concepts".to_string()),
-                                    ("Testing & plugins".to_string(), "framework-testing-and-plugins".to_string()),
-                                ],
-                            }
-                        }
-
-                        section { id: "extend-vmux", "data-framework": "extend-vmux", class: "scroll-mt-24 py-12 sm:py-16",
-                            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                                "Extend Vmux with feature.ron"
-                            }
-                            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                                "Declare slash workflows, browser toolbar actions, pages, settings, and MCP tools in one typed manifest."
-                            }
-                            div { class: "mt-5",
-                                CodeBlock {
-                                    label: "crates/product/feature/my_feature/src/feature.ron".to_string(),
-                                    lang: "rust".to_string(),
-                                    code: FEATURE_RON_CODE.to_string(),
-                                    toast: "Manifest copied".to_string(),
-                                }
-                            }
-                            DocLinks {
-                                links: vec![
-                                    ("Feature development".to_string(), "feature-development".to_string()),
-                                    ("Architecture".to_string(), "architecture".to_string()),
-                                ],
-                            }
-                        }
-
-                        section { id: "examples", "data-framework": "examples", class: "scroll-mt-24 py-12 sm:py-16",
-                            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                                "Run working examples in one command"
-                            }
-                            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                                "Test Desktop, Web, TUI, and Service targets straight from the CLI before adapting them."
-                            }
-                            div { class: "mt-5 grid gap-4 sm:grid-cols-2",
-                                for example in CURATED_EXAMPLES {
-                                    ExampleCard {
-                                        target: example.target.to_string(),
-                                        name: example.name.to_string(),
-                                        summary: t(example.summary_key).to_string(),
-                                    }
-                                }
-                            }
-                            DocLinks {
-                                links: vec![
-                                    ("Examples catalog".to_string(), "framework-examples".to_string()),
-                                    ("Crates reference".to_string(), "framework-reference".to_string()),
-                                ],
-                            }
-                        }
-
-                        section { id: "licensing", "data-framework": "licensing", class: "scroll-mt-24 py-12 sm:py-16",
-                            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                                "Permissive SDK. Open-source app."
-                            }
-                            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
-                                "Every crate under crates/sdk/ is dual-licensed MIT OR Apache-2.0 with CI-enforced zero GPL dependencies."
-                            }
-                            div { class: "mt-5 overflow-hidden rounded-xl border border-border bg-surface/40",
-                                div { class: "divide-y divide-border",
-                                    div { class: "p-5",
-                                        div { class: "flex items-center justify-between gap-2",
-                                            span { class: "font-mono text-xs font-semibold text-text", "crates/sdk/*" }
-                                            span { class: "rounded-full border border-border-strong bg-surface px-2.5 py-0.5 font-mono text-[11px] text-text",
-                                                "MIT OR Apache-2.0"
-                                            }
-                                        }
-                                        p { class: "mt-2 text-xs leading-relaxed text-text-muted sm:text-sm",
-                                            "{t(\"dx-license-sdk\")}"
-                                        }
-                                    }
-                                    div { class: "p-5",
-                                        div { class: "flex items-center justify-between gap-2",
-                                            span { class: "font-mono text-xs font-semibold text-text", "Vmux App & Features" }
-                                            span { class: "rounded-full border border-border bg-surface/60 px-2.5 py-0.5 font-mono text-[11px] text-text-muted",
-                                                "GPL-3.0-or-later"
-                                            }
-                                        }
-                                        p { class: "mt-2 text-xs leading-relaxed text-text-muted sm:text-sm",
-                                            "{t(\"dx-license-product\")}"
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "mt-6 flex flex-wrap items-center gap-3",
-                                a {
-                                    class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                    href: GITHUB_URL,
-                                    target: "_blank",
-                                    rel: "noopener noreferrer",
-                                    "{t(\"nav-github\")} →"
-                                }
-                            }
-                        }
+                        QuickstartSection {}
+                        StateAndEventsSection {}
+                        ExtendVmuxSection {}
+                        ExamplesSection {}
+                        LicensingSection {}
                     }
                 }
             }
@@ -354,58 +236,236 @@ pub fn Framework() -> Element {
 }
 
 #[component]
-fn CodeBlock(label: String, lang: String, code: String, toast: String) -> Element {
-    let highlighted = markdown::highlight_code(&lang, &code);
+fn QuickstartSection() -> Element {
     rsx! {
-        div { class: "overflow-hidden rounded-xl border border-border-strong bg-code-bg",
-            div { class: "flex items-center justify-between border-b border-border bg-surface/60 px-4 py-2 font-mono text-xs text-text-faint",
+        section { id: "quickstart", "data-framework": "quickstart", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "Create, run, and bundle in 3 commands"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "Scaffold a Desktop, Web, TUI, Mobile, or Service app on one Bevy ECS + Dioxus core with automatic Tailwind rebuilds and hot reload."
+            }
+            TutorialFigure {
+                src: "/screenshots/usecase-make-a-pr.png",
+                alt: "Rust source code, vmux serve terminal output, and live preview running side by side",
+                caption: "Step 01-03: Edit Rust + Dioxus UI alongside live terminal output and instant app preview.",
+            }
+            div { class: "mt-5 grid gap-5",
+                CodeBlock {
+                    label: "Terminal".to_string(),
+                    lang: "bash".to_string(),
+                    code: CLI_QUICKSTART.to_string(),
+                    toast: "Commands copied".to_string(),
+                }
+                CodeBlock {
+                    label: "src/main.rs".to_string(),
+                    lang: "rust".to_string(),
+                    code: DESKTOP_APP_CODE.to_string(),
+                    toast: "Code copied".to_string(),
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn StateAndEventsSection() -> Element {
+    rsx! {
+        section { id: "state-and-events", "data-framework": "state-and-events", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "Typed UiState & UiEvent — zero IPC glue"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "Store canonical state in Bevy ECS entities, project typed snapshots to Dioxus views, and dispatch explicit UiEvent payloads back to ECS observers."
+            }
+            TutorialFigure {
+                src: "/screenshots/agents-approval.png",
+                alt: "Typed ECS state projected into reactive Dioxus approval cards with explicit UiEvent actions",
+                caption: "One-way UiState projection drives reactive UI controls; user clicks emit typed UiEvent requests back to ECS.",
+            }
+            div { class: "mt-5",
+                CodeBlock {
+                    label: "src/counter.rs".to_string(),
+                    lang: "rust".to_string(),
+                    code: IPC_CONTRACT_CODE.to_string(),
+                    toast: "Code copied".to_string(),
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ExtendVmuxSection() -> Element {
+    rsx! {
+        section { id: "extend-vmux", "data-framework": "extend-vmux", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "Extend Vmux with feature.ron plugins"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "Register custom pages, slash workflows, browser toolbar actions, and typed MCP tools declaratively inside feature.ron."
+            }
+            TutorialFigure {
+                src: "/screenshots/browser-shared.png",
+                alt: "Custom feature.ron workflow summarizing a live Chromium page into Knowledge",
+                caption: "Declarative feature.ron workflows appear directly in the browser toolbar and slash command bar.",
+            }
+            div { class: "mt-5",
+                CodeBlock {
+                    label: "feature.ron".to_string(),
+                    lang: "rust".to_string(),
+                    code: FEATURE_RON_CODE.to_string(),
+                    toast: "Manifest copied".to_string(),
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ExamplesSection() -> Element {
+    rsx! {
+        section { id: "examples", "data-framework": "examples", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "{t(\"dx-examples-heading\")}"
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                "Run any cross-platform target directly from the repository with a single Cargo command."
+            }
+            div { class: "mt-6 grid gap-4 sm:grid-cols-2",
+                for example in CURATED_EXAMPLES {
+                    ExampleCard {
+                        target: example.target,
+                        name: example.name,
+                        summary_key: example.summary_key,
+                        screenshot: example.screenshot,
+                        alt: example.alt,
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LicensingSection() -> Element {
+    rsx! {
+        section { id: "licensing", "data-framework": "licensing", class: "scroll-mt-24 py-12 sm:py-16",
+            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                "{t(\"dx-license-kicker\")}"
+            }
+            div { class: "mt-5 grid gap-4 sm:grid-cols-2",
+                div { class: "rounded-xl border border-border bg-surface/60 p-5",
+                    p { class: "font-mono text-xs uppercase tracking-[0.12em] text-link",
+                        "MIT OR Apache-2.0 · Framework SDK"
+                    }
+                    p { class: "mt-2 text-sm leading-relaxed text-text-muted",
+                        "{t(\"dx-license-sdk\")}"
+                    }
+                }
+                div { class: "rounded-xl border border-border bg-surface/60 p-5",
+                    p { class: "font-mono text-xs uppercase tracking-[0.12em] text-text",
+                        "GPL-3.0-or-later · Vmux Desktop App"
+                    }
+                    p { class: "mt-2 text-sm leading-relaxed text-text-muted",
+                        "{t(\"dx-license-product\")}"
+                    }
+                }
+            }
+            div { class: "mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm",
+                a {
+                    class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover",
+                    href: FRAMEWORK_DOCS_URL,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    "SDK docs on GitHub ↗"
+                }
+                a {
+                    class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover",
+                    href: GITHUB_URL,
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    "{t(\"nav-github\")} ↗"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TutorialFigure(src: &'static str, alt: &'static str, caption: &'static str) -> Element {
+    rsx! {
+        figure { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface",
+            img {
+                src: "{src}",
+                alt: "{alt}",
+                loading: "lazy",
+                class: "block h-auto w-full bg-bg",
+            }
+            figcaption { class: "border-t border-border px-4 py-2.5 text-xs text-text-muted",
+                "{caption}"
+            }
+        }
+    }
+}
+
+#[component]
+fn ExampleCard(
+    target: &'static str,
+    name: &'static str,
+    summary_key: &'static str,
+    screenshot: &'static str,
+    alt: &'static str,
+) -> Element {
+    let command = format!("cargo run -p vmux_examples --bin {name}");
+    rsx! {
+        div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
+            img {
+                src: "{screenshot}",
+                alt: "{alt}",
+                loading: "lazy",
+                class: "block aspect-[16/10] w-full border-b border-border bg-bg object-cover",
+            }
+            div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
+                div {
+                    div { class: "flex items-center justify-between gap-2",
+                        span { class: "font-mono text-xs font-medium text-text", "{name}" }
+                        span { class: "rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-text-faint",
+                            "{target}"
+                        }
+                    }
+                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted", "{t(summary_key)}" }
+                }
+                div { class: "flex items-center justify-between gap-2 rounded-lg border border-border bg-code-bg px-3 py-1.5",
+                    code { class: "min-w-0 truncate font-mono text-[11px] text-text",
+                        "{command}"
+                    }
+                    CopyButton {
+                        text: command,
+                        toast_message: "Example command copied".to_string(),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn CodeBlock(label: String, lang: String, code: String, toast: String) -> Element {
+    let html = markdown::highlight_code(&lang, &code);
+    rsx! {
+        div { class: "group relative overflow-hidden rounded-xl border border-border bg-code-bg transition-colors duration-200 hover:border-border-strong",
+            div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
                 span { "{label}" }
-                CopyButton { text: code, toast_message: toast }
+                CopyButton {
+                    text: code,
+                    toast_message: toast,
+                }
             }
             pre { class: "overflow-x-auto p-4",
                 code {
                     class: "font-mono text-xs leading-relaxed sm:text-sm",
-                    dangerous_inner_html: "{highlighted}",
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn ExampleCard(target: String, name: String, summary: String) -> Element {
-    let command = format!("vmux example {name}");
-    rsx! {
-        div { class: "flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface/50 p-4",
-            div {
-                span { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                    "{target}"
-                }
-                p { class: "mt-1 font-mono text-sm font-semibold text-text", "{name}" }
-                p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{summary}" }
-            }
-            div { class: "flex items-center justify-between gap-2 rounded-lg border border-border bg-code-bg px-2.5 py-1.5 font-mono text-[11px] text-text-muted",
-                code { class: "truncate text-text", "{command}" }
-                CopyButton {
-                    text: command,
-                    toast_message: format!("Copied vmux example {name}"),
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn DocLinks(links: Vec<(String, String)>) -> Element {
-    rsx! {
-        div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-            for (label, target) in links {
-                Link {
-                    class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                    to: Route::DocPage { slug: target.clone() },
-                    DocIcon { slug: target }
-                    "{label}"
-                    span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+                    dangerous_inner_html: "{html}",
                 }
             }
         }

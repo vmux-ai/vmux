@@ -1,24 +1,24 @@
-# Bookmarks
+# Bookmarks and Pins
 
-Bookmarks keep websites and Vmux pages you want to return to. Pins provide quick access; bookmark folders organize a larger collection.
+Vmux provides **Pins** for persistent top-level shortcuts and hierarchical **Bookmark folders** for organizing websites and internal `vmux://` pages.
 
-## Organize around a purpose
+## Pins
 
-Use a folder for a trip, purchase, or recipe collection. Add subfolders when the collection needs them, for example:
+- Top-level sidebar icons pinned above Spaces and folders for single-click access to daily sites and tools.
 
-- Trips → Lisbon → Flights and Hotels.
-- Shopping → Home → Product comparisons and Support.
-- Recipes → Weeknight dinners and Favorites.
-- Work → a project → its running app, PR, and documentation.
+## Nested Bookmark Folders
 
-Use the bookmark and folder menus to save a page, create a folder, and move items into the right place. Folder choices show the nested path so you can distinguish similarly named groups.
+- Arbitrary folder and subfolder trees for grouping links by project, topic, or task.
+- Collapsible sidebar folders with full nested-path disambiguation in save/move menus when folders share names.
+- Supports both external URLs and internal Vmux pages.
 
-## Keep a source and a note
+## Agent Bookmark Tools
 
-Bookmark the airline offer, product page, recipe, or PR. Use [Knowledge](knowledge.md) for your own comparison, preferences, receipt details, or recipe changes. Both are useful when a later Session continues the work.
+- Connected ACP agents can list existing bookmarks, create folders, file pages into target folders, and pin pages.
 
-## Ask an agent to help
+## Bookmarks vs. Knowledge
 
-An agent can list bookmarks, create folders, save pages into a chosen folder, and pin frequently used pages. Tell it which collection you want to organize and which links belong there.
+- **Bookmarks** store pointers back to live web pages and workspace routes.
+- **[Knowledge](knowledge.md)** stores structured Markdown notes, summaries, and decisions extracted from those pages.
 
-See [Browser](browser.md), [Find and book a flight](/use-cases#book-a-flight), [Buy something](/use-cases#shopping), and [Cook dinner](/use-cases#cooking).
+See [Browser](browser.md) and [Use cases](/use-cases).

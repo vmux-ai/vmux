@@ -5,7 +5,9 @@ use crate::Route;
 use crate::hooks::{open_vmux_deep_link, seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::t;
 use crate::icons::DocIcon;
-use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CaseGroup {
@@ -34,7 +36,7 @@ struct CaseItem {
     screenshot: &'static str,
     screenshot_alt: &'static str,
     steps: [(&'static str, &'static str); 4],
-    links: &'static [(&'static str, &'static str)],
+    links: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const USE_CASES: &[CaseItem] = &[
@@ -66,9 +68,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Browser", "browser"),
-            ("Knowledge", "knowledge"),
-            ("Bookmarks", "bookmarks"),
+            ("Browser", "browser", "/features#browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
         ],
     },
     CaseItem {
@@ -99,9 +101,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Browser", "browser"),
-            ("Knowledge", "knowledge"),
-            ("Bookmarks", "bookmarks"),
+            ("Browser", "browser", "/features#browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Bookmarks", "bookmarks", "/features#bookmarks"),
         ],
     },
     CaseItem {
@@ -132,9 +134,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Knowledge", "knowledge"),
-            ("Agents", "agents"),
-            ("Browser", "browser"),
+            ("Knowledge", "knowledge", "/features#knowledge"),
+            ("Agents", "agents", "/features#agents"),
+            ("Browser", "browser", "/features#browser"),
         ],
     },
     CaseItem {
@@ -165,9 +167,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Code & Git", "code-and-git"),
-            ("Terminal", "terminal"),
-            ("Projects & Sessions", "workspace"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+            ("Terminal & VM", "terminal", "/features#terminal-vm"),
+            ("Projects & Sessions", "workspace", "/features#workspace"),
         ],
     },
     CaseItem {
@@ -198,9 +200,9 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("VM & Docker", "containers"),
-            ("Terminal", "terminal"),
-            ("Code & Git", "code-and-git"),
+            ("VM & Docker", "containers", "/features#terminal-vm"),
+            ("Code & Git", "code-and-git", "/features#code-and-git"),
+            ("Layout", "layout", "/features#layout"),
         ],
     },
     CaseItem {
@@ -231,9 +233,21 @@ const USE_CASES: &[CaseItem] = &[
             ),
         ],
         links: &[
-            ("Feature development", "feature-development"),
-            ("Framework quickstart", "framework-quickstart"),
-            ("Framework examples", "framework-examples"),
+            (
+                "Extend Vmux",
+                "feature-development",
+                "/framework#extend-vmux",
+            ),
+            (
+                "Framework quickstart",
+                "framework-quickstart",
+                "/framework#quickstart",
+            ),
+            (
+                "Runnable examples",
+                "framework-examples",
+                "/framework#examples",
+            ),
         ],
     },
 ];
@@ -320,9 +334,9 @@ pub fn UseCases() -> Element {
                                             li {
                                                 a {
                                                     class: if current_slug == case.slug {
-                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-primary bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_18%,transparent),color-mix(in_oklab,var(--primary-action-middle)_18%,transparent),color-mix(in_oklab,var(--primary-action-end)_18%,transparent))] py-1.5 pl-2.5 pr-2 text-sm font-medium text-text no-underline"
+                                                        SIDEBAR_LINK_ACTIVE
                                                     } else {
-                                                        "group flex items-center gap-2 rounded-r-md border-l-2 border-transparent py-1.5 pl-2.5 pr-2 text-sm text-text-muted no-underline hover:border-border-strong hover:bg-surface/70 hover:text-text"
+                                                        SIDEBAR_LINK_IDLE
                                                     },
                                                     href: "#{case.slug}",
                                                     onclick: move |_| {
@@ -359,7 +373,9 @@ pub fn UseCases() -> Element {
                                 links: case
                                     .links
                                     .iter()
-                                    .map(|(label, target)| ((*label).to_string(), (*target).to_string()))
+                                    .map(|(label, icon, href)| {
+                                        ((*label).to_string(), (*icon).to_string(), (*href).to_string())
+                                    })
                                     .collect(),
                             }
                         }
@@ -384,7 +400,7 @@ fn CaseSection(
     screenshot: String,
     screenshot_alt: String,
     steps: Vec<(String, String)>,
-    links: Vec<(String, String)>,
+    links: Vec<(String, String, String)>,
 ) -> Element {
     let has_video = slug == "make-a-pr";
     let mut active_step = use_signal(|| 0usize);
@@ -484,11 +500,11 @@ fn CaseSection(
             }
 
             div { class: "mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm",
-                for (label, target) in links {
-                    Link {
+                for (label, icon, href) in links {
+                    a {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                        to: Route::DocPage { slug: target.clone() },
-                        DocIcon { slug: target }
+                        href: "{href}",
+                        DocIcon { slug: icon }
                         "{label}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
