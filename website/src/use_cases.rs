@@ -8,19 +8,17 @@ use crate::site::{CopyButton, DownloadButton, SiteFooter, SiteNav};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CaseGroup {
-    Developers,
-    Knowledge,
     Everyday,
+    Developers,
 }
 
 impl CaseGroup {
-    const ALL: &'static [Self] = &[Self::Developers, Self::Knowledge, Self::Everyday];
+    const ALL: &'static [Self] = &[Self::Everyday, Self::Developers];
 
     const fn label(self) -> &'static str {
         match self {
-            Self::Developers => "uc-group-developers",
-            Self::Knowledge => "uc-group-knowledge",
             Self::Everyday => "uc-group-everyday",
+            Self::Developers => "uc-group-developers",
         }
     }
 }
@@ -28,73 +26,162 @@ impl CaseGroup {
 struct CaseItem {
     slug: &'static str,
     icon_slug: &'static str,
-    number: &'static str,
     group: CaseGroup,
-    category: &'static str,
     title: &'static str,
     lead: &'static str,
     prompt: &'static str,
     screenshot: &'static str,
     screenshot_alt: &'static str,
-    caption: &'static str,
     steps: [(&'static str, &'static str); 4],
     links: &'static [(&'static str, &'static str)],
 }
 
 const USE_CASES: &[CaseItem] = &[
     CaseItem {
-        slug: "make-a-pr",
-        icon_slug: "make-a-pr",
-        number: "01",
-        group: CaseGroup::Developers,
-        category: "Developers · Engineering",
-        title: "Fix a bug and open a PR",
-        lead: "Keep the running app, source files, Git diff, and Terminal test output in one window from reproduction to merge.",
-        prompt: "Fix the login button staying disabled after a valid email is entered. Reproduce the issue, make the change on a task branch, add a regression test, and run the project's checks. Show me the diff and the result before publishing it.",
-        screenshot: "/screenshots/usecase-make-a-pr.png",
-        screenshot_alt: "Vmux Desktop showing live web preview beside Rust Code Editor and Terminal running cargo test",
-        caption: "Live web preview, Rust Code editor, and Terminal running git diff and cargo test in one workspace.",
+        slug: "shopping",
+        icon_slug: "shopping",
+        group: CaseGroup::Everyday,
+        title: "Compare purchases before buying",
+        lead: "Keep live product pages beside a Knowledge shortlist so you verify prices, shipping, and specs without tab chaos.",
+        prompt: "Compare three 14-inch laptops under 2000 EUR for coding and travel. Include weight, battery life, RAM, and links, and save the shortlist in Knowledge.",
+        screenshot: "/screenshots/usecase-shopping.png",
+        screenshot_alt: "Live Apple MacBook Pro product page beside a 14-inch laptop comparison table in Vmux Desktop",
         steps: [
             (
-                "Reproduce live",
-                "Open the app in Browser alongside its Project folder, Code editor, and Terminal.",
+                "Start with constraints",
+                "Give budget, delivery country, and must-haves in a fresh Session.",
             ),
             (
-                "Isolate on a task branch",
-                "Project tools prepare a clean worktree while the agent inspects files and edits code.",
+                "Open live product pages",
+                "The agent opens seller and review pages in Chromium beside the conversation.",
             ),
             (
-                "Verify diff and checks",
-                "Refresh Browser, inspect Git changes directly, and read real Terminal test output.",
+                "Save shortlist in Knowledge",
+                "Store specs, prices, and links in a note and load only the sections you need later.",
             ),
             (
-                "Open and follow the PR",
-                "Push the branch, track CI and review comments in Browser, and iterate in the same Session.",
+                "Check out yourself",
+                "Verify final cart totals, shipping dates, and return terms directly in Browser.",
+            ),
+        ],
+        links: &[
+            ("Browser", "browser"),
+            ("Knowledge", "knowledge"),
+            ("Bookmarks", "bookmarks"),
+        ],
+    },
+    CaseItem {
+        slug: "book-a-flight",
+        icon_slug: "book-a-flight",
+        group: CaseGroup::Everyday,
+        title: "Find and book a flight",
+        lead: "Compare routes, baggage rules, and total door-to-door prices beside live airline pages before checking out yourself.",
+        prompt: "Find a weekend round-trip flight from Paris to Lisbon next month, nonstop preferred, under 260 EUR with carry-on included. Compare the top 3 options and total prices.",
+        screenshot: "/screenshots/usecase-flight.png",
+        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
+        steps: [
+            (
+                "Set dates and budget",
+                "State airports, flexibility, baggage rules, and price cap in a Session.",
+            ),
+            (
+                "Inspect live airline pages",
+                "Keep real booking pages visible so nothing hides behind teaser fares.",
+            ),
+            (
+                "Keep trip notes in Knowledge",
+                "Save candidate flights, hotels, and confirmation details for later.",
+            ),
+            (
+                "Book directly yourself",
+                "Review final fare rules and complete payment in your own Chromium pane.",
+            ),
+        ],
+        links: &[
+            ("Browser", "browser"),
+            ("Knowledge", "knowledge"),
+            ("Bookmarks", "bookmarks"),
+        ],
+    },
+    CaseItem {
+        slug: "cooking",
+        icon_slug: "cooking",
+        group: CaseGroup::Everyday,
+        title: "Plan and cook dinner",
+        lead: "Turn ingredients on hand into a recipe, a short missing-items list, and a repeatable Knowledge note for next time.",
+        prompt: "Find a vegetarian dinner for two using chickpeas, spinach, and rice, ready in about 25 minutes. Show a recipe source, what else I need, and a practical step order.",
+        screenshot: "/screenshots/usecase-cooking.png",
+        screenshot_alt: "Live Chana masala recipe page beside a 25-minute Chickpea and Spinach Rice note in Vmux Desktop",
+        steps: [
+            (
+                "Start with what you have",
+                "List ingredients, time limit, and equipment—or pull dietary notes from Knowledge.",
+            ),
+            (
+                "Open the live recipe",
+                "Keep the source page beside the Session to scale portions or swap items.",
+            ),
+            (
+                "List only missing items",
+                "Build a compact shopping list you can reuse across weekly meal Sessions.",
+            ),
+            (
+                "Save your adapted version",
+                "Keep timing tweaks and substitutions in Knowledge for next time.",
+            ),
+        ],
+        links: &[
+            ("Knowledge", "knowledge"),
+            ("Agents", "agents"),
+            ("Browser", "browser"),
+        ],
+    },
+    CaseItem {
+        slug: "make-a-pr",
+        icon_slug: "make-a-pr",
+        group: CaseGroup::Developers,
+        title: "Ship a PR from issue to merge",
+        lead: "Move from a Linear issue to an isolated git worktree, native LSP edits, terminal checks, and GitHub PR review in one window.",
+        prompt: "Take VMX-391 from Linear, create a clean git worktree, implement the fix with regression tests, run cargo test, and open a GitHub PR with the diff summary.",
+        screenshot: "/screenshots/usecase-make-a-pr.png",
+        screenshot_alt: "Vmux Desktop showing live web preview beside Rust Code Editor and Terminal running cargo test",
+        steps: [
+            (
+                "Pick up the issue & reproduce",
+                "Open Linear and the running app in Browser right next to your Session.",
+            ),
+            (
+                "Work in an isolated worktree",
+                "Branch cleanly and edit with native LSP diagnostics and inline Git diffs.",
+            ),
+            (
+                "Run checks with approvals",
+                "Execute tests in persistent local PTYs while approving agent tool calls.",
+            ),
+            (
+                "Push PR & follow GitHub CI",
+                "Open the PR, watch CI checks in Browser, and land without switching windows.",
             ),
         ],
         links: &[
             ("Code & Git", "code-and-git"),
             ("Terminal", "terminal"),
             ("Projects & Sessions", "workspace"),
-            ("DX Getting started", "getting-started"),
         ],
     },
     CaseItem {
         slug: "containers",
         icon_slug: "containers",
-        number: "02",
         group: CaseGroup::Developers,
-        category: "Developers · VM & Docker",
         title: "Run local containers & services",
         lead: "Boot an Apple Silicon Linux VM, inspect Compose groups, stream logs, and test localhost endpoints beside your agent.",
         prompt: "Start the local Postgres and Redis Compose stack, check container health and logs, and verify the API health endpoint in the browser.",
         screenshot: "/screenshots/containers-vm.png",
         screenshot_alt: "Built-in Apple Silicon Linux VM and Docker containers workspace in Vmux Desktop",
-        caption: "Manage Docker Compose services, port forwarding, and live browser checks in the same workspace.",
         steps: [
             (
-                "Start the local Linux VM",
-                "Launch Docker containers natively without leaving Vmux.",
+                "Start the Linux VM",
+                "Run Docker natively on Apple Silicon without external container tools.",
             ),
             (
                 "Inspect Compose groups",
@@ -102,11 +189,11 @@ const USE_CASES: &[CaseItem] = &[
             ),
             (
                 "Verify live endpoints",
-                "Open localhost routes in Browser right next to the container logs.",
+                "Open forwarded localhost routes in Browser right next to container logs.",
             ),
             (
                 "Debug with an agent",
-                "Share failing logs and browser responses directly in a Session.",
+                "Share failing logs and HTTP responses directly inside a Session.",
             ),
         ],
         links: &[
@@ -116,151 +203,36 @@ const USE_CASES: &[CaseItem] = &[
         ],
     },
     CaseItem {
-        slug: "web-notes",
-        icon_slug: "knowledge",
-        number: "03",
-        group: CaseGroup::Knowledge,
-        category: "Knowledge · Research",
-        title: "Turn web pages into Knowledge notes",
-        lead: "Analyze long documentation, articles, or papers directly from the browser and save structured Markdown notes with source references.",
-        prompt: "/note Analyze this page in one shot with references and save a concise summary with key takeaways in Knowledge.",
-        screenshot: "/screenshots/workspace-overview.png",
-        screenshot_alt: "Browser, Sessions, and Knowledge notes opened side by side in Vmux Desktop",
-        caption: "Capture structured takeaways and source links from any live web page directly into your reusable Knowledge vault.",
+        slug: "extend-vmux",
+        icon_slug: "feature-development",
+        group: CaseGroup::Developers,
+        title: "Extend Vmux or build a custom app",
+        lead: "Add custom workflows and MCP tools to Vmux with feature.ron, or build standalone Rust apps on the MIT / Apache-2.0 Vmux SDK.",
+        prompt: "Create a feature.ron workflow for /changelog that reads merged PRs, writes release notes to Knowledge, and exposes a typed MCP tool.",
+        screenshot: "/screenshots/code-and-git.png",
+        screenshot_alt: "Vmux Code Editor showing Rust and ECS code beside Git status",
         steps: [
             (
-                "Read the live page",
-                "Open any article, docs site, or paper in Chromium.",
+                "Declare a feature.ron plugin",
+                "Register custom pages, slash workflows, browser toolbar actions, and MCP tools.",
             ),
             (
-                "Run /note or the toolbar menu",
-                "Trigger one-shot page analysis and choose Knowledge tools.",
+                "Or scaffold with vmux new",
+                "Generate a standalone Desktop, Web, TUI, Mobile, or Service Rust app.",
             ),
             (
-                "Keep source references",
-                "Preserve source URLs, headings, and citations in Markdown frontmatter.",
+                "Iterate with vmux serve",
+                "Hot-reload Dioxus UI and Tailwind CSS backed by Bevy ECS.",
             ),
             (
-                "Reuse across Sessions",
-                "Search and reference saved Knowledge notes from any future conversation.",
+                "Bundle or open a PR",
+                "Package native artifacts with vmux bundle or ship a Vmux feature PR.",
             ),
         ],
         links: &[
-            ("Knowledge", "knowledge"),
-            ("Browser", "browser"),
-            ("Bookmarks", "bookmarks"),
-            ("Agents", "agents"),
-        ],
-    },
-    CaseItem {
-        slug: "shopping",
-        icon_slug: "shopping",
-        number: "04",
-        group: CaseGroup::Knowledge,
-        category: "Knowledge · Shopping",
-        title: "Compare purchases before buying",
-        lead: "Keep live product pages beside a structured specs table so you compare real prices, shipping, and dealbreakers without tab chaos.",
-        prompt: "Compare three 14-inch laptops under 2000 EUR for coding and travel. Include weight, battery life, RAM, and links, and save the shortlist in Knowledge.",
-        screenshot: "/screenshots/usecase-shopping.png",
-        screenshot_alt: "Live Apple MacBook Pro product page beside a 14-inch laptop comparison table in Vmux Desktop",
-        caption: "Live product specs alongside a structured Knowledge comparison table so you verify every detail before buying.",
-        steps: [
-            (
-                "Define must-haves",
-                "Include budget, delivery country, and dealbreakers in a dedicated shopping Session.",
-            ),
-            (
-                "Inspect live listings",
-                "Keep seller and review pages open beside the Session to verify stock and shipping costs.",
-            ),
-            (
-                "Keep a reusable shortlist",
-                "Save specs, prices, and links in a Knowledge note and group sources in a Bookmark folder.",
-            ),
-            (
-                "Complete checkout directly",
-                "Review final cart totals, delivery dates, and return terms yourself in Browser.",
-            ),
-        ],
-        links: &[
-            ("Browser", "browser"),
-            ("Knowledge", "knowledge"),
-            ("Bookmarks", "bookmarks"),
-            ("Agents", "agents"),
-        ],
-    },
-    CaseItem {
-        slug: "book-a-flight",
-        icon_slug: "book-a-flight",
-        number: "05",
-        group: CaseGroup::Everyday,
-        category: "Everyday · Travel",
-        title: "Find and book a flight",
-        lead: "Compare routes, baggage rules, and total door-to-door prices beside live airline pages before checking out yourself.",
-        prompt: "Find a weekend round-trip flight from Paris to Lisbon next month, nonstop preferred, under 260 EUR with carry-on included. Compare the top 3 options and total prices.",
-        screenshot: "/screenshots/usecase-flight.png",
-        screenshot_alt: "Live Lisbon travel guide beside a Paris-to-Lisbon flight comparison shortlist in Vmux Desktop",
-        caption: "Keep live destination and airline pages open beside a clean flight shortlist with verified baggage totals.",
-        steps: [
-            (
-                "Set dates and constraints",
-                "State airports, flexibility, baggage rules, and budget in a fresh Session.",
-            ),
-            (
-                "Keep live results visible",
-                "Inspect airline pages beside the agent's comparison so nothing hides behind teaser fares.",
-            ),
-            (
-                "Save trip notes",
-                "Store flight options, hotel candidates, and confirmation details in Knowledge.",
-            ),
-            (
-                "Book directly yourself",
-                "Review final fare rules and complete payment in your own Chromium pane.",
-            ),
-        ],
-        links: &[
-            ("Browser", "browser"),
-            ("Bookmarks", "bookmarks"),
-            ("Knowledge", "knowledge"),
-            ("Start with Vmux", "getting-things-done"),
-        ],
-    },
-    CaseItem {
-        slug: "cooking",
-        icon_slug: "cooking",
-        number: "06",
-        group: CaseGroup::Everyday,
-        category: "Everyday · Cooking",
-        title: "Plan and cook dinner",
-        lead: "Turn ingredients on hand into a clear recipe, a short missing-items list, and a repeatable note for next time.",
-        prompt: "Find a vegetarian dinner for two using chickpeas, spinach, and rice, ready in about 25 minutes. Show a recipe source, what else I need, and a practical step order.",
-        screenshot: "/screenshots/usecase-cooking.png",
-        screenshot_alt: "Live Chana masala recipe page beside a 25-minute Chickpea and Spinach Rice note in Vmux Desktop",
-        caption: "Keep the live recipe reference beside your adapted ingredients, missing items, and timed cooking steps.",
-        steps: [
-            (
-                "Start with what you have",
-                "List ingredients, time limit, and equipment—or reuse dietary preferences saved in Knowledge.",
-            ),
-            (
-                "Choose a recipe you can follow",
-                "Keep the source page open beside the Session to scale portions or swap missing ingredients.",
-            ),
-            (
-                "Fill only the gaps",
-                "Generate a compact shopping list for missing items and reuse it across weekly meal Sessions.",
-            ),
-            (
-                "Save what worked",
-                "Store your adapted recipe, timing tweaks, and substitutions in Knowledge for next time.",
-            ),
-        ],
-        links: &[
-            ("Knowledge", "knowledge"),
-            ("Agents", "agents"),
-            ("Browser", "browser"),
-            ("Start with Vmux", "getting-things-done"),
+            ("Feature development", "feature-development"),
+            ("Framework quickstart", "framework-quickstart"),
+            ("Framework examples", "framework-examples"),
         ],
     },
 ];
@@ -296,9 +268,9 @@ pub fn UseCases() -> Element {
                             button {
                                 r#type: "button",
                                 class: if selected.is_none() {
-                                    "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text sm:text-sm"
+                                    "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 sm:text-sm"
                                 } else {
-                                    "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
+                                    "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 sm:text-sm"
                                 },
                                 onclick: move |_| filter.set(None),
                                 "{t(\"uc-all\")} ({USE_CASES.len()})"
@@ -307,9 +279,9 @@ pub fn UseCases() -> Element {
                                 button {
                                     r#type: "button",
                                     class: if selected == Some(*group) {
-                                        "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text sm:text-sm"
+                                        "cursor-pointer rounded-full border border-primary/50 bg-primary/15 px-3.5 py-1.5 text-xs font-medium text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 sm:text-sm"
                                     } else {
-                                        "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text sm:text-sm"
+                                        "cursor-pointer rounded-full border border-border bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 sm:text-sm"
                                     },
                                     onclick: move |_| filter.set(Some(*group)),
                                     "{t(group.label())}"
@@ -329,9 +301,9 @@ pub fn UseCases() -> Element {
                                     button {
                                         r#type: "button",
                                         class: if selected == Some(*group) {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-link"
+                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-link focus:outline-none"
                                         } else {
-                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint hover:text-text"
+                                            "mb-2 flex w-full cursor-pointer items-center justify-between text-left font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint hover:text-text focus:outline-none"
                                         },
                                         onclick: move |_| {
                                             if filter() == Some(*group) {
@@ -373,14 +345,11 @@ pub fn UseCases() -> Element {
                         for case in visible {
                             CaseSection {
                                 slug: case.slug.to_string(),
-                                number: case.number.to_string(),
-                                category: case.category.to_string(),
                                 title: case.title.to_string(),
                                 lead: case.lead.to_string(),
                                 prompt: case.prompt.to_string(),
                                 screenshot: case.screenshot.to_string(),
                                 screenshot_alt: case.screenshot_alt.to_string(),
-                                caption: case.caption.to_string(),
                                 steps: case
                                     .steps
                                     .iter()
@@ -408,18 +377,14 @@ const PR_CHAPTER_STARTS: &[f64] = &[0.0, 5.5, 11.0, 16.0];
 #[component]
 fn CaseSection(
     slug: String,
-    number: String,
-    category: String,
     title: String,
     lead: String,
     prompt: String,
     screenshot: String,
     screenshot_alt: String,
-    caption: String,
     steps: Vec<(String, String)>,
     links: Vec<(String, String)>,
 ) -> Element {
-    let _ = (number, category, caption);
     let has_video = slug == "make-a-pr";
     let mut active_step = use_signal(|| 0usize);
     let mut step_progress = use_signal(|| 0.0f64);
@@ -546,8 +511,8 @@ fn ClosingCta() -> Element {
                     DownloadButton {}
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                        to: Route::DocsIndex {},
-                        "{t(\"hero-read-docs\")}"
+                        to: Route::FeaturesPage {},
+                        "{t(\"nav-features\")} →"
                     }
                 }
             }

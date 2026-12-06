@@ -34,7 +34,10 @@ pub fn BrandMark() -> Element {
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let use_cases_active = matches!(route, Route::UseCasesPage {});
-    let dx_active = matches!(route, Route::DxPage {} | Route::FrameworkPage {});
+    let features_active = matches!(
+        route,
+        Route::FeaturesPage {} | Route::DxPage {} | Route::FrameworkPage {}
+    );
     let docs_active = matches!(route, Route::DocsIndex {} | Route::DocPage { .. });
     let active_pill = "action-spring rounded-full bg-white/[0.1] px-3 py-1 text-text no-underline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-white/[0.06] hover:text-text active:scale-[0.97]";
@@ -58,9 +61,9 @@ pub fn SiteNav() -> Element {
                             "{t(\"nav-use-cases\")}"
                         }
                         Link {
-                            class: if dx_active { active_pill } else { idle_pill },
-                            to: Route::DxPage {},
-                            "{t(\"nav-developers\")}"
+                            class: if features_active { active_pill } else { idle_pill },
+                            to: Route::FeaturesPage {},
+                            "{t(\"nav-features\")}"
                         }
                         Link {
                             class: if docs_active { active_pill } else { idle_pill },
@@ -83,9 +86,9 @@ pub fn SiteNav() -> Element {
                         "{t(\"nav-use-cases\")}"
                     }
                     Link {
-                        class: if dx_active { mobile_active } else { mobile_idle },
-                        to: Route::DxPage {},
-                        "DX"
+                        class: if features_active { mobile_active } else { mobile_idle },
+                        to: Route::FeaturesPage {},
+                        "{t(\"nav-features\")}"
                     }
                     Link {
                         class: if docs_active { mobile_active } else { mobile_idle },
@@ -292,7 +295,8 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
 
 #[component]
 pub fn SiteFooter() -> Element {
-    let link_cls = "text-sm text-text-muted no-underline transition-colors duration-200 hover:text-text";
+    let link_cls =
+        "text-sm text-text-muted no-underline transition-colors duration-200 hover:text-text";
     let heading_cls = "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint";
 
     rsx! {
@@ -328,6 +332,7 @@ pub fn SiteFooter() -> Element {
                         ul { class: "mt-4 space-y-2.5",
                             li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
                             li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-things-done".into() }, "{t(\"footer-start\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "browser".into() }, "Browser" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "agents".into() }, "Agents" } }
@@ -338,7 +343,7 @@ pub fn SiteFooter() -> Element {
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::DxPage {}, "{t(\"nav-developers\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "{t(\"dx-get-started\")}" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "architecture".into() }, "How Vmux works" } }
                             li { Link { class: "{link_cls}", to: Route::DocPage { slug: "code-and-git".into() }, "Code & Git" } }

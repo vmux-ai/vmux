@@ -7,15 +7,14 @@ const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Get sh*t done";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
-const FRAMEWORK_DESCRIPTION: &str = "Rust made easy through ECS composition, clear conventions, and typed macros. Build cross-platform desktop, mobile, web, TUI, and server applications with MIT / Apache-2.0 SDK crates.";
+const FEATURES_TITLE: &str = "Vmux Features — How Vmux works";
+const FEATURES_DESCRIPTION: &str = "Layout, Chromium browser, 3-tier Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, and the MIT / Apache-2.0 Vmux Framework SDK.";
 const DOCS_TITLE: &str = "Vmux Docs";
 const DOCS_DESCRIPTION: &str =
     "Product guides, workflows, architecture, and Vmux Framework documentation.";
 const SITE_URL: &str = "https://vmux.ai/";
 const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
-const DX_URL: &str = "https://vmux.ai/dx";
-const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
+const FEATURES_URL: &str = "https://vmux.ai/features";
 const DOCS_URL: &str = "https://vmux.ai/docs";
 const PRIVACY_URL: &str = "https://vmux.ai/privacy";
 const SUPPORT_URL: &str = "https://vmux.ai/support";
@@ -47,6 +46,8 @@ pub enum Route {
     HomeStatic {},
     #[route("/use-cases")]
     UseCasesPage {},
+    #[route("/features")]
+    FeaturesPage {},
     #[route("/dx")]
     DxPage {},
     #[route("/framework")]
@@ -68,6 +69,7 @@ async fn static_routes() -> Result<Vec<String>, ServerFnError> {
         "/".to_string(),
         "/_home".to_string(),
         "/use-cases".to_string(),
+        "/features".to_string(),
         "/dx".to_string(),
         "/framework".to_string(),
         "/privacy".to_string(),
@@ -142,29 +144,26 @@ fn UseCasesPage() -> Element {
 }
 
 #[component]
-fn DxPage() -> Element {
+fn FeaturesPage() -> Element {
     rsx! {
         Metadata {
-            title: FRAMEWORK_TITLE.to_string(),
-            description: FRAMEWORK_DESCRIPTION.to_string(),
-            keywords: "vmux dx, IDE, coding, Rust GUI framework, Bevy ECS, Dioxus, Wry, cross-platform".to_string(),
-            url: DX_URL.to_string(),
+            title: FEATURES_TITLE.to_string(),
+            description: FEATURES_DESCRIPTION.to_string(),
+            keywords: "vmux features, layout, spaces, browser, knowledge notes, ACP agents, code editor, linux vm, rust sdk".to_string(),
+            url: FEATURES_URL.to_string(),
         }
         framework::Framework {}
     }
 }
 
 #[component]
+fn DxPage() -> Element {
+    rsx! { FeaturesPage {} }
+}
+
+#[component]
 fn FrameworkPage() -> Element {
-    rsx! {
-        Metadata {
-            title: FRAMEWORK_TITLE.to_string(),
-            description: FRAMEWORK_DESCRIPTION.to_string(),
-            keywords: "vmux framework, Rust GUI framework, Bevy ECS, Dioxus, Wry, cross-platform".to_string(),
-            url: FRAMEWORK_URL.to_string(),
-        }
-        framework::Framework {}
-    }
+    rsx! { FeaturesPage {} }
 }
 
 #[component]
@@ -354,8 +353,9 @@ fn TocItem(
     } else {
         "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };
-    let class =
-        format!("block truncate py-1 pr-2 text-xs no-underline transition-all duration-150 {indent} {color}");
+    let class = format!(
+        "block truncate py-1 pr-2 text-xs no-underline transition-all duration-150 {indent} {color}"
+    );
     let target_id = id.clone();
     rsx! {
         a {
@@ -459,7 +459,8 @@ mod spy {
             window.add_event_listener_with_callback("touchmove", unpin.as_ref().unchecked_ref());
         unpin.forget();
         let callback = Closure::<dyn FnMut()>::new(update);
-        let _ = window.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
+        let _ =
+            window.add_event_listener_with_callback("scroll", callback.as_ref().unchecked_ref());
         callback.forget();
     }
 }
