@@ -180,7 +180,7 @@ impl CanonicalBindings<'_, '_> {
     }
 }
 
-pub(super) fn resolve_groups(
+fn resolve_groups(
     groups: &[ShortcutGroup],
     sequence: &[ShortcutStroke],
 ) -> Option<(Vec<ShortcutStroke>, ProbeMatch)> {
@@ -356,7 +356,7 @@ fn stroke_from_key_combo(combo: &KeyCombo) -> ShortcutStroke {
     }
 }
 
-pub(super) fn stroke_from_native_input(input: &NativeKeyInput) -> ShortcutStroke {
+fn stroke_from_native_input(input: &NativeKeyInput) -> ShortcutStroke {
     let modifiers = Modifiers {
         ctrl: input.modifiers.ctrl,
         shift: input.modifiers.shift,

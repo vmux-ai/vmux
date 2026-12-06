@@ -8,8 +8,8 @@ use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet};
 use vmux_layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_layout::window::WindowHierarchy;
 
+use super::Shortcuts;
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
-use super::{CanonicalBindings, Shortcuts};
 
 pub(super) struct ShortcutInterceptPlugin;
 
