@@ -122,7 +122,7 @@ fn submit_store(
 
 fn drain_read(mut jobs: Query<(Entity, &mut ReadTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut jobs {
-        let Some(result) = task.0.poll() else {
+        let Some(result) = crate::driver::key::poll_call(&mut task.0) else {
             continue;
         };
         commands
@@ -138,7 +138,7 @@ fn drain_observe(
     mut commands: Commands,
 ) {
     for (entity, io, mut task) in &mut jobs {
-        let Some(result) = task.0.poll() else {
+        let Some(result) = crate::driver::key::poll_call(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<ObserveTask>();
@@ -161,7 +161,7 @@ fn drain_observe(
 
 fn drain_generate(mut jobs: Query<(Entity, &KeyIo, &mut GenerateTask)>, mut commands: Commands) {
     for (entity, io, mut task) in &mut jobs {
-        let Some(result) = task.0.poll() else {
+        let Some(result) = crate::driver::key::poll_call(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<GenerateTask>();
@@ -185,7 +185,7 @@ fn drain_store(
     mut commands: Commands,
 ) {
     for (entity, io, buffer, mut task) in &mut jobs {
-        let Some(result) = task.0.poll() else {
+        let Some(result) = crate::driver::key::poll_call(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<(StoreTask, StoreBuffer)>();

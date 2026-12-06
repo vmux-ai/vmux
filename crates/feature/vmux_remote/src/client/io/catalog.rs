@@ -251,7 +251,7 @@ fn submit_read_stream_event(
                         stream: None,
                     };
                 }
-                frame = subscription.next_frame() => frame,
+                frame = crate::driver::quic::next_subscription_frame(subscription) => frame,
             };
             match frame {
                 StreamFrame::Event(shared) => match Api::event(*shared) {

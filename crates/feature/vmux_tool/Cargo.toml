@@ -15,8 +15,10 @@ async-io = "2"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
+crossbeam-channel = { workspace = true }
 inventory = "0.3"
 ron = { workspace = true }
+tokio = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

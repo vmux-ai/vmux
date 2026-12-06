@@ -1,18 +1,13 @@
-use std::sync::mpsc;
 use std::task::Waker;
-use std::thread::JoinHandle;
 
 use bevy::prelude::*;
-use parking_lot::Mutex;
+use bevy::tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;
 
 pub(crate) struct NativeCall<T: Send + 'static> {
-    receiver: Mutex<mpsc::Receiver<Result<T, String>>>,
-    worker: Option<JoinHandle<()>>,
-    result: Option<Result<T, String>>,
-    wake: Option<Waker>,
+    task: Option<Task<Result<T, String>>>,
 }
 
 impl<T: Send + 'static> NativeCall<T> {
@@ -20,60 +15,31 @@ impl<T: Send + 'static> NativeCall<T> {
         wake: Option<Waker>,
         call: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Self {
-        let (sender, receiver) = mpsc::channel();
-        let worker_wake = wake.clone();
-        let worker = std::thread::spawn(move || {
+        let task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
                 Ok(result) => result,
                 Err(_) => Err("Vault native key worker failed".to_string()),
             };
-            let _ = sender.send(result);
-            drop(sender);
-            if let Some(wake) = worker_wake {
+            if let Some(wake) = wake {
                 wake.wake();
             }
+            result
         });
-        Self {
-            receiver: Mutex::new(receiver),
-            worker: Some(worker),
-            result: None,
-            wake,
-        }
+        Self { task: Some(task) }
     }
+}
 
-    pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
-        if self.result.is_none() {
-            match self.receiver.get_mut().try_recv() {
-                Ok(result) => self.result = Some(result),
-                Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.result = Some(Err("Vault native key worker failed".to_string()));
-                }
-            }
-        }
-        if self
-            .worker
-            .as_ref()
-            .is_some_and(|worker| !worker.is_finished())
-        {
-            if let Some(wake) = &self.wake {
-                wake.wake_by_ref();
-            }
-            return None;
-        }
-        if let Some(worker) = self.worker.take()
-            && worker.join().is_err()
-        {
-            self.result = Some(Err("Vault native key worker failed".to_string()));
-        }
-        self.result.take()
-    }
+pub(crate) fn poll_call<T: Send + 'static>(call: &mut NativeCall<T>) -> Option<Result<T, String>> {
+    let task = call.task.as_mut()?;
+    let result = future::block_on(future::poll_once(task))?;
+    call.task = None;
+    Some(result)
 }
 
 impl<T: Send + 'static> Drop for NativeCall<T> {
     fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Some(task) = self.task.take() {
+            let _ = future::block_on(task);
         }
     }
 }

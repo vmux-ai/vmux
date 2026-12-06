@@ -68,7 +68,7 @@ impl Clipboard<'_, '_> {
         if !self.documents.contains(entity) {
             return None;
         }
-        self.handle.as_mut()?.read()
+        crate::driver::clipboard::read_text(self.handle.as_deref_mut()?)
     }
 
     pub(super) fn write(&mut self, entity: Entity, text: String) -> bool {
@@ -76,7 +76,7 @@ impl Clipboard<'_, '_> {
             return false;
         }
         self.handle
-            .as_mut()
-            .is_some_and(|handle| handle.write(text))
+            .as_deref_mut()
+            .is_some_and(|handle| crate::driver::clipboard::write_text(handle, text))
     }
 }

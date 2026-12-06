@@ -1,8 +1,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::OnceLock;
 use std::time::Duration;
+
+use crossbeam_channel::{Receiver, unbounded};
 
 use crate::driver::fs::ExternalFsIo;
 use crate::host::external::PROVIDER_READ_LIMIT;
@@ -74,7 +76,7 @@ impl Files {
 pub(crate) struct ProcessReader {
     child: Child,
     input: ChildStdin,
-    output: mpsc::Receiver<Result<serde_json::Value, String>>,
+    output: Receiver<Result<serde_json::Value, String>>,
 }
 
 impl ProcessReader {
@@ -88,53 +90,64 @@ impl ProcessReader {
             .map_err(|error| error.to_string())?;
         let input = child.stdin.take().ok_or("history reader has no input")?;
         let stdout = child.stdout.take().ok_or("history reader has no output")?;
-        let (sender, output) = mpsc::channel();
+        let (sender, output) = unbounded();
         let process = Self {
             child,
             input,
             output,
         };
-        std::thread::Builder::new()
-            .name("vmux-history-reader-output".into())
-            .spawn(move || {
-                let mut reader = BufReader::new(stdout);
-                loop {
-                    let mut line = String::new();
-                    let read = Read::by_ref(&mut reader)
-                        .take(PROVIDER_READ_LIMIT as u64)
-                        .read_line(&mut line);
-                    let result = match read {
-                        Ok(0) => break,
-                        Ok(_) if line.ends_with('\n') => {
-                            serde_json::from_str(&line).map_err(|error| error.to_string())
-                        }
-                        Ok(_) => Err("history reader response exceeds the limit".into()),
-                        Err(error) => Err(error.to_string()),
-                    };
-                    if sender.send(result).is_err() {
-                        break;
+        let handle = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle,
+            Err(_) => {
+                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+                RUNTIME
+                    .get_or_init(vmux_ecs::TokioRuntime::new)
+                    .handle()
+                    .clone()
+            }
+        };
+        handle.spawn_blocking(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut line = String::new();
+                let read = Read::by_ref(&mut reader)
+                    .take(PROVIDER_READ_LIMIT as u64)
+                    .read_line(&mut line);
+                let result = match read {
+                    Ok(0) => break,
+                    Ok(_) if line.ends_with('\n') => {
+                        serde_json::from_str(&line).map_err(|error| error.to_string())
                     }
+                    Ok(_) => Err("history reader response exceeds the limit".into()),
+                    Err(error) => Err(error.to_string()),
+                };
+                if sender.send(result).is_err() {
+                    break;
                 }
-            })
-            .map_err(|error| error.to_string())?;
+            }
+        });
         Ok(process)
     }
+}
 
-    pub(crate) fn read(&mut self, request: serde_json::Value) -> Result<serde_json::Value, String> {
-        serde_json::to_writer(&mut self.input, &request).map_err(|error| error.to_string())?;
-        self.input
-            .write_all(b"\n")
-            .map_err(|error| error.to_string())?;
-        self.input.flush().map_err(|error| error.to_string())?;
-        let value = self
-            .output
-            .recv_timeout(Duration::from_secs(10))
-            .map_err(|error| error.to_string())??;
-        if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-            return Err(error.into());
-        }
-        Ok(value)
+pub(crate) fn read_process_response(
+    process: &mut ProcessReader,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    serde_json::to_writer(&mut process.input, &request).map_err(|error| error.to_string())?;
+    process
+        .input
+        .write_all(b"\n")
+        .map_err(|error| error.to_string())?;
+    process.input.flush().map_err(|error| error.to_string())?;
+    let value = process
+        .output
+        .recv_timeout(Duration::from_secs(10))
+        .map_err(|error| error.to_string())??;
+    if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+        return Err(error.into());
     }
+    Ok(value)
 }
 
 impl Drop for ProcessReader {

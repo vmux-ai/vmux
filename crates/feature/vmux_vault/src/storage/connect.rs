@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
 use std::time::Duration;
 
+use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
+use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
 
 use super::VaultStorage;
@@ -98,7 +98,7 @@ impl GitHubAuthorization {
             .stderr
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = unbounded();
         let stdout_reader = Self::spawn_line_reader(stdout, sender.clone());
         let stderr_reader = Self::spawn_line_reader(stderr, sender);
         let mut lines = Vec::new();
@@ -107,8 +107,8 @@ impl GitHubAuthorization {
             if canceled() {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
+                future::block_on(stdout_reader);
+                future::block_on(stderr_reader);
                 return Err("GitHub authorization canceled".to_string());
             }
             match receiver.recv_timeout(Duration::from_millis(50)) {
@@ -130,8 +130,8 @@ impl GitHubAuthorization {
                 None => continue,
             }
         };
-        let _ = stdout_reader.join();
-        let _ = stderr_reader.join();
+        future::block_on(stdout_reader);
+        future::block_on(stderr_reader);
         for line in receiver.try_iter() {
             if !reported_code && let Some(code) = Self::device_code(&line) {
                 progress(code);
@@ -164,11 +164,11 @@ impl GitHubAuthorization {
             .map(str::to_string)
     }
 
-    fn spawn_line_reader<R>(reader: R, sender: mpsc::Sender<String>) -> thread::JoinHandle<()>
+    fn spawn_line_reader<R>(reader: R, sender: Sender<String>) -> Task<()>
     where
         R: Read + Send + 'static,
     {
-        thread::spawn(move || {
+        IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
             for line in BufReader::new(reader).lines().map_while(Result::ok) {
                 if sender.send(line).is_err() {
                     break;

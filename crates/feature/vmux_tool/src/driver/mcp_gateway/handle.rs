@@ -1,5 +1,6 @@
-use std::sync::mpsc;
+use std::sync::OnceLock;
 
+use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
 
 use super::{ExternalListOutcome, McpGateway};
@@ -7,57 +8,65 @@ use super::{ExternalListOutcome, McpGateway};
 enum GatewayCommand {
     List {
         server_filter: Option<String>,
-        reply: mpsc::Sender<ExternalListOutcome>,
+        reply: Sender<ExternalListOutcome>,
     },
     Describe {
         servers: Vec<String>,
-        reply: mpsc::Sender<ExternalListOutcome>,
+        reply: Sender<ExternalListOutcome>,
     },
     Call {
         qualified_name: String,
         arguments: Value,
-        reply: mpsc::Sender<Result<Value, String>>,
+        reply: Sender<Result<Value, String>>,
     },
 }
 
 #[derive(Clone)]
 pub struct McpGatewayHandle {
-    sender: mpsc::Sender<GatewayCommand>,
+    sender: Sender<GatewayCommand>,
 }
 
 impl McpGatewayHandle {
     pub fn spawn(gateway: McpGateway) -> Self {
-        let (sender, receiver) = mpsc::channel::<GatewayCommand>();
-        let _ = std::thread::Builder::new()
-            .name("vmux-mcp-gateway".into())
-            .spawn(move || {
-                let mut gateway = gateway;
-                while let Ok(command) = receiver.recv() {
-                    match command {
-                        GatewayCommand::List {
-                            server_filter,
-                            reply,
-                        } => {
-                            let _ = reply.send(gateway.list_tools(server_filter.as_deref()));
-                        }
-                        GatewayCommand::Describe { servers, reply } => {
-                            let _ = reply.send(gateway.describe_servers(&servers));
-                        }
-                        GatewayCommand::Call {
-                            qualified_name,
-                            arguments,
-                            reply,
-                        } => {
-                            let _ = reply.send(gateway.call_tool(&qualified_name, arguments));
-                        }
+        let (sender, receiver) = unbounded::<GatewayCommand>();
+        let handle = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle,
+            Err(_) => {
+                static RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+                RUNTIME
+                    .get_or_init(vmux_ecs::TokioRuntime::new)
+                    .handle()
+                    .clone()
+            }
+        };
+        handle.spawn_blocking(move || {
+            let mut gateway = gateway;
+            while let Ok(command) = receiver.recv() {
+                match command {
+                    GatewayCommand::List {
+                        server_filter,
+                        reply,
+                    } => {
+                        let _ = reply.send(gateway.list_tools(server_filter.as_deref()));
+                    }
+                    GatewayCommand::Describe { servers, reply } => {
+                        let _ = reply.send(gateway.describe_servers(&servers));
+                    }
+                    GatewayCommand::Call {
+                        qualified_name,
+                        arguments,
+                        reply,
+                    } => {
+                        let _ = reply.send(gateway.call_tool(&qualified_name, arguments));
                     }
                 }
-            });
+            }
+        });
         Self { sender }
     }
 
     pub fn list_tools(&self, server_filter: Option<String>) -> ExternalListOutcome {
-        let (reply, rx) = mpsc::channel();
+        let (reply, rx) = bounded(1);
         if self
             .sender
             .send(GatewayCommand::List {
@@ -72,7 +81,7 @@ impl McpGatewayHandle {
     }
 
     pub fn describe_servers(&self, servers: Vec<String>) -> ExternalListOutcome {
-        let (reply, rx) = mpsc::channel();
+        let (reply, rx) = bounded(1);
         if self
             .sender
             .send(GatewayCommand::Describe { servers, reply })
@@ -84,7 +93,7 @@ impl McpGatewayHandle {
     }
 
     pub fn call_tool(&self, qualified_name: String, arguments: Value) -> Result<Value, String> {
-        let (reply, rx) = mpsc::channel();
+        let (reply, rx) = bounded(1);
         self.sender
             .send(GatewayCommand::Call {
                 qualified_name,

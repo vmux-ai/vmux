@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::{Receiver, bounded};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use url::Url;
@@ -17,7 +17,7 @@ use crate::mcp_config::{McpAuthSpec, McpResolvedServer, McpServerSpec};
 pub(super) struct StdioConnection {
     child: Child,
     stdin: ChildStdin,
-    stdout: mpsc::Receiver<Value>,
+    stdout: Receiver<Value>,
 }
 
 impl Drop for StdioConnection {
@@ -45,7 +45,7 @@ pub(super) enum ExternalConnection {
         header_env: BTreeMap<String, String>,
         bearer_env: Option<String>,
         auth: McpAuthSpec,
-        receiver: mpsc::Receiver<Value>,
+        receiver: Receiver<Value>,
     },
 }
 
@@ -117,8 +117,8 @@ impl ExternalConnection {
             .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
         let stdin = child.stdin.take().ok_or("child stdin unavailable")?;
         let child_stdout = child.stdout.take().ok_or("child stdout unavailable")?;
-        let (sender, receiver) = mpsc::sync_channel::<Value>(Self::CHANNEL_BOUND);
-        std::thread::spawn(move || {
+        let (sender, receiver) = bounded::<Value>(Self::CHANNEL_BOUND);
+        ProxyTransport::blocking_handle().spawn_blocking(move || {
             let mut reader = BufReader::new(child_stdout);
             let mut line = String::new();
             loop {
@@ -300,7 +300,7 @@ impl ExternalConnection {
     }
 
     fn await_channel_response(
-        receiver: &mpsc::Receiver<Value>,
+        receiver: &Receiver<Value>,
         id: u64,
         label: &str,
     ) -> Result<Value, String> {
@@ -381,7 +381,7 @@ impl ExternalConnection {
         header_env: &BTreeMap<String, String>,
         bearer_env: Option<&str>,
         auth: &McpAuthSpec,
-    ) -> Result<(String, mpsc::Receiver<Value>), String> {
+    ) -> Result<(String, Receiver<Value>), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
         let stream_client = Client::builder()
             .connect_timeout(Duration::from_secs(15))
@@ -418,8 +418,8 @@ impl ExternalConnection {
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
-        let (sender, receiver) = mpsc::sync_channel(Self::CHANNEL_BOUND);
-        std::thread::spawn(move || {
+        let (sender, receiver) = bounded(Self::CHANNEL_BOUND);
+        ProxyTransport::blocking_handle().spawn_blocking(move || {
             ProxyTransport::pump_sse_channel(&mut sse_reader, &sender);
         });
         Ok((endpoint.to_string(), receiver))
