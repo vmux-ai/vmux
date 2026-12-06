@@ -100,15 +100,18 @@ impl Writer<'_, '_> {
         stacks: &[Entity],
         focus: bool,
         split: bool,
+        before: bool,
     ) -> Entity {
         if split {
             let target = self
                 .tree
-                .split_or_extend(anchor, direction, stacks, focus, true);
+                .split_or_extend(anchor, direction, stacks, focus, true, before);
             self.touch(target);
             return target;
         }
-        let (holder, target) = self.tree.spawn_split(anchor, direction, stacks, focus);
+        let (holder, target) = self
+            .tree
+            .spawn_split(anchor, direction, stacks, focus, before);
         self.touch(holder);
         self.touch(target);
         target
@@ -129,6 +132,20 @@ impl Writer<'_, '_> {
             request_id: (!registered).then_some(intent.request_id),
         });
     }
+
+    fn refuse_stale(&mut self, operation: Entity, intent: &OpenIntent, registered: bool) {
+        if !registered {
+            self.responses.write(
+                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
+                    intent.request_id,
+                ))
+                .response(vmux_api::protocol::AgentCommandResult::Error(
+                    "placement source changed before commit".into(),
+                )),
+            );
+        }
+        self.commands.entity(operation).despawn();
+    }
 }
 
 fn open(
@@ -146,17 +163,7 @@ fn open(
     if !matches!(state, OperationState::Pending | OperationState::Running)
         || !layout.valid(origin.entity(), *scope)
     {
-        if !layout.registered(&intent.url) {
-            writer.responses.write(
-                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                    intent.request_id,
-                ))
-                .response(vmux_api::protocol::AgentCommandResult::Error(
-                    "placement source changed before commit".into(),
-                )),
-            );
-        }
-        writer.commands.entity(operation).despawn();
+        writer.refuse_stale(operation, intent, layout.registered(&intent.url));
         return;
     }
     let anchor = origin.entity();
@@ -184,6 +191,13 @@ fn open(
             let (target, split) = layout.destination(anchor, &intent.url);
             fit.constrain(anchor, target, split, false)
         };
+        let before = matches!(
+            intent.direction,
+            Some(
+                vmux_api::open_target::PaneDirection::Left
+                    | vmux_api::open_target::PaneDirection::Top
+            )
+        );
         if let Some(direction) = split {
             pane = writer.split(
                 pane,
@@ -191,6 +205,7 @@ fn open(
                 &layout.stacks(pane),
                 intent.focus,
                 layout.is_split(pane),
+                before,
             );
         } else if layout.placement(&intent.url).refresh {
             writer.touch(pane);
@@ -283,6 +298,12 @@ fn place(
     } else {
         (anchor, None)
     };
+    let before = matches!(
+        intent.direction,
+        Some(
+            vmux_api::open_target::PaneDirection::Left | vmux_api::open_target::PaneDirection::Top
+        )
+    );
     if let Some(direction) = split {
         let stacks: Vec<_> = layout
             .stacks(pane)
@@ -295,6 +316,7 @@ fn place(
             &stacks,
             intent.focus,
             layout.is_split(pane),
+            before,
         );
     }
     writer

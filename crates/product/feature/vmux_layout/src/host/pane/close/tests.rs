@@ -277,3 +277,74 @@ fn closing_one_of_three_siblings_keeps_split_intact() {
         );
     }
 }
+
+#[test]
+fn collapsing_nested_split_preserves_pane_size_flex_grow() {
+    let mut app = app();
+    app.world_mut().spawn(PrimaryWindow);
+    let tab = app
+        .world_mut()
+        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .id();
+    let root = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            Node {
+                flex_direction: FlexDirection::Row,
+                ..default()
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let nested = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Column,
+            },
+            PaneSize { flex_grow: 3.0 },
+            Node {
+                flex_grow: 3.0,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let right = place_pane(
+        &mut app,
+        root,
+        Vec2::new(800.0, 400.0),
+        Vec2::new(400.0, 800.0),
+    );
+    let top = place_pane(
+        &mut app,
+        nested,
+        Vec2::new(200.0, 200.0),
+        Vec2::new(400.0, 400.0),
+    );
+    let bottom = place_pane(
+        &mut app,
+        nested,
+        Vec2::new(200.0, 600.0),
+        Vec2::new(400.0, 400.0),
+    );
+    app.world_mut().entity_mut(right).insert(LastActivatedAt(5));
+    app.world_mut().entity_mut(top).insert(LastActivatedAt(10));
+    app.world_mut()
+        .entity_mut(bottom)
+        .insert(LastActivatedAt(20));
+    app.world_mut()
+        .resource_mut::<Messages<CloseRequest>>()
+        .write(CloseRequest);
+
+    app.update();
+
+    assert!(app.world().get::<PaneSplit>(nested).is_none());
+    assert_eq!(app.world().get::<Node>(nested).unwrap().flex_grow, 3.0);
+}

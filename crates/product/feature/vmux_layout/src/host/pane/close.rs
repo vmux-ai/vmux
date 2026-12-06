@@ -13,7 +13,7 @@ use crate::{
     stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack},
 };
 
-use super::{CloseRequest, Pane, PaneHierarchy, PaneSplit, PaneStacks};
+use super::{CloseRequest, Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks};
 use crate::host::command::LayoutRequestSet;
 
 pub(super) struct ClosePlugin;
@@ -102,6 +102,7 @@ fn close(
     focus: LayoutFocus,
     child_of: Query<&ChildOf>,
     splits: Query<&PaneSplit>,
+    pane_sizes: Query<&PaneSize>,
     stacks: Query<Entity, With<Stack>>,
     mut nodes: Query<&mut Node, With<Pane>>,
     focused_space: crate::space::FocusedSpace,
@@ -167,6 +168,7 @@ fn close(
             &pane_stacks,
             &focus,
             &splits,
+            &pane_sizes,
             &stacks,
             &mut nodes,
             &mut commands,
@@ -183,6 +185,7 @@ fn collapse_single_sibling(
     pane_stacks: &PaneStacks,
     focus: &LayoutFocus,
     splits: &Query<&PaneSplit>,
+    pane_sizes: &Query<&PaneSize>,
     stacks: &Query<Entity, With<Stack>>,
     nodes: &mut Query<&mut Node, With<Pane>>,
     commands: &mut Commands,
@@ -213,9 +216,13 @@ fn collapse_single_sibling(
         }
     } else {
         new_active_pane = parent;
+        let flex_grow = pane_sizes
+            .get(parent)
+            .map(|size| size.flex_grow)
+            .unwrap_or(1.0);
         commands.entity(parent).remove::<PaneSplit>();
         commands.entity(parent).insert(Node {
-            flex_grow: 1.0,
+            flex_grow,
             flex_basis: Val::Px(0.0),
             align_items: AlignItems::Stretch,
             justify_content: JustifyContent::Stretch,

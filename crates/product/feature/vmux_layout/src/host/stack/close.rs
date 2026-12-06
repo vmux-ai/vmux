@@ -7,7 +7,7 @@ use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 use vmux_history::LastActivatedAt;
 
-use crate::pane::{Pane, PaneHierarchy, PaneSplit, PaneStacks};
+use crate::pane::{Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks};
 use crate::presentation::{Projection, Retiring, Transition};
 use crate::tab::{CloseTabRequest, Tab};
 
@@ -43,6 +43,7 @@ struct StackCloser<'w, 's> {
     pane_stacks: PaneStacks<'w, 's>,
     child_of: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
+    pane_sizes: Query<'w, 's, &'static PaneSize>,
     startup_urls: Query<'w, 's, &'static vmux_ecs::EffectiveStartupUrl, With<crate::space::Space>>,
     startup_page: vmux_ecs::page::StartupPageUrl<'w, 's>,
     close_tab_requests: MessageWriter<'w, CloseTabRequest>,
@@ -399,9 +400,14 @@ fn collapse_pane_sibling(
         });
     } else {
         new_active_pane = parent;
+        let flex_grow = closer
+            .pane_sizes
+            .get(parent)
+            .map(|size| size.flex_grow)
+            .unwrap_or(1.0);
         commands.entity(parent).remove::<PaneSplit>();
         commands.entity(parent).insert(Node {
-            flex_grow: 1.0,
+            flex_grow,
             flex_basis: Val::Px(0.0),
             align_items: AlignItems::Stretch,
             justify_content: JustifyContent::Stretch,

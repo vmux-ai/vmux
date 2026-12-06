@@ -176,14 +176,25 @@ fn request_focus(
     }
 }
 
-fn focus_pane(mut requests: MessageReader<FocusPaneRequest>, mut commands: Commands) {
+fn focus_pane(
+    mut requests: MessageReader<FocusPaneRequest>,
+    panes: Query<(), With<crate::pane::Pane>>,
+    mut commands: Commands,
+) {
     for request in requests.read() {
-        let Ok((_, bits)) = crate::protocol::NodeKind::parse_id(&request.pane) else {
+        let Ok((kind, bits)) = crate::protocol::NodeKind::parse_id(&request.pane) else {
             continue;
         };
-        commands.trigger(vmux_ecs::ActivateRequest {
-            entity: Entity::from_bits(bits),
-        });
+        if kind != crate::protocol::NodeKind::Pane {
+            continue;
+        }
+        let Some(entity) = Entity::try_from_bits(bits) else {
+            continue;
+        };
+        if !panes.contains(entity) {
+            continue;
+        }
+        commands.trigger(vmux_ecs::ActivateRequest { entity });
     }
 }
 
@@ -300,5 +311,36 @@ mod tests {
             responses[0].result,
             AgentCommandResult::Error("worktree failed".to_string())
         );
+    }
+
+    #[test]
+    fn focus_pane_ignores_invalid_entity_bits_and_non_pane_targets() {
+        #[derive(Resource, Default)]
+        struct Activated(Vec<Entity>);
+
+        let mut app = App::new();
+        app.init_resource::<Activated>()
+            .add_message::<FocusPaneRequest>()
+            .add_systems(Update, focus_pane)
+            .add_observer(
+                |trigger: On<vmux_ecs::ActivateRequest>, mut activated: ResMut<Activated>| {
+                    activated.0.push(trigger.event().entity);
+                },
+            );
+        let valid_pane = app.world_mut().spawn(crate::pane::Pane).id();
+        let non_pane = app.world_mut().spawn_empty().id();
+
+        for pane in [
+            "pane:4294967295".to_string(),
+            "pane:18446744073709551615".to_string(),
+            crate::protocol::NodeKind::Tab.id(valid_pane.to_bits()),
+            crate::protocol::NodeKind::Pane.id(non_pane.to_bits()),
+            crate::protocol::NodeKind::Pane.id(valid_pane.to_bits()),
+        ] {
+            app.world_mut().write_message(FocusPaneRequest { pane });
+        }
+        app.update();
+
+        assert_eq!(app.world().resource::<Activated>().0, vec![valid_pane]);
     }
 }

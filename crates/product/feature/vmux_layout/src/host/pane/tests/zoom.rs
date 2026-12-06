@@ -520,3 +520,150 @@ fn zoom_hides_siblings_at_each_split_ancestor() {
     assert!(zoomed.hidden.contains(&right_bot));
     assert!(zoomed.hidden.contains(&left));
 }
+
+#[test]
+fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
+        .add_message::<LauncherDismissRequest>()
+        .init_resource::<ConfirmCloseSettings>()
+        .insert_resource(test_settings())
+        .add_plugins(PaneZoomPlugin);
+
+    let _window = app.world_mut().spawn(PrimaryWindow).id();
+    let tab = app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(crate::event::PANE_GAP_PX),
+                ..default()
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf_a = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSize { flex_grow: 2.0 },
+            Node {
+                flex_grow: 2.0,
+                ..default()
+            },
+            LastActivatedAt(10),
+            ChildOf(split),
+        ))
+        .id();
+    let leaf_b = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSize { flex_grow: 1.0 },
+            Node {
+                flex_grow: 1.0,
+                ..default()
+            },
+            LastActivatedAt(20),
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(10), ChildOf(leaf_a)));
+    app.world_mut()
+        .spawn((Stack::default(), LastActivatedAt(20), ChildOf(leaf_b)));
+
+    app.world_mut()
+        .resource_mut::<Messages<ToggleZoomRequest>>()
+        .write(ToggleZoomRequest);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_some());
+
+    {
+        let mut node_a = app.world_mut().get_mut::<Node>(leaf_a).unwrap();
+        node_a.display = Display::None;
+        node_a.flex_grow = 0.0;
+    }
+    app.world_mut().get_mut::<Node>(split).unwrap().column_gap = Val::Px(0.0);
+
+    app.world_mut().despawn(leaf_b);
+    app.update();
+
+    assert!(app.world().get::<Zoomed>(tab).is_none());
+    let node_a = app.world().get::<Node>(leaf_a).unwrap();
+    assert_eq!(node_a.display, Display::Flex);
+    assert_eq!(node_a.flex_grow, 2.0);
+    assert_eq!(
+        app.world().get::<Node>(split).unwrap().column_gap,
+        Val::Px(crate::event::PANE_GAP_PX)
+    );
+}
+
+#[test]
+fn non_animated_unzoom_restores_ancestor_split_gaps() {
+    let mut app = App::new();
+    let mut settings = test_settings();
+    settings.pane.gap = 12.0;
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ))
+    .insert_resource(settings);
+
+    let tab = app.world_mut().spawn(Tab::default()).id();
+    let split = app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Column,
+            },
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(0.0),
+                ..default()
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let leaf = app
+        .world_mut()
+        .spawn((Pane, Node::default(), ChildOf(split)))
+        .id();
+    let sib = app
+        .world_mut()
+        .spawn((
+            Pane,
+            Node {
+                display: Display::None,
+                flex_grow: 0.0,
+                ..default()
+            },
+            ChildOf(split),
+        ))
+        .id();
+    app.world_mut().entity_mut(tab).insert(Zoomed {
+        leaf,
+        hidden: vec![sib],
+    });
+    app.update();
+
+    app.world_mut().entity_mut(tab).remove::<Zoomed>();
+    app.update();
+
+    assert_eq!(app.world().get::<Node>(sib).unwrap().display, Display::Flex);
+    assert_eq!(
+        app.world().get::<Node>(split).unwrap().row_gap,
+        Val::Px(12.0)
+    );
+}

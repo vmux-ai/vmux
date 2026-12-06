@@ -51,6 +51,10 @@ fn handle_in(
             .unwrap_or_else(|| focused_space.resolved_startup_url());
 
         let split_dir = PaneSplitDirection::from(*direction);
+        let before = matches!(
+            direction,
+            vmux_api::open_target::PaneDirection::Left | vmux_api::open_target::PaneDirection::Top
+        );
 
         let (target_pane, was_split) = match target {
             PaneTarget::Existing => match pane_hierarchy.sibling(active, *direction) {
@@ -60,7 +64,7 @@ fn handle_in(
                         .get(active)
                         .map(|c| c.iter().filter(|&e| tab_filter.contains(e)).collect())
                         .unwrap_or_default();
-                    let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true);
+                    let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true, before);
                     (p2, true)
                 }
             },
@@ -69,7 +73,7 @@ fn handle_in(
                     .get(active)
                     .map(|c| c.iter().filter(|&e| tab_filter.contains(e)).collect())
                     .unwrap_or_default();
-                let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true);
+                let p2 = tree.split_leaf(active, split_dir, &existing_tabs, true, before);
                 (p2, true)
             }
         };
@@ -88,12 +92,14 @@ fn handle_in(
                 request_id: None,
             });
         } else {
+            commands.entity(target_pane).insert(LastActivatedAt::now());
             match mode {
                 PaneOpenMode::InPlace => {
                     let active_stack = focus
                         .stack(target_pane)
                         .or_else(|| pane_stacks.first(target_pane));
                     if let Some(stack) = active_stack {
+                        commands.entity(stack).insert(LastActivatedAt::now());
                         page_open_requests.write(PageOpenRequest {
                             target: PageOpenTarget::Stack(stack),
                             url: resolved,

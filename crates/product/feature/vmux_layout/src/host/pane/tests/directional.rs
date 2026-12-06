@@ -301,3 +301,77 @@ fn in_pane_existing_falls_back_to_new_split_when_no_sibling() {
     assert_eq!(collected.0.len(), 1);
     assert_eq!(collected.0[0].url, "https://x");
 }
+
+#[test]
+fn in_pane_new_split_left_and_top_insert_new_pane_before_existing() {
+    for (direction, expected_split) in [
+        (PaneDirection::Left, PaneSplitDirection::Row),
+        (PaneDirection::Top, PaneSplitDirection::Column),
+    ] {
+        let mut app = build_in_pane_app();
+        let (_tab, pane, existing_stack) = build_single_pane(&mut app);
+
+        app.world_mut()
+            .resource_mut::<Messages<OpenRequest>>()
+            .write(OpenRequest {
+                direction,
+                target: PaneTarget::NewSplit,
+                mode: PaneOpenMode::NewStack,
+                url: Some("https://before".into()),
+            });
+        app.update();
+
+        assert_eq!(
+            app.world().get::<PaneSplit>(pane).unwrap().direction,
+            expected_split
+        );
+        let children: Vec<Entity> = app
+            .world()
+            .get::<Children>(pane)
+            .unwrap()
+            .iter()
+            .filter(|e| app.world().get::<Pane>(*e).is_some())
+            .collect();
+        assert_eq!(children.len(), 2);
+
+        let collected = app.world().resource::<InPaneCollectedSpawns>();
+        assert_eq!(collected.0.len(), 1);
+        let PageOpenTarget::Stack(new_stack) = collected.0[0].target else {
+            panic!("expected stack target");
+        };
+        assert_eq!(
+            app.world().get::<ChildOf>(new_stack).map(Relationship::get),
+            Some(children[0])
+        );
+        assert_eq!(
+            app.world()
+                .get::<ChildOf>(existing_stack)
+                .map(Relationship::get),
+            Some(children[1])
+        );
+        assert!(
+            app.world().get::<LastActivatedAt>(children[0]).unwrap().0
+                > app.world().get::<LastActivatedAt>(children[1]).unwrap().0
+        );
+    }
+}
+
+#[test]
+fn in_pane_existing_updates_last_activated_at_on_target_pane() {
+    let mut app = build_in_pane_app();
+    let (_tab, _split, left, right) = build_pre_split(&mut app);
+
+    app.world_mut()
+        .resource_mut::<Messages<OpenRequest>>()
+        .write(OpenRequest {
+            direction: PaneDirection::Right,
+            target: PaneTarget::Existing,
+            mode: PaneOpenMode::InPlace,
+            url: Some("https://focused".into()),
+        });
+    app.update();
+
+    let left_at = app.world().get::<LastActivatedAt>(left).unwrap().0;
+    let right_at = app.world().get::<LastActivatedAt>(right).unwrap().0;
+    assert!(right_at > left_at);
+}

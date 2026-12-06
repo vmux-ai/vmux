@@ -7,7 +7,7 @@ use vmux_ecs::store::{PageRestore, WorkspaceRestoreValidator, WorkspaceStoreVali
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
 
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
+use crate::pane::{Pane, PaneSize, PaneSplit};
 use crate::space::Space;
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -161,31 +161,25 @@ impl PersistedLayout<'_, '_> {
 
     fn restore_splits_and_panes(&self, primary_window: Entity, commands: &mut Commands) {
         for (entity, split) in &self.splits {
-            let flex_direction = match split.direction {
-                PaneSplitDirection::Row => FlexDirection::Row,
-                PaneSplitDirection::Column => FlexDirection::Column,
-            };
             let gap = split.direction.gaps(crate::event::PANE_GAP_PX);
+            let flex_grow = self.pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
             commands.entity(entity).insert((
                 HostWindow(primary_window),
                 Transform::default(),
                 Node {
-                    flex_grow: 1.0,
+                    flex_grow,
                     min_height: Val::Px(0.0),
-                    flex_direction,
+                    flex_direction: split.direction.flex_direction(),
                     column_gap: gap.column_gap,
                     row_gap: gap.row_gap,
+                    align_items: AlignItems::Stretch,
                     ..default()
                 },
             ));
         }
 
         for pane in &self.panes {
-            let flex_grow = self
-                .pane_sizes
-                .get(pane)
-                .map(|size| size.flex_grow)
-                .unwrap_or(1.0);
+            let flex_grow = self.pane_sizes.get(pane).map_or(1.0, |s| s.flex_grow);
             commands.entity(pane).insert((
                 Transform::default(),
                 Node {
@@ -316,6 +310,7 @@ fn restore_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::PaneSplitDirection;
 
     #[test]
     fn restored_tabs_are_ordered_before_legacy_tabs() {
@@ -347,5 +342,44 @@ mod tests {
             PersistedLayout::restored_page_url("vmux://sessions/"),
             "vmux://sessions/"
         );
+    }
+
+    #[test]
+    fn restore_splits_and_panes_applies_stored_split_flex_grow() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, LayoutStorePlugin));
+        app.world_mut().spawn(Main);
+        app.world_mut().spawn(PrimaryWindow);
+        let tab = app
+            .world_mut()
+            .spawn((Tab::default(), Node::default()))
+            .id();
+        let nested_split = app
+            .world_mut()
+            .spawn((
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Column,
+                },
+                PaneSize { flex_grow: 3.5 },
+                ChildOf(tab),
+            ))
+            .id();
+        let leaf = app
+            .world_mut()
+            .spawn((Pane, PaneSize { flex_grow: 2.25 }, ChildOf(nested_split)))
+            .id();
+
+        app.world_mut().write_message(LayoutRestoreRequest);
+        app.update();
+
+        let split_node = app
+            .world()
+            .get::<Node>(nested_split)
+            .expect("split node restored");
+        assert_eq!(split_node.flex_grow, 3.5);
+        assert_eq!(split_node.align_items, AlignItems::Stretch);
+        let leaf_node = app.world().get::<Node>(leaf).expect("leaf node restored");
+        assert_eq!(leaf_node.flex_grow, 2.25);
     }
 }
