@@ -320,7 +320,7 @@ fn TocItem(
         "-ml-px border-l-2 border-transparent text-text-muted/85 hover:border-border-strong hover:text-text"
     };
     let class =
-        format!("block py-1 text-xs no-underline transition-all duration-150 {indent} {color}");
+        format!("block truncate py-1 pr-2 text-xs no-underline transition-all duration-150 {indent} {color}");
     let target_id = id.clone();
     rsx! {
         a {
