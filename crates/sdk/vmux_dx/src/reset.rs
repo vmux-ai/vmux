@@ -309,11 +309,11 @@ fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Comm
         } else {
             std::env::temp_dir().join("Vmux")
         };
-        let path = match settings.0.get("VMUX_DATA_DIR") {
-            Some(path) => PathBuf::from(path),
-            None if development => base.join("dev"),
-            None => base,
-        };
+        let path = settings
+            .0
+            .get("VMUX_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or(base);
         if development {
             commands.entity(entity).insert(Development);
         }
@@ -614,5 +614,24 @@ mod tests {
             fs::read_to_string(fixture.data.join("logs/application.log")).unwrap(),
             "diagnostics"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn development_reset_without_data_dir_targets_shared_vmux_root() {
+        let mut fixture = Fixture::new("dev");
+        let fake_home = fixture.root.join("home");
+        let shared = fake_home.join("Library/Application Support/Vmux");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("store.ron"), "shared layout").unwrap();
+        let mut settings = fixture
+            .app
+            .world_mut()
+            .get_mut::<Settings>(fixture.operation)
+            .unwrap();
+        settings.0.remove("VMUX_DATA_DIR");
+        settings.0.set("HOME", fake_home.as_os_str());
+        assert_eq!(fixture.run(), 0);
+        assert!(!shared.join("store.ron").exists());
     }
 }

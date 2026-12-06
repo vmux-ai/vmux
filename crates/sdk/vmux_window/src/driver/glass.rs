@@ -39,7 +39,7 @@ impl NativeWindowGlass {
             return Some(Self {
                 glass: None,
                 backdrop_window: None,
-                parent_window: None,
+                parent_window: Some(parent_window),
                 observers: Vec::new(),
             });
         }

@@ -284,7 +284,7 @@ impl RawDomNode {
     }
 
     fn is_interesting(&self) -> bool {
-        if self.bounds[2] * self.bounds[3] <= 0 {
+        if self.bounds[2] <= 0 || self.bounds[3] <= 0 {
             return false;
         }
         let tag = self.tag.as_str();
@@ -500,6 +500,16 @@ mod tests {
     fn zero_area_node_is_hidden_and_skipped() {
         let snap = Snapshot::from(raw(vec![node("button", "Hidden", &[], [0, 0, 0, 0])]));
         assert!(snap.nodes.is_empty());
+    }
+
+    #[test]
+    fn large_bounds_do_not_overflow_and_negative_dims_are_skipped() {
+        let snap = Snapshot::from(raw(vec![
+            node("main", "Tall container", &[], [0, 0, 1920, 1_500_000]),
+            node("button", "Negative", &[], [0, 0, -10, -20]),
+        ]));
+        assert_eq!(snap.nodes.len(), 1);
+        assert_eq!(snap.nodes[0].name, "Tall container");
     }
 
     #[test]
