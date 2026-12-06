@@ -347,6 +347,16 @@ pub fn SiteFooter() -> Element {
                     div { class: "flex flex-wrap items-center gap-4",
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
+                            to: Route::PrivacyPage {},
+                            "Privacy"
+                        }
+                        Link {
+                            class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
+                            to: Route::SupportPage {},
+                            "Support"
+                        }
+                        Link {
+                            class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
                             to: Route::DocPage { slug: "framework-reference".into() },
                             "SDK: MIT / Apache-2.0"
                         }

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
-use crate::{docs, framework, icons, landing, markdown, site, use_cases};
+use crate::{docs, framework, icons, landing, legal, markdown, site, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Harness";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Harness in one open-source Rust workspace: a Chromium browser, any ACP agent, and a harness built around your work—starting with programming and expanding to everyday and creative tasks.";
@@ -17,6 +17,8 @@ const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
 const DX_URL: &str = "https://vmux.ai/dx";
 const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
 const DOCS_URL: &str = "https://vmux.ai/docs";
+const PRIVACY_URL: &str = "https://vmux.ai/privacy";
+const SUPPORT_URL: &str = "https://vmux.ai/support";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
 
 #[component]
@@ -48,6 +50,10 @@ pub enum Route {
     DxPage {},
     #[route("/framework")]
     FrameworkPage {},
+    #[route("/privacy")]
+    PrivacyPage {},
+    #[route("/support")]
+    SupportPage {},
     #[layout(DocsLayout)]
         #[route("/docs")]
         DocsIndex {},
@@ -63,6 +69,8 @@ async fn static_routes() -> Result<Vec<String>, ServerFnError> {
         "/use-cases".to_string(),
         "/dx".to_string(),
         "/framework".to_string(),
+        "/privacy".to_string(),
+        "/support".to_string(),
         "/docs".to_string(),
     ];
     routes.extend(docs::DOCS.iter().map(|doc| format!("/docs/{}", doc.slug)));
@@ -155,6 +163,32 @@ fn FrameworkPage() -> Element {
             url: FRAMEWORK_URL.to_string(),
         }
         framework::Framework {}
+    }
+}
+
+#[component]
+fn PrivacyPage() -> Element {
+    rsx! {
+        Metadata {
+            title: "Privacy Policy — Vmux".to_string(),
+            description: "How Vmux Desktop, the Vmux iOS companion app, and the encrypted QUIC relay handle your data.".to_string(),
+            keywords: "Vmux privacy policy, QUIC relay, end-to-end encryption, local-first".to_string(),
+            url: PRIVACY_URL.to_string(),
+        }
+        legal::Privacy {}
+    }
+}
+
+#[component]
+fn SupportPage() -> Element {
+    rsx! {
+        Metadata {
+            title: "Support — Vmux".to_string(),
+            description: "Help, documentation, issue tracking, and security contact channels for Vmux Desktop and iOS.".to_string(),
+            keywords: "Vmux support, help, iOS companion, GitHub issues".to_string(),
+            url: SUPPORT_URL.to_string(),
+        }
+        legal::Support {}
     }
 }
 
