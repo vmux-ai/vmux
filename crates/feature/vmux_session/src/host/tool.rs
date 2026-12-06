@@ -25,7 +25,7 @@ impl Plugin for ChatToolPlugin {
             .add_message::<ServiceRequest>()
             .add_systems(
                 Update,
-                (request_user_choice, start_session, session_status).in_set(ToolDispatchSet),
+                (request_user_choice, start, status).in_set(ToolDispatchSet),
             )
             .add_systems(
                 Update,
@@ -103,7 +103,7 @@ fn request_user_choice(
     }
 }
 
-fn start_session(
+fn start(
     mut commands: Commands,
     requests: Query<(Entity, &StartSessionTool), AddedTool<StartSessionTool>>,
 ) {
@@ -131,7 +131,7 @@ fn start_session(
     }
 }
 
-fn session_status(
+fn status(
     mut commands: Commands,
     requests: Query<(Entity, &SessionStatusTool), AddedTool<SessionStatusTool>>,
 ) {
@@ -219,7 +219,6 @@ fn route_queries(
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::*;
     use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
     use vmux_api::session::{AssistantBlock, Message};
     use vmux_ecs::service::ServiceRequest;

@@ -49,7 +49,7 @@ impl Plugin for AgentProjectionPlugin {
                 Update,
                 (
                     request_user_choice.after(AgentRequestRouteSet),
-                    start_session.after(AgentRequestRouteSet),
+                    start.after(AgentRequestRouteSet),
                     finalize_conversation_title,
                 ),
             );
@@ -90,7 +90,7 @@ impl AgentChatTarget<'_, '_> {
     }
 }
 
-fn start_session(
+fn start(
     mut requests: MessageReader<AgentRequestMessage<AgentStartSession>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
