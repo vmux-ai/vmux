@@ -243,33 +243,120 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 
 #[component]
 pub fn SiteFooter() -> Element {
+    let link_cls = "text-sm text-text-muted no-underline transition-colors duration-200 hover:text-text";
+    let heading_cls = "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint";
+
     rsx! {
-        footer { class: "border-t border-border",
-            div { class: "mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 text-xs text-text-faint sm:flex-row sm:items-center sm:justify-between",
-                div { class: "flex flex-wrap items-center gap-4",
-                    span { class: "font-medium text-text-muted", "Vmux" }
-                    Link { class: "text-text-faint no-underline transition-colors duration-200 hover:text-text", to: Route::DocsIndex {}, "Docs" }
-                    Link { class: "text-text-faint no-underline transition-colors duration-200 hover:text-text", to: Route::FrameworkPage {}, "Framework" }
-                    a {
-                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                        href: GITHUB_URL,
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                        "GitHub"
+        footer { class: "border-t border-border bg-bg",
+            div { class: "mx-auto max-w-6xl px-6 py-14 sm:py-16",
+                div { class: "grid gap-10 sm:grid-cols-2 lg:grid-cols-5",
+                    div { class: "sm:col-span-2",
+                        Link {
+                            class: "group inline-flex items-center gap-2 font-semibold tracking-tight text-text no-underline",
+                            to: Route::Home {},
+                            BrandMark {}
+                            "Vmux"
+                        }
+                        p { class: "mt-3 max-w-xs text-sm leading-relaxed text-text-muted",
+                            "Browser + Agent + Harness in one open-source Rust workspace."
+                        }
+                        div { class: "mt-5 flex flex-wrap items-center gap-3",
+                            DownloadButton { compact: true }
+                            a {
+                                class: "action-spring inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface/60 px-3.5 py-1.5 text-xs font-medium text-text no-underline hover:border-text-muted hover:bg-surface active:scale-[0.97] sm:text-sm",
+                                href: GITHUB_URL,
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                "GitHub"
+                                span { class: "text-text-faint", "↗" }
+                            }
+                        }
+                    }
+
+                    div {
+                        p { class: "{heading_cls}", "Product" }
+                        ul { class: "mt-4 space-y-2.5",
+                            li { Link { class: "{link_cls}", to: Route::Home {}, "Overview" } }
+                            li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "Use cases" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-things-done".into() }, "Start with Vmux" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "browser".into() }, "Browser" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "agents".into() }, "Agents" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "remote".into() }, "Remote access" } }
+                        }
+                    }
+
+                    div {
+                        p { class: "{heading_cls}", "Developers" }
+                        ul { class: "mt-4 space-y-2.5",
+                            li { Link { class: "{link_cls}", to: Route::DxPage {}, "Developers & SDK" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "getting-started".into() }, "Getting started" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "architecture".into() }, "How Vmux works" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "code-and-git".into() }, "Code & Git" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "containers".into() }, "VM & Docker" } }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-quickstart".into() }, "Framework quickstart" } }
+                        }
+                    }
+
+                    div {
+                        p { class: "{heading_cls}", "Resources" }
+                        ul { class: "mt-4 space-y-2.5",
+                            li { Link { class: "{link_cls}", to: Route::DocsIndex {}, "Documentation" } }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: GITHUB_URL,
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "GitHub repository"
+                                }
+                            }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: "https://github.com/vmux-ai/vmux/releases",
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "Releases"
+                                }
+                            }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: "https://github.com/vmux-ai/vmux/issues",
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "Issues"
+                                }
+                            }
+                            li { Link { class: "{link_cls}", to: Route::DocPage { slug: "framework-reference".into() }, "SDK: MIT / Apache-2.0" } }
+                            li {
+                                a {
+                                    class: "{link_cls}",
+                                    href: LICENSE_URL,
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    "App: GPL-3.0"
+                                }
+                            }
+                        }
                     }
                 }
-                div { class: "flex flex-wrap items-center gap-4",
-                    Link {
-                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                        to: Route::DocPage { slug: "framework-reference".into() },
-                        "SDK: MIT / Apache-2.0"
-                    }
-                    a {
-                        class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                        href: LICENSE_URL,
-                        target: "_blank",
-                        rel: "noopener noreferrer",
-                        "App: GPL-3.0"
+
+                div { class: "mt-12 flex flex-col gap-3 border-t border-border pt-6 text-xs text-text-faint sm:flex-row sm:items-center sm:justify-between",
+                    p { "© Vmux · Built with Rust, Bevy ECS, Dioxus, and Chromium." }
+                    div { class: "flex flex-wrap items-center gap-4",
+                        Link {
+                            class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
+                            to: Route::DocPage { slug: "framework-reference".into() },
+                            "SDK: MIT / Apache-2.0"
+                        }
+                        a {
+                            class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
+                            href: LICENSE_URL,
+                            target: "_blank",
+                            rel: "noopener noreferrer",
+                            "App: GPL-3.0"
+                        }
                     }
                 }
             }
