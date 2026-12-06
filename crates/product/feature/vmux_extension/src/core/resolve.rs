@@ -58,7 +58,7 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        let ticket = clock.ticket(owner, &root.0);
+        let ticket = super::ClockTick(&mut clock).ticket(owner, &root.0);
         let mut state = State::default();
         state.materialize();
         let repair = writing.is_some() || repair_required || repair_suspended;

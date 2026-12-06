@@ -231,7 +231,9 @@ fn queue(
     mut commands: Commands,
 ) {
     for entity in &requests {
-        commands.entity(entity).insert(Queued(clock.order()));
+        commands
+            .entity(entity)
+            .insert(Queued(super::ClockTick(&mut clock).order()));
     }
 }
 

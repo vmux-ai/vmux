@@ -13,8 +13,8 @@ use vmux_layout::tab::Tab;
 
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
-    ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionTabId,
-    ExtensionTabSnapshot, ExtensionWindowId,
+    ExtensionIdCounter, ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup,
+    ExtensionTabId, ExtensionTabSnapshot, ExtensionWindowId,
 };
 use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
@@ -118,10 +118,14 @@ fn assign_ids(
     mut commands: Commands,
 ) {
     for entity in &windows {
-        commands.entity(entity).insert(sequence.next_window());
+        commands
+            .entity(entity)
+            .insert(ExtensionIdCounter(&mut sequence).next_window());
     }
     for entity in &tabs {
-        commands.entity(entity).insert(sequence.next_tab());
+        commands
+            .entity(entity)
+            .insert(ExtensionIdCounter(&mut sequence).next_tab());
     }
 }
 
@@ -190,7 +194,7 @@ fn rebuild_model(
         windows: projected_windows,
         tabs,
     };
-    for event in previous.events(&model) {
+    for event in diff::ExtensionModelDiff(&previous).events(&model) {
         events.write(event);
     }
     if previous != model {

@@ -2,9 +2,12 @@ use std::collections::HashMap;
 
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 
-impl ExtensionModel {
-    pub(super) fn events(&self, current: &Self) -> Vec<ExtensionModelEvent> {
+pub(super) struct ExtensionModelDiff<'a>(pub(super) &'a ExtensionModel);
+
+impl ExtensionModelDiff<'_> {
+    pub(super) fn events(&self, current: &ExtensionModel) -> Vec<ExtensionModelEvent> {
         let old_windows = self
+            .0
             .windows
             .iter()
             .map(|window| (window.id, window))
@@ -15,6 +18,7 @@ impl ExtensionModel {
             .map(|window| (window.id, window))
             .collect::<HashMap<_, _>>();
         let old_tabs = self
+            .0
             .tabs
             .iter()
             .map(|tab| (tab.id, tab))
@@ -25,7 +29,7 @@ impl ExtensionModel {
             .map(|tab| (tab.id, tab))
             .collect::<HashMap<_, _>>();
         let mut events = Vec::new();
-        for old in &self.windows {
+        for old in &self.0.windows {
             if !new_windows.contains_key(&old.id) {
                 events.push(ExtensionModelEvent::WindowRemoved { window_id: old.id });
             }
@@ -45,6 +49,7 @@ impl ExtensionModel {
             }
         }
         let old_focused = self
+            .0
             .windows
             .iter()
             .find(|window| window.focused)
@@ -59,7 +64,7 @@ impl ExtensionModel {
                 window_id: new_focused,
             });
         }
-        for old in &self.tabs {
+        for old in &self.0.tabs {
             if !new_tabs.contains_key(&old.id) {
                 events.push(ExtensionModelEvent::TabRemoved {
                     tab_id: old.id,

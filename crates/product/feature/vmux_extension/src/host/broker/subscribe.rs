@@ -9,7 +9,7 @@ use vmux_ecs::JobWake;
 
 use crate::protocol::EventSubscribe;
 
-use super::super::bridge::ExtensionBridgeServer;
+use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::ExtensionModel;
 use super::{BridgeOrder, BridgeSubscription, BrokerRecords};
 
@@ -30,10 +30,12 @@ impl Default for ConformanceWakeScheduler {
     }
 }
 
-impl ConformanceWakeScheduler {
+pub(super) struct WakeSchedulerMut<'a>(pub(super) &'a mut ConformanceWakeScheduler);
+
+impl WakeSchedulerMut<'_> {
     pub(super) fn schedule(&mut self, wake: Option<&JobWake>) -> Option<Instant> {
-        let deadline = Instant::now() + self.delay;
-        if self.scheduler.is_none() {
+        let deadline = Instant::now() + self.0.delay;
+        if self.0.scheduler.is_none() {
             let Some(wake) = wake else {
                 bevy::log::warn!("extension conformance wake has no job wake");
                 return None;
@@ -67,8 +69,8 @@ impl ConformanceWakeScheduler {
                     }
                 }) {
                 Ok(worker) => {
-                    self.scheduler = Some(sender);
-                    self.worker = Some(worker);
+                    self.0.scheduler = Some(sender);
+                    self.0.worker = Some(worker);
                 }
                 Err(error) => {
                     bevy::log::warn!(
@@ -78,10 +80,10 @@ impl ConformanceWakeScheduler {
                 }
             }
         }
-        let sender = self.scheduler.as_ref()?;
+        let sender = self.0.scheduler.as_ref()?;
         if let Err(error) = sender.send(deadline) {
-            self.scheduler = None;
-            if let Some(worker) = self.worker.take() {
+            self.0.scheduler = None;
+            if let Some(worker) = self.0.worker.take() {
                 let _ = worker.join();
             }
             bevy::log::warn!("failed to schedule extension conformance wake: {error}");
@@ -131,7 +133,7 @@ impl BrokerRecords<'_, '_> {
         let conformance_subscription = subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE
             && subscription.event == BridgeOrder::MODEL_CHANGED_EVENT
             && wake_timer.is_some()
-            && server
+            && ExtensionBridge(server)
                 .authorization(extension_id)
                 .is_some_and(|authorization| authorization.conformance);
         let windows_subscription = subscription.namespace == "windows"
@@ -170,7 +172,7 @@ impl BrokerRecords<'_, '_> {
             return;
         }
         if let Some(timer) = wake_timer
-            && let Some(deadline) = timer.schedule(wake)
+            && let Some(deadline) = WakeSchedulerMut(timer).schedule(wake)
         {
             self.spawn_wake(extension_id, deadline);
         }

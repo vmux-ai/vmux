@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
-use super::{CloseExtensionWindowRequest, VirtualWindows};
+use super::{CloseExtensionWindowRequest, VirtualWindowTabSync, VirtualWindows};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn remove(
@@ -27,7 +27,7 @@ impl VirtualWindows<'_, '_> {
             ));
         };
         let has_popup = popup_url.is_some();
-        tabs.refresh(id, &urls.0, has_popup, model, &mut HashSet::new());
+        VirtualWindowTabSync(&mut tabs).refresh(id, &urls.0, has_popup, model, &mut HashSet::new());
         let tab_ids = tabs.0.clone();
         let remaining_urls = urls
             .0

@@ -6,7 +6,7 @@ use vmux_ecs::{JobWake, SequenceCounter};
 use crate::protocol::BridgeClientMessage;
 
 use super::super::access::{AccessSet, BridgeAuthorizationRevoked};
-use super::super::bridge::{BridgeInbound, ExtensionBridgeServer};
+use super::super::bridge::{BridgeInbound, ExtensionBridge, ExtensionBridgeServer};
 use super::super::capability::CapabilityMatrix;
 use super::super::model::ExtensionModel;
 use super::super::windows::VirtualWindows;
@@ -93,8 +93,9 @@ fn drain_bridge_requests(
     mut records: BrokerRecords,
 ) {
     let (mut order_sequence, matrix, mut wake_timer) = broker.into_inner();
+    let bridge = ExtensionBridge(&server);
     for _ in 0..BridgeOrder::MAX_MESSAGES_PER_UPDATE {
-        let Ok(inbound) = server.try_recv() else {
+        let Ok(inbound) = bridge.try_recv() else {
             break;
         };
         let BridgeInbound {
@@ -104,10 +105,10 @@ fn drain_bridge_requests(
             context_kind,
             message,
         } = inbound;
-        if !server.is_current_session(&extension_id, session_id) {
+        if !bridge.is_current_session(&extension_id, session_id) {
             continue;
         }
-        if server.authorization(&extension_id).is_none() {
+        if bridge.authorization(&extension_id).is_none() {
             BrokerRecords::send_fatal_to_session(
                 &server,
                 &extension_id,

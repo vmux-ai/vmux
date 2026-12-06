@@ -82,8 +82,9 @@ impl Fixture {
     }
 
     fn connect(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
-        let identity = server.identity(EXTENSION_ID).unwrap().clone();
-        let mut request = server.endpoint().into_client_request().unwrap();
+        let bridge = crate::host::bridge::ExtensionBridge(server);
+        let identity = bridge.identity(EXTENSION_ID).unwrap().clone();
+        let mut request = bridge.endpoint().into_client_request().unwrap();
         request.headers_mut().insert(
             "origin",
             HeaderValue::from_str(&format!("chrome-extension://{EXTENSION_ID}")).unwrap(),
@@ -110,7 +111,10 @@ impl Fixture {
     fn connect_socket(
         server: &ExtensionBridgeServer,
     ) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
-        let mut request = server.endpoint().into_client_request().unwrap();
+        let mut request = crate::host::bridge::ExtensionBridge(server)
+            .endpoint()
+            .into_client_request()
+            .unwrap();
         request.headers_mut().insert(
             "origin",
             HeaderValue::from_str(&format!("chrome-extension://{EXTENSION_ID}")).unwrap(),
@@ -326,7 +330,10 @@ fn tabs_create_rejects_protocol_relative_and_foreign_extension_urls() {
 #[test]
 fn rejects_untested_api_request() {
     let server = Fixture::conformance_server();
-    let identity = server.identity(EXTENSION_ID).unwrap().clone();
+    let identity = crate::host::bridge::ExtensionBridge(&server)
+        .identity(EXTENSION_ID)
+        .unwrap()
+        .clone();
     let mut socket = Fixture::connect_socket(&server);
     Fixture::send(
         &mut socket,

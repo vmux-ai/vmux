@@ -94,16 +94,18 @@ pub struct ExtensionWindowId(pub i32);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtensionTabId(pub i32);
 
-impl ExtensionIdSequence {
+pub(crate) struct ExtensionIdCounter<'a>(pub(crate) &'a mut ExtensionIdSequence);
+
+impl ExtensionIdCounter<'_> {
     pub(crate) fn next_window(&mut self) -> ExtensionWindowId {
-        let id = ExtensionWindowId(self.next_window);
-        self.next_window += 1;
+        let id = ExtensionWindowId(self.0.next_window);
+        self.0.next_window += 1;
         id
     }
 
     pub(crate) fn next_tab(&mut self) -> ExtensionTabId {
-        let id = ExtensionTabId(self.next_tab);
-        self.next_tab += 1;
+        let id = ExtensionTabId(self.0.next_tab);
+        self.0.next_tab += 1;
         id
     }
 }

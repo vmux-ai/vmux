@@ -323,46 +323,34 @@ impl ExtensionBridgeServer {
         let profile = profile.into();
         Self::new(&profile, registrations.into_iter().collect())
     }
+}
 
-    pub fn endpoint(&self) -> &str {
-        &self.endpoint
+pub struct ExtensionBridge<'a>(pub &'a ExtensionBridgeServer);
+
+impl<'a> ExtensionBridge<'a> {
+    pub fn endpoint(&self) -> &'a str {
+        &self.0.endpoint
     }
 
-    pub fn identity(&self, extension_id: &str) -> Option<&BridgeIdentity> {
-        self.identities.get(extension_id)
+    pub fn identity(&self, extension_id: &str) -> Option<&'a BridgeIdentity> {
+        self.0.identities.get(extension_id)
     }
 
-    pub fn authorization(&self, extension_id: &str) -> Option<&BridgeAuthorization> {
-        self.authorizations.get(extension_id)
-    }
-
-    pub(super) fn project_authorizations(
-        &mut self,
-        mut authorizations: HashMap<String, BridgeAuthorization>,
-    ) -> Vec<String> {
-        for (id, authorization) in &mut authorizations {
-            authorization.conformance = self.conformance.contains(id);
-        }
-        let mut changed = Vec::new();
-        for (id, before) in &self.authorizations {
-            if authorizations.get(id) != Some(before) {
-                changed.push(id.clone());
-            }
-        }
-        self.authorizations = authorizations;
-        changed
+    pub fn authorization(&self, extension_id: &str) -> Option<&'a BridgeAuthorization> {
+        self.0.authorizations.get(extension_id)
     }
 
     pub(crate) fn arm_wake(&self, wake: &JobWake) {
-        self.inbound_queue.arm(BridgeWake::job_wake(wake));
+        self.0.inbound_queue.arm(BridgeWake::job_wake(wake));
     }
 
     pub fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {
-        self.inbound_rx.try_recv()
+        self.0.inbound_rx.try_recv()
     }
 
     pub fn send(&self, extension_id: &str, message: BridgeServerMessage) -> Result<(), String> {
         let sessions = self
+            .0
             .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -379,6 +367,7 @@ impl ExtensionBridgeServer {
         message: BridgeServerMessage,
     ) -> Result<(), String> {
         let sessions = self
+            .0
             .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -390,22 +379,33 @@ impl ExtensionBridgeServer {
     }
 
     pub fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
-        self.sessions
+        self.0
+            .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .get(extension_id)
             .is_some_and(|session| session.session_id == session_id)
     }
+}
 
-    fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<CounterGuard> {
-        counter
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |c| {
-                (c < limit).then_some(c + 1)
-            })
-            .ok()?;
-        Some(CounterGuard {
-            counter: Arc::clone(counter),
-        })
+pub(super) struct ExtensionBridgeMut<'a>(pub(super) &'a mut ExtensionBridgeServer);
+
+impl ExtensionBridgeMut<'_> {
+    pub(super) fn project_authorizations(
+        &mut self,
+        mut authorizations: HashMap<String, BridgeAuthorization>,
+    ) -> Vec<String> {
+        for (id, authorization) in &mut authorizations {
+            authorization.conformance = self.0.conformance.contains(id);
+        }
+        let mut changed = Vec::new();
+        for (id, before) in &self.0.authorizations {
+            if authorizations.get(id) != Some(before) {
+                changed.push(id.clone());
+            }
+        }
+        self.0.authorizations = authorizations;
+        changed
     }
 }
 

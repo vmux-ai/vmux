@@ -10,7 +10,9 @@ use super::service_worker_cache::ServiceWorkerCache;
 #[derive(Component, Clone, Debug, Default)]
 pub struct PreparedExtensions(pub Vec<PreparedRuntime>);
 
-impl PreparedExtensions {
+pub(crate) struct PreparedRuntimeView<'a>(pub(crate) &'a PreparedExtensions);
+
+impl PreparedRuntimeView<'_> {
     pub(crate) fn snapshot(
         &self,
         index: &snapshot::Index,
@@ -23,6 +25,7 @@ impl PreparedExtensions {
                 continue;
             }
             let Some(runtime) = self
+                .0
                 .0
                 .iter()
                 .find(|runtime| runtime.extension_id == entry.id)
@@ -41,12 +44,40 @@ impl PreparedExtensions {
         state
     }
 
-    pub(super) fn prepare(index: &snapshot::Index) -> Result<(Self, PreparedEvidence), String> {
+    pub(super) fn registrations(
+        &self,
+        conformance: Option<&str>,
+    ) -> Vec<super::bridge::BridgeRegistration> {
+        let mut registrations = Vec::new();
+        for runtime in &self.0.0 {
+            let mut host_permissions = Vec::new();
+            for pattern in &runtime.granted_host_permissions {
+                let pattern = crate::match_pattern::ExtensionMatchPattern::parse(pattern)
+                    .unwrap_or_else(|error| panic!("invalid stored host permission: {error}"));
+                host_permissions.push(pattern);
+            }
+            registrations.push(super::bridge::BridgeRegistration {
+                extension_id: runtime.extension_id.clone(),
+                authorization: super::bridge::BridgeAuthorization {
+                    permissions: runtime.granted_permissions.iter().cloned().collect(),
+                    host_permissions,
+                    conformance: conformance == Some(runtime.extension_id.as_str()),
+                },
+            });
+        }
+        registrations
+    }
+}
+
+pub(super) struct PreparedRuntimeLoader<'a>(pub(super) &'a snapshot::Index);
+
+impl PreparedRuntimeLoader<'_> {
+    pub(super) fn prepare(&self) -> Result<(PreparedExtensions, PreparedEvidence), String> {
         let source_root = vmux_ecs::profile::ProfilePaths::current().extensions();
         let runtime_root = Self::runtime_store_root();
         let profile = vmux_ecs::profile::Profile::current().into_id();
         let (prepared, evidence) =
-            Self::prepare_enabled_entries(&profile, &index.entries, |entry| {
+            Self::prepare_enabled_entries(&profile, &self.0.entries, |entry| {
                 PreparedRuntime::prepare(&source_root, &runtime_root, &profile, entry)
             })?;
         let profile_dir = vmux_ecs::profile::ProfilePaths::current().profile();
@@ -63,7 +94,7 @@ impl PreparedExtensions {
             unsafe { std::env::set_var("VMUX_LOAD_EXTENSIONS", directories.join(",")) };
         }
         FileStore::write_loaded_ids(&source_root, &profile, &loaded)?;
-        Ok((Self(prepared), evidence))
+        Ok((PreparedExtensions(prepared), evidence))
     }
 
     fn prepare_enabled_entries(
@@ -112,19 +143,20 @@ impl PreparedExtensions {
             .shared_data()
             .join("extensions")
     }
+}
 
-    pub(super) fn migrate_catalog_permissions(
-        root: &Path,
-        index: &snapshot::Index,
-    ) -> Result<PreparedEvidence, String> {
+pub(super) struct CatalogPermissionsMigration<'a>(pub(super) &'a Path);
+
+impl CatalogPermissionsMigration<'_> {
+    pub(super) fn migrate(&self, index: &snapshot::Index) -> Result<PreparedEvidence, String> {
         let mut evidence = Vec::new();
         for entry in &index.entries {
-            let expected = FileStore::source_dir(root, &entry.id, &entry.version);
+            let expected = FileStore::source_dir(self.0, &entry.id, &entry.version);
             let source = if expected.exists() {
                 expected
             } else {
                 FileStore::migrate_legacy_package(
-                    root,
+                    self.0,
                     &entry.id,
                     &entry.version,
                     &entry.source_hash,
@@ -171,7 +203,7 @@ mod tests {
         }
 
         let (prepared, evidence) =
-            PreparedExtensions::prepare_enabled_entries("personal", &entries, |entry| {
+            PreparedRuntimeLoader::prepare_enabled_entries("personal", &entries, |entry| {
                 if entry.id == "broken" {
                     Err(runtime::PrepareRuntimeError::Corrupt(
                         "source hash mismatch".to_string(),
@@ -212,9 +244,17 @@ mod tests {
         });
         let prepared = PreparedExtensions(vec![PreparedRuntime::fixture(id, "runtime-hash")]);
         let loaded = vec![id.to_string()];
-        assert!(!prepared.snapshot(&index, "personal", &loaded).pending);
+        assert!(
+            !PreparedRuntimeView(&prepared)
+                .snapshot(&index, "personal", &loaded)
+                .pending
+        );
         index.entries[0].source_hash = "updated-source-hash".into();
-        assert!(prepared.snapshot(&index, "personal", &loaded).pending);
+        assert!(
+            PreparedRuntimeView(&prepared)
+                .snapshot(&index, "personal", &loaded)
+                .pending
+        );
         index.entries[0].source_hash = "source-hash".into();
         index.entries[0].approved_grants.insert(
             "personal".into(),
@@ -223,11 +263,16 @@ mod tests {
                 host_permissions: Vec::new(),
             },
         );
-        assert!(prepared.snapshot(&index, "personal", &loaded).pending);
+        assert!(
+            PreparedRuntimeView(&prepared)
+                .snapshot(&index, "personal", &loaded)
+                .pending
+        );
         let mut updated = PreparedRuntime::fixture(id, "runtime-hash");
         updated.granted_permissions = vec!["storage".into()];
+        let refreshed = PreparedExtensions(vec![updated]);
         assert!(
-            !PreparedExtensions(vec![updated])
+            !PreparedRuntimeView(&refreshed)
                 .snapshot(&index, "personal", &loaded)
                 .pending
         );
@@ -249,7 +294,7 @@ mod tests {
             });
         }
 
-        let error = PreparedExtensions::prepare_enabled_entries("personal", &entries, |entry| {
+        let error = PreparedRuntimeLoader::prepare_enabled_entries("personal", &entries, |entry| {
             if entry.id == "broken" {
                 Err(runtime::PrepareRuntimeError::Infrastructure(
                     "read-only runtime store".to_string(),
@@ -319,8 +364,9 @@ mod tests {
         app.world_mut().run_schedule(ExtensionSchedule);
         let mut catalog = SystemState::<Catalog>::new(app.world_mut());
         let initial = catalog.get(app.world()).unwrap().snapshot(owner).unwrap();
-        let evidence =
-            PreparedExtensions::migrate_catalog_permissions(root.path(), &initial).unwrap();
+        let evidence = CatalogPermissionsMigration(root.path())
+            .migrate(&initial)
+            .unwrap();
         app.world_mut().entity_mut(owner).insert(evidence);
         app.world_mut().run_schedule(ExtensionSchedule);
         let migrated = catalog.get(app.world()).unwrap().snapshot(owner).unwrap();

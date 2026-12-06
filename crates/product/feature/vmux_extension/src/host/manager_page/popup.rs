@@ -50,9 +50,11 @@ pub(crate) struct OpenRequest {
     pub(crate) host_window_id: Option<i32>,
 }
 
-impl OpenRequest {
-    pub(crate) fn owns_url(extension_id: &str, url: &str) -> bool {
-        let Ok(url) = url::Url::parse(url) else {
+pub(crate) struct PopupUrl<'a>(pub(crate) &'a str);
+
+impl PopupUrl<'_> {
+    pub(crate) fn owned_by(&self, extension_id: &str) -> bool {
+        let Ok(url) = url::Url::parse(self.0) else {
             return false;
         };
         url.scheme() == "chrome-extension" && url.host_str() == Some(extension_id)
@@ -91,8 +93,7 @@ impl PopupHost<'_, '_> {
     fn entry(&self, id: &str) -> Option<ExtRow> {
         let (root, profile) = self.roots.single().ok()?;
         let index = self.catalog.snapshot(root).ok()?;
-        let snapshot = crate::Catalog::project_ui_state(&index, &profile.0, &[]);
-        snapshot
+        crate::Catalog::project_ui_state(&index, &profile.0, &[])
             .extensions
             .into_iter()
             .find(|entry| entry.id == id && entry.enabled && !entry.needs_approval)
@@ -103,10 +104,9 @@ impl PopupHost<'_, '_> {
             return Some(source);
         }
         let source_window = self.host_windows.get(source).ok()?.0;
-        self.layouts.iter().find_map(|(layout, host)| {
-            host.is_some_and(|host| host.0 == source_window)
-                .then_some(layout)
-        })
+        self.layouts
+            .iter()
+            .find_map(|(layout, host)| (host.map(|h| h.0) == Some(source_window)).then_some(layout))
     }
 
     fn owner_for_window(&self, window_id: Option<i32>) -> Option<Entity> {
@@ -144,7 +144,7 @@ impl PopupHost<'_, '_> {
         anchor: ExtensionPopupAnchor,
         window_id: Option<i32>,
     ) {
-        if !OpenRequest::owns_url(&entry.id, &url) {
+        if !PopupUrl(&url).owned_by(&entry.id) {
             return;
         }
         if let Some(id) = window_id
@@ -281,12 +281,13 @@ impl PopupHost<'_, '_> {
     }
 
     fn close(&mut self, owner: Entity) {
-        let mut targets = Vec::new();
-        for (entity, popup, _, id) in &self.popups {
-            if popup.owner == owner {
-                targets.push((entity, id.map(|id| id.0)));
-            }
-        }
+        let targets: Vec<_> = self
+            .popups
+            .iter()
+            .filter_map(|(entity, popup, _, id)| {
+                (popup.owner == owner).then_some((entity, id.map(|id| id.0)))
+            })
+            .collect();
         for (entity, id) in &targets {
             self.retire(*entity, *id);
         }

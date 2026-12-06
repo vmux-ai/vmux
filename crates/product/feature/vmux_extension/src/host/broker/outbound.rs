@@ -8,10 +8,13 @@ use vmux_ecs::SequenceCounter;
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
 use super::super::DrainBridgeSet;
-use super::super::bridge::ExtensionBridgeServer;
+use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
-use super::{BridgeEvent, BridgeOrder, BridgeSubscription, ConformanceWake, PendingBridgeEvent};
+use super::{
+    BridgeEvent, BridgeOrder, BridgeSubscription, ConformanceWake, PendingBridgeEvent,
+    WindowEventPayload,
+};
 
 pub(super) struct OutboundPlugin;
 
@@ -50,7 +53,7 @@ impl PendingEventDispatch<'_, '_> {
             .count();
         if count >= BridgeEvent::MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
-            if let Err(error) = server.send(
+            if let Err(error) = ExtensionBridge(server).send(
                 extension_id,
                 BridgeServerMessage::Fatal(ExtensionApiError::new(
                     "event_queue_overflow",
@@ -78,7 +81,9 @@ impl PendingEventDispatch<'_, '_> {
                 arguments,
             },
         ));
-        if let Err(error) = server.send(extension_id, BridgeServerMessage::Event(event)) {
+        if let Err(error) =
+            ExtensionBridge(server).send(extension_id, BridgeServerMessage::Event(event))
+        {
             bevy::log::warn!("failed to send extension bridge event: {error}");
         }
     }
@@ -93,10 +98,13 @@ fn forward_model_events(
     for event in events.read() {
         let mut conformance_sent = HashSet::new();
         let mut window_sent = HashSet::new();
-        let window_payload = PendingBridgeEvent::window_payload(event);
+        let window_payload = WindowEventPayload(event).encode();
         for (id, subscription) in &subscriptions {
             let extension_id = id.0.as_str();
-            if server.authorization(extension_id).is_none() {
+            if ExtensionBridge(&server)
+                .authorization(extension_id)
+                .is_none()
+            {
                 continue;
             }
             if subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE

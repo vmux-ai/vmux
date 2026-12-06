@@ -61,13 +61,16 @@ pub(crate) struct ExtensionCatalog {
     profile: String,
 }
 
-impl ExtensionCatalog {
+pub(crate) struct ExtensionCatalogMut<'a>(pub(crate) &'a mut ExtensionCatalog);
+
+impl ExtensionCatalogMut<'_> {
     fn mark_changed(&mut self) {
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 
     pub(crate) fn update_progress(&mut self, progress: ExtInstallProgress) {
         let current = self
+            .0
             .installing
             .iter()
             .position(|item| item.key == progress.key);
@@ -76,12 +79,12 @@ impl ExtensionCatalog {
             ExtInstallPhase::Done | ExtInstallPhase::Failed
         ) {
             if let Some(index) = current {
-                self.installing.remove(index);
+                self.0.installing.remove(index);
             }
         } else if let Some(index) = current {
-            self.installing[index] = progress;
+            self.0.installing[index] = progress;
         } else {
-            self.installing.push(progress);
+            self.0.installing.push(progress);
         }
         self.mark_changed();
     }
@@ -95,27 +98,29 @@ struct ExtensionSubscriber {
     query: String,
 }
 
-impl ExtensionSubscriber {
+struct SubscriberOps<'a>(&'a mut ExtensionSubscriber);
+
+impl SubscriberOps<'_> {
     fn filter(&mut self, query: &str) {
-        if self.query == query {
+        if self.0.query == query {
             return;
         }
-        self.query = query.to_string();
+        self.0.query = query.to_string();
         self.touch();
     }
 
     fn synchronize(&mut self, catalog: &ExtensionCatalog) {
-        if self.catalog_revision == catalog.revision {
+        if self.0.catalog_revision == catalog.revision {
             return;
         }
-        self.catalog_revision = catalog.revision;
+        self.0.catalog_revision = catalog.revision;
         self.touch();
     }
 
     fn project(&self, base: &ExtensionsUiState) -> ExtensionsUiState {
         let mut state = base.clone();
-        state.query = self.query.clone();
-        let query = self.query.trim().to_ascii_lowercase();
+        state.query = self.0.query.clone();
+        let query = self.0.query.trim().to_ascii_lowercase();
         state.visible = state
             .extensions
             .iter()
@@ -131,7 +136,7 @@ impl ExtensionSubscriber {
     }
 
     fn touch(&mut self) {
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -261,7 +266,7 @@ fn finish(
         {
             warn!("extension operation failed: {}", error.message());
             if let Some(key) = key {
-                catalog.update_progress(ExtInstallProgress {
+                ExtensionCatalogMut(&mut catalog).update_progress(ExtInstallProgress {
                     key: key.0.clone(),
                     phase: ExtInstallPhase::Failed,
                     pct: None,
@@ -300,7 +305,7 @@ fn project(
     catalog.root_generation = generation;
     catalog.root_loaded = loaded;
     catalog.profile = profile;
-    catalog.mark_changed();
+    ExtensionCatalogMut(&mut catalog).mark_changed();
 }
 
 fn open_manager(
@@ -317,7 +322,7 @@ fn filter(
     let Ok(mut subscriber) = subscribers.get_mut(trigger.event().webview) else {
         return;
     };
-    subscriber.filter(&trigger.event().payload.query);
+    SubscriberOps(&mut subscriber).filter(&trigger.event().payload.query);
 }
 
 #[cfg(ui)]
@@ -371,7 +376,8 @@ impl PublishSources<'_, '_> {
         let mut snapshot = match self.source.snapshot(root) {
             Ok(index) => {
                 let mut snapshot = match self.prepared.single() {
-                    Ok(prepared) => prepared.snapshot(&index, &profile, &runtime.0),
+                    Ok(prepared) => crate::host::PreparedRuntimeView(prepared)
+                        .snapshot(&index, &profile, &runtime.0),
                     Err(_) => Catalog::project_ui_state(&index, &profile, &runtime.0),
                 };
                 for entry in &index.entries {
@@ -415,12 +421,13 @@ fn publish(
     };
     let mut base = None;
     for (entity, mut subscriber) in &mut subscribers {
-        subscriber.synchronize(catalog);
-        if subscriber.emitted_revision == subscriber.revision {
+        let mut ops = SubscriberOps(&mut subscriber);
+        ops.synchronize(catalog);
+        if ops.0.emitted_revision == ops.0.revision {
             continue;
         }
         let base = base.get_or_insert_with(|| sources.snapshot(catalog));
-        let state = subscriber.project(base);
+        let state = ops.project(base);
         commands.trigger(UiStateWrite::<ExtensionsUiState>::from_event(
             entity, &state,
         ));
@@ -429,7 +436,7 @@ fn publish(
                 UiStateWrite::<vmux_layout::state::LayoutUiState>::from_event(entity, base),
             );
         }
-        subscriber.emitted_revision = subscriber.revision;
+        ops.0.emitted_revision = ops.0.revision;
     }
 }
 

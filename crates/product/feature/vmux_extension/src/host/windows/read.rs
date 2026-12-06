@@ -6,7 +6,7 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::ExtensionModel;
-use super::{VirtualWindowSnapshot, VirtualWindows};
+use super::{VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowView, VirtualWindows};
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn get(
@@ -55,17 +55,23 @@ impl VirtualWindows<'_, '_> {
         if let Some((_, _, snapshot, _, urls, popup_url, mut tabs)) =
             self.windows.iter_mut().find(|(_, wid, ..)| wid.0 == id)
         {
-            tabs.refresh(id, &urls.0, popup_url.is_some(), model, &mut HashSet::new());
-            let materialized = snapshot.to_snapshot(id);
-            if !VirtualWindowSnapshot::matches_type(&materialized, options) {
+            VirtualWindowTabSync(&mut tabs).refresh(
+                id,
+                &urls.0,
+                popup_url.is_some(),
+                model,
+                &mut HashSet::new(),
+            );
+            let materialized = VirtualWindowView(&snapshot).to_snapshot(id);
+            if !VirtualWindowView::matches_type(&materialized, options) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
                     "window type is filtered out",
                 ));
             }
-            return Ok(VirtualWindowSnapshot::disclosed_value(
+            return Ok(VirtualWindowView::disclosed_value(
                 &materialized,
-                tabs.snapshots(model),
+                VirtualWindowTabView(&tabs).snapshots(model),
                 populate,
                 request,
                 authorization,
@@ -75,10 +81,10 @@ impl VirtualWindows<'_, '_> {
         let window = if let Some(window) = model.windows.iter().find(|window| window.id == id) {
             window
         } else {
-            fallback = VirtualWindowSnapshot::fallback(id);
+            fallback = VirtualWindowView::fallback(id);
             &fallback
         };
-        if !VirtualWindowSnapshot::matches_type(window, options) {
+        if !VirtualWindowView::matches_type(window, options) {
             return Err(ExtensionApiError::new(
                 "window_not_found",
                 "window type is filtered out",
@@ -90,7 +96,7 @@ impl VirtualWindows<'_, '_> {
                 tabs.push(tab.clone());
             }
         }
-        Ok(VirtualWindowSnapshot::disclosed_value(
+        Ok(VirtualWindowView::disclosed_value(
             window,
             tabs,
             populate,

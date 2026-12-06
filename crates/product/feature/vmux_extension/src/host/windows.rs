@@ -9,9 +9,12 @@ use super::manager_page::popup;
 use super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
 };
-use snapshot::VirtualWindowSnapshot;
+use snapshot::{VirtualWindowSnapshot, VirtualWindowView};
 pub use urls::CloseExtensionWindowRequest;
-use urls::{VirtualWindowTabs, VirtualWindowUrls};
+use urls::{
+    CloseWindowMatch, VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowTabs,
+    VirtualWindowUrls, WindowUrlMatch,
+};
 
 mod create;
 mod create_spec;
@@ -50,10 +53,18 @@ struct ExtensionWindowSequence(i32);
 impl ExtensionWindowSequence {
     const FIRST_ID: i32 = 1_000_000_000;
     const FALLBACK_HOST_ID: i32 = 1;
+}
 
+struct WindowIdCounter<'a>(&'a mut ExtensionWindowSequence);
+
+impl WindowIdCounter<'_> {
     fn next(&mut self) -> i32 {
-        let id = self.0;
-        self.0 = self.0.saturating_add(1).max(Self::FIRST_ID);
+        let id = self.0.0;
+        self.0.0 = self
+            .0
+            .0
+            .saturating_add(1)
+            .max(ExtensionWindowSequence::FIRST_ID);
         id
     }
 }
@@ -88,9 +99,11 @@ pub struct UpdateHostWindowRequest {
     pub state: Option<String>,
 }
 
-impl UpdateHostWindowRequest {
-    fn from_value(window_id: i32, value: &Value) -> Result<Self, ExtensionApiError> {
-        let Some(fields) = value.as_object() else {
+struct WindowUpdateSpec<'a>(&'a Value);
+
+impl WindowUpdateSpec<'_> {
+    fn parse(&self, window_id: i32) -> Result<UpdateHostWindowRequest, ExtensionApiError> {
+        let Some(fields) = self.0.as_object() else {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "updateInfo is invalid",
@@ -103,7 +116,7 @@ impl UpdateHostWindowRequest {
         let focused = Self::optional_bool(fields, "focused")?;
         let draw_attention = Self::optional_bool(fields, "drawAttention")?;
         let state = Self::optional_string(fields, "state")?;
-        let update = Self {
+        let update = UpdateHostWindowRequest {
             window_id,
             left,
             top,
@@ -113,7 +126,7 @@ impl UpdateHostWindowRequest {
             draw_attention,
             state,
         };
-        update.validate()?;
+        WindowUpdatePatch(&update).validate()?;
         Ok(update)
     }
 
@@ -175,30 +188,34 @@ impl UpdateHostWindowRequest {
                 }),
         }
     }
+}
 
+struct WindowUpdatePatch<'a>(&'a UpdateHostWindowRequest);
+
+impl WindowUpdatePatch<'_> {
     fn validate(&self) -> Result<(), ExtensionApiError> {
-        let Some(state) = self.state.as_deref() else {
+        let Some(state) = self.0.state.as_deref() else {
             return Ok(());
         };
         Self::validate_state(state)?;
         if state != "normal"
-            && (self.left.is_some()
-                || self.top.is_some()
-                || self.width.is_some()
-                || self.height.is_some())
+            && (self.0.left.is_some()
+                || self.0.top.is_some()
+                || self.0.width.is_some()
+                || self.0.height.is_some())
         {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
             ));
         }
-        if state == "minimized" && self.focused == Some(true) {
+        if state == "minimized" && self.0.focused == Some(true) {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "a minimized window cannot be focused",
             ));
         }
-        if matches!(state, "fullscreen" | "maximized") && self.focused == Some(false) {
+        if matches!(state, "fullscreen" | "maximized") && self.0.focused == Some(false) {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "a fullscreen or maximized window cannot be unfocused",
@@ -208,43 +225,43 @@ impl UpdateHostWindowRequest {
     }
 
     fn apply_to(&self, window: &mut ExtensionWindowSnapshot) {
-        if let Some(left) = self.left {
+        if let Some(left) = self.0.left {
             window.left = left;
         }
-        if let Some(top) = self.top {
+        if let Some(top) = self.0.top {
             window.top = top;
         }
-        if let Some(width) = self.width {
+        if let Some(width) = self.0.width {
             window.width = width as i32;
         }
-        if let Some(height) = self.height {
+        if let Some(height) = self.0.height {
             window.height = height as i32;
         }
-        if let Some(focused) = self.focused {
+        if let Some(focused) = self.0.focused {
             window.focused = focused;
         }
-        if let Some(state) = &self.state {
+        if let Some(state) = &self.0.state {
             window.state.clone_from(state);
         }
     }
 
     fn apply_to_virtual(&self, window: &mut VirtualWindowSnapshot) {
-        if let Some(left) = self.left {
+        if let Some(left) = self.0.left {
             window.left = left;
         }
-        if let Some(top) = self.top {
+        if let Some(top) = self.0.top {
             window.top = top;
         }
-        if let Some(width) = self.width {
+        if let Some(width) = self.0.width {
             window.width = width as i32;
         }
-        if let Some(height) = self.height {
+        if let Some(height) = self.0.height {
             window.height = height as i32;
         }
-        if let Some(focused) = self.focused {
+        if let Some(focused) = self.0.focused {
             window.focused = focused;
         }
-        if let Some(state) = &self.state {
+        if let Some(state) = &self.0.state {
             window.state.clone_from(state);
         }
     }
@@ -314,7 +331,7 @@ impl VirtualWindows<'_, '_> {
     }
 
     pub(super) fn register_popup(&mut self, url: String, host: &ExtensionWindowSnapshot) -> i32 {
-        let id = self.sequence.next();
+        let id = WindowIdCounter(&mut self.sequence).next();
         for (_, _, mut window, ..) in &mut self.windows {
             window.focused = false;
         }
@@ -366,8 +383,7 @@ impl VirtualWindows<'_, '_> {
             .find(|(_, wid, ..)| wid.0 == id)
             .is_some_and(|(_, _, snapshot, _, _, popup_url, _)| {
                 snapshot.window_type == "popup"
-                    && popup_url
-                        .is_some_and(|url| popup::OpenRequest::owns_url(extension_id, &url.0))
+                    && popup_url.is_some_and(|url| popup::PopupUrl(&url.0).owned_by(extension_id))
             })
     }
 
