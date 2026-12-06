@@ -652,7 +652,6 @@ mod disclosure_tests {
             TurnViewProps {
                 turn_index: 0,
                 turn: ChatTurn {
-                    id: "u1:turn".into(),
                     running: true,
                     rows: vec![ChatTurnRow::Thinking {
                         index: 0,

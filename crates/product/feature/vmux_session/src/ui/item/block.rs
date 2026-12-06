@@ -323,16 +323,14 @@ pub(super) fn md_to_html(src: &str) -> String {
 
 #[component]
 pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
-    let settled = use_hook(|| RefCell::new(HtmlRenderer::plain_text(&text).len()));
+    let previous = use_hook(|| RefCell::new(text.clone()));
     let html = if streaming {
-        let prev_settled = *settled.borrow();
-        let (rendered, next_settled) = HtmlRenderer::render_streaming_after(&text, prev_settled);
-        settled.replace(next_settled);
-        rendered
+        let previous_text = previous.borrow().clone();
+        md_to_streaming_html(&text, &previous_text)
     } else {
-        settled.replace(HtmlRenderer::plain_text(&text).len());
         md_to_html(&text)
     };
+    previous.replace(text);
     rsx! {
         div {
             class: CHAT_MD_CLASS,

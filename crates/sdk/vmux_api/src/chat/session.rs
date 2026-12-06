@@ -28,9 +28,6 @@ impl ChatItem {
             Self::User { event_id, .. } if !event_id.is_empty() => vec![event_id.clone()],
             Self::Turn(turn) => {
                 let mut ids = Vec::new();
-                if !turn.id.is_empty() {
-                    ids.push(turn.id.clone());
-                }
                 for id in &turn.block_ids {
                     if !id.is_empty() {
                         ids.push(id.clone());
@@ -55,8 +52,6 @@ impl ChatItem {
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ChatTurn {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub id: String,
     pub blocks: Vec<ChatBlock>,
     #[serde(default)]
     pub block_ids: Vec<String>,
