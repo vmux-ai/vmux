@@ -122,7 +122,7 @@ pub fn CopyButton(
     } else if overlay {
         "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-bg/85 px-2.5 py-1 font-sans text-xs font-medium text-text-muted shadow-md backdrop-blur-md hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
     } else {
-        "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface-hover/50 px-2.5 py-0.5 font-sans text-xs font-medium text-text-muted hover:border-text-muted hover:bg-surface-hover hover:text-text active:scale-[0.95]"
+        "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-bg px-2.5 py-1 font-sans text-xs font-medium text-text hover:border-text-muted hover:bg-surface-hover active:scale-[0.95]"
     };
     let visibility = if overlay {
         if is_copied {
