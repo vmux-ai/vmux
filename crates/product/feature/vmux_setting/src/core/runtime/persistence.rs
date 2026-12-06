@@ -13,10 +13,7 @@ use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings, ResolvedLocale};
 use vmux_path::PathIdentity;
 
-use super::save::{
-    SettingsSaveWake, flush_settings_save, flush_settings_save_on_exit, persist_settings_to_disk,
-    request_settings_save,
-};
+use super::save::{SettingsSavePlugin, SettingsSaveSet};
 use super::terminal::PartialTerminalSettings;
 use super::{
     AgentSettings, AppSettings, AppearanceSettings, BookmarkDefaults, BrowserSettings,
@@ -34,23 +31,16 @@ pub(super) struct SettingsPersistencePlugin;
 
 impl Plugin for SettingsPersistencePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
-            .add_message::<bevy_app::AppExit>()
+        app.add_plugins(SettingsSavePlugin)
             .add_systems(PreStartup, register_manifests)
             .add_systems(Startup, compose_defaults.before(SettingsLoadSet))
             .add_systems(Startup, load_settings.in_set(SettingsLoadSet))
             .add_systems(
                 Update,
-                (
-                    request_settings_save,
-                    flush_settings_save,
-                    persist_settings_to_disk,
-                    reload_settings_on_change,
-                )
-                    .chain()
-                    .in_set(SettingsPersistenceSet),
+                reload_settings_on_change
+                    .in_set(SettingsPersistenceSet)
+                    .after(SettingsSaveSet),
             )
-            .add_systems(bevy_app::Last, flush_settings_save_on_exit)
             .add_systems(Update, (sync_search_engine, sync_resolved_locale));
     }
 }

@@ -1,19 +1,39 @@
 use std::time::Instant;
 
-use bevy_app::AppExit;
+use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
 
 use super::persistence::{
-    LastSelfWriteHash, SettingsPath, SettingsSaveDebounce, SettingsSaveRequest,
-    SettingsWriteRequest,
+    LastSelfWriteHash, SettingsPath, SettingsPersistenceSet, SettingsSaveDebounce,
+    SettingsSaveRequest, SettingsWriteRequest,
 };
 use super::{AppSettings, SettingsDefaults};
 
 pub(super) struct SettingsSaveWake;
 
-pub(super) fn request_settings_save(
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct SettingsSaveSet;
+
+pub(super) struct SettingsSavePlugin;
+
+impl Plugin for SettingsSavePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
+            .add_message::<AppExit>()
+            .add_systems(
+                Update,
+                (request, flush, persist)
+                    .chain()
+                    .in_set(SettingsSaveSet)
+                    .in_set(SettingsPersistenceSet),
+            )
+            .add_systems(Last, flush_on_exit);
+    }
+}
+
+fn request(
     mut reader: MessageReader<SettingsSaveRequest>,
     mut debounce: Single<(Entity, &mut SettingsSaveDebounce)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
@@ -32,7 +52,7 @@ pub(super) fn request_settings_save(
     }
 }
 
-pub(super) fn flush_settings_save(
+fn flush(
     mut debounce: Single<(Entity, &mut SettingsSaveDebounce)>,
     settings: Res<AppSettings>,
     defaults: Res<SettingsDefaults>,
@@ -74,7 +94,7 @@ impl SettingsDiskWriter<'_> {
     }
 }
 
-pub(super) fn flush_settings_save_on_exit(
+fn flush_on_exit(
     mut exits: MessageReader<AppExit>,
     debounce: Option<Single<(Entity, &mut SettingsSaveDebounce)>>,
     settings: Option<Res<AppSettings>>,
@@ -106,7 +126,7 @@ pub(super) fn flush_settings_save_on_exit(
     }
 }
 
-pub(super) fn persist_settings_to_disk(
+fn persist(
     mut reader: MessageReader<SettingsWriteRequest>,
     path: Option<Single<&SettingsPath>>,
     mut last_hash: Single<&mut LastSelfWriteHash>,

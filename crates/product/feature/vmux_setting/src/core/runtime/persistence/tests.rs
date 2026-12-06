@@ -1,13 +1,25 @@
+use super::super::save::{SettingsSavePlugin, SettingsSaveWake};
 use super::super::tests::base_settings;
 use super::*;
 use bevy_ecs::message::Messages;
 
+fn save_test_app() -> App {
+    let mut app = App::new();
+    app.insert_resource(base_settings())
+        .init_resource::<SettingsDefaults>()
+        .add_message::<SettingsSaveRequest>()
+        .add_message::<SettingsWriteRequest>()
+        .add_plugins(SettingsSavePlugin);
+    app
+}
+
 #[test]
 fn request_settings_save_sets_due() {
-    let mut app = App::new();
-    app.add_message::<SettingsSaveRequest>()
-        .add_systems(Update, request_settings_save);
-    app.world_mut().spawn(SettingsSaveDebounce::default());
+    let mut app = save_test_app();
+    app.world_mut().spawn((
+        SettingsSaveDebounce::default(),
+        LastSelfWriteHash::default(),
+    ));
     app.world_mut()
         .resource_mut::<Messages<SettingsSaveRequest>>()
         .write(SettingsSaveRequest);
@@ -23,21 +35,18 @@ fn request_settings_save_sets_due() {
 
 #[test]
 fn flush_writes_after_due_elapses() {
-    let mut app = App::new();
-    app.insert_resource(base_settings())
-        .init_resource::<SettingsDefaults>()
-        .add_message::<SettingsWriteRequest>()
-        .add_systems(Update, flush_settings_save);
-    app.world_mut().spawn(SettingsSaveDebounce {
-        due: Some(Instant::now() - Duration::from_secs(1)),
-    });
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    let mut app = save_test_app();
+    app.world_mut().spawn((
+        SettingsSaveDebounce {
+            due: Some(Instant::now() - Duration::from_secs(1)),
+        },
+        SettingsPath(config.clone()),
+        LastSelfWriteHash::default(),
+    ));
     app.update();
-    let writes = app
-        .world_mut()
-        .resource_mut::<Messages<SettingsWriteRequest>>()
-        .drain()
-        .count();
-    assert_eq!(writes, 1);
+    assert!(config.exists());
     let due = app
         .world_mut()
         .query::<&SettingsSaveDebounce>()
@@ -49,21 +58,18 @@ fn flush_writes_after_due_elapses() {
 
 #[test]
 fn flush_skips_before_due() {
-    let mut app = App::new();
-    app.insert_resource(base_settings())
-        .init_resource::<SettingsDefaults>()
-        .add_message::<SettingsWriteRequest>()
-        .add_systems(Update, flush_settings_save);
-    app.world_mut().spawn(SettingsSaveDebounce {
-        due: Some(Instant::now() + Duration::from_secs(60)),
-    });
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    let mut app = save_test_app();
+    app.world_mut().spawn((
+        SettingsSaveDebounce {
+            due: Some(Instant::now() + Duration::from_secs(60)),
+        },
+        SettingsPath(config.clone()),
+        LastSelfWriteHash::default(),
+    ));
     app.update();
-    let writes = app
-        .world_mut()
-        .resource_mut::<Messages<SettingsWriteRequest>>()
-        .drain()
-        .count();
-    assert_eq!(writes, 0);
+    assert!(!config.exists());
     let due = app
         .world_mut()
         .query::<&SettingsSaveDebounce>()
@@ -163,11 +169,14 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
 
 #[test]
 fn request_settings_save_schedules_reactive_deadline_wake() {
-    let mut app = App::new();
-    app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
-        .add_message::<SettingsSaveRequest>()
-        .add_systems(Update, request_settings_save);
-    let runtime = app.world_mut().spawn(SettingsSaveDebounce::default()).id();
+    let mut app = save_test_app();
+    let runtime = app
+        .world_mut()
+        .spawn((
+            SettingsSaveDebounce::default(),
+            LastSelfWriteHash::default(),
+        ))
+        .id();
     app.world_mut()
         .resource_mut::<Messages<SettingsSaveRequest>>()
         .write(SettingsSaveRequest);
@@ -195,10 +204,11 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     settings.browser.search_engine = "duckduckgo".into();
 
     let mut app = App::new();
-    app.add_message::<bevy_app::AppExit>()
-        .insert_resource(SettingsDefaults(defaults))
+    app.insert_resource(SettingsDefaults(defaults))
         .insert_resource(settings)
-        .add_systems(bevy_app::Last, flush_settings_save_on_exit);
+        .add_message::<SettingsSaveRequest>()
+        .add_message::<SettingsWriteRequest>()
+        .add_plugins(SettingsSavePlugin);
     let runtime = app
         .world_mut()
         .spawn((

@@ -132,6 +132,20 @@ impl Writer<'_, '_> {
             request_id: (!registered).then_some(intent.request_id),
         });
     }
+
+    fn refuse_stale(&mut self, operation: Entity, intent: &OpenIntent, registered: bool) {
+        if !registered {
+            self.responses.write(
+                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
+                    intent.request_id,
+                ))
+                .response(vmux_api::protocol::AgentCommandResult::Error(
+                    "placement source changed before commit".into(),
+                )),
+            );
+        }
+        self.commands.entity(operation).despawn();
+    }
 }
 
 fn open(
@@ -149,17 +163,7 @@ fn open(
     if !matches!(state, OperationState::Pending | OperationState::Running)
         || !layout.valid(origin.entity(), *scope)
     {
-        if !layout.registered(&intent.url) {
-            writer.responses.write(
-                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                    intent.request_id,
-                ))
-                .response(vmux_api::protocol::AgentCommandResult::Error(
-                    "placement source changed before commit".into(),
-                )),
-            );
-        }
-        writer.commands.entity(operation).despawn();
+        writer.refuse_stale(operation, intent, layout.registered(&intent.url));
         return;
     }
     let anchor = origin.entity();
