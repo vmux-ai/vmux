@@ -105,6 +105,9 @@ impl TrayDriver {
             .with_menu(Box::new(menu))
             .with_tooltip(&config.tooltip)
             .with_icon_as_template(config.icon_as_template);
+        if let Some(title) = &config.title {
+            builder = builder.with_title(title);
+        }
         if !config.icon.is_empty() {
             builder = builder.with_icon(TrayRuntime::build_icon(&config.icon)?);
         }
