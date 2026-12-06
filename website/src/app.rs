@@ -413,14 +413,7 @@ mod spy {
             if current.is_empty() || *active.peek() == current {
                 return;
             }
-            active.set(current.clone());
-            if let Ok(history) = update_window.history() {
-                let _ = history.replace_state_with_url(
-                    &JsValue::NULL,
-                    "",
-                    Some(&format!("#{current}")),
-                );
-            }
+            active.set(current);
         };
         update();
         let unpin = Closure::<dyn FnMut()>::new(move || {
