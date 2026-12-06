@@ -30,6 +30,31 @@
     ],
     tools: [
             (
+                name: "list_knowledge",
+                description: r#"Tier 0 context-efficient index of notes in the user's vmux Knowledge base. Filter by folder (skills/, memories/, projects/, meetings/, handbook/) or tag. Returns compact lines with path, title, tags, line count, and a short summary so you discover what exists before reading. No permission is required."#,
+                group: Some("knowledge"),
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "folder": (type: String),
+                        "tag": (type: String),
+                        "limit": (type: Integer, minimum: Some(1), maximum: Some(200)),
+                    },
+                ),
+            ),
+            (
+                name: "outline_knowledge",
+                description: r#"Tier 1 context-efficient outline of a single Knowledge note. Returns frontmatter tags, summary, and Markdown headings with exact line ranges so you can fetch only the needed section via read_knowledge. No permission is required."#,
+                group: Some("knowledge"),
+                input_schema: (
+                    type: Object,
+                    required: ["path"],
+                    properties: {
+                        "path": (type: String),
+                    },
+                ),
+            ),
+            (
                 name: "search_knowledge",
                 description: r#"Search every Markdown note in the user's vmux Knowledge base. Returns ranked source references as path:line with titles and matching previews. Use this before read_knowledge when the relevant note is unknown. No permission is required."#,
                 group: Some("knowledge"),
@@ -44,13 +69,14 @@
             ),
             (
                 name: "read_knowledge",
-                description: r#"Read a Markdown note from the user's vmux Knowledge base by relative path, title, or alias. line is 1-based and defaults to 1; limit defaults to 200 lines. Use source references returned by search_knowledge. No permission is required."#,
+                description: r#"Tier 2 targeted read of a Markdown note from the user's vmux Knowledge base by relative path, title, or alias. Pass `section` (a heading title or slug from outline_knowledge) to read only that section, or use 1-based `line` and `limit` (default 200). No permission is required."#,
                 group: Some("knowledge"),
                 input_schema: (
                     type: Object,
                     required: ["path"],
                     properties: {
                         "path": (type: String),
+                        "section": (type: String),
                         "line": (type: Integer, minimum: Some(1)),
                         "limit": (type: Integer, minimum: Some(1), maximum: Some(2000)),
                     },
@@ -58,7 +84,7 @@
             ),
             (
                 name: "write_knowledge",
-                description: r#"Create or replace a Markdown note in the user's vmux Knowledge base, then open it beside the conversation. Use this when the user asks to save, copy, or organize information in Knowledge. Provide a relative path under skills/, memories/, projects/, meetings/, or handbook/; omit path to create projects/<title-slug>.md. Never write directly to ~/.vmux/knowledge with shell commands."#,
+                description: r#"Create or replace a Markdown note in the user's vmux Knowledge base, then open it beside the conversation. Use this when creating a new note; use patch_knowledge to append or update a single section incrementally without rewriting the whole note. Provide a relative path under skills/, memories/, projects/, meetings/, or handbook/; omit path to create projects/<title-slug>.md. Never write directly to ~/.vmux/knowledge with shell commands."#,
                 group: Some("knowledge"),
                 input_schema: (
                     type: Object,
@@ -67,6 +93,21 @@
                         "path": (type: String),
                         "title": (type: String),
                         "content": (type: String),
+                    },
+                ),
+            ),
+            (
+                name: "patch_knowledge",
+                description: r#"Incrementally append to or update a named section in an existing Markdown note in the user's vmux Knowledge base, then open or refresh it beside the conversation. Use this instead of write_knowledge when memorizing findings across multiple pages or steps so you never have to keep or rewrite the full note in context."#,
+                group: Some("knowledge"),
+                input_schema: (
+                    type: Object,
+                    required: ["path", "content"],
+                    properties: {
+                        "path": (type: String),
+                        "section": (type: String),
+                        "content": (type: String),
+                        "mode": (type: String, values: ["append", "replace_section"]),
                     },
                 ),
             ),

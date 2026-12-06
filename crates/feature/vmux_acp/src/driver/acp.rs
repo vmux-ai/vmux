@@ -82,7 +82,7 @@ impl AcpDriver {
             .collect::<Vec<_>>();
         matches!(
             parts.as_slice(),
-            ["request", "user", "choice"] | ["search" | "read", "knowledge"]
+            ["request", "user", "choice"] | ["list" | "outline" | "search" | "read", "knowledge"]
         )
     }
 

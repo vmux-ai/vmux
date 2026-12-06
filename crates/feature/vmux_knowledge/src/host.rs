@@ -1,7 +1,10 @@
 use bevy::prelude::*;
 use vmux_ecs::store::StoreAppExt;
 
-pub(crate) use agent::{AgentReadKnowledge, AgentSearchKnowledge, AgentWriteKnowledge};
+pub(crate) use agent::{
+    AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,
+    AgentSearchKnowledge, AgentWriteKnowledge,
+};
 
 mod agent;
 mod index;

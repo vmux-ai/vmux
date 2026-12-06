@@ -569,12 +569,15 @@ fn native_choice_tool_is_always_permissionless() {
 
 #[test]
 fn knowledge_read_tools_are_always_permissionless() {
+    assert!(AcpDriver::is_permissionless_tool("list_knowledge"));
+    assert!(AcpDriver::is_permissionless_tool("outline_knowledge"));
     assert!(AcpDriver::is_permissionless_tool("search_knowledge"));
     assert!(AcpDriver::is_permissionless_tool("read_knowledge"));
     assert!(!AcpDriver::is_permissionless_tool(
         "mcp__vmux__search_knowledge"
     ));
     assert!(!AcpDriver::is_permissionless_tool("write_knowledge"));
+    assert!(!AcpDriver::is_permissionless_tool("patch_knowledge"));
     assert!(!AcpDriver::is_permissionless_tool("other_search_knowledge"));
 }
 

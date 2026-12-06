@@ -87,6 +87,48 @@ impl VaultIo {
         Ok(destination)
     }
 
+    fn patch_note(
+        root: &Path,
+        path: &str,
+        section: Option<&str>,
+        content: &str,
+        replace_section: bool,
+    ) -> Result<PathBuf, String> {
+        let content = content.trim();
+        if content.is_empty() {
+            return Err("knowledge content is empty".to_string());
+        }
+        let note = NotePath::parse(Some(path), "note")?;
+        let destination = Self::create_parents(root, &note)?.join(note.file_name());
+        match std::fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("knowledge file cannot be a symlink".to_string());
+            }
+            Ok(metadata) if !metadata.is_file() => {
+                return Err("knowledge destination is not a file".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(format!("knowledge note does not exist: {}", path.trim()));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        let existing = std::fs::read_to_string(&destination).map_err(|error| error.to_string())?;
+        let updated = crate::outline::apply_patch(&existing, section, content, replace_section);
+        if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
+            return Err("knowledge content exceeds 2 MiB".to_string());
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .truncate(true)
+            .write(true)
+            .open(&destination)
+            .map_err(|error| error.to_string())?;
+        file.write_all(updated.as_bytes())
+            .map_err(|error| error.to_string())?;
+        Self::apply_privacy(&destination, 0o600).map_err(|error| error.to_string())?;
+        Ok(destination)
+    }
+
     fn create_parents(root: &Path, note: &NotePath) -> Result<PathBuf, String> {
         if std::fs::symlink_metadata(root).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
             return Err("knowledge root cannot be a symlink".to_string());
@@ -179,6 +221,16 @@ impl KnowledgeVault {
         content: &str,
     ) -> Result<PathBuf, String> {
         VaultIo::write_note(&self.root, path, title, content)
+    }
+
+    pub fn patch_note(
+        &self,
+        path: &str,
+        section: Option<&str>,
+        content: &str,
+        replace_section: bool,
+    ) -> Result<PathBuf, String> {
+        VaultIo::patch_note(&self.root, path, section, content, replace_section)
     }
 }
 
