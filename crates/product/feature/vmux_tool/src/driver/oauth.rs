@@ -88,31 +88,6 @@ impl OauthCallbackDriver {
         }
     }
 
-    fn read_request_line(
-        stream: &mut TcpStream,
-        read_timeout: Duration,
-        max_request_line_bytes: u64,
-    ) -> Result<Option<String>, String> {
-        stream
-            .set_nonblocking(false)
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_read_timeout(Some(read_timeout))
-            .map_err(|error| error.to_string())?;
-        let mut request = String::new();
-        let length = BufReader::new(&mut *stream)
-            .take(max_request_line_bytes + 1)
-            .read_line(&mut request)
-            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
-        if length == 0 {
-            return Ok(None);
-        }
-        if length as u64 > max_request_line_bytes || !request.ends_with('\n') {
-            return Err("invalid OAuth callback".to_string());
-        }
-        Ok(Some(request))
-    }
-
     fn write_response(stream: &mut TcpStream, response: &[u8]) {
         let _ = stream.write_all(response);
     }
@@ -184,14 +159,23 @@ impl OauthCallback {
         let Some(mut stream) = OauthCallbackDriver::accept_once(&self.listener)? else {
             return Ok(None);
         };
-        let Some(request) = OauthCallbackDriver::read_request_line(
-            &mut stream,
-            Self::READ_TIMEOUT,
-            Self::MAX_REQUEST_LINE_BYTES,
-        )?
-        else {
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
+        stream
+            .set_read_timeout(Some(Self::READ_TIMEOUT))
+            .map_err(|error| error.to_string())?;
+        let mut request = String::new();
+        let length = BufReader::new(&mut stream)
+            .take(Self::MAX_REQUEST_LINE_BYTES + 1)
+            .read_line(&mut request)
+            .map_err(|error| format!("failed to read OAuth callback: {error}"))?;
+        if length == 0 {
             return Ok(None);
-        };
+        }
+        if length as u64 > Self::MAX_REQUEST_LINE_BYTES || !request.ends_with('\n') {
+            return Err("invalid OAuth callback".to_string());
+        }
         let target = request
             .lines()
             .next()
