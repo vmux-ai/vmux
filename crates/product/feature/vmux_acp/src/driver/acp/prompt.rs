@@ -15,82 +15,83 @@ use super::AcpDriver;
 use super::protocol::{
     AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput, PromptCompletion,
 };
-use super::session::ensure_session;
 use super::shared::AcpShared;
 
-async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
-    tokio::task::spawn_blocking(move || {
-        let metadata = std::fs::metadata(&path).ok()?;
-        if !metadata.is_file() || metadata.len() > limit {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(limit.saturating_add(1))
-            .read_to_end(&mut bytes)
-            .ok()?;
-        let size = u64::try_from(bytes.len()).ok()?;
-        (size <= limit).then(|| {
-            (
-                base64::engine::general_purpose::STANDARD.encode(bytes),
-                size,
-            )
-        })
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-pub(super) async fn prompt_content_blocks(
-    text: &str,
-    context: Option<&str>,
-    attachments: &[AgentAttachment],
-    capabilities: &PromptCapabilities,
-) -> Vec<ContentBlock> {
-    let mut blocks = Vec::with_capacity(attachments.len() + 1);
-    let mut remaining_media_bytes = AcpDriver::PROMPT_MEDIA_TOTAL_LIMIT;
-    let text = AgentPromptEnvelope::compose(text, context);
-    if !text.is_empty() {
-        blocks.push(ContentBlock::Text(TextContent::new(text)));
-    }
-    for attachment in attachments {
-        let uri = AcpAttachment(attachment).uri();
-        let media_supported = (capabilities.image && attachment.mime_type.starts_with("image/"))
-            || (capabilities.audio && attachment.mime_type.starts_with("audio/"));
-        let limit = AcpDriver::PROMPT_MEDIA_FILE_LIMIT.min(remaining_media_bytes);
-        let encoded = if media_supported && attachment.size <= limit && limit > 0 {
-            encoded_media(attachment.path.clone(), limit).await
-        } else {
-            None
-        };
-        if let Some((data, size)) = encoded {
-            remaining_media_bytes = remaining_media_bytes.saturating_sub(size);
-            if capabilities.image && attachment.mime_type.starts_with("image/") {
-                blocks.push(ContentBlock::Image(
-                    ImageContent::new(data, attachment.mime_type.clone()).uri(uri),
-                ));
-                continue;
-            }
-            if capabilities.audio && attachment.mime_type.starts_with("audio/") {
-                blocks.push(ContentBlock::Audio(AudioContent::new(
-                    data,
-                    attachment.mime_type.clone(),
-                )));
-                continue;
-            }
-        }
-        blocks.push(ContentBlock::ResourceLink(
-            ResourceLink::new(attachment.name.clone(), uri)
-                .mime_type(Some(attachment.mime_type.clone()))
-                .size(i64::try_from(attachment.size).ok()),
-        ));
-    }
-    blocks
-}
-
 impl AcpDriver {
+    async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
+        tokio::task::spawn_blocking(move || {
+            let metadata = std::fs::metadata(&path).ok()?;
+            if !metadata.is_file() || metadata.len() > limit {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)
+                .ok()?
+                .take(limit.saturating_add(1))
+                .read_to_end(&mut bytes)
+                .ok()?;
+            let size = u64::try_from(bytes.len()).ok()?;
+            (size <= limit).then(|| {
+                (
+                    base64::engine::general_purpose::STANDARD.encode(bytes),
+                    size,
+                )
+            })
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    pub(super) async fn prompt_content_blocks(
+        &self,
+        text: &str,
+        context: Option<&str>,
+        attachments: &[AgentAttachment],
+        capabilities: &PromptCapabilities,
+    ) -> Vec<ContentBlock> {
+        let mut blocks = Vec::with_capacity(attachments.len() + 1);
+        let mut remaining_media_bytes = AcpDriver::PROMPT_MEDIA_TOTAL_LIMIT;
+        let text = AgentPromptEnvelope::compose(text, context);
+        if !text.is_empty() {
+            blocks.push(ContentBlock::Text(TextContent::new(text)));
+        }
+        for attachment in attachments {
+            let uri = AcpAttachment(attachment).uri();
+            let media_supported = (capabilities.image
+                && attachment.mime_type.starts_with("image/"))
+                || (capabilities.audio && attachment.mime_type.starts_with("audio/"));
+            let limit = AcpDriver::PROMPT_MEDIA_FILE_LIMIT.min(remaining_media_bytes);
+            let encoded = if media_supported && attachment.size <= limit && limit > 0 {
+                Self::encoded_media(attachment.path.clone(), limit).await
+            } else {
+                None
+            };
+            if let Some((data, size)) = encoded {
+                remaining_media_bytes = remaining_media_bytes.saturating_sub(size);
+                if capabilities.image && attachment.mime_type.starts_with("image/") {
+                    blocks.push(ContentBlock::Image(
+                        ImageContent::new(data, attachment.mime_type.clone()).uri(uri),
+                    ));
+                    continue;
+                }
+                if capabilities.audio && attachment.mime_type.starts_with("audio/") {
+                    blocks.push(ContentBlock::Audio(AudioContent::new(
+                        data,
+                        attachment.mime_type.clone(),
+                    )));
+                    continue;
+                }
+            }
+            blocks.push(ContentBlock::ResourceLink(
+                ResourceLink::new(attachment.name.clone(), uri)
+                    .mime_type(Some(attachment.mime_type.clone()))
+                    .size(i64::try_from(attachment.size).ok()),
+            ));
+        }
+        blocks
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn handle_user_input(
         cx: &ConnectionTo<Agent>,
@@ -105,26 +106,28 @@ impl AcpDriver {
     ) -> Result<(), agent_client_protocol::Error> {
         shared.cancel_requested.store(false, Ordering::SeqCst);
         shared.projection.status(AgentRunStatus::Streaming);
-        let ensured = ensure_session(session_id, || {
-            let mut new_session = NewSessionRequest::new(shared.cwd());
-            new_session.mcp_servers = mcp_servers.to_vec();
-            let shared = shared.clone();
-            let cx = cx.clone();
-            async move {
-                cx.send_request(new_session)
-                    .block_task()
-                    .await
-                    .map(|response| {
-                        let config_options = response.config_options.as_deref().unwrap_or_default();
-                        shared.projection.config_state(AcpConfigStateInput {
-                            config_options: config_options.to_vec(),
-                            modes: response.modes.clone(),
-                        });
-                        response.session_id
-                    })
-            }
-        })
-        .await;
+        let ensured = AcpDriver
+            .ensure_session(session_id, || {
+                let mut new_session = NewSessionRequest::new(shared.cwd());
+                new_session.mcp_servers = mcp_servers.to_vec();
+                let shared = shared.clone();
+                let cx = cx.clone();
+                async move {
+                    cx.send_request(new_session)
+                        .block_task()
+                        .await
+                        .map(|response| {
+                            let config_options =
+                                response.config_options.as_deref().unwrap_or_default();
+                            shared.projection.config_state(AcpConfigStateInput {
+                                config_options: config_options.to_vec(),
+                                modes: response.modes.clone(),
+                            });
+                            response.session_id
+                        })
+                }
+            })
+            .await;
         let (active_session_id, created) = match ensured {
             Ok(value) => value,
             Err(err) => {
@@ -147,13 +150,14 @@ impl AcpDriver {
         cx.spawn(async move {
             let prompt = PromptRequest::new(
                 active_session_id,
-                prompt_content_blocks(
-                    &text,
-                    context.as_deref(),
-                    &attachments,
-                    &prompt_capabilities,
-                )
-                .await,
+                AcpDriver
+                    .prompt_content_blocks(
+                        &text,
+                        context.as_deref(),
+                        &attachments,
+                        &prompt_capabilities,
+                    )
+                    .await,
             );
             let errored = match cx_prompt.send_request(prompt).block_task().await {
                 Ok(_) => None,

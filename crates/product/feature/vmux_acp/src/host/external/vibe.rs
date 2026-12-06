@@ -30,7 +30,7 @@ impl Reader {
                 &["-B", "-u", "-c", READER],
             )?);
         }
-        let result = crate::driver::conversation::read_process_response(
+        let result = crate::driver::conversation::ProcessResponse::read(
             process.as_mut().unwrap(),
             serde_json::json!({"root": root, "id": sid}),
         );

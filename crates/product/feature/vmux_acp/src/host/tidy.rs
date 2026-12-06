@@ -46,7 +46,18 @@ struct PendingTidy {
     closable: Vec<Entity>,
 }
 
-impl PendingTidy {
+#[derive(SystemParam)]
+struct TidyFiles<'w, 's> {
+    layout: AgentFileLayout<'w, 's>,
+    last_activated: Query<'w, 's, &'static LastActivatedAt>,
+    file_git: Query<'w, 's, &'static vmux_git::FileGit>,
+    diff_sources: Query<'w, 's, &'static vmux_git::GitDiffSource>,
+    pending: Query<'w, 's, (), With<PendingTidy>>,
+    close: MessageWriter<'w, CloseStackRequest>,
+    commands: Commands<'w, 's>,
+}
+
+impl TidyFiles<'_, '_> {
     fn select_closable(stacks: &[(Entity, i64, bool)], max: usize) -> Vec<Entity> {
         if stacks.len() <= max {
             return Vec::new();
@@ -63,20 +74,7 @@ impl PendingTidy {
         }
         closable
     }
-}
 
-#[derive(SystemParam)]
-struct TidyFiles<'w, 's> {
-    layout: AgentFileLayout<'w, 's>,
-    last_activated: Query<'w, 's, &'static LastActivatedAt>,
-    file_git: Query<'w, 's, &'static vmux_git::FileGit>,
-    diff_sources: Query<'w, 's, &'static vmux_git::GitDiffSource>,
-    pending: Query<'w, 's, (), With<PendingTidy>>,
-    close: MessageWriter<'w, CloseStackRequest>,
-    commands: Commands<'w, 's>,
-}
-
-impl TidyFiles<'_, '_> {
     fn agent_pane(&self, process: ProcessId) -> Option<Entity> {
         self.layout.agent_pane(process)
     }
@@ -107,7 +105,7 @@ impl TidyFiles<'_, '_> {
                     .unwrap_or(true);
             rows.push((*stack, timestamp, changed));
         }
-        let closable = PendingTidy::select_closable(&rows, settings.agent.tidy_files_max);
+        let closable = Self::select_closable(&rows, settings.agent.tidy_files_max);
         if closable.is_empty() {
             return;
         }
@@ -259,7 +257,7 @@ mod tests {
             (ids[1], 20, false),
             (ids[2], 30, false),
         ];
-        assert!(PendingTidy::select_closable(&stacks, 5).is_empty());
+        assert!(TidyFiles::select_closable(&stacks, 5).is_empty());
     }
 
     #[test]
@@ -274,7 +272,7 @@ mod tests {
             (ids[4], 50, false),
             (ids[5], 60, false),
         ];
-        let mut got = PendingTidy::select_closable(&stacks, 5);
+        let mut got = TidyFiles::select_closable(&stacks, 5);
         got.sort();
         let mut want = vec![ids[0], ids[2], ids[4]];
         want.sort();
@@ -290,6 +288,6 @@ mod tests {
             .enumerate()
             .map(|(i, &e)| (e, i as i64, true))
             .collect();
-        assert!(PendingTidy::select_closable(&stacks, 5).is_empty());
+        assert!(TidyFiles::select_closable(&stacks, 5).is_empty());
     }
 }

@@ -130,24 +130,28 @@ impl ProcessReader {
     }
 }
 
-pub(crate) fn read_process_response(
-    process: &mut ProcessReader,
-    request: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    serde_json::to_writer(&mut process.input, &request).map_err(|error| error.to_string())?;
-    process
-        .input
-        .write_all(b"\n")
-        .map_err(|error| error.to_string())?;
-    process.input.flush().map_err(|error| error.to_string())?;
-    let value = process
-        .output
-        .recv_timeout(Duration::from_secs(10))
-        .map_err(|error| error.to_string())??;
-    if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-        return Err(error.into());
+pub(crate) struct ProcessResponse;
+
+impl ProcessResponse {
+    pub(crate) fn read(
+        process: &mut ProcessReader,
+        request: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        serde_json::to_writer(&mut process.input, &request).map_err(|error| error.to_string())?;
+        process
+            .input
+            .write_all(b"\n")
+            .map_err(|error| error.to_string())?;
+        process.input.flush().map_err(|error| error.to_string())?;
+        let value = process
+            .output
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|error| error.to_string())??;
+        if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+            return Err(error.into());
+        }
+        Ok(value)
     }
-    Ok(value)
 }
 
 impl Drop for ProcessReader {

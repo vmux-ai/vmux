@@ -47,22 +47,6 @@ pub struct PendingHandoff {
 #[derive(Component)]
 struct HandoffRoot(PathBuf);
 
-impl HandoffRoot {
-    fn record_path(&self, agent_id: &str, session_id: &str) -> PathBuf {
-        self.0
-            .join(Self::hex_component(agent_id))
-            .join(format!("{}.json", Self::hex_component(session_id)))
-    }
-
-    fn hex_component(value: &str) -> String {
-        let mut encoded = String::with_capacity(value.len() * 2);
-        for byte in value.as_bytes() {
-            encoded.push_str(&format!("{byte:02x}"));
-        }
-        encoded
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct HandoffRecord {
     source_agent: String,
@@ -74,6 +58,19 @@ struct HandoffRecord {
 
 impl HandoffRecord {
     const LIMIT: usize = 16 * 1024 * 1024;
+
+    fn path(root: &std::path::Path, agent_id: &str, session_id: &str) -> PathBuf {
+        root.join(Self::hex_component(agent_id))
+            .join(format!("{}.json", Self::hex_component(session_id)))
+    }
+
+    fn hex_component(value: &str) -> String {
+        let mut encoded = String::with_capacity(value.len() * 2);
+        for byte in value.as_bytes() {
+            encoded.push_str(&format!("{byte:02x}"));
+        }
+        encoded
+    }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
         let mut record = serde_json::from_slice::<Self>(bytes).ok()?;
@@ -183,7 +180,7 @@ fn request_load(
     mut commands: Commands,
 ) {
     for (session, agent_id, session_id) in &sessions {
-        let path = root.record_path(&agent_id.0, &session_id.0);
+        let path = HandoffRecord::path(&root.0, &agent_id.0, &session_id.0);
         commands.spawn((
             Operation::bundle("acp.handoff.load").unwrap(),
             EntityTarget::<vmux_session::Session>::new(session),
@@ -258,7 +255,7 @@ fn request_save(
                     continue;
                 }
             };
-            let path = root.record_path(&agent_id.0, &event.acp_session_id);
+            let path = HandoffRecord::path(&root.0, &agent_id.0, &event.acp_session_id);
             commands.spawn((
                 Operation::bundle("acp.handoff.save").unwrap(),
                 SaveHandoff,
@@ -310,7 +307,7 @@ mod tests {
         }
 
         fn path(&self, agent_id: &str, session_id: &str) -> PathBuf {
-            HandoffRoot(self.directory.path().to_path_buf()).record_path(agent_id, session_id)
+            HandoffRecord::path(self.directory.path(), agent_id, session_id)
         }
 
         fn save_and_wait(

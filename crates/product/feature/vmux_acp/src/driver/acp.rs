@@ -24,9 +24,6 @@ pub(crate) use self::protocol::{
 };
 use self::protocol::{AcpFsScope, AcpPermissionOptions, SafeVmuxCli};
 pub(crate) use self::shared::AcpShared;
-use self::terminal::{
-    create_terminal, kill_terminal, release_terminal, terminal_output, wait_for_terminal_exit,
-};
 use crate::acp::agent_process::AgentProcess;
 use crate::acp::projection::ApprovalDetailsQuery;
 
@@ -37,31 +34,6 @@ mod session;
 mod shared;
 mod terminal;
 pub(crate) mod workspace;
-
-async fn resolve_approval_details(
-    request: &RequestPermissionRequest,
-    shared: &AcpShared,
-) -> Option<(String, String)> {
-    let deadline = tokio::time::Instant::now() + AcpDriver::APPROVAL_DETAILS_WAIT;
-    let mut updates = shared.projector_updates.subscribe();
-    let query = ApprovalDetailsQuery::from_request(request);
-    let fallback = query.fallback();
-    loop {
-        let (response, receiver) = oneshot::channel();
-        shared.projection.approval_details(query.clone(), response);
-        match tokio::time::timeout_at(deadline, receiver).await {
-            Ok(Ok(Some(details))) => return Some(details),
-            Ok(Ok(None)) => {}
-            _ => return Some(fallback),
-        }
-        if tokio::time::timeout_at(deadline, updates.changed())
-            .await
-            .is_err()
-        {
-            return Some(fallback);
-        }
-    }
-}
 
 pub(crate) struct AcpDriver;
 
@@ -143,7 +115,7 @@ impl AcpDriver {
             .compat_write();
         let stdout = child.child.stdout.take().expect("piped stdout").compat();
         if let Some(stderr) = child.child.stderr.take() {
-            tokio::spawn(drain_stderr(stderr, shared.clone()));
+            tokio::spawn(Self::drain_stderr(stderr, shared.clone()));
         }
         let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
         let result = Self::connect(transport, mcp_servers, resume, shared.clone(), inputs).await;
@@ -180,101 +152,98 @@ impl AcpDriver {
             mpsc::UnboundedReceiver<()>,
         ),
     ) -> Result<(), agent_client_protocol::Error> {
-        let perm_shared = shared.clone();
-        let update_shared = shared.clone();
-        let main_shared = shared.clone();
-        let read_shared = shared.clone();
-        let write_shared = shared.clone();
-        let create_shared = shared.clone();
-        let output_shared = shared.clone();
-        let wait_shared = shared.clone();
-        let kill_shared = shared.clone();
-        let release_shared = shared;
+        let [perm, update, main, read, write, create, output, wait, kill] =
+            std::array::from_fn(|_| shared.clone());
+        let release = shared;
         Client
             .builder()
             .on_receive_request(
                 async move |req: RequestPermissionRequest,
                             responder: Responder<RequestPermissionResponse>,
                             _cx| {
-                    Self::handle_permission(req, responder, &perm_shared).await
+                    Self::handle_permission(req, responder, &perm).await
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: ReadTextFileRequest,
                             responder: Responder<ReadTextFileResponse>,
-                            _cx| {
-                    Self::handle_read_file(req, responder, &read_shared)
-                },
+                            _cx| { Self::handle_read_file(req, responder, &read) },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: WriteTextFileRequest,
                             responder: Responder<WriteTextFileResponse>,
                             _cx| {
-                    Self::handle_write_file(req, responder, &write_shared)
+                    Self::handle_write_file(req, responder, &write)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: CreateTerminalRequest,
                             responder: Responder<CreateTerminalResponse>,
-                            _cx| match create_terminal(&create_shared, req).await {
-                    Ok(resp) => responder.respond(resp),
-                    Err(err) => responder.respond_with_internal_error(err),
+                            _cx| {
+                    AcpDriver.reply(responder, Self::create_terminal(&create, req).await)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: TerminalOutputRequest,
                             responder: Responder<TerminalOutputResponse>,
-                            _cx| match terminal_output(&output_shared, req).await {
-                    Ok(resp) => responder.respond(resp),
-                    Err(err) => responder.respond_with_internal_error(err),
+                            _cx| {
+                    AcpDriver.reply(responder, AcpDriver.terminal_output(&output, req).await)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: WaitForTerminalExitRequest,
                             responder: Responder<WaitForTerminalExitResponse>,
-                            _cx| match wait_for_terminal_exit(&wait_shared, req)
-                    .await
-                {
-                    Ok(resp) => responder.respond(resp),
-                    Err(err) => responder.respond_with_internal_error(err),
+                            _cx| {
+                    AcpDriver.reply(
+                        responder,
+                        AcpDriver.wait_for_terminal_exit(&wait, req).await,
+                    )
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: KillTerminalRequest,
                             responder: Responder<KillTerminalResponse>,
-                            _cx| match kill_terminal(&kill_shared, req).await {
-                    Ok(resp) => responder.respond(resp),
-                    Err(err) => responder.respond_with_internal_error(err),
+                            _cx| {
+                    AcpDriver.reply(responder, AcpDriver.kill_terminal(&kill, req).await)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: ReleaseTerminalRequest,
                             responder: Responder<ReleaseTerminalResponse>,
-                            _cx| match release_terminal(&release_shared, req).await
-                {
-                    Ok(resp) => responder.respond(resp),
-                    Err(err) => responder.respond_with_internal_error(err),
+                            _cx| {
+                    AcpDriver.reply(responder, AcpDriver.release_terminal(&release, req).await)
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_notification(
                 async move |note: SessionNotification, _cx| {
-                    update_shared.projection.session_update(note.update);
+                    update.projection.session_update(note.update);
                     Ok(())
                 },
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(transport, async move |cx| {
-                Self::drive_session(cx, mcp_servers, resume, main_shared, inputs).await
+                Self::drive_session(cx, mcp_servers, resume, main, inputs).await
             })
             .await
+    }
+
+    fn reply<T: agent_client_protocol::JsonRpcResponse>(
+        &self,
+        responder: Responder<T>,
+        result: Result<T, String>,
+    ) -> Result<(), agent_client_protocol::Error> {
+        match result {
+            Ok(resp) => responder.respond(resp),
+            Err(err) => responder.respond_with_internal_error(err),
+        }
     }
 
     fn handle_read_file(
@@ -307,7 +276,8 @@ impl AcpDriver {
         perm_shared: &Arc<AcpShared>,
     ) -> Result<(), agent_client_protocol::Error> {
         let call_id = req.tool_call.tool_call_id.to_string();
-        let Some((name, args_json)) = resolve_approval_details(&req, perm_shared).await else {
+        let Some((name, args_json)) = Self::resolve_approval_details(&req, perm_shared).await
+        else {
             tracing::warn!(
                 target: "acp",
                 sid = %perm_shared.sid,
@@ -344,15 +314,40 @@ impl AcpDriver {
         };
         responder.respond(RequestPermissionResponse::new(outcome))
     }
-}
 
-async fn drain_stderr(stderr: tokio::process::ChildStderr, shared: Arc<AcpShared>) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        tracing::warn!(target: "acp", "{line}");
-        shared.stderr_tail.push(line);
+    async fn resolve_approval_details(
+        request: &RequestPermissionRequest,
+        shared: &AcpShared,
+    ) -> Option<(String, String)> {
+        let deadline = tokio::time::Instant::now() + AcpDriver::APPROVAL_DETAILS_WAIT;
+        let mut updates = shared.projector_updates.subscribe();
+        let query = ApprovalDetailsQuery::from_request(request);
+        let fallback = query.fallback();
+        loop {
+            let (response, receiver) = oneshot::channel();
+            shared.projection.approval_details(query.clone(), response);
+            match tokio::time::timeout_at(deadline, receiver).await {
+                Ok(Ok(Some(details))) => return Some(details),
+                Ok(Ok(None)) => {}
+                _ => return Some(fallback),
+            }
+            if tokio::time::timeout_at(deadline, updates.changed())
+                .await
+                .is_err()
+            {
+                return Some(fallback);
+            }
+        }
     }
-    shared.report_startup_exit();
+
+    async fn drain_stderr(stderr: tokio::process::ChildStderr, shared: Arc<AcpShared>) {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            tracing::warn!(target: "acp", "{line}");
+            shared.stderr_tail.push(line);
+        }
+        shared.report_startup_exit();
+    }
 }
 
 #[cfg(test)]

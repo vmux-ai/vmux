@@ -100,20 +100,6 @@ fn info(
     }
 }
 
-fn ancestor_tab(
-    entity: Entity,
-    child_of: &Query<&ChildOf>,
-    tabs: &Query<(), With<Tab>>,
-) -> Option<Entity> {
-    let mut current = entity;
-    loop {
-        if tabs.contains(current) {
-            return Some(current);
-        }
-        current = child_of.get(current).ok()?.parent();
-    }
-}
-
 fn workspace(
     mut reader: MessageReader<AcpWorkspaceChanged>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
@@ -152,7 +138,17 @@ fn workspace(
             else {
                 continue;
             };
-            let Some(tab_entity) = ancestor_tab(stack, &child_of, &tab_entities) else {
+            let mut current = stack;
+            let tab_entity = loop {
+                if tab_entities.contains(current) {
+                    break Some(current);
+                }
+                let Ok(parent) = child_of.get(current) else {
+                    break None;
+                };
+                current = parent.parent();
+            };
+            let Some(tab_entity) = tab_entity else {
                 continue;
             };
             if let Ok(mut tab) = tabs.get_mut(tab_entity) {

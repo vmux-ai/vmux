@@ -198,7 +198,9 @@ fn acp_terminal_create_wait_output_release() {
             "-c".to_string(),
             "printf hi; sleep 0.1; exit 7".to_string(),
         ]);
-        let created = create_terminal(&shared, req).await.expect("create");
+        let created = AcpDriver::create_terminal(&shared, req)
+            .await
+            .expect("create");
         let tid = created.terminal_id.0.to_string();
         assert!(shared.terminals.contains(&tid));
 
@@ -217,7 +219,7 @@ fn acp_terminal_create_wait_output_release() {
 
         let wait = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            wait_for_terminal_exit(
+            AcpDriver.wait_for_terminal_exit(
                 &shared,
                 WaitForTerminalExitRequest::new("s1", TerminalId::new(tid.clone())),
             ),
@@ -227,21 +229,23 @@ fn acp_terminal_create_wait_output_release() {
         .expect("wait_for_exit");
         assert_eq!(wait.exit_status.exit_code, Some(7));
 
-        let out = terminal_output(
-            &shared,
-            TerminalOutputRequest::new("s1", TerminalId::new(tid.clone())),
-        )
-        .await
-        .expect("output");
+        let out = AcpDriver
+            .terminal_output(
+                &shared,
+                TerminalOutputRequest::new("s1", TerminalId::new(tid.clone())),
+            )
+            .await
+            .expect("output");
         assert!(out.output.contains("hi"), "output was {:?}", out.output);
         assert_eq!(out.exit_status.and_then(|status| status.exit_code), Some(7));
 
-        release_terminal(
-            &shared,
-            ReleaseTerminalRequest::new("s1", TerminalId::new(tid.clone())),
-        )
-        .await
-        .expect("release");
+        AcpDriver
+            .release_terminal(
+                &shared,
+                ReleaseTerminalRequest::new("s1", TerminalId::new(tid.clone())),
+            )
+            .await
+            .expect("release");
         assert!(!shared.terminals.contains(&tid));
     });
 }
@@ -250,10 +254,9 @@ fn acp_terminal_create_wait_output_release() {
 fn terminal_output_unknown_terminal_errors() {
     let harness = ProcessHarness::start();
     let (shared, _rx) = harness.shared();
-    let result = harness.block_on(terminal_output(
-        &shared,
-        TerminalOutputRequest::new("s1", "does-not-exist"),
-    ));
+    let result = harness.block_on(
+        AcpDriver.terminal_output(&shared, TerminalOutputRequest::new("s1", "does-not-exist")),
+    );
     assert!(result.is_err());
 }
 
@@ -267,7 +270,7 @@ fn create_terminal_rejects_nonexistent_cwd() {
         ProcessId::new()
     ));
 
-    let result = harness.block_on(create_terminal(
+    let result = harness.block_on(AcpDriver::create_terminal(
         &shared,
         CreateTerminalRequest::new("s1", "/bin/sh").cwd(cwd),
     ));
@@ -281,7 +284,7 @@ fn create_terminal_rejects_relative_cwd() {
     let harness = ProcessHarness::start();
     let (shared, _rx) = harness.shared();
 
-    let result = harness.block_on(create_terminal(
+    let result = harness.block_on(AcpDriver::create_terminal(
         &shared,
         CreateTerminalRequest::new("s1", "/bin/sh").cwd("."),
     ));
@@ -297,7 +300,7 @@ fn create_terminal_rejects_cwd_outside_session() {
     let harness = ProcessHarness::start();
     let (shared, _rx) = harness.shared_at(session.path().to_path_buf());
 
-    let result = harness.block_on(create_terminal(
+    let result = harness.block_on(AcpDriver::create_terminal(
         &shared,
         CreateTerminalRequest::new("s1", "/bin/sh").cwd(outside.path()),
     ));
@@ -312,7 +315,7 @@ fn removed_terminal_errors_for_wait_and_output() {
     let (shared, _rx) = harness.shared();
     let runtime = harness.runtime.clone();
     harness.block_on(async move {
-        let created = create_terminal(
+        let created = AcpDriver::create_terminal(
             &shared,
             CreateTerminalRequest::new("s1", "/bin/sh")
                 .args(vec!["-c".to_string(), "sleep 30".to_string()]),
@@ -325,7 +328,7 @@ fn removed_terminal_errors_for_wait_and_output() {
 
         let wait = tokio::time::timeout(
             std::time::Duration::from_secs(1),
-            wait_for_terminal_exit(
+            AcpDriver.wait_for_terminal_exit(
                 &shared,
                 WaitForTerminalExitRequest::new("s1", TerminalId::new(terminal_id.clone())),
             ),
@@ -334,11 +337,12 @@ fn removed_terminal_errors_for_wait_and_output() {
         .expect("wait timeout");
         assert!(wait.is_err());
 
-        let output = terminal_output(
-            &shared,
-            TerminalOutputRequest::new("s1", TerminalId::new(terminal_id.clone())),
-        )
-        .await;
+        let output = AcpDriver
+            .terminal_output(
+                &shared,
+                TerminalOutputRequest::new("s1", TerminalId::new(terminal_id.clone())),
+            )
+            .await;
         assert!(output.is_err());
         shared
             .terminals
@@ -353,7 +357,7 @@ fn release_terminal_removes_running_command() {
     let (shared, _rx) = harness.shared();
     let runtime = harness.runtime.clone();
     harness.block_on(async move {
-        let created = create_terminal(
+        let created = AcpDriver::create_terminal(
             &shared,
             CreateTerminalRequest::new("s1", "/bin/sh")
                 .args(vec!["-c".to_string(), "sleep 30".to_string()]),
@@ -363,12 +367,13 @@ fn release_terminal_removes_running_command() {
         let terminal_id = created.terminal_id.0.to_string();
         let process_id = terminal_id.parse().expect("process id");
 
-        release_terminal(
-            &shared,
-            ReleaseTerminalRequest::new("s1", TerminalId::new(terminal_id)),
-        )
-        .await
-        .expect("release");
+        AcpDriver
+            .release_terminal(
+                &shared,
+                ReleaseTerminalRequest::new("s1", TerminalId::new(terminal_id)),
+            )
+            .await
+            .expect("release");
 
         assert!(runtime.exit_code(process_id).await.is_err());
         assert_eq!(runtime.count().await, Ok(0));
@@ -380,7 +385,7 @@ fn terminal_output_respects_byte_limit_at_char_boundary() {
     let harness = ProcessHarness::start();
     let (shared, _rx) = harness.shared();
     harness.block_on(async move {
-        let created = create_terminal(
+        let created = AcpDriver::create_terminal(
             &shared,
             CreateTerminalRequest::new("s1", "/bin/sh")
                 .args(vec!["-c".to_string(), "printf 'abécd'".to_string()])
@@ -392,7 +397,7 @@ fn terminal_output_respects_byte_limit_at_char_boundary() {
 
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            wait_for_terminal_exit(
+            AcpDriver.wait_for_terminal_exit(
                 &shared,
                 WaitForTerminalExitRequest::new("s1", TerminalId::new(terminal_id.clone())),
             ),
@@ -400,22 +405,24 @@ fn terminal_output_respects_byte_limit_at_char_boundary() {
         .await
         .expect("wait timeout")
         .expect("wait");
-        let output = terminal_output(
-            &shared,
-            TerminalOutputRequest::new("s1", TerminalId::new(terminal_id.clone())),
-        )
-        .await
-        .expect("output");
+        let output = AcpDriver
+            .terminal_output(
+                &shared,
+                TerminalOutputRequest::new("s1", TerminalId::new(terminal_id.clone())),
+            )
+            .await
+            .expect("output");
 
         assert_eq!(output.output, "cd");
         assert!(output.truncated);
 
-        release_terminal(
-            &shared,
-            ReleaseTerminalRequest::new("s1", TerminalId::new(terminal_id)),
-        )
-        .await
-        .expect("release");
+        AcpDriver
+            .release_terminal(
+                &shared,
+                ReleaseTerminalRequest::new("s1", TerminalId::new(terminal_id)),
+            )
+            .await
+            .expect("release");
     });
 }
 

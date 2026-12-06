@@ -20,15 +20,11 @@ use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::ProcessId;
 use vmux_process::{ProcessPlugin, ProcessRuntime};
 
-use super::prompt::prompt_content_blocks;
 use super::protocol::{
     AcpAgentInfo, AcpFileContents, AcpFsScope, AcpPermissionOptions, AcpStderrTail,
     PromptCompletion, SafeVmuxCli,
 };
-use super::session::{ensure_session, load_requested_session};
-use super::terminal::{
-    AcpTerminalExit, create_terminal, release_terminal, terminal_output, wait_for_terminal_exit,
-};
+use super::terminal::AcpTerminalExit;
 use super::*;
 use crate::acp::projection::AcpTranscripts;
 use crate::acp::workspace::WorkspaceLocation;

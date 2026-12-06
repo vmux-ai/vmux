@@ -37,11 +37,6 @@ struct BoundedLineReader<R> {
 
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
 
-fn next_catalog_size(used: usize, s: &AcpProviderSession) -> Option<usize> {
-    let bytes = s.id.len() + s.cwd.len() + s.title.len() + s.updated_at.len() + 64;
-    (used.saturating_add(bytes) <= MAX_CATALOG_BYTES).then_some(used + bytes)
-}
-
 impl<R> BoundedLineReader<R> {
     const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
@@ -106,6 +101,11 @@ impl CatalogDriver {
     const MAX_PAGES: usize = 100;
     const MAX_SESSIONS: usize = 50_000;
 
+    fn next_catalog_size(used: usize, s: &AcpProviderSession) -> Option<usize> {
+        let bytes = s.id.len() + s.cwd.len() + s.title.len() + s.updated_at.len() + 64;
+        (used.saturating_add(bytes) <= MAX_CATALOG_BYTES).then_some(used + bytes)
+    }
+
     pub(crate) async fn list(request: CatalogRequest) -> Result<CatalogResult, String> {
         if !request.cwd.is_dir() {
             return Err(format!(
@@ -168,7 +168,8 @@ impl CatalogDriver {
                                 title: session.title.unwrap_or_default(),
                                 updated_at: session.updated_at.unwrap_or_default(),
                             };
-                            let Some(next_bytes) = next_catalog_size(used_bytes, &session) else {
+                            let Some(next_bytes) = Self::next_catalog_size(used_bytes, &session)
+                            else {
                                 return Ok(CatalogResult {
                                     supported: true,
                                     sessions,
@@ -229,6 +230,6 @@ mod tests {
             title: String::new(),
             updated_at: String::new(),
         };
-        assert!(next_catalog_size(MAX_CATALOG_BYTES - 64, &session).is_none());
+        assert!(CatalogDriver::next_catalog_size(MAX_CATALOG_BYTES - 64, &session).is_none());
     }
 }
