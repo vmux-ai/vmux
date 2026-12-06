@@ -225,7 +225,7 @@ mod tests {
                     CliInvocation {
                         command: "dx.setup".into(),
                         arguments: BTreeMap::from([
-                            ("profile".into(), vec!["dev".into()]),
+                            ("build-profile".into(), vec!["dev".into()]),
                             ("platform".into(), vec!["web".into()]),
                         ]),
                     },

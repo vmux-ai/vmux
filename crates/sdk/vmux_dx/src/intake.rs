@@ -422,7 +422,7 @@ fn configure_settings(
                 "release"
             })
         } else {
-            invocation.value("profile")
+            invocation.value("build-profile")
         };
         let platform = if website_serve {
             Some("web")
@@ -440,7 +440,7 @@ fn configure_settings(
         if let Some(features) = invocation.value_os("features") {
             environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
         }
-        if let Some(profile) = invocation.value_os("user-profile") {
+        if let Some(profile) = invocation.value_os("profile") {
             environment.set("VMUX_PROFILE", profile);
         } else if !environment.present("VMUX_PROFILE") {
             environment.set("VMUX_PROFILE", "personal");

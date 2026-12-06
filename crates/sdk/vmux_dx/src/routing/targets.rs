@@ -146,7 +146,7 @@ fn prepare_build(mut operations: Planning, mut plans: Plans) {
 
 fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -208,7 +208,7 @@ fn plan_desktop_package(
     mut plans: Plans,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         if !(dispatch.is_none()
             && (invocation.is("dx.build") || auto_build)
@@ -278,7 +278,7 @@ fn plan_desktop_package(
 
 fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         if !(dispatch.is_none()
             && (invocation.is("dx.build") || auto_build)
@@ -308,7 +308,7 @@ fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
 
 fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -376,7 +376,7 @@ fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut p
 
 fn plan_web(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         let mut forwarded = invocation
             .arguments
@@ -442,7 +442,7 @@ fn refuse_build(mut operations: Planning, mut plans: Plans) {
 
 fn finish_build_plan(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("profile").unwrap_or("dev");
+        let profile = invocation.value("build-profile").unwrap_or("dev");
         let platform = invocation.value("platform").unwrap_or("desktop");
         if !(dispatch.is_none() && (invocation.is("dx.build") || auto_build)) {
             continue;

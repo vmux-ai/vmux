@@ -448,7 +448,7 @@ fn finish(
         }
         if decision.action.uses_profile() {
             invocation.arguments.insert(
-                "profile".into(),
+                "build-profile".into(),
                 vec![OsString::from(decision.profile.as_str())],
             );
         }

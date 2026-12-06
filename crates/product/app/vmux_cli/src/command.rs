@@ -174,7 +174,7 @@ mod tests {
             "vmux",
             "desktop",
             "onboarding",
-            "--user-profile",
+            "--profile",
             "fresh",
             "-p",
             "local",
@@ -182,8 +182,8 @@ mod tests {
         let invocation = parsed.invocation();
         assert_eq!(invocation.command, "dx.desktop");
         assert_eq!(invocation.value("branch"), Some("onboarding"));
-        assert_eq!(invocation.value("profile"), Some("local"));
-        assert_eq!(invocation.value("user-profile"), Some("fresh"));
+        assert_eq!(invocation.value("build-profile"), Some("local"));
+        assert_eq!(invocation.value("profile"), Some("fresh"));
         assert_eq!(invocation.value("platform"), None);
     }
 
