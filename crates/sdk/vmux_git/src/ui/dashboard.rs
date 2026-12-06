@@ -94,7 +94,7 @@ pub(super) fn Split(
     rsx! {
         div {
             id: "git-dashboard-split",
-            class: "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,0.65fr)_minmax(0,1fr)] sm:grid-cols-[minmax(10rem,min(var(--git-list-width),42%))_0.75rem_minmax(0,1fr)] sm:grid-rows-1",
+            class: "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,0.65fr)_minmax(0,1fr)] sm:grid-cols-[minmax(8.75rem,min(var(--git-list-width),30%))_0.75rem_minmax(0,1fr)] sm:grid-rows-1",
             style: "--git-list-width:{width}px;",
             {sidebar}
             {separator}
