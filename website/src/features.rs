@@ -1,11 +1,11 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::demos;
 use crate::feature_catalog::{FEATURES, FeatureGroup, FeatureItem, FeatureStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
-use crate::layout_demo::TmuxLayoutDemo;
 use crate::site::{
     CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
 };
@@ -104,7 +104,7 @@ pub fn Features() -> Element {
                                                         }
                                                     },
                                                     DocIcon { slug: item.icon_slug.to_string() }
-                                                    span { class: "truncate", {t_or(&format!("feat-{}-title", item.slug), item.title)} }
+                                                    span { class: "truncate", {t_or(&format!("cap-{}", item.slug), item.title)} }
                                                 }
                                             }
                                         }
@@ -127,6 +127,18 @@ pub fn Features() -> Element {
     }
 }
 
+fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String) {
+    let data = demos::catalog();
+    let base = data.effective_media_base_url();
+    if let Some(entry) = std::iter::once(&data.hero)
+        .chain(data.use_cases.iter())
+        .find(|entry| entry.slug == demo_slug)
+    {
+        return (entry.video_url(base), entry.poster_url(base));
+    }
+    ("/vmux-demo.mp4".to_string(), fallback_poster.to_string())
+}
+
 #[component]
 fn FeatureSection(item: &'static FeatureItem) -> Element {
     let mut active_step = use_signal(|| 0usize);
@@ -138,11 +150,6 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         use_video_chapters(video_id, starts, active_step, step_progress);
     }
     let current = active_step().min(item.steps.len().saturating_sub(1));
-    let progress_pct = match item.stage {
-        FeatureStage::ChapterVideo { .. } => (step_progress() * 100.0).clamp(0.0, 100.0),
-        FeatureStage::TmuxLayout | FeatureStage::StepScreenshots(_) => 100.0,
-    };
-
     let title = t_or(&format!("feat-{}-title", item.slug), item.title);
     let lead = t_or(&format!("feat-{}-lead", item.slug), item.lead);
 
@@ -167,78 +174,78 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
-            div { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface",
-                match item.stage {
-                    FeatureStage::TmuxLayout => rsx! { TmuxLayoutDemo {} },
-                    FeatureStage::ChapterVideo { video_id, poster, alt, .. } => rsx! {
-                        video {
-                            id: "{video_id}",
-                            class: "block h-auto w-full bg-black",
-                            src: "/vmux-demo.mp4",
-                            poster: "{poster}",
-                            controls: true,
-                            autoplay: true,
-                            muted: true,
-                            r#loop: true,
-                            playsinline: true,
-                            preload: "metadata",
-                            aria_label: "{alt}",
+            div { class: "mt-5 overflow-hidden rounded-xl border border-border-strong bg-surface lg:grid lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-stretch",
+                div { class: "flex items-center bg-bg",
+                    match item.stage {
+                        FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt, .. } => {
+                            let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                            rsx! {
+                                video {
+                                    id: "{video_id}",
+                                    class: "block h-auto w-full bg-bg",
+                                    src: "{src}",
+                                    poster: "{resolved_poster}",
+                                    autoplay: true,
+                                    muted: true,
+                                    r#loop: true,
+                                    playsinline: true,
+                                    preload: "metadata",
+                                    aria_label: "{alt}",
+                                }
+                            }
                         }
-                    },
-                    FeatureStage::StepScreenshots(frames) => {
-                        let (src, alt) = frames
-                            .get(current)
-                            .or_else(|| frames.first())
-                            .copied()
-                            .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
-                        rsx! {
-                            img {
-                                key: "{src}",
-                                src: "{src}",
-                                alt: "{alt}",
-                                loading: "lazy",
-                                class: "block h-auto w-full bg-bg",
+                        FeatureStage::StepScreenshots(frames) => {
+                            let (src, alt) = frames
+                                .get(current)
+                                .or_else(|| frames.first())
+                                .copied()
+                                .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
+                            rsx! {
+                                img {
+                                    key: "{src}",
+                                    src: "{src}",
+                                    alt: "{alt}",
+                                    loading: "lazy",
+                                    class: "block h-auto w-full bg-bg",
+                                }
                             }
                         }
                     }
                 }
 
-                div { class: "scrollbar-hidden flex overflow-x-auto divide-x divide-border border-t border-border",
+                ol { class: "m-0 flex list-none flex-col divide-y divide-border border-t border-border lg:border-l lg:border-t-0",
                     for (idx, (head, detail)) in item.steps.iter().enumerate() {
-                        button {
-                            r#type: "button",
-                            aria_pressed: if idx == current { "true" } else { "false" },
-                            class: if idx == current {
-                                "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 bg-white/[0.045] px-4 py-3.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
-                            } else {
-                                "relative flex min-w-[12.5rem] flex-1 cursor-pointer flex-col gap-1 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
-                            },
-                            onclick: move |_| {
-                                active_step.set(idx);
-                                if let FeatureStage::ChapterVideo {
-                                    video_id, starts, ..
-                                } = item.stage
-                                {
-                                    step_progress.set(0.0);
-                                    let sec = starts.get(idx).copied().unwrap_or(0.0);
-                                    seek_video(video_id, sec);
+                        li { class: "flex-1",
+                            button {
+                                r#type: "button",
+                                aria_pressed: if idx == current { "true" } else { "false" },
+                                class: if idx == current {
+                                    "flex h-full w-full cursor-pointer items-baseline gap-3 border-l-2 border-text/80 bg-white/[0.045] px-4 py-3 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                } else {
+                                    "flex h-full w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent px-4 py-3 text-left transition-colors duration-150 hover:bg-white/[0.025] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-text/40"
+                                },
+                                onclick: move |_| {
+                                    active_step.set(idx);
+                                    if let FeatureStage::ChapterVideo {
+                                        video_id, starts, ..
+                                    } = item.stage
+                                    {
+                                        step_progress.set(0.0);
+                                        let sec = starts.get(idx).copied().unwrap_or(0.0);
+                                        seek_video(video_id, sec);
+                                    }
+                                },
+                                span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
+                                    "0{idx + 1}"
                                 }
-                            },
-                            if idx == current {
-                                span {
-                                    aria_hidden: "true",
-                                    class: "pointer-events-none absolute left-0 top-0 h-[2px] bg-text/75 transition-[width] duration-150",
-                                    style: "width: {progress_pct:.1}%",
+                                div { class: "min-w-0",
+                                    p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                        {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
+                                    }
+                                    p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
+                                        {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
+                                    }
                                 }
-                            }
-                            span { class: if idx == current { "font-mono text-[11px] text-text" } else { "font-mono text-[11px] text-text-faint" },
-                                "0{idx + 1}"
-                            }
-                            p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                {t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), head)}
-                            }
-                            p { class: "text-xs leading-relaxed text-text-muted",
-                                {t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), detail)}
                             }
                         }
                     }
@@ -251,7 +258,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         class: "action-spring group inline-flex items-center gap-1.5 font-medium text-link no-underline hover:text-link-hover active:scale-[0.98]",
                         href: "{href}",
                         DocIcon { slug: (*icon).to_string() }
-                        {t_or(&format!("demo-{}-title", icon), label)}
+                        {t_or(&format!("demo-{icon}-title"), &t_or(&format!("cap-{icon}"), label))}
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
                 }

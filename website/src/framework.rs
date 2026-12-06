@@ -239,8 +239,8 @@ fn QuickstartSection() -> Element {
                 "{t(\"fw-qs-body\")}"
             }
             TutorialFigure {
-                src: "/screenshots/usecase-make-a-pr.png",
-                alt: "Rust source code, vmux serve terminal output, and live preview running side by side",
+                src: "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev/demos/hero-27bb3a16.jpg",
+                alt: "Claude Code Session beside Rust Git inline diffs and local Terminal in Vmux Desktop",
                 caption: t("fw-qs-caption"),
             }
             div { class: "mt-5 grid gap-5",

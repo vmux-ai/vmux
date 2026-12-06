@@ -19,10 +19,10 @@ impl FeatureGroup {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum FeatureStage {
-    TmuxLayout,
     StepScreenshots(&'static [(&'static str, &'static str)]),
     ChapterVideo {
         video_id: &'static str,
+        demo_slug: &'static str,
         poster: &'static str,
         alt: &'static str,
         starts: &'static [f64],
@@ -78,7 +78,13 @@ pub const FEATURES: &[FeatureItem] = &[
                 "/use-cases#book-a-flight",
             ),
         ],
-        stage: FeatureStage::TmuxLayout,
+        stage: FeatureStage::ChapterVideo {
+            video_id: "features-layout-video",
+            demo_slug: "hero",
+            poster: "/screenshots/layout-panes.png",
+            alt: "Real Vmux Desktop workspace splitting Session, Git Diff, Terminal, and Browser panes",
+            starts: CODE_VIDEO_STARTS,
+        },
     },
     FeatureItem {
         slug: "workspace",
@@ -407,6 +413,7 @@ pub const FEATURES: &[FeatureItem] = &[
         ],
         stage: FeatureStage::ChapterVideo {
             video_id: "features-code-git-video",
+            demo_slug: "make-a-pr",
             poster: "/screenshots/code-and-git.png",
             alt: "Vmux Code Editor, Git diff, Terminal, and Browser working together",
             starts: CODE_VIDEO_STARTS,

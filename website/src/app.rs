@@ -263,10 +263,10 @@ mod tests {
 
         let features_html = render_route("/features");
         assert!(features_html.contains("tmux-like"));
-        assert!(features_html.contains("Split horizontal"));
+        assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
-        assert!(framework_html.contains("/screenshots/usecase-make-a-pr.png"));
+        assert!(framework_html.contains("demos/hero-27bb3a16.jpg"));
         assert!(framework_html.contains("/screenshots/agents-approval.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
     }
