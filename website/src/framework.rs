@@ -185,13 +185,6 @@ pub fn Framework() -> Element {
                                 href: "#examples",
                                 "{t(\"fw-nav-examples\")}"
                             }
-                            a {
-                                class: "action-spring inline-flex items-center gap-1.5 px-2 py-2 text-sm text-link no-underline hover:text-link-hover",
-                                href: FRAMEWORK_DOCS_URL,
-                                target: "_blank",
-                                rel: "noopener noreferrer",
-                                "{t(\"dx-reference\")} ↗"
-                            }
                         }
                     }
                 }
