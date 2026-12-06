@@ -6,11 +6,11 @@
 
 /* Scan the feature bucket automatically so newly added UI pages are never silently missed,
  * while excluding developer tooling and non-UI host/driver/test directories. */
-@source "../../../feature";
+@source "../../../product/feature";
 @source not "../../vmux_dx";
-@source not "../../../feature/*/src/host";
-@source not "../../../feature/*/src/driver";
-@source not "../../../feature/*/tests";
+@source not "../../../product/feature/*/src/host";
+@source not "../../../product/feature/*/src/driver";
+@source not "../../../product/feature/*/tests";
 @source ".";
 
 /* Matches `theme.css`. The Nerd Font used to sit second and so drew every ordinary character; at
