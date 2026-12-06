@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::JobWake;
 use vmux_job::{JobOwner, JobRequest, JobResult, JobSet};
 
 use super::{Delay, NativePeer, Open, Reply, RoundTrip, Transport};
@@ -166,12 +167,31 @@ fn translate(mut replies: Query<(Entity, &mut Reply), With<Connection>>, mut com
     }
 }
 
-fn receive_delay(mut results: Results<Delay>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
+type DelayResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut JobResult<Delay>,
+        &'static JobOwner<Delay>,
+        Option<&'static ChildOf>,
+        Has<JobRequest<Delay>>,
+    ),
+>;
+
+fn receive_delay(mut results: DelayResults, wake: Option<Res<JobWake>>, mut commands: Commands) {
+    for (entity, mut result, owner, parent, has_pending_request) in &mut results {
         if !owner.accepts(parent) {
             continue;
         }
         let value = std::mem::replace(&mut result.0, Err("poll result consumed".into()));
+        if matches!(value, Ok(Ok(()))) && has_pending_request {
+            commands.entity(entity).remove::<JobResult<Delay>>();
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
+            continue;
+        }
         match value {
             Ok(Ok(())) => {
                 commands.entity(entity).insert(PollReady);
@@ -210,3 +230,88 @@ type Results<'w, 's, J> = Query<
         Option<&'static ChildOf>,
     ),
 >;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Wake, Waker};
+
+    use super::*;
+
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn completing_older_delay_preserves_newer_pending_delay_request() {
+        let counter = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.insert_resource(JobWake(Waker::from(counter.clone())))
+            .add_plugins((vmux_job::JobPlugin::<Delay>::default(), ApplyPlugin));
+
+        let peer = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::Operation::bundle("account.poll").unwrap(),
+                NativePeer,
+                Delay(1),
+                JobRequest(Delay(1)),
+            ))
+            .id();
+
+        app.update();
+        assert!(app.world().get::<JobRequest<Delay>>(peer).is_none());
+
+        app.world_mut()
+            .entity_mut(peer)
+            .insert((Delay(0), JobRequest(Delay(0))));
+        counter.0.store(0, Ordering::SeqCst);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            let active_captures = app
+                .world_mut()
+                .query::<&vmux_job::JobCapture>()
+                .iter(app.world())
+                .count();
+            if active_captures == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "older delay did not complete");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(
+            app.world()
+                .get::<JobRequest<Delay>>(peer)
+                .map(|req| req.0.0),
+            Some(0)
+        );
+        assert!(app.world().get::<PollReady>(peer).is_none());
+        assert!(counter.0.load(Ordering::SeqCst) > 0);
+
+        let ready_deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            if app.world().get::<PollReady>(peer).is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < ready_deadline,
+                "newer delay did not produce PollReady"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.world().get::<JobRequest<Delay>>(peer).is_none());
+    }
+}

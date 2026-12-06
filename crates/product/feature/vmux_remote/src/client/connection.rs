@@ -52,7 +52,7 @@ impl BevyPlugin for MobileConnectionPlugin {
 pub(crate) struct MobileRoot;
 
 #[derive(Component)]
-#[require(AuthStage, CredentialPersistence)]
+#[require(AuthStage, CredentialPersistence, PostConnectReadsSynced)]
 pub(crate) struct ConnectionSource;
 
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -71,6 +71,9 @@ pub(crate) struct PairDraft(pub(crate) String);
 
 #[derive(Component, Default)]
 pub(crate) struct ConnectionReachable(pub(crate) bool);
+
+#[derive(Component, Default)]
+pub(crate) struct PostConnectReadsSynced(pub(crate) bool);
 
 #[derive(Component, Default)]
 pub(crate) struct ConnectionPairing(pub(crate) bool);

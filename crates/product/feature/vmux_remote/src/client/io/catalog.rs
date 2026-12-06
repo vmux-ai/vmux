@@ -2,9 +2,10 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query};
-use bevy_tasks::Task;
+use bevy_ecs::system::{Commands, Query, Res};
+use tokio::task::JoinHandle;
 use vmux_api::session::{ClientOpId, NewChatRequest, RemoteAgent, RemoteSession, SessionId};
+use vmux_ecs::{JobWake, TokioRuntime};
 
 use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome};
 use crate::client::credentials::Credentials;
@@ -52,7 +53,7 @@ pub(crate) struct ReadSessionsJob {
 pub(crate) struct ReadSessionsReceipt(pub(crate) Result<Vec<RemoteSession>, ApiError>);
 
 #[derive(Component)]
-struct ReadSessionsTask(Task<Result<Vec<RemoteSession>, ApiError>>);
+struct ReadSessionsTask(JoinHandle<Result<Vec<RemoteSession>, ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ReadAgentsJob {
@@ -63,7 +64,7 @@ pub(crate) struct ReadAgentsJob {
 pub(crate) struct ReadAgentsReceipt(pub(crate) Result<Vec<RemoteAgent>, ApiError>);
 
 #[derive(Component)]
-struct ReadAgentsTask(Task<Result<Vec<RemoteAgent>, ApiError>>);
+struct ReadAgentsTask(JoinHandle<Result<Vec<RemoteAgent>, ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ReadUpgradedCredentialJob {
@@ -74,7 +75,7 @@ pub(crate) struct ReadUpgradedCredentialJob {
 pub(crate) struct ReadUpgradedCredentialReceipt(pub(crate) Option<Credentials>);
 
 #[derive(Component)]
-struct ReadUpgradedCredentialTask(Task<Option<Credentials>>);
+struct ReadUpgradedCredentialTask(JoinHandle<Option<Credentials>>);
 
 #[derive(Component)]
 pub(crate) struct OpenStreamJob {
@@ -86,7 +87,7 @@ pub(crate) struct OpenStreamJob {
 pub(crate) struct OpenStreamReceipt(pub(crate) Result<StreamHandle, ApiError>);
 
 #[derive(Component)]
-struct OpenStreamTask(Task<Result<StreamHandle, ApiError>>);
+struct OpenStreamTask(JoinHandle<Result<StreamHandle, ApiError>>);
 
 #[derive(Component)]
 pub(crate) struct ReadStreamEventJob {
@@ -100,7 +101,7 @@ pub(crate) struct ReadStreamEventReceipt {
 }
 
 #[derive(Component)]
-struct ReadStreamEventTask(Task<ReadStreamEventReceipt>);
+struct ReadStreamEventTask(JoinHandle<ReadStreamEventReceipt>);
 
 #[derive(Component)]
 pub(crate) struct CreateChatJob {
@@ -114,13 +115,19 @@ pub(crate) struct CreateChatJob {
 pub(crate) struct CreateChatReceipt(pub(crate) Result<SessionId, ApiError>);
 
 #[derive(Component)]
-struct CreateChatTask(Task<Result<SessionId, ApiError>>);
+struct CreateChatTask(JoinHandle<Result<SessionId, ApiError>>);
 
-fn submit_read_sessions(jobs: Query<(Entity, &ReadSessionsJob)>, mut commands: Commands) {
+fn submit_read_sessions(
+    jobs: Query<(Entity, &ReadSessionsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task =
-            StreamHandle::io_pool().spawn(async move { handle.require_api()?.sessions().await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.sessions().await
+        });
         commands
             .entity(entity)
             .remove::<ReadSessionsJob>()
@@ -143,11 +150,17 @@ fn collect_read_sessions(
     }
 }
 
-fn submit_read_agents(jobs: Query<(Entity, &ReadAgentsJob)>, mut commands: Commands) {
+fn submit_read_agents(
+    jobs: Query<(Entity, &ReadAgentsJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task =
-            StreamHandle::io_pool().spawn(async move { handle.require_api()?.agents().await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.agents().await
+        });
         commands
             .entity(entity)
             .remove::<ReadAgentsJob>()
@@ -167,10 +180,15 @@ fn collect_read_agents(mut tasks: Query<(Entity, &mut ReadAgentsTask)>, mut comm
     }
 }
 
-fn submit_read_upgraded(jobs: Query<(Entity, &ReadUpgradedCredentialJob)>, mut commands: Commands) {
+fn submit_read_upgraded(
+    jobs: Query<(Entity, &ReadUpgradedCredentialJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let api = handle.api?;
             api.paired_credentials().await
         });
@@ -196,11 +214,16 @@ fn collect_read_upgraded(
     }
 }
 
-fn submit_open_stream(jobs: Query<(Entity, &OpenStreamJob)>, mut commands: Commands) {
+fn submit_open_stream(
+    jobs: Query<(Entity, &OpenStreamJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let subscription = handle.require_api()?.subscribe(&sid).await?;
             Ok(StreamHandle::live(subscription))
         });
@@ -225,12 +248,14 @@ fn collect_open_stream(mut tasks: Query<(Entity, &mut OpenStreamTask)>, mut comm
 
 fn submit_read_stream_event(
     mut jobs: Query<(Entity, &mut ReadStreamEventJob, &StreamCancel)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut job, cancel) in &mut jobs {
         let mut stream = job.stream.take();
         let cancel = cancel.clone();
-        let task = StreamHandle::io_pool().spawn(async move {
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let Some(mut handle) = stream.take() else {
                 return ReadStreamEventReceipt {
                     outcome: StreamReadOutcome::Ended,
@@ -307,7 +332,12 @@ fn collect_read_stream_event(
     }
 }
 
-fn submit_create_chat(jobs: Query<(Entity, &CreateChatJob)>, mut commands: Commands) {
+fn submit_create_chat(
+    jobs: Query<(Entity, &CreateChatJob)>,
+    runtime: Res<TokioRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let request = NewChatRequest {
@@ -315,8 +345,9 @@ fn submit_create_chat(jobs: Query<(Entity, &CreateChatJob)>, mut commands: Comma
             text: job.text.clone(),
             agent_url: job.agent_url.clone(),
         };
-        let task = StreamHandle::io_pool()
-            .spawn(async move { handle.require_api()?.create_chat(&request).await });
+        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+            handle.require_api()?.create_chat(&request).await
+        });
         commands
             .entity(entity)
             .remove::<CreateChatJob>()

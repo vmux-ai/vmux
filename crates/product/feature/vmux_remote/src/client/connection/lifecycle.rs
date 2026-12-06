@@ -14,8 +14,9 @@ use super::{
     ClientOperationSequence, ConnectionAttemptOrigin, ConnectionNotice, ConnectionOps,
     ConnectionPairing, ConnectionReachable, ConnectionSource, CredentialPersistence,
     CredentialsLoadOp, DisconnectRequest, MobileRoot, PairDraft, PairLinkChanged, PairRequest,
-    PairingFailure, RefreshDeadline, ScanCanceled, ScanCompleted, ScanGeneration, ScanOpened,
-    ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated, SourceUnauthorized,
+    PairingFailure, PostConnectReadsSynced, RefreshDeadline, ScanCanceled, ScanCompleted,
+    ScanGeneration, ScanOpened, ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated,
+    SourceUnauthorized,
 };
 use crate::client::actions::{
     ComposerDraft, ComposerEffectRevision, MediaQueryState, ModelPollState, TeamPollState,
@@ -88,6 +89,7 @@ fn spawn_root(
                     SourceEpoch(1),
                     PairDraft::default(),
                     ConnectionReachable::default(),
+                    PostConnectReadsSynced::default(),
                     ConnectionPairing::default(),
                     ConnectionNotice::default(),
                     CredentialPersistence::Unknown,
@@ -213,6 +215,7 @@ type PairSourceQuery<'w, 's> = Query<
         &'static mut PairDraft,
         &'static mut ConnectionNotice,
         &'static mut ConnectionReachable,
+        &'static mut PostConnectReadsSynced,
         &'static mut ConnectionPairing,
         &'static mut CredentialPersistence,
         &'static mut ActiveConnectionHandle,
@@ -237,6 +240,7 @@ fn admit_pair(
         mut draft,
         mut notice,
         mut reachable,
+        mut post_connect_synced,
         mut pairing,
         mut persistence,
         mut handle,
@@ -260,6 +264,7 @@ fn admit_pair(
         draft.0.clone_from(&request.0);
         notice.0.clear();
         reachable.0 = false;
+        post_connect_synced.0 = false;
         *persistence = CredentialPersistence::Unknown;
         let credentials = match Credentials::parse(&request.0) {
             Ok(credentials) => credentials,
@@ -289,6 +294,7 @@ type DisconnectSourceQuery<'w, 's> = Query<
         &'static mut PairDraft,
         &'static mut ConnectionNotice,
         &'static mut ConnectionReachable,
+        &'static mut PostConnectReadsSynced,
         &'static mut ConnectionPairing,
         &'static mut CredentialPersistence,
         &'static mut ActiveConnectionHandle,
@@ -317,6 +323,7 @@ fn admit_disconnect(
         mut draft,
         mut notice,
         mut reachable,
+        mut post_connect_synced,
         mut pairing,
         mut persistence,
         mut handle,
@@ -340,6 +347,7 @@ fn admit_disconnect(
     draft.0.clear();
     notice.0.clear();
     reachable.0 = false;
+    post_connect_synced.0 = false;
     pairing.0 = false;
     *persistence = CredentialPersistence::Unknown;
     ops_cmd.schedule_remove_credentials(source, next_epoch, path.clone());
@@ -361,6 +369,7 @@ fn handle_unauthorized(
             mut draft,
             mut notice,
             mut reachable,
+            mut post_connect_synced,
             mut pairing,
             mut persistence,
             mut handle,
@@ -386,6 +395,7 @@ fn handle_unauthorized(
         *auth = AuthStage::Unpaired;
         draft.0.clear();
         reachable.0 = false;
+        post_connect_synced.0 = false;
         pairing.0 = false;
         *persistence = CredentialPersistence::Unknown;
         notice.0 = translate("mobile-error-pairing-expired");

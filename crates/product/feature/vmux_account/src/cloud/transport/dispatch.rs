@@ -5,7 +5,7 @@ use vmux_job::JobRequest;
 use vmux_transport::quic::endpoint::Trust;
 
 use super::{CloseRequest, Delay, LocalCertificate, NativePeer, Open, Reply, RoundTrip, Transport};
-use crate::connection::{OpenRequest, PollRequest, Rejected, SendRequest};
+use crate::connection::{OpenRequest, PollReady, PollRequest, Rejected, SendRequest};
 use crate::sync::{ListRequest, UploadRequest};
 use crate::wire::Request;
 use crate::{Connection, Failure, Set};
@@ -184,6 +184,7 @@ fn delay(
             let operation = Delay(request.seconds);
             commands
                 .entity(request.entity)
+                .remove::<PollReady>()
                 .insert((operation.clone(), JobRequest(operation)));
             if let Some(wake) = &wake {
                 wake.0.wake_by_ref();
