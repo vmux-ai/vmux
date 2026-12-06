@@ -9,7 +9,6 @@ use super::super::model::{ExtensionModel, ExtensionModelEvent, ExtensionWindowId
 use super::{
     OpenExtensionWindowRequest, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost,
     VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, VirtualWindowView, VirtualWindows,
-    WindowIdCounter,
 };
 
 impl VirtualWindows<'_, '_> {
@@ -44,7 +43,7 @@ impl VirtualWindows<'_, '_> {
             .get("state")
             .and_then(Value::as_str)
             .unwrap_or("normal");
-        let id = WindowIdCounter(&mut self.sequence).next();
+        let id = self.next_window_id();
         if focused {
             for (_, _, mut entry, ..) in &mut self.windows {
                 entry.focused = false;
