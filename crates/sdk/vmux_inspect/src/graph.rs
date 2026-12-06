@@ -134,7 +134,7 @@ fn read_runtimes(world: &mut World) -> Vec<RuntimeTargetRow> {
     query.iter(world).map(RuntimeIdentity::row).collect()
 }
 
-pub(crate) fn read_graph(world: &World, runtimes: &[RuntimeTargetRow]) -> PluginGraphSnapshot {
+fn read_graph(world: &World, runtimes: &[RuntimeTargetRow]) -> PluginGraphSnapshot {
     let runtime_id = runtimes
         .first()
         .map(|row| row.id.clone())

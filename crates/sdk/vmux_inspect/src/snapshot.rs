@@ -242,11 +242,7 @@ fn finish(world: &mut World) {
     }
 }
 
-pub(crate) fn capture_data(
-    world: &World,
-    id: String,
-    redaction: &RedactionRegistry,
-) -> SnapshotData {
+fn capture_data(world: &World, id: String, redaction: &RedactionRegistry) -> SnapshotData {
     let registry = world.get_resource::<AppTypeRegistry>().cloned();
     let guard = registry.as_ref().map(|reg| reg.read());
     let mut entities = Vec::new();

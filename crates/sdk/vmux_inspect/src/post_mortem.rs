@@ -1,11 +1,8 @@
 use bevy_ecs::prelude::*;
-use vmux_api::inspect::{ConnectionStatus, PostMortemSnapshot, TraceQuery};
-
-use crate::graph::read_graph;
-use crate::redaction::RedactionRegistry;
-use crate::snapshot::capture_data;
-use crate::trace::query_trace_ring;
-use crate::{RuntimeIdentity, TraceRing, TraceSession};
+use vmux_api::inspect::{
+    ConnectionStatus, PluginGraphSnapshot, PostMortemSnapshot, RuntimeTargetRow, SnapshotData,
+    TracePage,
+};
 
 pub const MAX_POST_MORTEM_BYTES: usize = 16 * 1024 * 1024;
 
@@ -18,30 +15,14 @@ pub struct MobileInspectOptIn {
 pub struct PostMortemArchive(pub PostMortemSnapshot);
 
 impl PostMortemArchive {
-    pub fn capture(world: &mut World) -> Self {
-        let mut runtime = {
-            let mut query = world.query::<&RuntimeIdentity>();
-            query
-                .iter(world)
-                .next()
-                .map(RuntimeIdentity::row)
-                .unwrap_or_else(|| RuntimeIdentity::local_cli().row())
-        };
+    pub fn from_parts(
+        mut runtime: RuntimeTargetRow,
+        graph: PluginGraphSnapshot,
+        snapshot: SnapshotData,
+        trace: TracePage,
+    ) -> Self {
         runtime.status = ConnectionStatus::OfflineSnapshot;
-        let runtimes = vec![runtime.clone()];
-        let graph = read_graph(world, &runtimes);
-        let redaction = world
-            .get_resource::<RedactionRegistry>()
-            .cloned()
-            .unwrap_or_default();
-        let snapshot = capture_data(world, format!("postmortem-{}", runtime.id), &redaction);
-        let trace = match (
-            world.get_resource::<TraceRing>(),
-            world.get_resource::<TraceSession>(),
-        ) {
-            (Some(ring), Some(session)) => query_trace_ring(ring, session, &TraceQuery::default()),
-            _ => Default::default(),
-        };
+        runtime.read_only = true;
         Self(PostMortemSnapshot {
             runtime,
             graph,
