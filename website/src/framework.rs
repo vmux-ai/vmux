@@ -21,8 +21,8 @@ struct IdeFeature {
 const IDE_FEATURES: &[IdeFeature] = &[
     IdeFeature {
         index: "01",
-        title: "Native Code editor & LSP",
-        summary: "Syntax highlighting, inline Git diff gutters, LSP diagnostics and completions, Vim & Standard keymaps, Markdown Note mode, and file tree right beside your browser and agent.",
+        title: "Code & LSP",
+        summary: "Syntax highlighting, inline Git diffs, LSP diagnostics, and Vim mode.",
         screenshot: "/screenshots/code-and-git.png",
         screenshot_alt: "Vmux Code Editor showing syntax-highlighted Rust code beside Git status",
         link_label: "Code & Git",
@@ -30,17 +30,17 @@ const IDE_FEATURES: &[IdeFeature] = &[
     },
     IdeFeature {
         index: "02",
-        title: "Git, worktrees & Terminal",
-        summary: "Inspect branch and working-tree diffs, isolate tasks in managed Git worktrees, run local PTY terminals, and keep live previews, code, and test output side by side.",
-        screenshot: "/screenshots/layout-panes.png",
-        screenshot_alt: "Vmux Desktop split with live Chromium preview, Rust Code Editor, and Terminal",
+        title: "Worktrees & Terminal",
+        summary: "Isolated Git worktrees, local PTYs, and live previews side by side.",
+        screenshot: "/screenshots/usecase-make-a-pr.png",
+        screenshot_alt: "Vmux Desktop showing live preview, Rust Code Editor, and Terminal running cargo test",
         link_label: "Terminal",
         slug: "terminal",
     },
     IdeFeature {
         index: "03",
-        title: "Built-in Linux VM & Docker",
-        summary: "Native Apple Silicon Linux VM for Docker and Compose groups with automatic container discovery, one-click start/stop controls, and localhost port forwarding.",
+        title: "Linux VM & Docker",
+        summary: "Native Apple Silicon Docker and Compose with port forwarding.",
         screenshot: "/screenshots/containers-vm.png",
         screenshot_alt: "Vmux Apple Silicon Linux VM and Docker container workspace",
         link_label: "VM & Docker",
@@ -48,37 +48,11 @@ const IDE_FEATURES: &[IdeFeature] = &[
     },
 ];
 
-const DX_CAPABILITIES: &[(&str, &str, &str)] = &[
-    (
-        "One-shot onboarding",
-        "vmux setup creates your managed worktree, prepares dev tools, installs Git hooks, and runs vmux doctor in one interactive pass.",
-        "getting-started",
-    ),
-    (
-        "Any ACP agent + MCP",
-        "Connect Claude, Codex, Gemini, or custom ACP agents with explicit tool approvals and a full MCP layout, terminal, and browser server.",
-        "agents",
-    ),
-    (
-        "ECS & policy guardrails",
-        "Typed #[vmux_api] and #[vmux_page] contracts backed by vmux dx test ownership, driver-purity, and architecture checks.",
-        "architecture",
-    ),
-    (
-        "Single-binary DX CLI",
-        "Scaffold with vmux new, hot-reload with vmux serve, auto-compile Tailwind CSS, and bundle native macOS, Linux, Windows, iOS, or web targets.",
-        "framework-quickstart",
-    ),
-    (
-        "42 runnable examples",
-        "Explore working Desktop, Web, TUI, Mobile, Service, and UI primitive apps directly via vmux example <name>.",
-        "framework-examples",
-    ),
-    (
-        "Multi-surface SDK",
-        "36 MIT / Apache-2.0 crates covering native windows, macOS liquid glass, tray, capture, updater, Git, LSP, and TUI DOM.",
-        "framework-reference",
-    ),
+const DX_HIGHLIGHTS: &[&str] = &[
+    "One-shot vmux setup",
+    "Any ACP agent + MCP",
+    "36 MIT / Apache-2.0 SDK crates",
+    "42 runnable examples",
 ];
 
 #[component]
@@ -172,12 +146,10 @@ fn DeveloperHarness() -> Element {
                         }
                     }
                 }
-                div { class: "mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3",
-                    for (title, body, slug) in DX_CAPABILITIES {
-                        DxCapabilityCard {
-                            title: (*title).to_string(),
-                            body: (*body).to_string(),
-                            slug: (*slug).to_string(),
+                div { class: "mt-8 flex flex-wrap gap-2",
+                    for item in DX_HIGHLIGHTS {
+                        span { class: "rounded-full border border-border bg-surface/50 px-3 py-1 font-mono text-xs text-text-muted",
+                            "{item}"
                         }
                     }
                 }
@@ -197,10 +169,12 @@ fn IdeFeatureCard(
     slug: String,
 ) -> Element {
     rsx! {
-        article { class: "flex flex-col overflow-hidden rounded-xl border border-border bg-surface/70",
-            div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs text-text-faint",
+        Link {
+            class: "action-spring group flex flex-col overflow-hidden rounded-xl border border-border bg-surface/70 no-underline hover:border-border-strong",
+            to: Route::DocPage { slug },
+            div { class: "flex items-center justify-between border-b border-border px-4 py-2 font-mono text-xs text-text-faint",
                 span { class: "text-text", "{index}" }
-                span { "{link_label}" }
+                span { class: "transition-colors group-hover:text-link", "{link_label} →" }
             }
             img {
                 src: "{screenshot}",
@@ -208,33 +182,9 @@ fn IdeFeatureCard(
                 loading: "lazy",
                 class: "block aspect-[1600/984] w-full border-b border-border bg-bg object-cover",
             }
-            div { class: "flex flex-1 flex-col p-5",
-                h3 { class: "text-base font-semibold text-text", "{title}" }
-                p { class: "mt-2 flex-1 text-xs leading-relaxed text-text-muted sm:text-sm", "{summary}" }
-                Link {
-                    class: "action-spring group mt-4 inline-flex w-fit items-center gap-1.5 text-xs font-medium text-link no-underline hover:text-link-hover sm:text-sm",
-                    to: Route::DocPage { slug },
-                    "Read {link_label}"
-                    span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn DxCapabilityCard(title: String, body: String, slug: String) -> Element {
-    rsx! {
-        Link {
-            class: "action-spring group flex flex-col justify-between rounded-xl border border-border bg-surface/40 p-5 no-underline hover:border-border-strong hover:bg-surface/80 active:scale-[0.99]",
-            to: Route::DocPage { slug },
-            div {
-                h3 { class: "text-sm font-semibold text-text transition-colors group-hover:text-link", "{title}" }
-                p { class: "mt-2 text-xs leading-relaxed text-text-muted", "{body}" }
-            }
-            span { class: "mt-4 inline-flex items-center gap-1 font-mono text-[11px] text-text-faint transition-colors group-hover:text-link",
-                "Learn more"
-                span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
+            div { class: "p-4",
+                h3 { class: "text-sm font-semibold text-text", "{title}" }
+                p { class: "mt-1 text-xs leading-relaxed text-text-muted", "{summary}" }
             }
         }
     }
