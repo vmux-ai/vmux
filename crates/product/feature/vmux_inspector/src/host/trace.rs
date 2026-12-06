@@ -13,14 +13,14 @@ pub(super) struct TraceHostPlugin;
 
 impl Plugin for TraceHostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_trace_toggle)
-            .add_observer(on_trace_clear)
-            .add_observer(on_trace_filter)
-            .add_observer(on_select_trace);
+        app.add_observer(on_toggle)
+            .add_observer(on_clear)
+            .add_observer(on_filter)
+            .add_observer(on_select);
     }
 }
 
-fn on_trace_toggle(
+fn on_toggle(
     event: On<UiInput<InspectorTraceToggleRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
@@ -50,7 +50,7 @@ fn on_trace_toggle(
     session.dirty = true;
 }
 
-fn on_trace_clear(
+fn on_clear(
     event: On<UiInput<InspectorTraceClearRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
@@ -82,7 +82,7 @@ fn on_trace_clear(
     session.dirty = true;
 }
 
-fn on_trace_filter(
+fn on_filter(
     event: On<UiInput<InspectorTraceFilterRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
@@ -98,7 +98,7 @@ fn on_trace_filter(
     }
 }
 
-fn on_select_trace(
+fn on_select(
     event: On<UiInput<InspectorSelectTraceRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {

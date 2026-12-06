@@ -96,7 +96,8 @@ pub(crate) struct InspectorSession {
 
 #[derive(SystemParam)]
 pub(crate) struct InspectorSessions<'w, 's> {
-    pub(crate) catalog: Res<'w, ServiceRuntimeCatalog>,
+    pub(crate) service: Res<'w, ServiceRuntimeCatalog>,
+    pub(crate) external: Res<'w, ExternalRuntimeCatalog>,
     pub(crate) sessions: Query<'w, 's, &'static mut InspectorSession>,
 }
 
@@ -265,10 +266,9 @@ fn on_select_section(
 
 fn on_select_runtime(
     event: On<UiInput<InspectorSelectRuntimeRequest>>,
-    scope: RuntimeScope,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.active_runtime = event.payload.runtime_id.clone();
         session.runtime_generation = session.runtime_generation.wrapping_add(1);
         session.selected_entity = None;
@@ -282,22 +282,20 @@ fn on_select_runtime(
         session.compare_after = None;
         session.compare_live = false;
         session.status_error = None;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed =
+            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
         session.dirty = true;
     }
 }
 
-fn on_filter(
-    event: On<UiInput<InspectorFilterRequest>>,
-    scope: RuntimeScope,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+fn on_filter(event: On<UiInput<InspectorFilterRequest>>, mut sessions: InspectorSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.search = event.payload.search.clone();
         session.component_filter = event.payload.component_filter.clone();
         session.plugin_owner = event.payload.plugin_owner.clone();
         session.offset = event.payload.offset;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed =
+            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
         session.dirty = true;
     }
 }
@@ -314,40 +312,37 @@ fn on_select_node(
 
 fn on_select_entity(
     event: On<UiInput<InspectorSelectEntityRequest>>,
-    scope: RuntimeScope,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_entity = event.payload.entity;
         session.selected_resource = None;
         session.resource_detail = None;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed =
+            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
         session.dirty = true;
     }
 }
 
 fn on_select_resource(
     event: On<UiInput<InspectorSelectResourceRequest>>,
-    scope: RuntimeScope,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: InspectorSessions,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_resource = event.payload.resource_name.clone();
         session.selected_entity = None;
         session.entity_detail = None;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed =
+            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
         session.dirty = true;
     }
 }
 
-fn on_refresh(
-    event: On<UiInput<InspectorRefreshRequest>>,
-    scope: RuntimeScope,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+fn on_refresh(event: On<UiInput<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
+    if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.status_error = None;
-        session.remote_refresh_needed = scope.is_external(&session);
+        session.remote_refresh_needed =
+            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
         session.dirty = true;
     }
 }
