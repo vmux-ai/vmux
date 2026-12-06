@@ -73,12 +73,7 @@ fn collect(
                     WriteFailure::Storage(error) => Failure::storage(error),
                 };
                 if !initializing {
-                    replies.write(MutationCompleted::failed(
-                        root,
-                        id,
-                        failure.clone(),
-                        creation,
-                    ));
+                    replies.write(super::mutation_failed(root, id, failure.clone(), creation));
                 }
                 commands.entity(root).remove::<Writing>();
                 if failure == Failure::conflict() {
@@ -100,7 +95,7 @@ fn collect(
         {
             if !initializing {
                 let failure = Failure::invalid_store();
-                replies.write(MutationCompleted::failed(root, id, failure, creation));
+                replies.write(super::mutation_failed(root, id, failure, creation));
             }
             commands
                 .entity(root)
@@ -199,7 +194,7 @@ fn apply(
             commands
                 .entity(account)
                 .insert((binding.clone(), Revision(commit.receipt.revision)));
-            if !binding.is_linked() {
+            if binding.account_id.is_none() {
                 for (_, id, _, _, owner, revision, _) in &catalog.profiles {
                     if owner.0 != account {
                         continue;

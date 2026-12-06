@@ -18,22 +18,16 @@ pub struct Binding {
     pub credential_generation: u64,
 }
 
-impl Binding {
-    pub fn is_linked(&self) -> bool {
-        self.account_id.is_some()
-    }
-
-    pub fn is_valid(&self) -> bool {
-        match &self.account_id {
-            Some(id) => {
-                !self.server.is_empty()
-                    && self.credential_generation > 0
-                    && self.server.len() <= 512
-                    && !self.server.chars().any(char::is_control)
-                    && Uuid::parse_str(id).is_ok_and(|id| !id.is_nil())
-            }
-            None => self.server.is_empty() && self.credential_generation == 0,
+pub fn binding_is_valid(binding: &Binding) -> bool {
+    match &binding.account_id {
+        Some(id) => {
+            !binding.server.is_empty()
+                && binding.credential_generation > 0
+                && binding.server.len() <= 512
+                && !binding.server.chars().any(char::is_control)
+                && Uuid::parse_str(id).is_ok_and(|id| !id.is_nil())
         }
+        None => binding.server.is_empty() && binding.credential_generation == 0,
     }
 }
 
@@ -43,57 +37,53 @@ impl Binding {
 #[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile_sync", 1))]
 pub struct SyncEnabled(pub bool);
 
-impl Account {
-    pub(crate) fn bundle(id: Uuid) -> impl Bundle {
-        (
-            Self,
-            Id(id.to_string()),
-            Name::new("Local account"),
-            Scope(id),
-            Revision(1),
-            Persisted(0),
-        )
-    }
+pub(crate) fn account_bundle(id: Uuid) -> impl Bundle {
+    (
+        Account,
+        Id(id.to_string()),
+        Name::new("Local account"),
+        Scope(id),
+        Revision(1),
+        Persisted(0),
+    )
 }
 
 #[derive(Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile", 1))]
 pub struct Profile;
 
-impl Profile {
-    pub(crate) fn bundle(
-        scope: Uuid,
-        id: Uuid,
-        directory: &str,
-        name: &str,
-        owner: Entity,
-    ) -> impl Bundle {
-        (
-            Self,
-            Id(id.to_string()),
-            ProfileId(directory.to_string()),
-            Name::new(name.to_string()),
-            Scope(scope),
-            Revision(1),
-            Persisted(0),
-            Owner(owner),
-        )
-    }
+pub(crate) fn profile_bundle(
+    scope: Uuid,
+    id: Uuid,
+    directory: &str,
+    name: &str,
+    owner: Entity,
+) -> impl Bundle {
+    (
+        Profile,
+        Id(id.to_string()),
+        ProfileId(directory.to_string()),
+        Name::new(name.to_string()),
+        Scope(scope),
+        Revision(1),
+        Persisted(0),
+        Owner(owner),
+    )
+}
 
-    pub(crate) fn name(raw: &str) -> Result<String, Failure> {
-        let name = raw.trim();
-        if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
-            return Err(Failure::invalid_name());
-        }
-        Ok(name.to_string())
+pub(crate) fn profile_name(raw: &str) -> Result<String, Failure> {
+    let name = raw.trim();
+    if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
+        return Err(Failure::invalid_name());
     }
+    Ok(name.to_string())
+}
 
-    pub(crate) fn label(directory: &str) -> String {
-        let mut characters = directory.chars();
-        match characters.next() {
-            Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-            None => "Personal".into(),
-        }
+pub(crate) fn profile_label(directory: &str) -> String {
+    let mut characters = directory.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+        None => "Personal".into(),
     }
 }
 

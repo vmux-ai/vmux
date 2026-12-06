@@ -70,20 +70,17 @@ pub struct ExpectedScope {
 }
 
 #[cfg(feature = "profile-sync")]
-impl ExpectedScope {
-    pub(crate) fn matches(
-        &self,
-        account: &vmux_ecs::Uuid,
-        binding: Option<&crate::Binding>,
-        revision: u64,
-    ) -> bool {
-        self.account_id.to_string() == account.0
-            && self.binding_revision == revision
-            && binding.is_some_and(|binding| {
-                binding.is_linked()
-                    && binding.server == self.origin.server
-                    && binding.account_id.as_deref()
-                        == Some(self.origin.account.to_string().as_str())
-            })
-    }
+pub(crate) fn expected_scope_matches(
+    scope: &ExpectedScope,
+    account: &vmux_ecs::Uuid,
+    binding: Option<&crate::Binding>,
+    revision: u64,
+) -> bool {
+    scope.account_id.to_string() == account.0
+        && scope.binding_revision == revision
+        && binding.is_some_and(|binding| {
+            binding.account_id.is_some()
+                && binding.server == scope.origin.server
+                && binding.account_id.as_deref() == Some(scope.origin.account.to_string().as_str())
+        })
 }

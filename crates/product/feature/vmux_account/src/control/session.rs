@@ -47,7 +47,7 @@ fn retire(
             .ok()
             .and_then(|(_, root, broker)| current.context(root.parent(), &broker.environment))
             .is_some_and(|(now, now_server, now_certificate)| {
-                context.matches(&now)
+                super::control_context_matches(context, &now)
                     && *server == now_server
                     && certificate == now_certificate.as_ref()
             });
@@ -84,12 +84,7 @@ fn configure(
             continue;
         };
         #[cfg(target_os = "macos")]
-        let scope = format!(
-            "{}/{}/{}",
-            context.local,
-            server.authority(),
-            context.generation
-        );
+        let scope = format!("{}/{}/{}", context.local, server, context.generation);
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
         let entity = commands
@@ -134,7 +129,7 @@ fn stored(
             continue;
         };
         let key = match result {
-            Ok(Some(key)) => key,
+            Ok(Some(key)) => DeviceKey::from(key),
             Ok(None) => {
                 commands
                     .entity(entity)
@@ -208,20 +203,22 @@ fn handshake(
             continue;
         };
         match (step, response) {
-            (Step::Challenge, Ok(Response::Challenge { nonce })) => match key.sign(&nonce) {
-                Ok(signature) => {
-                    requests.write(SendRequest {
-                        entity,
-                        request: Request::Authenticate { signature },
-                    });
-                    commands.entity(entity).insert(Step::Prove);
+            (Step::Challenge, Ok(Response::Challenge { nonce })) => {
+                match crate::connection::device_sign(key, &nonce) {
+                    Ok(signature) => {
+                        requests.write(SendRequest {
+                            entity,
+                            request: Request::Authenticate { signature },
+                        });
+                        commands.entity(entity).insert(Step::Prove);
+                    }
+                    Err(error) => {
+                        commands
+                            .entity(entity)
+                            .insert(Rejected(crate::Failure::storage(error)));
+                    }
                 }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Rejected(crate::Failure::storage(error)));
-                }
-            },
+            }
             (Step::Prove, Ok(Response::Authenticated)) => {
                 requests.write(SendRequest {
                     entity,

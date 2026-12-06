@@ -220,7 +220,7 @@ fn receive_list(
             });
             continue;
         };
-        if !RemoteProfile::accepts_page(&entities, cursor.0, next, origin.account) {
+        if !super::remote_profile_accepts_page(&entities, cursor.0, next, origin.account) {
             commands.entity(entity).despawn();
             commands.entity(root).remove::<Enumerated>().insert(Pause {
                 duration: Duration::from_secs(1),
@@ -228,7 +228,7 @@ fn receive_list(
             continue;
         }
         for record in entities {
-            let name = RemoteProfile::name(&record, origin.account).unwrap();
+            let name = super::remote_profile_name(&record, origin.account).unwrap();
             let existing = remote
                 .iter()
                 .find(|(_, id, parent, _, _)| {
@@ -341,7 +341,7 @@ fn reconcile(
                 JobRequest(request),
             ));
         } else {
-            let Ok(name) = RemoteProfile::name(&record.0, origin.account) else {
+            let Ok(name) = super::remote_profile_name(&record.0, origin.account) else {
                 commands.entity(entity).remove::<Incoming>();
                 continue;
             };

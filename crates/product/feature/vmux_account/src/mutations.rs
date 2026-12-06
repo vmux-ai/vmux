@@ -103,15 +103,18 @@ pub struct MutationCompleted {
     pub created: bool,
 }
 
-impl MutationCompleted {
-    pub(super) fn failed(root: Entity, id: &Id, failure: Failure, created: bool) -> Self {
-        Self {
-            root,
-            operation_id: id.0.parse().unwrap(),
-            result: Err(failure),
-            directory_id: None,
-            created,
-        }
+pub(super) fn mutation_failed(
+    root: Entity,
+    id: &Id,
+    failure: Failure,
+    created: bool,
+) -> MutationCompleted {
+    MutationCompleted {
+        root,
+        operation_id: id.0.parse().unwrap(),
+        result: Err(failure),
+        directory_id: None,
+        created,
     }
 }
 

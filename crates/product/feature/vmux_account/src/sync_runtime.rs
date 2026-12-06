@@ -126,13 +126,11 @@ impl Job for Pause {
     }
 }
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone, Copy)]
 struct Attempts(u32);
 
-impl Attempts {
-    fn delay(&self) -> Duration {
-        Duration::from_millis(250u64.saturating_mul(1u64 << self.0.min(3)))
-    }
+fn attempt_delay(attempts: Attempts) -> Duration {
+    Duration::from_millis(250u64.saturating_mul(1u64 << attempts.0.min(3)))
 }
 
 #[derive(Component)]
@@ -234,7 +232,7 @@ struct DispatchContext {
 impl Context<'_, '_> {
     fn origin(&self, root: Entity) -> Option<(Origin, u64)> {
         for (owner, _, binding, revision) in &self.accounts {
-            if owner.parent() == root && binding.is_linked() {
+            if owner.parent() == root && binding.account_id.is_some() {
                 let account = binding.account_id.as_deref()?.parse().ok()?;
                 return Some((
                     Origin {
@@ -266,7 +264,8 @@ impl Context<'_, '_> {
         self.connection(root).is_some_and(|(_, origin, revision)| {
             origin == scope.origin && revision == scope.binding_revision
         }) && self.accounts.iter().any(|(parent, id, binding, revision)| {
-            parent.parent() == root && scope.matches(id, Some(binding), revision.0)
+            parent.parent() == root
+                && crate::sync::expected_scope_matches(scope, id, Some(binding), revision.0)
         })
     }
 
@@ -278,7 +277,7 @@ impl Context<'_, '_> {
         for connection in &self.connections {
             if connection.parent.parent() == root
                 && *connection.phase == Phase::Connected
-                && connection.server.authority() == origin.server
+                && connection.server.to_string() == origin.server
                 && connection.account.0 == origin.account
                 && self.accounts.iter().any(|(parent, _, binding, _)| {
                     parent.parent() == root
@@ -349,16 +348,10 @@ impl Context<'_, '_> {
         let Ok(pending) = self.dispatches.get(entity) else {
             return false;
         };
-        let root = pending.parent.parent();
-        if pending.id.0 != change.operation_id.to_string()
-            || pending.target.0 != change.id
-            || pending.base.0 != Some(change.base_revision)
-            || pending.sent.connection != connection
-            || pending.deleted != change.name.is_none()
-            || !pending.deleted && pending.name.map(|name| name.as_str()) != change.name.as_deref()
-        {
+        if !dispatch_matches_change(&pending, connection, change) {
             return false;
         }
+        let root = pending.parent.parent();
         self.connection(root)
             .is_some_and(|(current, origin, revision)| {
                 current == connection
@@ -369,67 +362,78 @@ impl Context<'_, '_> {
     }
 }
 
-impl RemoteProfile {
-    fn accepts_page(
-        records: &[Record],
-        after: Option<Uuid>,
-        next: Option<Uuid>,
-        scope: Uuid,
-    ) -> bool {
-        if records.len() > 16 {
+fn dispatch_matches_change(
+    pending: &DispatchContextItem<'_, '_>,
+    connection: Entity,
+    change: &ProfileChange,
+) -> bool {
+    pending.id.0 == change.operation_id.to_string()
+        && pending.target.0 == change.id
+        && pending.base.0 == Some(change.base_revision)
+        && pending.sent.connection == connection
+        && pending.deleted == change.name.is_none()
+        && (pending.deleted || pending.name.map(|name| name.as_str()) == change.name.as_deref())
+}
+
+pub(super) fn remote_profile_accepts_page(
+    records: &[Record],
+    after: Option<Uuid>,
+    next: Option<Uuid>,
+    scope: Uuid,
+) -> bool {
+    if records.len() > 16 {
+        return false;
+    }
+    let mut previous = after;
+    for record in records {
+        if previous.is_some_and(|previous| record.id <= previous)
+            || remote_profile_name(record, scope).is_err()
+        {
             return false;
         }
-        let mut previous = after;
-        for record in records {
-            if previous.is_some_and(|previous| record.id <= previous)
-                || Self::name(record, scope).is_err()
-            {
-                return false;
-            }
-            previous = Some(record.id);
-        }
-        next.is_none() || records.len() == 16 && next == previous
+        previous = Some(record.id);
     }
+    next.is_none() || records.len() == 16 && next == previous
+}
 
-    fn name(record: &Record, scope: Uuid) -> Result<Option<String>, String> {
-        if !record.is_valid()
-            || record.scope_id != scope
-            || record.components.len() > 2
-            || record.relationships.len() != 1
-        {
-            return Err("invalid remote Profile record".into());
-        }
-        if !record.components.iter().any(|component| {
-            component.key == "profile" && component.version == 1 && component.value.is_null()
-        }) {
-            return Err("missing remote Profile marker".into());
-        }
-        let relationship = &record.relationships[0];
-        if relationship.key != "account"
-            || relationship.version != 1
-            || relationship.target != scope
-            || relationship.position != 0
-            || !relationship.owned
-        {
-            return Err("invalid remote Profile owner".into());
-        }
-        let name = record
-            .components
-            .iter()
-            .find(|component| component.key == "name" && component.version == 1)
-            .and_then(|component| component.value.as_str());
-        if record.deleted && record.components.len() == 1 {
-            return Ok(None);
-        }
-        let name = name.ok_or("invalid remote Profile name")?;
-        if name.trim().is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
-            return Err("invalid remote Profile name".into());
-        }
-        if record.deleted {
-            return Ok(None);
-        }
-        Ok(Some(name.to_string()))
+pub(super) fn remote_profile_name(record: &Record, scope: Uuid) -> Result<Option<String>, String> {
+    if !record.is_valid()
+        || record.scope_id != scope
+        || record.components.len() > 2
+        || record.relationships.len() != 1
+    {
+        return Err("invalid remote Profile record".into());
     }
+    if !record.components.iter().any(|component| {
+        component.key == "profile" && component.version == 1 && component.value.is_null()
+    }) {
+        return Err("missing remote Profile marker".into());
+    }
+    let relationship = &record.relationships[0];
+    if relationship.key != "account"
+        || relationship.version != 1
+        || relationship.target != scope
+        || relationship.position != 0
+        || !relationship.owned
+    {
+        return Err("invalid remote Profile owner".into());
+    }
+    let name = record
+        .components
+        .iter()
+        .find(|component| component.key == "name" && component.version == 1)
+        .and_then(|component| component.value.as_str());
+    if record.deleted && record.components.len() == 1 {
+        return Ok(None);
+    }
+    let name = name.ok_or("invalid remote Profile name")?;
+    if name.trim().is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        return Err("invalid remote Profile name".into());
+    }
+    if record.deleted {
+        return Ok(None);
+    }
+    Ok(Some(name.to_string()))
 }
 
 #[derive(SystemParam)]

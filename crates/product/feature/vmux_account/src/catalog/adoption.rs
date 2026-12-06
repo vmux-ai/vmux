@@ -112,10 +112,10 @@ fn reconcile(
             }
             let label = match name {
                 Some(name) if !name.as_str().trim().is_empty() => name.as_str().trim().to_string(),
-                _ => Profile::label(&directory.0),
+                _ => crate::profile::profile_label(&directory.0),
             };
             let entity = commands
-                .spawn(Profile::bundle(
+                .spawn(crate::profile::profile_bundle(
                     scope,
                     Uuid::new_v4(),
                     &directory.0,
@@ -132,11 +132,11 @@ fn reconcile(
         }
         if !selected {
             let entity = commands
-                .spawn(Profile::bundle(
+                .spawn(crate::profile::profile_bundle(
                     scope,
                     Uuid::new_v4(),
                     &selection.0,
-                    &Profile::label(&selection.0),
+                    &crate::profile::profile_label(&selection.0),
                     account,
                 ))
                 .id();

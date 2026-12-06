@@ -10,7 +10,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Catalog, Error, Root};
-use crate::profile::{Account, Binding, Failure, Profile, SyncEnabled};
+use crate::profile::{Account, Binding, Failure, SyncEnabled};
 
 pub(super) struct IntakePlugin;
 
@@ -72,7 +72,7 @@ fn create(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let name = Profile::name(&request.name);
+        let name = crate::profile::profile_name(&request.name);
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -106,7 +106,7 @@ fn rename(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let name = Profile::name(&request.name);
+        let name = crate::profile::profile_name(&request.name);
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
@@ -145,7 +145,7 @@ fn import_profile(
         if request.profile_id.is_nil()
             || catalog.profile(request.root, request.profile_id).is_some()
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 request.root,
                 &id,
                 Failure::conflict(),
@@ -153,12 +153,12 @@ fn import_profile(
             ));
             continue;
         }
-        let name = Profile::name(&request.name);
+        let name = crate::profile::profile_name(&request.name);
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted::failed(request.root, &id, error, true));
+                replies.write(super::mutation_failed(request.root, &id, error, true));
                 continue;
             }
         };
@@ -188,12 +188,12 @@ fn remote_rename(
 ) {
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
-        let name = Profile::name(&request.name);
+        let name = crate::profile::profile_name(&request.name);
         let order = queue.reserve(request.root, request.operation_id);
         let (name, order) = match (name, order) {
             (Ok(name), Ok(order)) => (name, order),
             (Err(error), _) | (_, Err(error)) => {
-                replies.write(MutationCompleted::failed(request.root, &id, error, false));
+                replies.write(super::mutation_failed(request.root, &id, error, false));
                 continue;
             }
         };
@@ -228,11 +228,15 @@ fn link(
 ) {
     for request in requests.read() {
         let result = match catalog.account(request.root) {
-            Some((account, id)) if id == request.account_id && request.binding.is_valid() => {
+            Some((account, id))
+                if id == request.account_id
+                    && crate::profile::binding_is_valid(&request.binding) =>
+            {
                 let current = bindings.get(account).ok();
-                if request.binding.is_linked()
-                    && current
-                        .is_some_and(|current| current.is_linked() && current != &request.binding)
+                if request.binding.account_id.is_some()
+                    && current.is_some_and(|current| {
+                        current.account_id.is_some() && current != &request.binding
+                    })
                 {
                     Err(Failure::account_mismatch())
                 } else {
@@ -287,7 +291,7 @@ fn select_sync(
                 } else if request.enabled
                     && !states
                         .get(account)
-                        .is_ok_and(|(_, binding)| binding.is_some_and(Binding::is_linked))
+                        .is_ok_and(|(_, binding)| binding.is_some_and(|b| b.account_id.is_some()))
                 {
                     Err(Failure::not_linked())
                 } else {

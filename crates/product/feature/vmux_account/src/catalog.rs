@@ -25,17 +25,15 @@ impl bevy_app::Plugin for CatalogPlugin {
 #[derive(Component)]
 pub struct Root;
 
-impl Root {
-    pub fn at(data: impl Into<std::path::PathBuf>, active: &str) -> impl Bundle {
-        (
-            Self,
-            Name::new("Account store"),
-            Location(data.into()),
-            Selection(Directory::named(active).into_id()),
-            Revision(0),
-            Order(0),
-        )
-    }
+pub fn root_at(data: impl Into<std::path::PathBuf>, active: &str) -> impl Bundle {
+    (
+        Root,
+        Name::new("Account store"),
+        Location(data.into()),
+        Selection(Directory::named(active).into_id()),
+        Revision(0),
+        Order(0),
+    )
 }
 
 #[derive(Component)]
@@ -194,7 +192,7 @@ impl Catalog<'_, '_> {
         }
         let (account, scope) = account.ok_or(Failure::invalid_store())?;
         let binding = self.bindings.get(account).ok();
-        if binding.is_some_and(|binding| !binding.is_valid()) {
+        if binding.is_some_and(|binding| !crate::profile::binding_is_valid(binding)) {
             return Err(Failure::invalid_store());
         }
         let mut directories = std::collections::HashSet::new();
@@ -208,7 +206,7 @@ impl Catalog<'_, '_> {
             };
             if owner.0 != account
                 || (self.consent.get(*entity).is_ok_and(|consent| consent.0)
-                    && !binding.is_some_and(Binding::is_linked))
+                    && !binding.is_some_and(|b| b.account_id.is_some()))
                 || stored_scope.0 != scope
                 || Directory::named(&directory.0).id() != directory.0
                 || !directories.insert(&directory.0)

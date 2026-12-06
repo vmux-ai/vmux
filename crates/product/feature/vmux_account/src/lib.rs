@@ -1,7 +1,7 @@
 pub use account::{AccountPlugin, Set};
 pub use catalog::{
     DirectoryObservation, Error, Loaded, Location, ReadCompleted, ReadRequest, RetryRequest, Root,
-    Selection,
+    Selection, root_at,
 };
 pub use connection::{
     Authorization, CancelConnectRequest, CloudAvailable, ConnectRequest, Connection,
@@ -11,7 +11,7 @@ pub use mutations::{
     Commit, CreateRequest, LinkRequest, MutationCompleted, RenameRequest, SyncRequest,
     WriteCompleted, WriteFailure, WriteRequest,
 };
-pub use profile::{Account, Binding, Owner, Profile, SyncEnabled};
+pub use profile::{Account, Binding, Owner, Profile, SyncEnabled, binding_is_valid};
 pub use profile::{Failure, FailureKind};
 
 #[cfg(feature = "cloud")]

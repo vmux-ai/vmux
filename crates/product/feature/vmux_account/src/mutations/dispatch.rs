@@ -66,7 +66,7 @@ fn propose(
             let mut failure = None;
             for record in records {
                 if record.id != target.0 {
-                    if binding.is_some_and(|binding| !binding.is_linked()) {
+                    if binding.is_some_and(|binding| binding.account_id.is_none()) {
                         match record
                             .revision
                             .checked_add(1)
@@ -125,7 +125,7 @@ fn write(
             .scope
             .is_some_and(|scope| !sync_context.accepts_scope(root, scope))
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 root,
                 id,
                 Failure::account_mismatch(),
@@ -146,7 +146,7 @@ fn write(
                 if initializing {
                     commands.entity(root).insert(Error(failure));
                 } else {
-                    replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    replies.write(super::mutation_failed(root, id, failure, creation));
                 }
                 commands
                     .entity(root)

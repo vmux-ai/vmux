@@ -185,7 +185,7 @@ mod composition_tests {
             );
             let root = app
                 .world_mut()
-                .spawn(vmux_account::Root::at(data.path(), "personal"))
+                .spawn(vmux_account::root_at(data.path(), "personal"))
                 .id();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {

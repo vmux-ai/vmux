@@ -44,7 +44,8 @@ fn open(
             continue;
         };
         let trust = match certificate {
-            Some(certificate) => match certificate.trust(&request.server) {
+            Some(certificate) => match super::local_certificate_trust(certificate, &request.server)
+            {
                 Ok(trust) => trust,
                 Err(error) => {
                     commands

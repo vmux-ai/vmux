@@ -9,7 +9,7 @@ use crate::{
     Binding, CancelConnectRequest, ConnectRequest, Connection, DisconnectRequest, Disconnecting,
     LinkRequest, Phase, Server, SyncEnabled, SyncRequest,
 };
-use crate::{CreateRequest, Error, Failure, MutationCompleted, RenameRequest, Root};
+use crate::{CreateRequest, Error, Failure, MutationCompleted, RenameRequest};
 use crate::{Owner, Profile};
 #[cfg(feature = "profile-sync")]
 use bevy_ecs::system::RunSystemOnce;
@@ -123,7 +123,10 @@ impl Fixture {
     fn at(data: &std::path::Path) -> Self {
         let mut app = App::new();
         app.add_plugins((AccountPlugin, crate::local::LocalPlugin));
-        let root = app.world_mut().spawn(Root::at(data, "personal")).id();
+        let root = app
+            .world_mut()
+            .spawn(crate::catalog::root_at(data, "personal"))
+            .id();
         let mut fixture = Self { app, root };
         fixture.ready();
         fixture
@@ -599,23 +602,19 @@ fn key(
                 .iter()
                 .find(|(owner, _)| owner.parent() == parent.parent())
         {
-            commands
-                .entity(request.entity)
-                .insert(KeyPrepared(Some(Ok(DeviceKey {
-                    id: key.id,
-                    seed: key.seed.clone(),
-                    reused: key.reused,
-                }))));
+            commands.entity(request.entity).insert(KeyPrepared(Some(Ok((
+                key.id,
+                key.seed.clone(),
+                key.reused,
+            )))));
             continue;
         }
         if active.contains(request.entity) {
-            commands
-                .entity(request.entity)
-                .insert(KeyPrepared(Some(Ok(DeviceKey {
-                    id: Uuid::from_u128(7),
-                    seed: zeroize::Zeroizing::new([3; 32]),
-                    reused: false,
-                }))));
+            commands.entity(request.entity).insert(KeyPrepared(Some(Ok((
+                Uuid::from_u128(7),
+                zeroize::Zeroizing::new([3; 32]),
+                false,
+            )))));
         }
     }
 }

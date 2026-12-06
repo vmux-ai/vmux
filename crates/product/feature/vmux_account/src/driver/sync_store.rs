@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 use vmux_ecs::record::{Receipt, Record};
 
@@ -41,7 +41,7 @@ impl Store {
                 .execute_batch("pragma journal_mode = wal;")
                 .map_err(|error| error.to_string())?;
             let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|error| error.to_string())?;
             let current: u32 = transaction
                 .query_row("pragma user_version", [], |row| row.get(0))
@@ -186,7 +186,7 @@ impl Store {
     ) -> Result<Pending, String> {
         let mut connection = Self::connect(data)?;
         let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
         let mut pending = Self::entry(&transaction, origin, operation)?
             .ok_or("outbound operation disappeared")?;
@@ -211,7 +211,7 @@ impl Store {
     ) -> Result<Checkpoint, String> {
         let mut connection = Self::connect(data)?;
         let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
         let pending = Self::entry(&transaction, origin, receipt.operation_id)?
             .ok_or("outbound operation disappeared")?;
@@ -246,7 +246,7 @@ impl Store {
     ) -> Result<(), String> {
         let mut connection = Self::connect(data)?;
         let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
         let mut pending = Self::entry(&transaction, origin, operation)?
             .ok_or("outbound operation disappeared")?;
@@ -264,7 +264,7 @@ impl Store {
     ) -> Result<(), String> {
         let mut connection = Self::connect(data)?;
         let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
         let account = Self::record(&transaction, scope.account_id)?;
         let binding = account
@@ -275,7 +275,8 @@ impl Store {
         let conflict = Self::entry(&transaction, &pending.origin, conflict_id)?
             .ok_or("Profile conflict changed")?;
         let profile = Self::record(&transaction, pending.profile_id)?;
-        if !scope.matches(
+        if !crate::sync::expected_scope_matches(
+            scope,
             &vmux_ecs::Uuid(account.id.to_string()),
             binding.as_ref(),
             account.revision,

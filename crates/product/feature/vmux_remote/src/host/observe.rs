@@ -49,7 +49,9 @@ impl AccountRelayAccess<'_, '_> {
         };
         self.accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
-                && binding.is_some_and(|binding| binding.is_linked() && binding.is_valid())
+                && binding.is_some_and(|binding| {
+                    binding.account_id.is_some() && vmux_account::binding_is_valid(binding)
+                })
         })
     }
 

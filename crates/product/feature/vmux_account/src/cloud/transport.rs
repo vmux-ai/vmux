@@ -29,8 +29,10 @@ pub struct LocalCertificate {
     fingerprint: String,
 }
 
-impl LocalCertificate {
-    pub fn new(server: &Server, fingerprint: String) -> Result<Self, String> {
+impl TryFrom<(&Server, String)> for LocalCertificate {
+    type Error = String;
+
+    fn try_from((server, fingerprint): (&Server, String)) -> Result<Self, Self::Error> {
         let local = server.host == "localhost"
             || server
                 .host
@@ -48,19 +50,22 @@ impl LocalCertificate {
             );
         }
         Ok(Self {
-            authority: server.authority(),
+            authority: server.to_string(),
             fingerprint,
         })
     }
+}
 
-    pub(crate) fn trust(&self, server: &Server) -> Result<Trust, String> {
-        if self.authority != server.authority() {
-            return Err("local Account certificate scope changed".into());
-        }
-        Ok(Trust::Desktop {
-            fingerprint: self.fingerprint.clone(),
-        })
+pub(crate) fn local_certificate_trust(
+    certificate: &LocalCertificate,
+    server: &Server,
+) -> Result<Trust, String> {
+    if certificate.authority != server.to_string() {
+        return Err("local Account certificate scope changed".into());
     }
+    Ok(Trust::Desktop {
+        fingerprint: certificate.fingerprint.clone(),
+    })
 }
 
 #[derive(Message)]

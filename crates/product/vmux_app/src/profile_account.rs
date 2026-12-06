@@ -34,7 +34,7 @@ fn configure(
         443
     };
     commands.spawn((
-        vmux_account::Root::at(directories.0.shared_data(), profile.0.id()),
+        vmux_account::root_at(directories.0.shared_data(), profile.0.id()),
         Active,
         vmux_account::Server {
             host,

@@ -62,14 +62,12 @@ struct Context {
     data: std::path::PathBuf,
 }
 
-impl Context {
-    fn matches(&self, other: &Self) -> bool {
-        self.account == other.account
-            && self.local == other.local
-            && self.remote == other.remote
-            && self.generation == other.generation
-            && self.data == other.data
-    }
+fn relay_context_matches(left: &Context, right: &Context) -> bool {
+    left.account == right.account
+        && left.local == right.local
+        && left.remote == right.remote
+        && left.generation == right.generation
+        && left.data == right.data
 }
 
 #[derive(Component)]
@@ -112,7 +110,7 @@ impl Current<'_, '_> {
         let (account, local) = self.catalog.account(root)?;
         let (server, location, certificate) = self.roots.get(root).ok()?;
         let binding = self.accounts.get(account).ok()?;
-        if !binding.is_valid() || binding.server != server.authority() {
+        if !crate::profile::binding_is_valid(binding) || binding.server != server.to_string() {
             return None;
         }
         let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
@@ -159,7 +157,7 @@ fn retire(
             current
                 .context(owner.parent())
                 .is_some_and(|(now, now_server, now_certificate)| {
-                    context.matches(&now)
+                    relay_context_matches(context, &now)
                         && *server == now_server
                         && certificate == now_certificate.as_ref()
                 });
@@ -190,12 +188,7 @@ fn configure(
             continue;
         };
         #[cfg(target_os = "macos")]
-        let scope = format!(
-            "{}/{}/{}",
-            context.local,
-            server.authority(),
-            context.generation
-        );
+        let scope = format!("{}/{}/{}", context.local, server, context.generation);
         #[cfg(target_os = "macos")]
         let data = context.data.clone();
         let entity = commands
@@ -240,7 +233,7 @@ fn stored(
             continue;
         };
         let key = match result {
-            Ok(Some(key)) => key,
+            Ok(Some(key)) => DeviceKey::from(key),
             Ok(None) => {
                 commands
                     .entity(entity)
@@ -314,20 +307,22 @@ fn handshake(
             continue;
         };
         match (step, response) {
-            (Step::Challenge, Ok(Response::Challenge { nonce })) => match key.sign(&nonce) {
-                Ok(signature) => {
-                    requests.write(SendRequest {
-                        entity,
-                        request: Request::Authenticate { signature },
-                    });
-                    commands.entity(entity).insert(Step::Prove);
+            (Step::Challenge, Ok(Response::Challenge { nonce })) => {
+                match crate::connection::device_sign(key, &nonce) {
+                    Ok(signature) => {
+                        requests.write(SendRequest {
+                            entity,
+                            request: Request::Authenticate { signature },
+                        });
+                        commands.entity(entity).insert(Step::Prove);
+                    }
+                    Err(error) => {
+                        commands
+                            .entity(entity)
+                            .insert(Rejected(crate::Failure::storage(error)));
+                    }
                 }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Rejected(crate::Failure::storage(error)));
-                }
-            },
+            }
             (Step::Prove, Ok(Response::Authenticated)) => {
                 requests.write(SendRequest {
                     entity,

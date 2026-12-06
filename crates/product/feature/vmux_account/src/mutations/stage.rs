@@ -105,7 +105,7 @@ fn validate_scope(
                 Ok(())
             };
             if let Err(error) = result {
-                replies.write(MutationCompleted::failed(
+                replies.write(super::mutation_failed(
                     root,
                     input.id,
                     error,
@@ -150,7 +150,7 @@ fn validate_name(
         };
         let name = input.name.unwrap_or(current_name).as_str();
         if name.len() > 256 {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 root,
                 input.id,
                 Failure::invalid_name(),
@@ -194,12 +194,12 @@ fn select(
         let id = input.id;
         if expected.is_some_and(|expected| expected.0 != account_revision.0)
             || binding.is_some_and(|binding| {
-                binding.is_linked()
+                binding.account_id.is_some()
                     && current_binding
-                        .is_some_and(|current| current.is_linked() && current != binding)
+                        .is_some_and(|current| current.account_id.is_some() && current != binding)
             })
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 root,
                 id,
                 Failure::account_mismatch(),
@@ -210,9 +210,9 @@ fn select(
         }
         if binding.is_none()
             && sync.is_some_and(|sync| sync.0)
-            && !current_binding.is_some_and(Binding::is_linked)
+            && !current_binding.is_some_and(|b| b.account_id.is_some())
         {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 root,
                 id,
                 Failure::not_linked(),
@@ -252,7 +252,7 @@ fn prepare_binding(
             .and_then(|revision| revision.0.checked_add(1))
             .filter(|revision| *revision <= i64::MAX as u64)
         else {
-            replies.write(MutationCompleted::failed(
+            replies.write(super::mutation_failed(
                 root,
                 input.id,
                 Failure::not_ready(),
@@ -317,7 +317,7 @@ fn prepare(
         } else {
             let target_id = target.unwrap().0;
             let Some(entity) = catalog.profile(root, target_id) else {
-                replies.write(MutationCompleted::failed(
+                replies.write(super::mutation_failed(
                     root,
                     id,
                     Failure::unknown_profile(),
@@ -332,7 +332,7 @@ fn prepare(
                 .checked_add(1)
                 .filter(|revision| *revision <= i64::MAX as u64)
             else {
-                replies.write(MutationCompleted::failed(
+                replies.write(super::mutation_failed(
                     root,
                     id,
                     Failure::not_ready(),
@@ -348,7 +348,7 @@ fn prepare(
             let label = name.unwrap().as_str();
             let proposal = commands
                 .spawn((
-                    Profile::bundle(scope, target_id, &directory, label, account),
+                    crate::profile::profile_bundle(scope, target_id, &directory, label, account),
                     SyncEnabled(input.sync.is_some_and(|sync| sync.0)),
                     Proposal,
                     ChildOf(operation),

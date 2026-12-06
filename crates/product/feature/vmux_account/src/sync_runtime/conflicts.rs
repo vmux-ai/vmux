@@ -225,7 +225,7 @@ fn resolve_remote(
             continue;
         };
         let (remote, name) = match &conflict.0 {
-            Some(record) => match RemoteProfile::name(record, scope.origin.account) {
+            Some(record) => match super::remote_profile_name(record, scope.origin.account) {
                 Ok(name) => (record.revision, name),
                 Err(_) => continue,
             },

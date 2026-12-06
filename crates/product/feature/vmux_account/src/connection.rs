@@ -9,7 +9,7 @@ use vmux_job::JobSet;
 use zeroize::Zeroizing;
 
 use crate::wire::Request;
-use crate::{Failure, FailureKind, Set};
+use crate::{Failure, Set};
 
 mod handshake;
 mod intent;
@@ -52,12 +52,12 @@ pub struct Server {
     pub port: u16,
 }
 
-impl Server {
-    pub fn authority(&self) -> String {
+impl std::fmt::Display for Server {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.host.contains(':') {
-            format!("[{}]:{}", self.host, self.port)
+            write!(formatter, "[{}]:{}", self.host, self.port)
         } else {
-            format!("{}:{}", self.host, self.port)
+            write!(formatter, "{}:{}", self.host, self.port)
         }
     }
 }
@@ -109,12 +109,6 @@ pub struct Authorization {
 #[derive(Component)]
 pub struct ConnectionError(pub Failure);
 
-impl ConnectionError {
-    pub fn kind(&self) -> FailureKind {
-        self.0.kind()
-    }
-}
-
 #[derive(Component)]
 pub struct Disconnecting;
 
@@ -152,6 +146,8 @@ pub(crate) struct PollRequest {
     pub seconds: u64,
 }
 
+pub(crate) type KeyMaterial = (Uuid, Zeroizing<[u8; 32]>, bool);
+
 #[derive(Component)]
 pub(crate) struct DeviceKey {
     pub id: Uuid,
@@ -159,22 +155,26 @@ pub(crate) struct DeviceKey {
     pub reused: bool,
 }
 
-impl DeviceKey {
-    pub(crate) fn public_key(&self) -> Result<String, String> {
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(self.seed.as_ref())
-            .map_err(|_| "invalid device key")?;
-        Ok(Hex::encode(key.public_key().as_ref()))
+impl From<KeyMaterial> for DeviceKey {
+    fn from((id, seed, reused): KeyMaterial) -> Self {
+        Self { id, seed, reused }
     }
+}
 
-    pub(crate) fn sign(&self, nonce: &str) -> Result<String, String> {
-        let nonce = Hex::decode(nonce)?;
-        if nonce.len() != 32 {
-            return Err("invalid account challenge".into());
-        }
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(self.seed.as_ref())
-            .map_err(|_| "invalid device key")?;
-        Ok(Hex::encode(key.sign(&nonce).as_ref()))
+pub(crate) fn device_public_key(device: &DeviceKey) -> Result<String, String> {
+    let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+        .map_err(|_| "invalid device key")?;
+    Ok(Hex::encode(key.public_key().as_ref()))
+}
+
+pub(crate) fn device_sign(device: &DeviceKey, nonce: &str) -> Result<String, String> {
+    let nonce = Hex::decode(nonce)?;
+    if nonce.len() != 32 {
+        return Err("invalid account challenge".into());
     }
+    let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+        .map_err(|_| "invalid device key")?;
+    Ok(Hex::encode(key.sign(&nonce).as_ref()))
 }
 
 pub(crate) struct Hex;
@@ -204,7 +204,7 @@ impl Hex {
 }
 
 #[derive(Component)]
-pub(crate) struct KeyPrepared(pub Option<Result<DeviceKey, String>>);
+pub(crate) struct KeyPrepared(pub Option<Result<KeyMaterial, String>>);
 
 #[derive(Component)]
 pub(crate) struct TransportReady;

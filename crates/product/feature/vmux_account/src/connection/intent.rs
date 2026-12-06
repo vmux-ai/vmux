@@ -78,7 +78,7 @@ fn connect(
         }
         let (revision, binding) = account_state.get(account).unwrap();
         let generation = match binding {
-            Some(binding) if binding.is_linked() => binding.credential_generation,
+            Some(binding) if binding.account_id.is_some() => binding.credential_generation,
             _ => revision.0,
         };
         let entity = commands
@@ -152,7 +152,7 @@ fn complete(
                 Ok(_) => {
                     let bound = catalog.account(result.root).is_some_and(|(account, _)| {
                         bindings.get(account).is_ok_and(|binding| {
-                            binding.server == server.authority()
+                            binding.server == server.to_string()
                                 && binding.credential_generation == generation.0
                                 && binding.account_id.as_deref()
                                     == Some(remote.0.to_string().as_str())
