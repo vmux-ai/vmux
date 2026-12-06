@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -43,7 +45,7 @@ impl BevyPlugin for IoTransportPlugin {
 
 #[derive(Component)]
 pub(crate) struct LoadCredentialsJob {
-    pub(crate) path: CredentialsPath,
+    pub(crate) path: Option<PathBuf>,
 }
 
 #[derive(Component)]
@@ -54,7 +56,7 @@ struct LoadCredentialsTask(Task<Result<Option<Credentials>, String>>);
 
 #[derive(Component)]
 pub(crate) struct PersistCredentialsJob {
-    pub(crate) path: CredentialsPath,
+    pub(crate) path: Option<PathBuf>,
     pub(crate) credentials: Credentials,
 }
 
@@ -66,7 +68,7 @@ struct PersistCredentialsTask(Task<Result<(), String>>);
 
 #[derive(Component)]
 pub(crate) struct RemoveCredentialsJob {
-    pub(crate) path: CredentialsPath,
+    pub(crate) path: Option<PathBuf>,
 }
 
 #[derive(Component)]
@@ -110,7 +112,7 @@ struct ResetConnectionTask(Task<()>);
 
 fn submit_load_credentials(jobs: Query<(Entity, &LoadCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
-        let path = job.path.clone();
+        let path = CredentialsPath(job.path.clone());
         let task =
             io_pool().spawn(async move { crate::client::credentials::load_credentials(&path) });
         commands
@@ -140,7 +142,7 @@ fn submit_persist_credentials(
     mut commands: Commands,
 ) {
     for (entity, job) in &jobs {
-        let path = job.path.clone();
+        let path = CredentialsPath(job.path.clone());
         let credentials = job.credentials.clone();
         let task = io_pool().spawn(async move {
             crate::client::credentials::save_credentials(&path, &credentials)
@@ -169,7 +171,7 @@ fn collect_persist_credentials(
 
 fn submit_remove_credentials(jobs: Query<(Entity, &RemoveCredentialsJob)>, mut commands: Commands) {
     for (entity, job) in &jobs {
-        let path = job.path.clone();
+        let path = CredentialsPath(job.path.clone());
         let task =
             io_pool().spawn(async move { crate::client::credentials::remove_credentials(&path) });
         commands

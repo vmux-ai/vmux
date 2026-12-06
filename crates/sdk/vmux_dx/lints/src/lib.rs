@@ -1,5 +1,6 @@
 #![feature(rustc_private)]
 
+extern crate rustc_abi;
 extern crate rustc_errors;
 extern crate rustc_hir;
 extern crate rustc_infer;
@@ -19,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, PathBuf};
 
 mod aliases;
+mod free_fn;
 mod naming;
 mod ownership;
 mod plugins;
@@ -71,6 +73,12 @@ rustc_session::declare_lint! {
     "ECS data types must not define inherent behavior methods, and drivers must not retain unmanaged threads/channels or stateful domain structs"
 }
 
+rustc_session::declare_lint! {
+    pub VMUX_ECS_FREE_FN,
+    Deny,
+    "free functions in Vmux source must be registered Bevy systems, observers, hooks, or framework entry points"
+}
+
 #[unsafe(no_mangle)]
 pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintStore) {
     store.register_lints(&[
@@ -81,11 +89,12 @@ pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintSt
         VMUX_ECS_RUNTIME,
         VMUX_ECS_DRIVER_IO,
         VMUX_ECS_PURE_DATA,
+        VMUX_ECS_FREE_FN,
     ]);
     store.register_late_lint_pass(Box::new(|_| Box::new(VmuxExportedSystem::default())));
 }
 
-rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO, VMUX_ECS_PURE_DATA]);
+rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO, VMUX_ECS_PURE_DATA, VMUX_ECS_FREE_FN]);
 
 #[derive(Default)]
 struct VmuxExportedSystem<'tcx> {
@@ -94,6 +103,7 @@ struct VmuxExportedSystem<'tcx> {
     plugin_types: HashSet<DefId>,
     ownership: ownership::Ownership<'tcx>,
     pure_data: pure_data::PureData,
+    free_fn: free_fn::FreeFn,
     reported: HashSet<DefId>,
     configurations: HashSet<HirId>,
     systems: HashSet<DefId>,
@@ -123,6 +133,7 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
         self.ownership.finish(cx);
         if self.owned {
             self.pure_data.finish(cx, &self.ownership);
+            self.free_fn.finish(cx, &self.ownership, &self.systems);
         }
     }
 

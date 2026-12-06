@@ -20,6 +20,8 @@ mod driver_purity;
 mod dx_isolation;
 #[path = "conventions/file_size.rs"]
 mod file_size;
+#[path = "conventions/free_fn_debt.rs"]
+mod free_fn_debt;
 #[path = "conventions/non_driver_impl.rs"]
 mod non_driver_impl;
 #[path = "conventions/pure_data_debt.rs"]

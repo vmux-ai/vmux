@@ -809,6 +809,27 @@ impl<'tcx> Ownership<'tcx> {
             || matches!(package, "vmux_macro" | "vmux_cef" | "vmux_cef_core")
     }
 
+    pub(super) fn calls_dioxus(&self, target: DefId) -> bool {
+        if self.ui_callers.contains(&target) {
+            return true;
+        }
+        let mut stack: Vec<DefId> = self.ui_callers.iter().copied().collect();
+        let mut visited: HashSet<DefId> = self.ui_callers.clone();
+        while let Some(callee) = stack.pop() {
+            if let Some(callers) = self.callers.get(&callee) {
+                for &caller in callers {
+                    if caller == target {
+                        return true;
+                    }
+                    if visited.insert(caller) {
+                        stack.push(caller);
+                    }
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn is_driver_file(cx: &LateContext<'_>, def_id: DefId) -> bool {
         let span = cx.tcx.def_span(def_id);
         let file_name = cx.tcx.sess.source_map().span_to_filename(span);

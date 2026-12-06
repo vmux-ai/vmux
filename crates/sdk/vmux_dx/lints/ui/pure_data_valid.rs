@@ -11,6 +11,23 @@ struct Counter(u32);
 
 impl Counter {
     const INITIAL: u32 = 0;
+
+    fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    fn with_offset(mut self, delta: u32) -> Self {
+        self.0 += delta;
+        self
+    }
+
+    fn checked(value: i32) -> Option<Self> {
+        u32::try_from(value).ok().map(Self)
+    }
+
+    fn bundle(label: impl Into<String>, value: u32) -> impl Bundle {
+        (Name::new(label.into()), Self(value))
+    }
 }
 
 impl From<u32> for Counter {
@@ -61,8 +78,11 @@ impl CounterAccess<'_, '_> {
     }
 }
 
-fn step(mut access: CounterAccess, _guard: Res<Guard>) {
+fn step(mut access: CounterAccess, _guard: Res<Guard>, mut commands: Commands) {
     let _ = Counter::INITIAL;
+    let _ = Counter::new(1).with_offset(2);
+    let _ = Counter::checked(3);
+    commands.spawn(Counter::bundle("counter", 4));
     let _ = Counter::from(1);
     let _ = Counter::try_from(2);
     access.bump_all();
