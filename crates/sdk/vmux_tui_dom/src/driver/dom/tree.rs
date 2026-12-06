@@ -463,6 +463,42 @@ impl WriteMutations for TuiDomTree {
             && let AttributeValue::Any(any) = value
             && let Some(spec) = any.as_any().downcast_ref::<NodeSpec>()
         {
+            let keep_caret = matches!(
+                (&node.spec.kind, &spec.kind),
+                (
+                    NodeKind::TextInput {
+                        value: old_value,
+                        caret: old_caret,
+                        ..
+                    },
+                    NodeKind::TextInput {
+                        value: new_value,
+                        caret: new_caret,
+                        ..
+                    },
+                ) if old_value == new_value && old_caret == new_caret
+            );
+            if !keep_caret {
+                node.caret_override = None;
+            }
+            let keep_scroll = matches!(
+                (&node.spec.kind, &spec.kind),
+                (
+                    NodeKind::ScrollView {
+                        scroll_x: old_x,
+                        scroll_y: old_y,
+                        ..
+                    },
+                    NodeKind::ScrollView {
+                        scroll_x: new_x,
+                        scroll_y: new_y,
+                        ..
+                    },
+                ) if old_x == new_x && old_y == new_y
+            );
+            if !keep_scroll {
+                node.scroll_override = None;
+            }
             node.spec = spec.clone();
             node.placeholder = false;
             self.dirty = true;

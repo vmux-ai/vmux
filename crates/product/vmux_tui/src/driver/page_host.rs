@@ -25,7 +25,7 @@ use vmux_git::event::{
     RepositorySummaryUiState,
 };
 use vmux_git::state::{GitPanel, GitUiState};
-use vmux_git::{GIT_PAGE_URL, GitTuiPlugin, GitUrl};
+use vmux_git::{GitTuiPlugin, GitUrl};
 use vmux_tui_dom::{TerminalOptions, TuiPage, TuiPageRegistration, TuiPlugin, TuiRunner};
 
 use crate::service::ServiceBridgePlugin;
@@ -182,11 +182,25 @@ impl TuiPageHostRunner {
             ..TerminalOptions::default()
         };
         let mut app = App::new();
-        app.add_plugins((
-            TuiPlugin::interactive(options),
-            GitTuiPlugin,
-            StartTuiPlugin,
-        ));
+        app.add_plugins(TuiPlugin::interactive(options));
+        if let Err(error) = Self.configure_page(&mut app, url, start_init, true) {
+            return CliResult(Err(error));
+        }
+        match TuiRunner::new(options).run(app) {
+            Ok(AppExit::Success) => CliResult(Ok(0)),
+            Ok(AppExit::Error(code)) => CliResult(Ok(code.get())),
+            Err(error) => CliResult(Err(error.to_string())),
+        }
+    }
+
+    fn configure_page(
+        &self,
+        app: &mut App,
+        url: &str,
+        start_init: Option<StartInitRequest>,
+        with_service: bool,
+    ) -> Result<bevy_ecs::prelude::Entity, String> {
+        app.add_plugins((GitTuiPlugin, StartTuiPlugin));
 
         let registrations: Vec<TuiPageRegistration> = {
             let world = app.world_mut();
@@ -195,23 +209,23 @@ impl TuiPageHostRunner {
         };
         let Some(registration) = registrations.iter().find(|entry| entry.answers_for(url)) else {
             let supported: Vec<&str> = registrations.iter().map(|entry| entry.url).collect();
-            return CliResult(Err(format!(
+            return Err(format!(
                 "unsupported TUI page URL `{url}` (supported: {})",
                 supported.join(", ")
-            )));
+            ));
         };
 
         let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
-        if is_start {
+        if is_start && with_service {
             app.add_plugins(ServiceBridgePlugin::default());
         }
 
-        let (base_url, title, permissions) = if is_start {
-            (START_PAGE_URL, "Start", START_PERMISSIONS)
+        let (title, permissions) = if is_start {
+            ("Start", START_PERMISSIONS)
         } else {
-            (GIT_PAGE_URL, "Git", GIT_PERMISSIONS)
+            ("Git", GIT_PERMISSIONS)
         };
-        let mut surface = UiSurface::new(base_url, title, permissions).owning_subtree();
+        let mut surface = UiSurface::new(registration.url, title, permissions).owning_subtree();
         surface.metadata.url = url.to_string();
         let page = app
             .world_mut()
@@ -236,10 +250,82 @@ impl TuiPageHostRunner {
                 .write_message(UiReceiveRaw::from_event(page, url, (1, 1, 1), &request));
         }
 
-        match TuiRunner::new(options).run(app) {
-            Ok(AppExit::Success) => CliResult(Ok(0)),
-            Ok(AppExit::Error(code)) => CliResult(Ok(code.get())),
-            Err(error) => CliResult(Err(error.to_string())),
+        Ok(page)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_app::{App, AppExit, Last};
+    use bevy_ecs::prelude::{MessageReader, ResMut, Resource};
+    use vmux_api::protocol::ClientMessage;
+    use vmux_ecs::service::{ServiceConnected, ServiceRequest};
+    use vmux_tui_dom::{TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiTerminalInput};
+
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct CapturedRequests(Vec<ClientMessage>);
+
+    fn capture_requests(
+        mut reader: MessageReader<ServiceRequest>,
+        mut captured: ResMut<CapturedRequests>,
+    ) {
+        for request in reader.read() {
+            captured.0.push(request.0.clone());
         }
+    }
+
+    #[test]
+    fn sessions_route_registers_permissions_under_sessions_url() {
+        let mut app = App::new();
+        app.init_resource::<CapturedRequests>()
+            .add_plugins(TuiPlugin::headless(100, 30))
+            .add_systems(Last, capture_requests);
+        app.world_mut().spawn(ServiceConnected);
+
+        let workspace = tempfile::tempdir().unwrap();
+        let init = StartInitRequest {
+            workspace: workspace.path().to_string_lossy().into_owned(),
+            agent: Some("claude".to_string()),
+            ..StartInitRequest::default()
+        };
+        TuiPageHostRunner
+            .configure_page(&mut app, SESSIONS_PAGE_URL, Some(init), false)
+            .expect("sessions route should configure");
+
+        for _ in 0..4 {
+            app.update();
+        }
+        let requests = std::mem::take(&mut app.world_mut().resource_mut::<CapturedRequests>().0);
+        assert!(
+            requests.iter().any(|msg| matches!(
+                msg,
+                ClientMessage::ListAcpSessions { agent_id, .. } if agent_id == "claude"
+            )),
+            "expected StartInitRequest on vmux://sessions/ to pass permissions, got: {requests:?}"
+        );
+
+        app.world_mut()
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+                TuiKeyCode::Char('c'),
+                TuiKeyModifiers {
+                    ctrl: true,
+                    ..TuiKeyModifiers::default()
+                },
+            )));
+        let mut exited = None;
+        for _ in 0..4 {
+            app.update();
+            if let Some(exit) = app.should_exit() {
+                exited = Some(exit);
+                break;
+            }
+        }
+        assert_eq!(
+            exited,
+            Some(AppExit::Success),
+            "expected StartExitRequest on vmux://sessions/ to pass permissions"
+        );
     }
 }

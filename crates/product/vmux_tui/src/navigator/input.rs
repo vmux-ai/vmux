@@ -64,7 +64,18 @@ impl FileNavigator {
 
     pub(super) fn handle_filter_key(&mut self, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
         match bytes {
-            [0x1b] => {
+            [0x1b, b'[', rest @ ..] => {
+                let params = rest
+                    .iter()
+                    .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
+                    .count();
+                let has_final = rest
+                    .get(params)
+                    .is_some_and(|byte| (0x40..=0x7e).contains(byte));
+                (params + 2 + usize::from(has_final), None)
+            }
+            [0x1b, b'O', _, ..] => (3, None),
+            [0x1b, ..] => {
                 self.filtering = false;
                 self.filter.clear();
                 self.selected = 0;
@@ -72,11 +83,11 @@ impl FileNavigator {
                 self.refresh_preview();
                 (1, None)
             }
-            [b'\r'] | [b'\n'] => {
+            [b'\r', ..] | [b'\n', ..] => {
                 self.filtering = false;
                 (1, None)
             }
-            [0x7f] | [0x08] => {
+            [0x7f, ..] | [0x08, ..] => {
                 self.filter.pop();
                 self.selected = 0;
                 self.scroll = 0;
