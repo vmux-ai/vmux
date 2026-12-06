@@ -87,6 +87,8 @@ pub struct DemoCatalog {
     pub media_base_url: String,
     pub hero: DemoEntry,
     pub use_cases: Vec<DemoEntry>,
+    #[serde(default)]
+    pub feature_demos: Vec<DemoEntry>,
 }
 
 impl DemoCatalog {

@@ -142,6 +142,7 @@ fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String
     let base = data.effective_media_base_url();
     if let Some(entry) = std::iter::once(&data.hero)
         .chain(data.use_cases.iter())
+        .chain(data.feature_demos.iter())
         .find(|entry| entry.slug == demo_slug)
     {
         return (entry.video_url(base), entry.poster_url(base));

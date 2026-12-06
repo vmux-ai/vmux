@@ -266,7 +266,10 @@ mod tests {
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
-        assert!(framework_html.contains("demos/hero-27bb3a16.jpg"));
+        let hero_poster = crate::demos::catalog()
+            .hero
+            .poster_url(crate::demos::catalog().effective_media_base_url());
+        assert!(framework_html.contains(&hero_poster));
         assert!(framework_html.contains("/screenshots/agents-approval.png"));
         assert!(framework_html.contains("/screenshots/containers-vm.png"));
     }

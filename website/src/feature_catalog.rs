@@ -42,102 +42,10 @@ pub struct FeatureItem {
     pub stage: FeatureStage,
 }
 
-const CODE_VIDEO_STARTS: &[f64] = &[0.0, 5.0, 10.0, 15.0];
+const LAYOUT_VIDEO_STARTS: &[f64] = &[0.0, 9.2, 12.3, 15.7];
+const CODE_VIDEO_STARTS: &[f64] = &[0.0, 4.8, 6.8, 16.9];
 
 pub const FEATURES: &[FeatureItem] = &[
-    FeatureItem {
-        slug: "layout",
-        icon_slug: "layout",
-        group: FeatureGroup::Workspace,
-        title: "Space → Tab → Pane → Stack",
-        lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
-        command: None,
-        steps: [
-            (
-                "Space",
-                "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
-            ),
-            (
-                "Tab",
-                "Save an entire multi-pane layout in one tab and switch between them in one click.",
-            ),
-            (
-                "Pane",
-                "Split horizontally or vertically to view web pages, code, notes, or terminal side by side.",
-            ),
-            (
-                "Stack",
-                "Keep multiple pages stacked inside a single pane, each with its own back/forward history.",
-            ),
-        ],
-        links: &[
-            ("Ship a PR workflow", "make-a-pr", "/use-cases#make-a-pr"),
-            (
-                "Flight comparison workflow",
-                "book-a-flight",
-                "/use-cases#book-a-flight",
-            ),
-        ],
-        stage: FeatureStage::ChapterVideo {
-            video_id: "features-layout-video",
-            demo_slug: "hero",
-            poster: "/screenshots/layout-panes.png",
-            alt: "Real Vmux Desktop workspace splitting Session, Git Diff, Terminal, and Browser panes",
-            starts: CODE_VIDEO_STARTS,
-        },
-    },
-    FeatureItem {
-        slug: "workspace",
-        icon_slug: "workspace",
-        group: FeatureGroup::Workspace,
-        title: "Projects & Persistent Sessions",
-        lead: "Bind local folders or Git repositories to Projects, run multiple isolated ACP Sessions per Project, and synchronize selected Profile identities across devices.",
-        command: None,
-        steps: [
-            (
-                "Project folder & repo bindings",
-                "Group related Sessions under one local directory or Git repository with explicit approval for new folders.",
-            ),
-            (
-                "Multi-Session isolation",
-                "Run different ACP providers in parallel Sessions inside the same Project without sharing or clobbering working directories.",
-            ),
-            (
-                "Archive, delete & restore",
-                "Archive completed Sessions or restore deleted provider Sessions without interrupting background tasks.",
-            ),
-            (
-                "Opt-in Profile identity sync",
-                "Sync selected Profile names across devices while keeping files, credentials, and browser data strictly local.",
-            ),
-        ],
-        links: &[
-            ("Ship a PR workflow", "make-a-pr", "/use-cases#make-a-pr"),
-            (
-                "Extend Vmux",
-                "feature-development",
-                "/framework#extend-vmux",
-            ),
-        ],
-        stage: FeatureStage::StepScreenshots(&[
-            (
-                "/screenshots/projects-sessions.png",
-                "Projects and persistent ACP Sessions organized in Vmux Desktop",
-            ),
-            (
-                "/screenshots/workspace-overview.png",
-                "Active Project Space combining Browser, Sessions, and Knowledge notes",
-            ),
-            (
-                "/screenshots/layout-panes.png",
-                "Multi-pane workspace bound to an active repository context",
-            ),
-            (
-                "/screenshots/remote-iphone.png",
-                "Opt-in Profile metadata synchronization settings",
-            ),
-        ]),
-    },
     FeatureItem {
         slug: "browser",
         icon_slug: "browser",
@@ -183,6 +91,95 @@ pub const FEATURES: &[FeatureItem] = &[
             (
                 "/screenshots/workspace-overview.png",
                 "Chromium pane integrated with Knowledge notes and workspace tools",
+            ),
+        ]),
+    },
+    FeatureItem {
+        slug: "layout",
+        icon_slug: "layout",
+        group: FeatureGroup::Workspace,
+        title: "Space → Tab → Pane → Stack",
+        lead: "Four simple layers—inspired by tmux—to arrange web pages, notes, and tools without losing your place.",
+        command: None,
+        steps: [
+            (
+                "Space",
+                "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
+            ),
+            (
+                "Tab",
+                "Save an entire multi-pane layout in one tab and switch between them in one click.",
+            ),
+            (
+                "Pane",
+                "Split horizontally or vertically to view web pages, code, notes, or terminal side by side.",
+            ),
+            (
+                "Stack",
+                "Keep multiple pages stacked inside a single pane, each with its own back/forward history.",
+            ),
+        ],
+        links: &[
+            ("Ship a PR workflow", "make-a-pr", "/use-cases#make-a-pr"),
+            (
+                "Flight comparison workflow",
+                "book-a-flight",
+                "/use-cases#book-a-flight",
+            ),
+        ],
+        stage: FeatureStage::ChapterVideo {
+            video_id: "features-layout-video",
+            demo_slug: "layout",
+            poster: "/screenshots/layout-panes.png",
+            alt: "Vmux Desktop demonstrating Space, Tab, split Panes, and Stacks in Light theme",
+            starts: LAYOUT_VIDEO_STARTS,
+        },
+    },
+    FeatureItem {
+        slug: "knowledge",
+        icon_slug: "knowledge",
+        group: FeatureGroup::Workspace,
+        title: "3-Tier Knowledge Notes",
+        lead: "Local Markdown notes with progressive 3-tier indexing so agents read only the exact section they need and patch updates live beside your workspace.",
+        command: None,
+        steps: [
+            (
+                "Tier 0: Compact index",
+                "list_knowledge returns paths, titles, tags, and summaries without filling context windows.",
+            ),
+            (
+                "Tier 1: Heading outline",
+                "outline_knowledge exposes frontmatter and heading ranges before fetching body prose.",
+            ),
+            (
+                "Tier 2: Section-only reads",
+                "read_knowledge(section) loads only the specific heading required for the current step.",
+            ),
+            (
+                "Incremental live patching",
+                "patch_knowledge updates a section in place and opens the Markdown note beside the active pane.",
+            ),
+        ],
+        links: &[
+            ("Plan dinner", "cooking", "/use-cases#cooking"),
+            ("Compare purchases", "shopping", "/use-cases#shopping"),
+        ],
+        stage: FeatureStage::StepScreenshots(&[
+            (
+                "/screenshots/workspace-overview.png",
+                "Markdown Knowledge note open beside a live Chromium browser pane",
+            ),
+            (
+                "/screenshots/usecase-shopping.png",
+                "Structured laptop comparison table maintained in Knowledge",
+            ),
+            (
+                "/screenshots/usecase-flight.png",
+                "Flight comparison shortlist persisted as a Markdown note",
+            ),
+            (
+                "/screenshots/usecase-cooking.png",
+                "Timed recipe and shopping list note stored in Knowledge",
             ),
         ]),
     },
@@ -235,98 +232,54 @@ pub const FEATURES: &[FeatureItem] = &[
         ]),
     },
     FeatureItem {
-        slug: "knowledge",
-        icon_slug: "knowledge",
+        slug: "workspace",
+        icon_slug: "workspace",
         group: FeatureGroup::Workspace,
-        title: "3-Tier Knowledge Notes",
-        lead: "Local Markdown notes with progressive 3-tier indexing so agents read only the exact section they need and patch updates live beside your workspace.",
+        title: "Projects & Persistent Sessions",
+        lead: "Bind local folders or Git repositories to Projects, run multiple isolated ACP Sessions per Project, and synchronize selected Profile identities across devices.",
         command: None,
         steps: [
             (
-                "Tier 0: Compact index",
-                "list_knowledge returns paths, titles, tags, and summaries without filling context windows.",
+                "Project folder & repo bindings",
+                "Group related Sessions under one local directory or Git repository with explicit approval for new folders.",
             ),
             (
-                "Tier 1: Heading outline",
-                "outline_knowledge exposes frontmatter and heading ranges before fetching body prose.",
+                "Multi-Session isolation",
+                "Run different ACP providers in parallel Sessions inside the same Project without sharing or clobbering working directories.",
             ),
             (
-                "Tier 2: Section-only reads",
-                "read_knowledge(section) loads only the specific heading required for the current step.",
+                "Archive, delete & restore",
+                "Archive completed Sessions or restore deleted provider Sessions without interrupting background tasks.",
             ),
             (
-                "Incremental live patching",
-                "patch_knowledge updates a section in place and opens the Markdown note beside the active pane.",
+                "Opt-in Profile identity sync",
+                "Sync selected Profile names across devices while keeping files, credentials, and browser data strictly local.",
             ),
         ],
         links: &[
-            ("Plan dinner", "cooking", "/use-cases#cooking"),
-            ("Compare purchases", "shopping", "/use-cases#shopping"),
-        ],
-        stage: FeatureStage::StepScreenshots(&[
-            (
-                "/screenshots/workspace-overview.png",
-                "Markdown Knowledge note open beside a live Chromium browser pane",
-            ),
-            (
-                "/screenshots/usecase-shopping.png",
-                "Structured laptop comparison table maintained in Knowledge",
-            ),
-            (
-                "/screenshots/usecase-flight.png",
-                "Flight comparison shortlist persisted as a Markdown note",
-            ),
-            (
-                "/screenshots/usecase-cooking.png",
-                "Timed recipe and shopping list note stored in Knowledge",
-            ),
-        ]),
-    },
-    FeatureItem {
-        slug: "remote",
-        icon_slug: "remote",
-        group: FeatureGroup::Workspace,
-        title: "Remote Access & iOS Companion",
-        lead: "End-to-end encrypted iOS companion over a zero-storage QUIC relay for resuming Mac Sessions and approving agent tool calls on the go.",
-        command: None,
-        steps: [
-            (
-                "QR code device pairing",
-                "Pair the iOS companion from the Live header control with time-limited QR codes and instant device revocation.",
-            ),
-            (
-                "End-to-end encrypted QUIC",
-                "Inner QUIC sessions terminate on your paired devices; relay.vmux.ai holds zero keys and persists zero content.",
-            ),
-            (
-                "Host-enforced tool approvals",
-                "Inspect diffs and unblock waiting shell or write approvals remotely while execution stays on your Mac.",
-            ),
-            (
-                "Session & PTY resumption",
-                "Reconnect directly to existing Projects, Sessions, and supported terminals without spawning duplicates.",
-            ),
-        ],
-        links: &[
-            ("Privacy policy", "validation-and-release", "/privacy"),
             ("Ship a PR workflow", "make-a-pr", "/use-cases#make-a-pr"),
+            (
+                "Extend Vmux",
+                "feature-development",
+                "/framework#extend-vmux",
+            ),
         ],
         stage: FeatureStage::StepScreenshots(&[
-            (
-                "/screenshots/remote-iphone.png",
-                "Vmux Remote Access settings and iOS companion pairing",
-            ),
-            (
-                "/screenshots/agents-approval.png",
-                "Tool approval prompt reviewable from desktop or paired iOS device",
-            ),
             (
                 "/screenshots/projects-sessions.png",
-                "Existing host Projects and Sessions accessible remotely",
+                "Projects and persistent ACP Sessions organized in Vmux Desktop",
             ),
             (
                 "/screenshots/workspace-overview.png",
-                "Local-first desktop workspace synced on demand",
+                "Active Project Space combining Browser, Sessions, and Knowledge notes",
+            ),
+            (
+                "/screenshots/layout-panes.png",
+                "Multi-pane workspace bound to an active repository context",
+            ),
+            (
+                "/screenshots/remote-iphone.png",
+                "Opt-in Profile metadata synchronization settings",
             ),
         ]),
     },
@@ -472,6 +425,54 @@ pub const FEATURES: &[FeatureItem] = &[
             (
                 "/screenshots/browser-shared.png",
                 "Forwarded localhost endpoint inspected in Vmux Chromium",
+            ),
+        ]),
+    },
+    FeatureItem {
+        slug: "remote",
+        icon_slug: "remote",
+        group: FeatureGroup::Tools,
+        title: "Remote Access & iOS Companion",
+        lead: "End-to-end encrypted iOS companion over a zero-storage QUIC relay for resuming Mac Sessions and approving agent tool calls on the go.",
+        command: None,
+        steps: [
+            (
+                "QR code device pairing",
+                "Pair the iOS companion from the Live header control with time-limited QR codes and instant device revocation.",
+            ),
+            (
+                "End-to-end encrypted QUIC",
+                "Inner QUIC sessions terminate on your paired devices; relay.vmux.ai holds zero keys and persists zero content.",
+            ),
+            (
+                "Host-enforced tool approvals",
+                "Inspect diffs and unblock waiting shell or write approvals remotely while execution stays on your Mac.",
+            ),
+            (
+                "Session & PTY resumption",
+                "Reconnect directly to existing Projects, Sessions, and supported terminals without spawning duplicates.",
+            ),
+        ],
+        links: &[
+            ("Privacy policy", "validation-and-release", "/privacy"),
+            ("Ship a PR workflow", "make-a-pr", "/use-cases#make-a-pr"),
+        ],
+        stage: FeatureStage::StepScreenshots(&[
+            (
+                "/screenshots/remote-iphone.png",
+                "Vmux Remote Access settings and iOS companion pairing",
+            ),
+            (
+                "/screenshots/agents-approval.png",
+                "Tool approval prompt reviewable from desktop or paired iOS device",
+            ),
+            (
+                "/screenshots/projects-sessions.png",
+                "Existing host Projects and Sessions accessible remotely",
+            ),
+            (
+                "/screenshots/workspace-overview.png",
+                "Local-first desktop workspace synced on demand",
             ),
         ]),
     },
