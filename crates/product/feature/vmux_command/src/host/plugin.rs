@@ -126,23 +126,6 @@ struct Settle {
     timer: Option<Task<()>>,
 }
 
-impl Settle {
-    fn begin(&mut self, now: std::time::Instant) {
-        self.until = Some(now + COMMAND_SETTLE_WINDOW);
-    }
-
-    fn schedule(&mut self, now: std::time::Instant, wake: std::task::Waker) {
-        let Some(until) = self.until else {
-            return;
-        };
-        let deadline = (now + SETTLE_FRAME_INTERVAL).min(until);
-        self.timer = Some(IoTaskPool::get().spawn(async move {
-            async_io::Timer::at(deadline).await;
-            wake.wake();
-        }));
-    }
-}
-
 fn wake(
     mut settle: ResMut<Settle>,
     mut reader: MessageReader<CommandInvocation>,
@@ -150,7 +133,7 @@ fn wake(
 ) {
     let now = std::time::Instant::now();
     if reader.read().count() > 0 {
-        settle.begin(now);
+        settle.until = Some(now + COMMAND_SETTLE_WINDOW);
     }
     let Some(until) = settle.until else {
         return;
@@ -176,7 +159,12 @@ fn wake(
         }
         settle.timer = None;
     }
-    settle.schedule(now, wake.0.clone());
+    let deadline = (now + SETTLE_FRAME_INTERVAL).min(until);
+    let waker = wake.0.clone();
+    settle.timer = Some(IoTaskPool::get().spawn(async move {
+        async_io::Timer::at(deadline).await;
+        waker.wake();
+    }));
 }
 
 fn log(mut reader: MessageReader<CommandInvocation>, profiles: Query<(&Profile, Has<User>)>) {

@@ -1,13 +1,20 @@
-use super::super::{PaletteDraftInput, PaletteSnapshot};
-use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
+use super::super::PaletteSnapshot;
+use super::file_rows::PaletteFileRows;
+use super::files::PaletteMergedRows;
+use super::matching::PaletteSearchRows;
+use super::mode::PaletteDraftRules;
+use super::prompts::PalettePromptRows;
+use super::{PaletteRow, PaletteRowKind};
 use crate::CommandPaletteSurface;
 use vmux_api::chat::SlashCommandEntry;
 use vmux_api::command_bar::{CommandBarOpenEvent, PaletteMode};
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteItemCollector<'a>(pub(super) &'a PaletteSnapshot);
+
+impl PaletteItemCollector<'_> {
     pub(super) fn collect_items(
+        &self,
         state: &CommandBarOpenEvent,
-        snapshot: &PaletteSnapshot,
         query: &str,
         surface: CommandPaletteSurface,
         mode: &PaletteMode,
@@ -15,7 +22,7 @@ impl PaletteRowsSnapshot {
     ) -> Vec<PaletteRow> {
         let is_start = surface.is_start();
         if let PaletteMode::Picking(_) = mode {
-            return Self::picker_rows(state.picker_typed, &state.picks, query);
+            return PaletteFileRows::picker_rows(state.picker_typed, &state.picks, query);
         }
         if matches!(mode, PaletteMode::Ex) {
             return Vec::new();
@@ -23,12 +30,12 @@ impl PaletteRowsSnapshot {
         if mode == &PaletteMode::Slash {
             return Self::slash_rows(query, &state.prompt_context.slash_commands);
         }
-        if PaletteDraftInput::only_files(query) {
-            return Self::merge_file_rows(
+        if PaletteDraftRules::only_files(query) {
+            return PaletteMergedRows::merge_file_rows(
                 query,
-                &snapshot.completions,
-                snapshot.completions_partial,
-                snapshot.completions_total as usize,
+                &self.0.completions,
+                self.0.completions_partial,
+                self.0.completions_total as usize,
                 Vec::new(),
             );
         }
@@ -36,14 +43,14 @@ impl PaletteRowsSnapshot {
             return Vec::new();
         }
         if start_prompt_mode {
-            return Self::prompt_rows(&state.pages, &state.search_engines, query);
+            return PalettePromptRows::prompt_rows(&state.pages, &state.search_engines, query);
         }
-        let matched = Self::search_rows(
+        let matched = PaletteSearchRows::search_rows(
             query,
             &state.tabs,
             &state.commands,
             &state.pages,
-            &snapshot.history,
+            &self.0.history,
         );
         if !is_start {
             return matched;
@@ -66,7 +73,7 @@ impl PaletteRowsSnapshot {
     }
 
     pub(super) fn slash_rows(query: &str, commands: &[SlashCommandEntry]) -> Vec<PaletteRow> {
-        let (name, _) = match PaletteDraftInput::slash_token(query) {
+        let (name, _) = match PaletteDraftRules::slash_token(query) {
             Some(parts) => parts,
             None if query.trim() == "/" => ("", ""),
             None => return Vec::new(),
@@ -86,7 +93,7 @@ impl PaletteRowsSnapshot {
         }
         let mut rows = Vec::new();
         for command in matching {
-            rows.push(Self::slash_row(
+            rows.push(PaletteFileRows::slash_row(
                 command.command.name().to_string(),
                 command.description.clone(),
             ));

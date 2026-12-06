@@ -20,16 +20,20 @@ impl RecordedResponses {
     }
 }
 
-impl RootWalkResult {
-    fn files(paths: &[&str]) -> Self {
-        let mut result = Self::default();
+struct WalkFixture;
+
+impl WalkFixture {
+    fn files(paths: &[&str]) -> RootWalkResult {
+        let mut result = RootWalkResult::default();
         for path in paths {
-            result.paths.push(Self::entry((*path).to_string(), false));
+            result
+                .paths
+                .push(RootWalkScanner::entry((*path).to_string(), false));
         }
         result
     }
 
-    fn synthetic(count: usize) -> Self {
+    fn synthetic(count: usize) -> RootWalkResult {
         let areas = [
             "crates", "apps", "packages", "services", "libs", "tools", "infra", "docs",
         ];
@@ -50,7 +54,7 @@ impl RootWalkResult {
             "Größe",
         ];
         let extensions = ["rs", "ts", "tsx", "py", "go", "css", "md", "json"];
-        let mut result = Self::default();
+        let mut result = RootWalkResult::default();
         let mut at = 0usize;
         while result.paths.len() < count {
             let area = areas[at % areas.len()];
@@ -58,7 +62,7 @@ impl RootWalkResult {
             let module = (at / 7) % 60;
             let kind = kinds[(at / 3) % kinds.len()];
             let extension = extensions[(at / 11) % extensions.len()];
-            result.paths.push(Self::entry(
+            result.paths.push(RootWalkScanner::entry(
                 format!(
                     "{area}/pkg_{package:03}/src/module_{module:02}/{kind}Impl{at}.{extension}"
                 ),
@@ -77,7 +81,11 @@ fn path_query_lists_directories_then_visible_files_then_hidden_files() {
     std::fs::write(root.path().join("file"), "").unwrap();
     std::fs::write(root.path().join(".hidden"), "").unwrap();
 
-    let response = PathCompletionRequest::list_directory(&format!("{}/", root.path().display()), 1);
+    let response = crate::driver::CommandBarFsIo::list_directory(
+        &format!("{}/", root.path().display()),
+        1,
+        CompletionRanker::MAX_RESULTS,
+    );
     let names = response
         .completions
         .into_iter()
@@ -89,7 +97,7 @@ fn path_query_lists_directories_then_visible_files_then_hidden_files() {
 
 #[test]
 fn the_prefilter_never_rejects_a_path_the_scorer_would_have_matched() {
-    let walked = RootWalkResult::synthetic(20_000);
+    let walked = WalkFixture::synthetic(20_000);
     let terms = [
         "handler",
         "設定",
@@ -104,10 +112,10 @@ fn the_prefilter_never_rejects_a_path_the_scorer_would_have_matched() {
     ];
     for term in terms {
         let term = term.to_lowercase();
-        let needed = RootWalkResult::mask_for(&term);
+        let needed = WalkedPathScorer::mask_for(&term);
         for path in &walked.paths {
             let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
-            if RootWalkResult::score_term(folded, &term).is_none() {
+            if WalkedPathScorer::score_term(folded, &term).is_none() {
                 continue;
             }
             assert_eq!(
@@ -122,19 +130,14 @@ fn the_prefilter_never_rejects_a_path_the_scorer_would_have_matched() {
 
 #[test]
 fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
-    let mut walked = RootWalkResult::synthetic(300_000);
+    let mut walked = WalkFixture::synthetic(300_000);
     walked
         .paths
-        .push(RootWalkResult::entry("handler.rs".to_string(), false));
-    let ranked = CompletionIndex::rank(
-        &[(Path::new("/code/monorepo"), &walked)],
-        None,
-        &[],
-        "handler",
-        1,
-    )
-    .unwrap()
-    .completions;
+        .push(RootWalkScanner::entry("handler.rs".to_string(), false));
+    let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
+        .rank(None, &[], "handler", 1)
+        .unwrap()
+        .completions;
 
     assert!(
         ranked.len() > 1,
@@ -146,34 +149,29 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
 #[test]
 fn the_ranker_reports_how_many_matched_even_though_it_ships_only_the_best() {
     let mut walked = RootWalkResult::default();
-    for at in 0..(CompletionIndex::MAX_RESULTS + 25) {
-        walked.paths.push(RootWalkResult::entry(
+    for at in 0..(CompletionRanker::MAX_RESULTS + 25) {
+        walked.paths.push(RootWalkScanner::entry(
             format!("src/dir_{at:03}/main.rs"),
             false,
         ));
     }
     walked
         .paths
-        .push(RootWalkResult::entry("docs/readme.md".to_string(), false));
+        .push(RootWalkScanner::entry("docs/readme.md".to_string(), false));
 
-    let ranked = CompletionIndex::rank(
-        &[(Path::new("/code/monorepo"), &walked)],
-        None,
-        &[],
-        "main.rs",
-        1,
-    )
-    .unwrap();
+    let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
+        .rank(None, &[], "main.rs", 1)
+        .unwrap();
 
-    assert_eq!(ranked.completions.len(), CompletionIndex::MAX_RESULTS);
-    assert_eq!(ranked.total as usize, CompletionIndex::MAX_RESULTS + 25);
+    assert_eq!(ranked.completions.len(), CompletionRanker::MAX_RESULTS);
+    assert_eq!(ranked.total as usize, CompletionRanker::MAX_RESULTS + 25);
 }
 
 #[test]
 fn a_basename_hit_outranks_a_scattered_path_hit() {
-    let walked =
-        RootWalkResult::files(&["crates/sdk/vmux_ecs/src/handler.rs", "docs/h/a/n/dler.md"]);
-    let ranked = CompletionIndex::rank(&[(Path::new("/root"), &walked)], None, &[], "handler", 1)
+    let walked = WalkFixture::files(&["crates/sdk/vmux_ecs/src/handler.rs", "docs/h/a/n/dler.md"]);
+    let ranked = CompletionRanker(&[(Path::new("/root"), &walked)])
+        .rank(None, &[], "handler", 1)
         .unwrap()
         .completions;
     assert_eq!(ranked[0].name, "crates/sdk/vmux_ecs/src/handler.rs");
@@ -181,43 +179,33 @@ fn a_basename_hit_outranks_a_scattered_path_hit() {
 
 #[test]
 fn a_path_fragment_query_matches_across_separators() {
-    let walked = RootWalkResult::files(&[
+    let walked = WalkFixture::files(&[
         "crates/feature/vmux_command/src/page.rs",
         "crates/sdk/vmux_ui/src/page.rs",
     ]);
-    let ranked = CompletionIndex::rank(
-        &[(Path::new("/root"), &walked)],
-        None,
-        &[],
-        "command/page",
-        1,
-    )
-    .unwrap()
-    .completions;
+    let ranked = CompletionRanker(&[(Path::new("/root"), &walked)])
+        .rank(None, &[], "command/page", 1)
+        .unwrap()
+        .completions;
     assert_eq!(ranked.len(), 1);
     assert_eq!(ranked[0].name, "crates/feature/vmux_command/src/page.rs");
 }
 
 #[test]
 fn a_query_whose_letters_are_out_of_order_does_not_match() {
-    assert!(RootWalkResult::score_term("src/handler.rs", "rendlah").is_none());
+    assert!(WalkedPathScorer::score_term("src/handler.rs", "rendlah").is_none());
 }
 
 #[test]
 fn every_space_separated_term_must_match_the_same_path() {
-    let walked = RootWalkResult::files(&[
+    let walked = WalkFixture::files(&[
         "crates/app/vmux_mobile/src/main.rs",
         "crates/app/vmux_desktop/src/main.rs",
     ]);
-    let ranked = CompletionIndex::rank(
-        &[(Path::new("/root"), &walked)],
-        None,
-        &[],
-        "mobile main.rs",
-        1,
-    )
-    .unwrap()
-    .completions;
+    let ranked = CompletionRanker(&[(Path::new("/root"), &walked)])
+        .rank(None, &[], "mobile main.rs", 1)
+        .unwrap()
+        .completions;
 
     let named: Vec<&str> = ranked.iter().map(|entry| entry.name.as_str()).collect();
     assert_eq!(named, ["crates/app/vmux_mobile/src/main.rs"]);
@@ -225,18 +213,13 @@ fn every_space_separated_term_must_match_the_same_path() {
 
 #[test]
 fn a_hit_in_every_project_is_ranked_together_and_named_by_its_project() {
-    let dashboard = RootWalkResult::files(&["src/main.rs"]);
-    let vmux = RootWalkResult::files(&["src/main.rs"]);
-    let ranked = CompletionIndex::rank(
-        &[
-            (Path::new("/code/dashboard"), &dashboard),
-            (Path::new("/code/vmux"), &vmux),
-        ],
-        None,
-        &[],
-        "main",
-        1,
-    )
+    let dashboard = WalkFixture::files(&["src/main.rs"]);
+    let vmux = WalkFixture::files(&["src/main.rs"]);
+    let ranked = CompletionRanker(&[
+        (Path::new("/code/dashboard"), &dashboard),
+        (Path::new("/code/vmux"), &vmux),
+    ])
+    .rank(None, &[], "main", 1)
     .unwrap()
     .completions;
 
@@ -260,17 +243,12 @@ fn a_hit_in_every_project_is_ranked_together_and_named_by_its_project() {
 
 #[test]
 fn a_better_hit_in_a_later_project_outranks_a_worse_hit_in_the_first() {
-    let first = RootWalkResult::files(&["src/unrelated_handler_helper.rs"]);
-    let second = RootWalkResult::files(&["handler.rs"]);
-    let ranked = CompletionIndex::rank(
-        &[(Path::new("/a"), &first), (Path::new("/b"), &second)],
-        None,
-        &[],
-        "handler",
-        1,
-    )
-    .unwrap()
-    .completions;
+    let first = WalkFixture::files(&["src/unrelated_handler_helper.rs"]);
+    let second = WalkFixture::files(&["handler.rs"]);
+    let ranked = CompletionRanker(&[(Path::new("/a"), &first), (Path::new("/b"), &second)])
+        .rank(None, &[], "handler", 1)
+        .unwrap()
+        .completions;
 
     assert_eq!(ranked[0].project, "b");
     assert_eq!(ranked[0].name, "handler.rs");
@@ -278,14 +256,15 @@ fn a_better_hit_in_a_later_project_outranks_a_worse_hit_in_the_first() {
 
 #[test]
 fn the_active_project_lifts_a_deep_hit_over_a_shallow_one_elsewhere() {
-    let dashboard = RootWalkResult::files(&["src/main.rs"]);
-    let vmux = RootWalkResult::files(&["client/crates/app/vmux_mobile/src/main.rs"]);
+    let dashboard = WalkFixture::files(&["src/main.rs"]);
+    let vmux = WalkFixture::files(&["client/crates/app/vmux_mobile/src/main.rs"]);
     let roots = [
         (Path::new("/code/dashboard"), &dashboard),
         (Path::new("/code/vmux"), &vmux),
     ];
 
-    let cold = CompletionIndex::rank(&roots, None, &[], "main.rs", 1)
+    let cold = CompletionRanker(&roots)
+        .rank(None, &[], "main.rs", 1)
         .unwrap()
         .completions;
     assert_eq!(
@@ -293,7 +272,8 @@ fn the_active_project_lifts_a_deep_hit_over_a_shallow_one_elsewhere() {
         "the shallow path wins on its own, so the lift is what this test measures"
     );
 
-    let lifted = CompletionIndex::rank(&roots, Some(Path::new("/code/vmux")), &[], "main.rs", 1)
+    let lifted = CompletionRanker(&roots)
+        .rank(Some(Path::new("/code/vmux")), &[], "main.rs", 1)
         .unwrap()
         .completions;
     assert_eq!(lifted[0].project, "vmux");
@@ -302,18 +282,13 @@ fn the_active_project_lifts_a_deep_hit_over_a_shallow_one_elsewhere() {
 
 #[test]
 fn an_exact_name_match_elsewhere_outranks_a_scattered_hit_in_the_active_project() {
-    let active = RootWalkResult::files(&["docs/h/a/n/dler.md"]);
-    let other = RootWalkResult::files(&["handler.rs"]);
-    let ranked = CompletionIndex::rank(
-        &[
-            (Path::new("/code/active"), &active),
-            (Path::new("/code/other"), &other),
-        ],
-        Some(Path::new("/code/active")),
-        &[],
-        "handler",
-        1,
-    )
+    let active = WalkFixture::files(&["docs/h/a/n/dler.md"]);
+    let other = WalkFixture::files(&["handler.rs"]);
+    let ranked = CompletionRanker(&[
+        (Path::new("/code/active"), &active),
+        (Path::new("/code/other"), &other),
+    ])
+    .rank(Some(Path::new("/code/active")), &[], "handler", 1)
     .unwrap()
     .completions;
 
@@ -323,14 +298,15 @@ fn an_exact_name_match_elsewhere_outranks_a_scattered_hit_in_the_active_project(
 
 #[test]
 fn a_recently_opened_file_outranks_an_equally_named_cold_one() {
-    let first = RootWalkResult::files(&["src/main.rs"]);
-    let second = RootWalkResult::files(&["src/main.rs"]);
+    let first = WalkFixture::files(&["src/main.rs"]);
+    let second = WalkFixture::files(&["src/main.rs"]);
     let roots = [
         (Path::new("/code/first"), &first),
         (Path::new("/code/second"), &second),
     ];
 
-    let cold = CompletionIndex::rank(&roots, None, &[], "main", 1)
+    let cold = CompletionRanker(&roots)
+        .rank(None, &[], "main", 1)
         .unwrap()
         .completions;
     assert_eq!(
@@ -342,7 +318,8 @@ fn a_recently_opened_file_outranks_an_equally_named_cold_one() {
         url: "file:///code/second/src/main.rs".to_string(),
         title: String::new(),
     }]);
-    let lifted = CompletionIndex::rank(&roots, None, &recent, "main", 1)
+    let lifted = CompletionRanker(&roots)
+        .rank(None, &recent, "main", 1)
         .unwrap()
         .completions;
     assert_eq!(lifted[0].project, "second");
@@ -350,8 +327,9 @@ fn a_recently_opened_file_outranks_an_equally_named_cold_one() {
 
 #[test]
 fn ranked_entries_carry_an_absolute_path_for_opening() {
-    let walked = RootWalkResult::files(&["src/main.rs"]);
-    let ranked = CompletionIndex::rank(&[(Path::new("/root"), &walked)], None, &[], "main", 1)
+    let walked = WalkFixture::files(&["src/main.rs"]);
+    let ranked = CompletionRanker(&[(Path::new("/root"), &walked)])
+        .rank(None, &[], "main", 1)
         .unwrap()
         .completions;
     assert_eq!(ranked[0].full_path, "/root/src/main.rs");
@@ -361,14 +339,15 @@ fn ranked_entries_carry_an_absolute_path_for_opening() {
 fn a_folder_named_by_the_query_outranks_every_file_inside_it() {
     let walked = RootWalkResult {
         paths: vec![
-            RootWalkResult::entry("apps/mobile".to_string(), true),
-            RootWalkResult::entry("apps/mobile/index.ts".to_string(), false),
-            RootWalkResult::entry("apps/mobile/src/mobile_shell.ts".to_string(), false),
-            RootWalkResult::entry("apps/web/mobile_breakpoints.css".to_string(), false),
+            RootWalkScanner::entry("apps/mobile".to_string(), true),
+            RootWalkScanner::entry("apps/mobile/index.ts".to_string(), false),
+            RootWalkScanner::entry("apps/mobile/src/mobile_shell.ts".to_string(), false),
+            RootWalkScanner::entry("apps/web/mobile_breakpoints.css".to_string(), false),
         ],
         partial: false,
     };
-    let ranked = CompletionIndex::rank(&[(Path::new("/root"), &walked)], None, &[], "mobile", 1)
+    let ranked = CompletionRanker(&[(Path::new("/root"), &walked)])
+        .rank(None, &[], "mobile", 1)
         .unwrap()
         .completions;
 
@@ -385,7 +364,7 @@ fn the_walk_indexes_folders_beside_the_files_they_hold() {
     std::fs::write(dir.path().join("apps/mobile/index.ts"), "").unwrap();
 
     let mut named = Vec::new();
-    for path in &RootWalkResult::scan(dir.path()).paths {
+    for path in &RootWalkScanner::scan(dir.path()).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -413,7 +392,7 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
     std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
 
     let mut named = Vec::new();
-    for path in &RootWalkResult::scan(dir.path()).paths {
+    for path in &RootWalkScanner::scan(dir.path()).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -432,11 +411,11 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
 #[test]
 fn a_walk_that_hits_its_ceiling_drops_the_rest_and_owns_up_to_it() {
     let mut walk = RootWalkResult::default();
-    walk.push_capped("apps/mobile".to_string(), true, 2);
-    walk.push_capped("apps/mobile/index.ts".to_string(), false, 2);
+    RootWalkScanner(&mut walk).push_capped("apps/mobile".to_string(), true, 2);
+    RootWalkScanner(&mut walk).push_capped("apps/mobile/index.ts".to_string(), false, 2);
     assert!(!walk.partial);
 
-    walk.push_capped("apps/mobile/late.ts".to_string(), false, 2);
+    RootWalkScanner(&mut walk).push_capped("apps/mobile/late.ts".to_string(), false, 2);
     assert!(walk.partial);
     assert_eq!(walk.paths.len(), 2);
 }

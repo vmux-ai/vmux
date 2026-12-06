@@ -35,17 +35,21 @@ mod readline;
 mod row;
 mod start_input;
 
-pub fn use_command_bar_ui() -> Signal<CommandBarUiState> {
-    let ui = use_ui_state::<CommandBarUiState>();
-    let state = ui.state;
-    use_versioned_effect(
-        move || {
-            let revision = state().focus.revision;
-            (revision != 0).then_some((revision, ()))
-        },
-        move |()| PromptFocus::end(PROMPT_INPUT_ID),
-    );
-    state
+pub struct CommandBarUi;
+
+impl CommandBarUi {
+    pub fn use_state() -> Signal<CommandBarUiState> {
+        let ui = use_ui_state::<CommandBarUiState>();
+        let state = ui.state;
+        use_versioned_effect(
+            move || {
+                let revision = state().focus.revision;
+                (revision != 0).then_some((revision, ()))
+            },
+            move |()| PromptFocus::end(PROMPT_INPUT_ID),
+        );
+        state
+    }
 }
 
 #[component]
@@ -462,7 +466,7 @@ mod tests {
 
     #[component]
     fn StartFocusFixture() -> Element {
-        let state = use_command_bar_ui();
+        let state = CommandBarUi::use_state();
         rsx! { CommandPalette {
             state,
             surface: CommandPaletteSurface::Start,

@@ -20,7 +20,7 @@ pub use host::{
 };
 pub use palette_surface::CommandPaletteSurface;
 #[cfg(ui)]
-pub use ui::{CommandBarPanel, CommandPalette, PaletteProps, ResultRow, use_command_bar_ui};
+pub use ui::{CommandBarPanel, CommandBarUi, CommandPalette, PaletteProps, ResultRow};
 pub use vmux_macro::command;
 
 #[doc(hidden)]

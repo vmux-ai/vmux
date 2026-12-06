@@ -1,8 +1,10 @@
-use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
+use super::{PaletteRow, PaletteRowActivation, PaletteRowKind, PaletteRowsSnapshot};
 use vmux_api::command_bar::{CommandBarPage, CommandPaletteComposer, PaletteGlyph, PaletteMode};
 use vmux_api::{PageIcon, VmuxRoute};
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteRowPresentation<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PaletteRowPresentation<'_> {
     pub(super) fn insert_target(
         results: &mut Vec<PaletteRow>,
         selected_target: Option<&PaletteRow>,
@@ -11,7 +13,7 @@ impl PaletteRowsSnapshot {
         let Some(target) = selected_target else {
             return;
         };
-        if Self::prompt_target_matches(target, query) {
+        if PaletteRowActivation::prompt_target_matches(target, query) {
             return;
         }
         let at = results

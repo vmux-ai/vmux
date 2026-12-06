@@ -8,6 +8,7 @@ use self::pipeline::{
     PaletteContributionRows, PalettePipelinePlugin, PaletteProjection, PublishedQuery,
 };
 use self::request::{OpenVersion, RequestDelay, RequestGeneration};
+pub(super) use self::rows::PaletteOpenMode;
 use self::rows::PaletteRowsSnapshot;
 use crate::{CommandPaletteSurface, CommandRuntimePlugin};
 use bevy::prelude::*;
@@ -125,53 +126,55 @@ struct PaletteDraftInput {
     result_due: Option<Instant>,
 }
 
-impl PaletteDraftInput {
+struct PaletteDraftControl<'a>(&'a mut PaletteDraftInput);
+
+impl PaletteDraftControl<'_> {
     const START_RESULTS_DEBOUNCE: Duration = Duration::from_millis(120);
 
     fn replace_query(&mut self, query: &str) {
-        self.query.clear();
-        self.query.push_str(query);
-        self.selected = 0;
-        self.navigating = false;
-        self.input_revision = self.input_revision.wrapping_add(1).max(1);
+        self.0.query.clear();
+        self.0.query.push_str(query);
+        self.0.selected = 0;
+        self.0.navigating = false;
+        self.0.input_revision = self.0.input_revision.wrapping_add(1).max(1);
     }
 
     fn bump_close_revision(&mut self) {
-        self.close_revision = self.close_revision.wrapping_add(1).max(1);
+        self.0.close_revision = self.0.close_revision.wrapping_add(1).max(1);
     }
 
     fn synchronize_results(&mut self, now: Instant) {
-        if !self.surface.is_start() {
-            self.result_query.clone_from(&self.query);
-            self.result_pending = None;
-            self.result_due = None;
+        if !self.0.surface.is_start() {
+            self.0.result_query.clone_from(&self.0.query);
+            self.0.result_pending = None;
+            self.0.result_due = None;
             return;
         }
-        if self.result_query == self.query {
-            self.result_pending = None;
-            self.result_due = None;
+        if self.0.result_query == self.0.query {
+            self.0.result_pending = None;
+            self.0.result_due = None;
             return;
         }
-        if self.result_pending.as_ref() == Some(&self.query) {
+        if self.0.result_pending.as_ref() == Some(&self.0.query) {
             return;
         }
-        self.result_pending = Some(self.query.clone());
-        self.result_due = Some(now + Self::START_RESULTS_DEBOUNCE);
+        self.0.result_pending = Some(self.0.query.clone());
+        self.0.result_due = Some(now + Self::START_RESULTS_DEBOUNCE);
     }
 
     fn settle_results(&mut self, now: Instant) -> bool {
-        let Some(due) = self.result_due else {
+        let Some(due) = self.0.result_due else {
             return false;
         };
         if now < due {
             return false;
         }
-        let Some(query) = self.result_pending.take() else {
-            self.result_due = None;
+        let Some(query) = self.0.result_pending.take() else {
+            self.0.result_due = None;
             return false;
         };
-        self.result_query = query;
-        self.result_due = None;
+        self.0.result_query = query;
+        self.0.result_due = None;
         true
     }
 
@@ -280,7 +283,7 @@ struct PendingPaletteRequest;
 fn settle_results(mut palettes: Query<&mut PaletteDraftInput>) {
     let now = Instant::now();
     for mut input in &mut palettes {
-        input.settle_results(now);
+        PaletteDraftControl(&mut input).settle_results(now);
     }
 }
 

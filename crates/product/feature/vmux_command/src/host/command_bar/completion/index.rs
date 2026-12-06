@@ -5,7 +5,7 @@ use vmux_ecs::JobWake;
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootSnapshotQuery,
-    RootWalkBuiltAt, RootWalkTask, Sources,
+    RootWalkBuiltAt, RootWalkTask, Sources, WalkFreshness,
 };
 
 pub(super) struct IndexPlugin;
@@ -43,7 +43,7 @@ fn sync_roots(
             index.generation += 1;
             continue;
         }
-        if !walking && built_at.is_some_and(RootWalkBuiltAt::expired) {
+        if !walking && built_at.is_some_and(|built| WalkFreshness(built).expired()) {
             commands
                 .entity(entity)
                 .insert(RootWalkTask::spawn(&root.0, wake.as_deref()));

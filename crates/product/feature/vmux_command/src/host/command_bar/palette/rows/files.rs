@@ -1,9 +1,14 @@
-use super::super::PaletteDraftInput;
+use super::file_rows::PaletteFileRows;
+use super::item_rows::PaletteItemRows;
+use super::mode::PaletteDraftRules;
+use super::nav_rows::PaletteNavRows;
 use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use vmux_api::command_bar::{CommandBarPage, PathEntry};
 use vmux_path::NavigationText;
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteMergedRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PaletteMergedRows<'_> {
     pub(super) fn merge_file_rows(
         query: &str,
         entries: &[PathEntry],
@@ -11,7 +16,7 @@ impl PaletteRowsSnapshot {
         total: usize,
         matched: Vec<PaletteRow>,
     ) -> Vec<PaletteRow> {
-        if PaletteDraftInput::parse_completion_query(query).is_none() {
+        if PaletteDraftRules::parse_completion_query(query).is_none() {
             return matched;
         }
         if entries.is_empty() && !partial {
@@ -19,11 +24,11 @@ impl PaletteRowsSnapshot {
         }
         let trimmed = query.trim();
         let leads = NavigationText::new(trimmed).looks_like_path()
-            || PaletteDraftInput::names_a_file(trimmed);
+            || PaletteDraftRules::names_a_file(trimmed);
         let mut files = Vec::with_capacity(entries.len());
         let mut listed = Vec::with_capacity(entries.len());
         for entry in entries {
-            files.push(Self::file_row(entry));
+            files.push(PaletteFileRows::file_row(entry));
             listed.push(entry.full_path.as_str());
         }
         let mut rest = Vec::with_capacity(matched.len());
@@ -56,10 +61,10 @@ impl PaletteRowsSnapshot {
             ahead
         };
         if partial {
-            merged.push(Self::partial_index_row());
+            merged.push(PaletteNavRows::partial_index_row());
         }
         if total > entries.len() {
-            merged.push(Self::more_matches_row(entries.len(), total));
+            merged.push(PaletteFileRows::more_matches_row(entries.len(), total));
         }
         merged
     }
@@ -82,7 +87,7 @@ impl PaletteRowsSnapshot {
         matched.sort_by_key(|page| page.url.to_lowercase());
         matched
             .into_iter()
-            .map(|page| Self::page_row(page, false))
+            .map(|page| PaletteItemRows::page_row(page, false))
             .collect()
     }
 
@@ -98,7 +103,7 @@ impl PaletteRowsSnapshot {
         let visible = if matches.is_empty() { targets } else { matches };
         visible
             .into_iter()
-            .map(|page| Self::page_row(page, true))
+            .map(|page| PaletteItemRows::page_row(page, true))
             .collect()
     }
 }

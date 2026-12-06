@@ -18,45 +18,15 @@ impl bevy::app::Plugin for WorkSnapshotPlugin {
     }
 }
 
+const WORK_ENTRIES_CAP: usize = 40;
+const RECENT_FILES_CAP: usize = 20;
+
 #[derive(Component, Default)]
 struct WorkDirectoryCache(Vec<String>);
-
-impl WorkDirectoryCache {
-    const ENTRIES_CAP: usize = 40;
-
-    fn read_entries(cwd: &str) -> Vec<CommandBarWorkDir> {
-        crate::driver::CommandBarFsIo::read_work_entries(cwd)
-    }
-}
 
 #[derive(Component, Default)]
 struct RecentFilesState {
     initialized: bool,
-}
-
-impl RecentFilesState {
-    const CAP: usize = 20;
-
-    fn score_page(
-        metadata: &PageMetadata,
-        visit_count: VisitCount,
-        last_visited_at: LastVisitedAt,
-        now: i64,
-    ) -> Option<(f32, CommandBarRecentFile)> {
-        let path = metadata.url.strip_prefix("file://")?;
-        if Path::new(path).is_dir() {
-            return None;
-        }
-        let age_hours = ((now - last_visited_at.0).max(0) as f32) / 3_600_000.0;
-        let decay = 1.0 / (1.0 + age_hours / 24.0);
-        Some((
-            (visit_count.0 as f32) * decay,
-            CommandBarRecentFile {
-                url: metadata.url.clone(),
-                title: metadata.title.clone(),
-            },
-        ))
-    }
 }
 
 fn spawn(mut commands: Commands) {
@@ -97,7 +67,7 @@ fn directories(
 
     let mut entries = Vec::new();
     for cwd in &cwds {
-        for entry in WorkDirectoryCache::read_entries(cwd) {
+        for entry in crate::driver::CommandBarFsIo::read_work_entries(cwd) {
             if entries
                 .iter()
                 .any(|existing: &CommandBarWorkDir| existing.path == entry.path)
@@ -105,11 +75,11 @@ fn directories(
                 continue;
             }
             entries.push(entry);
-            if entries.len() >= WorkDirectoryCache::ENTRIES_CAP {
+            if entries.len() >= WORK_ENTRIES_CAP {
                 break;
             }
         }
-        if entries.len() >= WorkDirectoryCache::ENTRIES_CAP {
+        if entries.len() >= WORK_ENTRIES_CAP {
             break;
         }
     }
@@ -137,15 +107,25 @@ fn recent(
     let now = UnixMillis::now().0;
     let mut scored = Vec::new();
     for (metadata, visit_count, last_visited_at) in &urls {
-        if let Some(file) =
-            RecentFilesState::score_page(metadata, *visit_count, *last_visited_at, now)
-        {
-            scored.push(file);
+        let Some(path) = metadata.url.strip_prefix("file://") else {
+            continue;
+        };
+        if Path::new(path).is_dir() {
+            continue;
         }
+        let age_hours = ((now - last_visited_at.0).max(0) as f32) / 3_600_000.0;
+        let decay = 1.0 / (1.0 + age_hours / 24.0);
+        scored.push((
+            (visit_count.0 as f32) * decay,
+            CommandBarRecentFile {
+                url: metadata.url.clone(),
+                title: metadata.title.clone(),
+            },
+        ));
     }
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut recent_files = Vec::new();
-    for (_, file) in scored.into_iter().take(RecentFilesState::CAP) {
+    for (_, file) in scored.into_iter().take(RECENT_FILES_CAP) {
         recent_files.push(file);
     }
 

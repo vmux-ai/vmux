@@ -1,30 +1,35 @@
-use super::super::PaletteDraftInput;
-use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
+use super::files::PaletteMergedRows;
+use super::item_rows::PaletteItemRows;
+use super::mode::PaletteDraftRules;
+use super::nav_rows::PaletteNavRows;
+use super::{PaletteRow, PaletteRowActivation, PaletteRowKind, PaletteRowsSnapshot};
 use vmux_api::command_bar::{CommandBarPage, SearchEngine};
 use vmux_path::NavigationText;
 
-impl PaletteRowsSnapshot {
+pub(super) struct PalettePromptRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PalettePromptRows<'_> {
     pub(super) fn prepend_targets(
         results: &mut Vec<PaletteRow>,
         selected_target: Option<&PaletteRow>,
         recent_targets: &[PaletteRow],
         query: &str,
     ) {
-        if !PaletteDraftInput::is_prompt(query)
+        if !PaletteDraftRules::is_prompt(query)
             || results
                 .iter()
-                .any(|item| Self::prompt_target_url(item).is_some())
+                .any(|item| PaletteRowActivation::prompt_target_url(item).is_some())
         {
             return;
         }
         let mut suggestions = Vec::new();
         for target in selected_target.into_iter().chain(recent_targets) {
-            let Some(url) = Self::prompt_target_url(target) else {
+            let Some(url) = PaletteRowActivation::prompt_target_url(target) else {
                 continue;
             };
             if suggestions
                 .iter()
-                .any(|existing| Self::prompt_target_url(existing) == Some(url))
+                .any(|existing| PaletteRowActivation::prompt_target_url(existing) == Some(url))
             {
                 continue;
             }
@@ -61,28 +66,28 @@ impl PaletteRowsSnapshot {
     ) -> Vec<PaletteRow> {
         let search_lower = query.trim().to_lowercase();
         let mut results = Vec::new();
-        for target in Self::prompt_targets(pages, query) {
-            if Self::prompt_target_matches(&target, query) {
+        for target in PaletteMergedRows::prompt_targets(pages, query) {
+            if PaletteRowActivation::prompt_target_matches(&target, query) {
                 results.push(target);
             }
         }
         let trimmed = query.trim();
-        if PaletteDraftInput::is_prompt(trimmed) {
+        if PaletteDraftRules::is_prompt(trimmed) {
             for engine in search_engines.iter().take(3) {
-                results.push(Self::search_row(engine, trimmed));
+                results.push(PaletteNavRows::search_row(engine, trimmed));
             }
         }
         let mut app_pages: Vec<&CommandBarPage> = pages
             .iter()
             .filter(|page| !page.prompt_target && !page.startup)
-            .filter(|page| Self::page_matches(page, &search_lower))
+            .filter(|page| PaletteMergedRows::page_matches(page, &search_lower))
             .collect();
         app_pages.sort_by_cached_key(|page| page.url.to_lowercase());
         for page in app_pages {
-            results.push(Self::page_row(page, false));
+            results.push(PaletteItemRows::page_row(page, false));
         }
-        if !PaletteDraftInput::is_prompt(trimmed) && !trimmed.is_empty() {
-            results.push(Self::navigate_row(
+        if !PaletteDraftRules::is_prompt(trimmed) && !trimmed.is_empty() {
+            results.push(PaletteNavRows::navigate_row(
                 trimmed.to_string(),
                 NavigationText::new(trimmed).looks_like_url(),
             ));

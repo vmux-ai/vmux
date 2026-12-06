@@ -1,8 +1,11 @@
+use super::item_rows::PaletteItemRows;
 use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
 use vmux_api::command_bar::{CommandBarPickRow, CommandBarResultItem, PathEntry};
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteFileRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PaletteFileRows<'_> {
     pub(super) fn file_row(entry: &PathEntry) -> PaletteRow {
         let title = entry
             .full_path
@@ -91,7 +94,10 @@ impl PaletteRowsSnapshot {
             if !needle.is_empty() && !row.label.to_lowercase().contains(&needle) {
                 continue;
             }
-            rows.push(Self::pick_row(row.label.clone(), row.pick.clone()));
+            rows.push(PaletteItemRows::pick_row(
+                row.label.clone(),
+                row.pick.clone(),
+            ));
         }
         rows
     }

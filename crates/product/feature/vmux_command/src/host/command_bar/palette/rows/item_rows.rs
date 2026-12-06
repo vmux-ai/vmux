@@ -5,7 +5,9 @@ use vmux_api::command_bar::{
 };
 use vmux_ui::i18n::translate;
 
-impl PaletteRowsSnapshot {
+pub(super) struct PaletteItemRows<'a>(#[allow(dead_code)] &'a PaletteRowsSnapshot);
+
+impl PaletteItemRows<'_> {
     pub(super) fn pick_row(label: String, pick: CommandBarPick) -> PaletteRow {
         let display = CommandBarResultItem {
             title: label,

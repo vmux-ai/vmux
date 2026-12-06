@@ -50,6 +50,8 @@ impl Plugin for PaletteMediaPlugin {
     }
 }
 
+const MEDIA_DEBOUNCE: Duration = Duration::from_millis(300);
+
 #[derive(Component, Default)]
 pub(super) struct PaletteMedia {
     open: OpenVersion,
@@ -58,14 +60,14 @@ pub(super) struct PaletteMedia {
     generation: RequestGeneration,
 }
 
-impl PaletteMedia {
-    const DEBOUNCE: Duration = Duration::from_millis(300);
+struct MediaInlineQuery<'a>(&'a str);
 
-    fn inline_query(start: bool, draft: &str) -> Option<String> {
-        if !start || PaletteDraftInput::only_files(draft) {
+impl MediaInlineQuery<'_> {
+    fn parse(&self, start: bool) -> Option<String> {
+        if !start || super::rows::PaletteDraftRules::only_files(self.0) {
             return None;
         }
-        InlineMediaQuery::parse(draft).map(|query| query.query.to_string())
+        InlineMediaQuery::parse(self.0).map(|query| query.query.to_string())
     }
 }
 
@@ -127,7 +129,7 @@ fn update(
         snapshot.attachment_sequence = 0;
     }
     media.start = request.start;
-    let query = PaletteMedia::inline_query(request.start, &request.query);
+    let query = MediaInlineQuery(&request.query).parse(request.start);
     commands.entity(target).insert(PendingMediaQuery(query));
 }
 
@@ -405,12 +407,7 @@ fn queue(
         };
         commands.spawn((
             Name::new("Command Palette Media Request"),
-            MediaRequestDelay(RequestDelay::new(
-                target,
-                generation,
-                query,
-                PaletteMedia::DEBOUNCE,
-            )),
+            MediaRequestDelay(RequestDelay::new(target, generation, query, MEDIA_DEBOUNCE)),
             PendingPaletteRequest,
         ));
     }
@@ -501,9 +498,9 @@ mod tests {
 
     #[test]
     fn file_prefix_bypasses_the_inline_media_picker() {
-        assert_eq!(PaletteMedia::inline_query(true, "@main.rs"), None);
+        assert_eq!(MediaInlineQuery("@main.rs").parse(true), None);
         assert_eq!(
-            PaletteMedia::inline_query(true, "inspect @photo"),
+            MediaInlineQuery("inspect @photo").parse(true),
             Some("photo".to_string())
         );
     }

@@ -81,7 +81,16 @@ pub struct ClaimedUrls<'w, 's> {
 
 impl ClaimedUrls<'_, '_> {
     pub fn contains(&self, url: &str) -> bool {
-        self.urls.iter().any(|claimed| claimed.matches(url))
+        let candidate = vmux_api::VmuxRoute::canonical(url);
+        self.urls.iter().any(|claimed| {
+            match (
+                vmux_api::VmuxRoute::canonical(&claimed.0),
+                candidate.as_ref(),
+            ) {
+                (Some(claimed), Some(candidate)) => &claimed == candidate,
+                _ => claimed.0 == url,
+            }
+        })
     }
 }
 
@@ -146,18 +155,6 @@ fn contribute(features: Query<&FeatureManifest>, mut commands: Commands) {
 
 #[derive(Component, Clone, Debug)]
 pub struct ClaimedUrl(pub String);
-
-impl ClaimedUrl {
-    fn matches(&self, url: &str) -> bool {
-        match (
-            vmux_api::VmuxRoute::canonical(&self.0),
-            vmux_api::VmuxRoute::canonical(url),
-        ) {
-            (Some(claimed), Some(candidate)) => claimed == candidate,
-            _ => self.0 == url,
-        }
-    }
-}
 
 #[derive(Component, Default, Clone, Debug, PartialEq)]
 pub struct CommandBarContextSnapshot {
