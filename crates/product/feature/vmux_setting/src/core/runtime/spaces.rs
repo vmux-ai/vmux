@@ -170,14 +170,14 @@ impl SpaceOverrides {
     }
 
     pub(super) fn activate_project(&mut self, path: &str) -> bool {
-        let Some(project) = self
+        let Some(p) = self
             .projects
             .iter()
             .find(|p| p.in_use() == path || p.path == path)
         else {
             return false;
         };
-        let in_use = project.in_use().to_string();
+        let in_use = p.in_use().to_string();
         if self.active_project.as_deref() == Some(in_use.as_str()) {
             return false;
         }
@@ -197,7 +197,7 @@ impl SpaceOverrides {
         if self
             .active_project
             .as_deref()
-            .is_some_and(|active| active == removed.in_use() || active == removed.path)
+            .is_some_and(|a| a == removed.in_use() || a == removed.path)
         {
             self.active_project = self.projects.first().map(|p| p.in_use().to_string());
         }
