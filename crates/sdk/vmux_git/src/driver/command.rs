@@ -90,6 +90,12 @@ impl GitCommand {
         command
     }
 
+    pub(crate) fn literal(root: &Path) -> Command {
+        let mut command = Self::command(root);
+        command.env("GIT_LITERAL_PATHSPECS", "1");
+        command
+    }
+
     pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(String, String, bool), GitError> {
         Self::run_with_timeout(root, args, GitCommand::TIMEOUT)
     }

@@ -380,11 +380,8 @@ impl GitRepository {
 
     fn file_operation(&self, file: &Path, verb: &[&str]) -> Result<(), GitError> {
         let target = self.relative_path(file);
-        let mut command = GitCommand::command(&self.0);
-        command
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .args(verb)
-            .arg(&target);
+        let mut command = GitCommand::literal(&self.0);
+        command.args(verb).arg(&target);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {
             return Ok(());
