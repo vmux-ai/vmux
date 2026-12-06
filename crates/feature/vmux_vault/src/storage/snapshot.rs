@@ -157,8 +157,36 @@ impl SnapshotPath<'_> {
             || path
                 .components()
                 .any(|component| !matches!(component, Component::Normal(_)))
+            || super::sync::ManagedPath(path).ignored()
         {
             return Err("encrypted Vault contains an unsafe path".to_string());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_symlink_target(&self, target: &[u8]) -> Result<(), String> {
+        let target_str = std::str::from_utf8(target)
+            .map_err(|_| "Vault symlink target must be valid UTF-8".to_string())?;
+        let target_path = Path::new(target_str);
+        if target_str.is_empty() || target_path.is_absolute() {
+            return Err("Vault symlink target must stay inside Vault root".to_string());
+        }
+        let mut depth: isize = Path::new(self.0)
+            .parent()
+            .map(|p| p.components().count() as isize)
+            .unwrap_or(0);
+        for component in target_path.components() {
+            match component {
+                Component::Normal(_) => depth += 1,
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return Err("Vault symlink target escapes Vault root".to_string());
+                    }
+                }
+                _ => return Err("Vault symlink target must stay inside Vault root".to_string()),
+            }
         }
         Ok(())
     }

@@ -288,7 +288,14 @@ fn submit_folder_init_bare(
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
             let output = std::process::Command::new("git")
                 .env("GIT_TERMINAL_PROMPT", "0")
-                .args(["init", "--bare", &remote_arg])
+                .args([
+                    "-c",
+                    "protocol.ext.allow=never",
+                    "init",
+                    "--bare",
+                    "--",
+                    &remote_arg,
+                ])
                 .output()
                 .map_err(|error| format!("failed to run git: {error}"))?;
             Ok(ProcessOutcome::from_output(output))
@@ -416,7 +423,23 @@ fn submit_resolve_url(
 ) {
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
-        if repository.contains("://")
+        let lower = repository.to_ascii_lowercase();
+        let invalid = repository.is_empty()
+            || repository.starts_with('-')
+            || lower.starts_with("ext::")
+            || lower.starts_with("fd::")
+            || (repository.contains("://") && !lower.starts_with("https://"));
+        if invalid {
+            commands
+                .entity(entity)
+                .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
+                .insert(VaultOperationOutcome(Err(
+                    "invalid Vault repository specification".to_string(),
+                )));
+            wake.notify();
+            continue;
+        }
+        if lower.starts_with("https://")
             || repository.starts_with("git@")
             || Path::new(repository).is_absolute()
         {
@@ -436,11 +459,12 @@ fn submit_resolve_url(
             vec![
                 "repo".into(),
                 "view".into(),
-                repository.to_string(),
                 "--json".into(),
                 "url".into(),
                 "--jq".into(),
                 ".url".into(),
+                "--".into(),
+                repository.to_string(),
             ],
         );
         commands.entity(entity).insert(task);

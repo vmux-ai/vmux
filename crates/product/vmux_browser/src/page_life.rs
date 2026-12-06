@@ -113,6 +113,7 @@ impl LoadingIdentity<'_> {
 fn spawn_popup_stacks(
     popup_rx: Res<WebviewPopupReceiver>,
     popup_webviews: Query<(), With<crate::PopupWebview>>,
+    source_meta: Query<&PageMetadata>,
     child_of_q: Query<&ChildOf>,
     stack_q: Query<(), With<Stack>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
@@ -121,6 +122,18 @@ fn spawn_popup_stacks(
 ) {
     while let Ok(ev) = popup_rx.0.try_recv() {
         if ev.target_url.is_empty() {
+            continue;
+        }
+        let source_url = source_meta
+            .get(ev.webview)
+            .ok()
+            .map(|meta| meta.url.as_str());
+        if !PageLifePlugin::allows_popup(source_url, &ev.target_url) {
+            bevy::log::warn!(
+                webview = ?ev.webview,
+                target = %ev.target_url,
+                "blocked popup request targeting non-web scheme from untrusted origin"
+            );
             continue;
         }
         if popup_webviews.contains(ev.webview) {
@@ -152,6 +165,19 @@ fn spawn_popup_stacks(
             url: ev.target_url,
             request_id: None,
         });
+    }
+}
+
+impl PageLifePlugin {
+    fn allows_popup(source: Option<&str>, target: &str) -> bool {
+        let internal = source.is_some_and(|url| {
+            let s = url.trim().to_ascii_lowercase();
+            s.starts_with("vmux://")
+                || s.starts_with("file://")
+                || s.starts_with("chrome-extension://")
+        });
+        let t = target.trim().to_ascii_lowercase();
+        internal || t.starts_with("https://") || t.starts_with("http://")
     }
 }
 

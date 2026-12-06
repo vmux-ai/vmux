@@ -6,4 +6,7 @@ pub use driver::{
     ListItem, MarkdownDocument, MarkdownParser, PositionedBlock, PropertyKind, TableAlign,
 };
 
+pub use url::MarkdownUrl;
+
 mod driver;
+mod url;

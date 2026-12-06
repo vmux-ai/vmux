@@ -723,11 +723,8 @@ fn pick_permission_option_preserves_decision_scope() {
         opt("ra", PermissionOptionKind::RejectAlways),
     ];
     assert_eq!(
-        AcpPermissionOptions(&always_only)
-            .select(ApprovalDecision::Allow)
-            .unwrap()
-            .to_string(),
-        "aa"
+        AcpPermissionOptions(&always_only).select(ApprovalDecision::Allow),
+        None
     );
     assert_eq!(
         AcpPermissionOptions(&[opt("once", PermissionOptionKind::AllowOnce)])

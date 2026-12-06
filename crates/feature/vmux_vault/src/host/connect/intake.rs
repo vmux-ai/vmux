@@ -294,7 +294,24 @@ fn admit_create_cloud_folder(
             entity,
             wake.0.clone(),
         );
-        let folder = Path::new(&request.0.root).join(&request.0.folder_name);
+        let folder_name = request.0.folder_name.trim();
+        let mut components = Path::new(folder_name).components();
+        let valid_folder = matches!(
+            (components.next(), components.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) && !folder_name.starts_with('-');
+        let root_path = Path::new(&request.0.root);
+        if !valid_folder || !root_path.is_absolute() || !root_path.is_dir() {
+            commands
+                .entity(entity)
+                .remove::<ReadyVaultOperation>()
+                .insert(VaultOperationOutcome(Err(
+                    "invalid Vault cloud folder name or root".to_string(),
+                )));
+            wake.notify();
+            continue;
+        }
+        let folder = root_path.join(folder_name);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)

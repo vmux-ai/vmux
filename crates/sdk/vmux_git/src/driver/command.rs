@@ -74,7 +74,12 @@ impl GitCommand {
 
     pub(crate) fn command(root: &Path) -> Command {
         let mut command = Command::new("git");
-        command.current_dir(root);
+        command.current_dir(root).args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.ext.allow=never",
+        ]);
         vmux_spawn::scrub_git_env(&mut command);
         for variable in Self::local_env_vars() {
             command.env_remove(variable);

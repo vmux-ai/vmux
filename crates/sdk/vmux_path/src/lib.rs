@@ -92,7 +92,41 @@ impl PathIdentity {
             return Self(canonical);
         }
 
-        let mut ancestor = path;
+        let mut current = Self::normalize(path);
+        for _ in 0..40 {
+            if let Ok(canonical) = current.canonicalize() {
+                return Self(canonical);
+            }
+            let mut prefix = PathBuf::new();
+            let mut redirected = None;
+            let components: Vec<_> = current.components().collect();
+            for (index, component) in components.iter().enumerate() {
+                prefix.push(component.as_os_str());
+                if let Some(target) = crate::driver::symlink::read_link_target(&prefix) {
+                    let mut next = if target.is_absolute() {
+                        target
+                    } else {
+                        prefix
+                            .parent()
+                            .map(Path::to_path_buf)
+                            .unwrap_or_default()
+                            .join(target)
+                    };
+                    for rest in &components[index + 1..] {
+                        next.push(rest.as_os_str());
+                    }
+                    redirected = Some(Self::normalize(&next));
+                    break;
+                }
+            }
+            if let Some(next) = redirected {
+                current = next;
+                continue;
+            }
+            break;
+        }
+
+        let mut ancestor = current.as_path();
         let mut suffix = Vec::<OsString>::new();
         while let Some(parent) = ancestor.parent() {
             if let Some(name) = ancestor.file_name() {
@@ -106,7 +140,7 @@ impl PathIdentity {
             }
             ancestor = parent;
         }
-        Self(Self::normalize(path))
+        Self(current)
     }
 }
 
@@ -278,6 +312,24 @@ mod tests {
 
         assert_eq!(
             ScopedPath::resolve(root.path(), "escape/missing"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scoped_path_rejects_dangling_symlink_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let missing_target = outside.path().join("nonexistent-target");
+        std::os::unix::fs::symlink(&missing_target, root.path().join("dangling")).unwrap();
+
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "dangling"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+        assert_eq!(
+            ScopedPath::resolve(root.path(), "dangling/child"),
             Err(ScopedPathError::OutsideRoot)
         );
     }

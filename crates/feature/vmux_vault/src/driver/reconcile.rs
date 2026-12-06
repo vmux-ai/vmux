@@ -1,3 +1,6 @@
+use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::Command;
 
@@ -22,14 +25,20 @@ impl ReconcileIo {
             return Err("Vault text merge requires UTF-8 files".to_string());
         }
         let directory = std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
+        #[cfg(unix)]
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .map_err(|error| error.to_string())?;
+        #[cfg(not(unix))]
         std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
         let baseline_path = directory.join("baseline");
         let local_path = directory.join("local");
         let remote_path = directory.join("remote");
         let result = (|| {
-            std::fs::write(&baseline_path, baseline).map_err(|error| error.to_string())?;
-            std::fs::write(&local_path, local).map_err(|error| error.to_string())?;
-            std::fs::write(&remote_path, remote).map_err(|error| error.to_string())?;
+            Self::write_private_temp(&baseline_path, baseline)?;
+            Self::write_private_temp(&local_path, local)?;
+            Self::write_private_temp(&remote_path, remote)?;
             let output = Command::new("git")
                 .arg("merge-file")
                 .arg(strategy_flag)
@@ -47,6 +56,29 @@ impl ReconcileIo {
         })();
         let _ = std::fs::remove_dir_all(directory);
         result
+    }
+
+    fn write_private_temp(path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(path).map_err(|error| error.to_string())?;
+        file.write_all(bytes).map_err(|error| error.to_string())
+    }
+
+    fn ensure_no_symlink_ancestors(root: &Path, relative: &str) -> Result<(), String> {
+        let mut cursor = root.to_path_buf();
+        let components: Vec<_> = Path::new(relative).components().collect();
+        for component in components.iter().take(components.len().saturating_sub(1)) {
+            cursor.push(component.as_os_str());
+            if let Ok(meta) = std::fs::symlink_metadata(&cursor)
+                && meta.file_type().is_symlink()
+            {
+                return Err("Vault mutation cannot traverse symlink directory".to_string());
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn verify_fingerprints(
@@ -100,9 +132,13 @@ impl ReconcileIo {
         entry: Option<&LocalEntry>,
     ) -> Result<(), String> {
         SnapshotPath(relative).validate()?;
+        Self::ensure_no_symlink_ancestors(root, relative)?;
         let path = root.join(relative);
         match entry {
             Some(entry) => {
+                if entry.kind == EntryKind::Symlink {
+                    SnapshotPath(relative).validate_symlink_target(&entry.data)?;
+                }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }

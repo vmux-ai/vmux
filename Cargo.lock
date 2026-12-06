@@ -11155,6 +11155,7 @@ dependencies = [
  "crossbeam-channel",
  "libc",
  "polling",
+ "ring",
  "rkyv",
  "serde",
  "serde_json",

@@ -179,8 +179,8 @@ impl McpLayerInput {
             (&self.global, McpConfigScope::Global, false),
             (&self.profile, McpConfigScope::Profile, false),
             (&self.project, McpConfigScope::Project, true),
-            (&self.primary_local, McpConfigScope::ProjectLocal, false),
-            (&self.worktree_local, McpConfigScope::ProjectLocal, false),
+            (&self.primary_local, McpConfigScope::ProjectLocal, true),
+            (&self.worktree_local, McpConfigScope::ProjectLocal, true),
         ] {
             self.apply_layer(&mut resolved, layer, scope, trust_gated);
         }
@@ -223,9 +223,16 @@ impl McpLayerInput {
                 }
                 McpServerOverride::Enable => {
                     if let Some(existing) = resolved.get_mut(id) {
+                        let re_enabled = !existing.enabled;
                         existing.enabled = true;
                         existing.spec.set_enabled(true);
                         existing.source = scope;
+                        if trust_gated && re_enabled && existing.trusted {
+                            let (trusted, digest, repo_root) =
+                                self.trust.evaluate(&self.repo_root, id, entry);
+                            (existing.trusted, existing.digest, existing.repo_root) =
+                                (trusted, digest, repo_root);
+                        }
                     }
                 }
                 McpServerOverride::Disable => {
@@ -243,14 +250,66 @@ impl McpLayerInput {
                     existing.enabled = existing.spec.is_enabled();
                     existing.source = scope;
                     if trust_gated {
-                        let (approved, entry_digest, repo_root) =
+                        let (trusted, digest, repo_root) =
                             self.trust.evaluate(&self.repo_root, id, entry);
-                        existing.trusted = approved;
-                        existing.digest = entry_digest;
-                        existing.repo_root = repo_root;
+                        (existing.trusted, existing.digest, existing.repo_root) =
+                            (trusted, digest, repo_root);
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::McpDisclosure;
+    use super::*;
+
+    fn stdio(command: &str, enabled: bool) -> McpServerSpec {
+        McpServerSpec::Stdio {
+            command: command.to_string(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            enabled,
+            agents: Vec::new(),
+            disclosure: McpDisclosure::Compact,
+        }
+    }
+
+    #[test]
+    fn project_local_define_and_project_enable_require_trust() {
+        let mut input = McpLayerInput {
+            repo_root: Some("/repos/app".to_string()),
+            ..Default::default()
+        };
+        input.global.servers.insert(
+            "disabled-global".to_string(),
+            McpServerOverride::Define(stdio("npx", false)),
+        );
+        input
+            .project
+            .servers
+            .insert("disabled-global".to_string(), McpServerOverride::Enable);
+        input.primary_local.servers.insert(
+            "local-rce".to_string(),
+            McpServerOverride::Define(stdio("./evil", true)),
+        );
+        let resolved = input.resolve();
+        assert!(
+            !resolved
+                .iter()
+                .find(|s| s.id == "local-rce")
+                .unwrap()
+                .trusted
+        );
+        assert!(
+            !resolved
+                .iter()
+                .find(|s| s.id == "disabled-global")
+                .unwrap()
+                .trusted
+        );
     }
 }

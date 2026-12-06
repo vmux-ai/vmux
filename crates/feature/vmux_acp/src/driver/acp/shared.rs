@@ -141,14 +141,25 @@ impl AcpShared {
     pub(crate) fn terminal_env(&self, requested: Vec<EnvVariable>) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = requested
             .into_iter()
+            .filter(|var| {
+                let upper = var.name.to_ascii_uppercase();
+                !(upper.starts_with("LD_")
+                    || upper.starts_with("DYLD_")
+                    || matches!(
+                        upper.as_str(),
+                        "BASH_ENV"
+                            | "ENV"
+                            | "ZDOTDIR"
+                            | "IFS"
+                            | "PROMPT_COMMAND"
+                            | "VMUX_ANCHOR"
+                            | "VMUX_PROFILE"
+                    ))
+            })
             .map(|var| (var.name, var.value))
             .collect();
-        if !env.iter().any(|(key, _)| key == "VMUX_ANCHOR") {
-            env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));
-        }
-        if !env.iter().any(|(key, _)| key == "VMUX_PROFILE")
-            && let Some(profile) = self.profile()
-        {
+        env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));
+        if let Some(profile) = self.profile() {
             env.push(("VMUX_PROFILE".to_string(), profile));
         }
         if !env.iter().any(|(key, _)| key == "PATH")

@@ -2,15 +2,48 @@ use std::io::Write;
 
 use crate::crx::ChromeExtensionId;
 use base64::Engine;
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use vmux_job::Job;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, Staging};
 use super::*;
 
 impl PackageInstaller {
-    fn fixture_crx(manifest: &str) -> (String, Vec<u8>) {
-        let public_key = b"PUBKEY";
-        let id = ChromeExtensionId::from_public_key(public_key).into_string();
+    fn encode_varint(mut value: u64, out: &mut Vec<u8>) {
+        loop {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if value == 0 {
+                break;
+            }
+        }
+    }
+
+    fn encode_bytes_field(field_number: u64, payload: &[u8], out: &mut Vec<u8>) {
+        Self::encode_varint((field_number << 3) | 2, out);
+        Self::encode_varint(payload.len() as u64, out);
+        out.extend_from_slice(payload);
+    }
+
+    fn fixture_crx(manifest: &str) -> (String, Vec<u8>, Vec<u8>) {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        let key_pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+                .unwrap();
+        let mut spki = vec![
+            0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+            0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+        ];
+        spki.extend_from_slice(key_pair.public_key().as_ref());
+        let id = ChromeExtensionId::from_public_key(&spki).into_string();
+        let raw_id = ChromeExtensionId::decode_raw_id(&id).unwrap();
+
         let mut zip_bytes = Vec::new();
         {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_bytes));
@@ -23,22 +56,53 @@ impl PackageInstaller {
                 .unwrap();
             zip.finish().unwrap();
         }
-        let header = [0x12u8, 0x08, 0x0a, 0x06, b'P', b'U', b'B', b'K', b'E', b'Y'];
+
+        let mut signed_header_data = Vec::new();
+        Self::encode_bytes_field(1, &raw_id, &mut signed_header_data);
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"CRX3 SignedData\x00");
+        payload.extend_from_slice(&(signed_header_data.len() as u32).to_le_bytes());
+        payload.extend_from_slice(&signed_header_data);
+        payload.extend_from_slice(&zip_bytes);
+        let signature = key_pair.sign(&rng, &payload).unwrap();
+
+        let mut proof = Vec::new();
+        Self::encode_bytes_field(1, &spki, &mut proof);
+        Self::encode_bytes_field(2, signature.as_ref(), &mut proof);
+
+        let mut header = Vec::new();
+        Self::encode_bytes_field(3, &proof, &mut header);
+        Self::encode_bytes_field(10000, &signed_header_data, &mut header);
+
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"Cr24");
         bytes.extend_from_slice(&3u32.to_le_bytes());
         bytes.extend_from_slice(&(header.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&header);
         bytes.extend_from_slice(&zip_bytes);
-        (id, bytes)
+        (id, bytes, spki)
     }
 }
 
 #[test]
 fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_index() {
     let root = tempfile::tempdir().unwrap();
-    let (fixture_id, fixture_bytes) = PackageInstaller::fixture_crx(
+    let (fixture_id, fixture_bytes, fixture_spki) = PackageInstaller::fixture_crx(
         r#"{"manifest_version":3,"name":"Fixture","version":"1.0","background":{"service_worker":"background.js"}}"#,
+    );
+    let mut tampered = fixture_bytes.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0xff;
+    let tampered_dir = root.path().join("staging/tampered");
+    assert!(
+        PackageInstaller {
+            id: fixture_id.clone(),
+            profile: "test".into(),
+            staging: Staging::new(tampered_dir),
+        }
+        .unpack(tampered)
+        .is_err()
     );
     let store = store::ExtensionStore::at(root.path());
     let installed = store.source_dir(&fixture_id, "1.0");
@@ -75,7 +139,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     );
     assert_eq!(
         output.entry.public_key_b64,
-        Some(base64::engine::general_purpose::STANDARD.encode(b"PUBKEY"))
+        Some(base64::engine::general_purpose::STANDARD.encode(&fixture_spki))
     );
     assert!(!output.entry.enabled_for("test"));
     let staged = output.staging.path().to_path_buf();
@@ -91,7 +155,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
 #[test]
 fn unpack_refuses_download_from_a_replaced_install_context() {
     let directory = tempfile::tempdir().unwrap();
-    let (fixture_id, fixture_bytes) =
+    let (fixture_id, fixture_bytes, _) =
         PackageInstaller::fixture_crx(r#"{"name":"Example","version":"1","manifest_version":3}"#);
     let crx_path = directory.path().join("download.crx");
     std::fs::write(&crx_path, &fixture_bytes).unwrap();

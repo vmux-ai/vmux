@@ -40,7 +40,10 @@ impl GitRepository {
     fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command {
         let unified = format!("--unified={context}");
         let mut command = GitCommand::command(&self.0);
-        command.arg("diff");
+        command
+            .arg("diff")
+            .arg("--no-ext-diff")
+            .arg("--no-textconv");
         if cached {
             command.arg("--cached");
         }

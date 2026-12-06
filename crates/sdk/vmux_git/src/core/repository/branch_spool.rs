@@ -54,6 +54,8 @@ impl GitRepository {
         let mut command = GitCommand::command(&self.0);
         command
             .arg("diff")
+            .arg("--no-ext-diff")
+            .arg("--no-textconv")
             .arg("--find-renames")
             .arg("--find-copies")
             .arg("--submodule=diff")

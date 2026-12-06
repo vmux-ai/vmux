@@ -326,19 +326,30 @@ fn submit_gh_repo_create(
             RepositoryVisibility::Private => "--private",
             RepositoryVisibility::Public => "--public",
         };
+        if mode.repository.trim().is_empty() || mode.repository.trim().starts_with('-') {
+            commands
+                .entity(entity)
+                .remove::<(ConnectGhRepoCreate, ConnectActive, RepoClaim)>()
+                .insert(VaultOperationOutcome(Err(
+                    "invalid Vault repository name".to_string()
+                )));
+            wake.notify();
+            continue;
+        }
         let task = GitProcessTask::spawn_gh(
             wake,
             Some(storage.0.repository().to_path_buf()),
             vec![
                 "repo".into(),
                 "create".into(),
-                mode.repository.clone(),
                 visibility.into(),
                 "--source".into(),
                 root_arg,
                 "--remote".into(),
                 "origin".into(),
                 "--push".into(),
+                "--".into(),
+                mode.repository.clone(),
             ],
         );
         commands.entity(entity).insert(task);

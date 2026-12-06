@@ -3,8 +3,8 @@ use crate::browser_process::renderer_handler::TextureWake;
 use bevy::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
-    Browser, CefString, Frame, ImplRequestHandler, RequestHandler, TerminationStatus,
-    WindowOpenDisposition, WrapRequestHandler, sys,
+    Browser, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler, Request, RequestHandler,
+    TerminationStatus, WindowOpenDisposition, WrapRequestHandler, sys,
 };
 use std::os::raw::c_int;
 
@@ -77,6 +77,68 @@ impl WrapRequestHandler for RequestHandlerBuilder {
 }
 
 impl ImplRequestHandler for RequestHandlerBuilder {
+    fn on_before_browse(
+        &self,
+        _browser: Option<&mut Browser>,
+        frame: Option<&mut Frame>,
+        request: Option<&mut Request>,
+        _user_gesture: c_int,
+        is_redirect: c_int,
+    ) -> c_int {
+        let Some(request) = request else {
+            return 0;
+        };
+        let target = CefString::from(&request.url()).to_string();
+        let target_lower = target.trim().to_ascii_lowercase();
+        let target_is_privileged = target_lower.starts_with("vmux://")
+            || target_lower.starts_with("file://")
+            || target_lower.starts_with("git://")
+            || target_lower.starts_with("chrome-extension://");
+        if !target_is_privileged {
+            return 0;
+        }
+        let Some(frame) = frame else {
+            return 0;
+        };
+        let is_subframe = frame.is_main() == 0;
+        let source = CefString::from(&frame.url()).to_string();
+        let source_lower = source.trim().to_ascii_lowercase();
+        let source_is_web = source_lower.starts_with("http://")
+            || source_lower.starts_with("https://")
+            || source_lower.starts_with("data:")
+            || source_lower.starts_with("blob:");
+        if is_subframe
+            && !source_lower.starts_with("vmux://")
+            && !source_lower.starts_with("chrome-extension://")
+        {
+            bevy::log::warn!(
+                webview = ?self.webview,
+                source = %source,
+                target = %target,
+                "blocked subframe navigation to privileged scheme"
+            );
+            return 1;
+        }
+        if source_is_web {
+            let transition = request.transition_type().get_raw();
+            let base_transition = transition & 0xFF;
+            // Allow explicit host/address-bar loads (TT_EXPLICIT = 1, TT_AUTO_TOPLEVEL = 2) when not a redirect.
+            let host_initiated = is_redirect == 0 && (base_transition == 1 || base_transition == 2);
+            if !host_initiated {
+                bevy::log::warn!(
+                    webview = ?self.webview,
+                    source = %source,
+                    target = %target,
+                    transition,
+                    is_redirect,
+                    "blocked web navigation to privileged scheme"
+                );
+                return 1;
+            }
+        }
+        0
+    }
+
     fn on_open_urlfrom_tab(
         &self,
         _browser: Option<&mut Browser>,

@@ -18,7 +18,7 @@ main() {
   if command -v brew >/dev/null 2>&1; then
     echo "Homebrew detected. Installing via cask..."
     brew tap "${REPO}" "https://github.com/${REPO}" 2>/dev/null || true
-    brew install --cask vmux
+    brew install --cask "${REPO}/vmux"
     echo ""
     echo "${APP_NAME} installed successfully via Homebrew."
     return
@@ -52,11 +52,36 @@ main() {
     echo "Error: Release v${VERSION} has no macOS ${ARCH_LABEL} disk image." >&2
     exit 1
   fi
+  case "$DMG_URL" in
+    "https://github.com/${REPO}/releases/download/"*) ;;
+    *)
+      echo "Error: Unexpected download URL: ${DMG_URL}" >&2
+      exit 1
+      ;;
+  esac
   DMG_NAME="${DMG_URL##*/}"
-  DMG_PATH="/tmp/${DMG_NAME}"
+  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vmux-install.XXXXXX")"
+  MOUNT_DIR=""
+  cleanup() {
+    if [ -n "$MOUNT_DIR" ]; then
+      hdiutil detach "$MOUNT_DIR" -quiet 2>/dev/null || true
+    fi
+    rm -rf "$TMP_DIR"
+  }
+  trap cleanup EXIT INT TERM
+  DMG_PATH="${TMP_DIR}/${DMG_NAME}"
 
   echo "Downloading ${DMG_NAME}..."
-  curl -fSL --progress-bar -o "$DMG_PATH" "$DMG_URL"
+  curl --proto '=https' --tlsv1.2 -fSL --progress-bar -o "$DMG_PATH" "$DMG_URL"
+
+  MOUNT_DIR="$(hdiutil attach -nobrowse -noautoopen "$DMG_PATH" | tail -1 | awk -F'\t' '{print $NF}')"
+  if [ ! -d "${MOUNT_DIR}/${APP_NAME}.app" ]; then
+    echo "Error: Mounted image does not contain ${APP_NAME}.app." >&2
+    exit 1
+  fi
+  echo "Verifying code signature..."
+  codesign --verify --deep --strict "${MOUNT_DIR}/${APP_NAME}.app"
+  spctl --assess --type execute "${MOUNT_DIR}/${APP_NAME}.app"
 
   if [ -d "${INSTALL_DIR}/${APP_NAME}.app" ]; then
     printf "%s.app already exists in %s. Overwrite? [y/N] " "$APP_NAME" "$INSTALL_DIR"
@@ -67,17 +92,15 @@ main() {
         ;;
       *)
         echo "Aborted."
-        rm -f "$DMG_PATH"
         exit 0
         ;;
     esac
   fi
 
   echo "Installing to ${INSTALL_DIR}..."
-  MOUNT_DIR="$(hdiutil attach -nobrowse -noautoopen "$DMG_PATH" | tail -1 | awk -F'\t' '{print $NF}')"
   cp -R "${MOUNT_DIR}/${APP_NAME}.app" "${INSTALL_DIR}/"
   hdiutil detach "$MOUNT_DIR" -quiet
-  rm -f "$DMG_PATH"
+  MOUNT_DIR=""
 
   echo ""
   echo "${APP_NAME} v${VERSION} installed to ${INSTALL_DIR}/${APP_NAME}.app"

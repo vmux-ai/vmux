@@ -1,13 +1,13 @@
 use pulldown_cmark::{CowStr, Event, Parser, html};
 
-use crate::MarkdownParser;
+use crate::{MarkdownParser, MarkdownUrl};
 
 pub struct HtmlRenderer;
 
 impl HtmlRenderer {
     pub fn render(source: &str) -> String {
         let parser = Parser::new_ext(source, MarkdownParser::base_options())
-            .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)));
+            .filter_map(MarkdownUrl::filter_event);
         let mut out = String::new();
         html::push_html(&mut out, parser);
         out
@@ -20,7 +20,7 @@ impl HtmlRenderer {
         let mut word_index = 0;
         let mut events = Vec::new();
         for event in Parser::new_ext(source, MarkdownParser::base_options())
-            .filter(|event| !matches!(event, Event::Html(_) | Event::InlineHtml(_)))
+            .filter_map(MarkdownUrl::filter_event)
         {
             match event {
                 Event::Text(text) => {
@@ -134,5 +134,18 @@ mod tests {
             HtmlRenderer::plain_text("## Final **answer** with ~~strike~~ and `code`"),
             "Final answer with strike and code"
         );
+    }
+
+    #[test]
+    fn neutralizes_unsafe_link_and_image_schemes() {
+        let rendered = HtmlRenderer::render(
+            "[xss](javascript:alert(1)) [vmux](vmux://terminal/) [safe](https://example.com) ![img](javascript:alert(2))",
+        );
+        assert!(!rendered.contains("javascript:"));
+        assert!(!rendered.contains("vmux://"));
+        assert!(rendered.contains("https://example.com"));
+
+        let streamed = HtmlRenderer::render_streaming("[click](JaVaScRiPt:alert(1))", "");
+        assert!(!streamed.to_ascii_lowercase().contains("javascript:"));
     }
 }

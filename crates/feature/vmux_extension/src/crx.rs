@@ -1,160 +1,99 @@
 use sha2::{Digest, Sha256};
-use std::io::Read;
-use std::path::Path;
 
-pub struct CrxArchive(Vec<u8>);
+pub use crate::driver::crx::CrxArchive;
 
-impl CrxArchive {
-    pub fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
+pub struct CrxHeader<'a>(pub &'a [u8]);
+
+impl<'a> CrxHeader<'a> {
+    pub fn parse(&self) -> Result<(Vec<(bool, &'a [u8], &'a [u8])>, Option<&'a [u8]>), String> {
+        let mut proofs = Vec::new();
+        let mut signed_header_data = None;
+        for (field_num, field) in CrxProtobuf(self.0).length_fields()? {
+            match field_num {
+                2 => {
+                    if let Some((pk, sig)) = Self::proof(field) {
+                        proofs.push((true, pk, sig));
+                    }
+                }
+                3 => {
+                    if let Some((pk, sig)) = Self::proof(field) {
+                        proofs.push((false, pk, sig));
+                    }
+                }
+                10000 => signed_header_data = Some(field),
+                _ => {}
+            }
+        }
+        Ok((proofs, signed_header_data))
     }
 
-    pub fn zip_offset(&self) -> Result<usize, String> {
-        if self.0.len() < 16 || &self.0[0..4] != b"Cr24" {
-            return Err("not a crx (bad magic)".into());
-        }
-        let version = u32::from_le_bytes(self.0[4..8].try_into().unwrap());
-        match version {
-            3 => {
-                let header_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap()) as usize;
-                12usize
-                    .checked_add(header_len)
-                    .filter(|offset| *offset <= self.0.len())
-                    .ok_or_else(|| "crx3 header length out of range".to_string())
-            }
-            2 => {
-                let public_key_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap()) as usize;
-                let signature_len = u32::from_le_bytes(self.0[12..16].try_into().unwrap()) as usize;
-                16usize
-                    .checked_add(public_key_len)
-                    .and_then(|offset| offset.checked_add(signature_len))
-                    .filter(|offset| *offset <= self.0.len())
-                    .ok_or_else(|| "crx2 header length out of range".to_string())
-            }
-            version => Err(format!("unsupported crx version {version}")),
-        }
-    }
-
-    pub fn unpack(&self, destination: &Path) -> Result<(), String> {
-        let offset = self.zip_offset()?;
-        let cursor = std::io::Cursor::new(&self.0[offset..]);
-        let mut archive = zip::ZipArchive::new(cursor).map_err(|error| error.to_string())?;
-        for index in 0..archive.len() {
-            let mut file = archive.by_index(index).map_err(|error| error.to_string())?;
-            let Some(name) = file.enclosed_name() else {
-                continue;
-            };
-            let output = destination.join(name);
-            if file.is_dir() {
-                crate::driver::fs::ExtensionFsIo::create_dir_all(&output)
-                    .map_err(|error| error.to_string())?;
-                continue;
-            }
-            if let Some(parent) = output.parent() {
-                crate::driver::fs::ExtensionFsIo::create_dir_all(parent)
-                    .map_err(|error| error.to_string())?;
-            }
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())?;
-            crate::driver::fs::ExtensionFsIo::write(&output, bytes)
-                .map_err(|error| error.to_string())?;
-        }
-        Ok(())
-    }
-
-    pub fn public_key_for(&self, expected_id: &str) -> Option<Vec<u8>> {
-        self.public_keys().into_iter().find(|public_key| {
-            ChromeExtensionId::from_public_key(public_key).as_str() == expected_id
-        })
-    }
-
-    pub fn public_keys(&self) -> Vec<Vec<u8>> {
-        if self.0.len() < 12 || &self.0[0..4] != b"Cr24" {
-            return Vec::new();
-        }
-        if u32::from_le_bytes(self.0[4..8].try_into().unwrap_or_default()) != 3 {
-            return Vec::new();
-        }
-        let header_len = u32::from_le_bytes(self.0[8..12].try_into().unwrap_or_default()) as usize;
-        let Some(end) = 12usize.checked_add(header_len) else {
+    pub fn rsa_public_keys(&self) -> Vec<Vec<u8>> {
+        let Ok(fields) = CrxProtobuf(self.0).length_fields() else {
             return Vec::new();
         };
-        if end > self.0.len() {
-            return Vec::new();
-        }
-        Self::header_public_keys(&self.0[12..end])
+        fields
+            .into_iter()
+            .filter(|(field_num, _)| *field_num == 2)
+            .filter_map(|(_, field)| CrxProtobuf(field).find_field(1))
+            .map(<[u8]>::to_vec)
+            .collect()
     }
 
-    fn header_public_keys(header: &[u8]) -> Vec<Vec<u8>> {
-        let mut keys = Vec::new();
+    pub fn signed_crx_id(&self) -> Option<&'a [u8]> {
+        CrxProtobuf(self.0).find_field(1)
+    }
+
+    fn proof(message: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+        let wire = CrxProtobuf(message);
+        Some((wire.find_field(1)?, wire.find_field(2)?))
+    }
+}
+
+pub struct CrxProtobuf<'a>(pub &'a [u8]);
+
+impl<'a> CrxProtobuf<'a> {
+    pub fn length_fields(&self) -> Result<Vec<(u64, &'a [u8])>, String> {
+        let mut out = Vec::new();
         let mut index = 0;
-        while index < header.len() {
-            let Some((tag, advanced)) = Self::read_varint(header, index) else {
-                break;
-            };
-            index += advanced;
+        while index < self.0.len() {
+            let (tag, adv) = Self::varint(self.0, index).ok_or("malformed crx3 header")?;
+            index += adv;
             match tag & 7 {
                 0 => {
-                    let Some((_, advanced)) = Self::read_varint(header, index) else {
-                        break;
-                    };
-                    index += advanced;
+                    index += Self::varint(self.0, index)
+                        .ok_or("malformed crx3 varint")?
+                        .1
                 }
-                1 => index += 8,
-                5 => index += 4,
+                1 => index = Self::advance(index, 8, self.0.len())?,
+                5 => index = Self::advance(index, 4, self.0.len())?,
                 2 => {
-                    let Some((length, advanced)) = Self::read_varint(header, index) else {
-                        break;
-                    };
-                    index += advanced;
-                    let Some(stop) = index.checked_add(length as usize) else {
-                        break;
-                    };
-                    if stop > header.len() {
-                        break;
-                    }
-                    if tag >> 3 == 2
-                        && let Some(public_key) = Self::proof_public_key(&header[index..stop])
-                    {
-                        keys.push(public_key);
-                    }
+                    let (len, adv) = Self::varint(self.0, index).ok_or("malformed crx3 length")?;
+                    index += adv;
+                    let stop = Self::advance(index, len as usize, self.0.len())?;
+                    out.push((tag >> 3, &self.0[index..stop]));
                     index = stop;
                 }
-                _ => break,
+                _ => return Err("unsupported protobuf wire type in crx3 header".to_string()),
             }
         }
-        keys
+        Ok(out)
     }
 
-    fn proof_public_key(message: &[u8]) -> Option<Vec<u8>> {
-        let mut index = 0;
-        while index < message.len() {
-            let (tag, advanced) = Self::read_varint(message, index)?;
-            index += advanced;
-            match tag & 7 {
-                0 => index += Self::read_varint(message, index)?.1,
-                1 => index += 8,
-                5 => index += 4,
-                2 => {
-                    let (length, advanced) = Self::read_varint(message, index)?;
-                    index += advanced;
-                    let stop = index.checked_add(length as usize)?;
-                    if stop > message.len() {
-                        return None;
-                    }
-                    if tag >> 3 == 1 {
-                        return Some(message[index..stop].to_vec());
-                    }
-                    index = stop;
-                }
-                _ => return None,
-            }
-        }
-        None
+    pub fn find_field(&self, field_num: u64) -> Option<&'a [u8]> {
+        self.length_fields()
+            .ok()?
+            .into_iter()
+            .find_map(|(num, bytes)| (num == field_num).then_some(bytes))
     }
 
-    fn read_varint(bytes: &[u8], start: usize) -> Option<(u64, usize)> {
+    fn advance(index: usize, amount: usize, max: usize) -> Result<usize, String> {
+        index
+            .checked_add(amount)
+            .filter(|next| *next <= max)
+            .ok_or_else(|| "truncated crx3 header".to_string())
+    }
+
+    fn varint(bytes: &[u8], start: usize) -> Option<(u64, usize)> {
         let mut value = 0u64;
         let mut shift = 0u32;
         let mut index = start;
@@ -170,6 +109,45 @@ impl CrxArchive {
                 return None;
             }
         }
+    }
+}
+
+pub struct SpkiKey<'a>(pub &'a [u8]);
+
+impl<'a> SpkiKey<'a> {
+    pub fn bit_string(&self) -> Option<&'a [u8]> {
+        let (outer_body, outer_rest) = Self::tlv(self.0, 0x30)?;
+        if !outer_rest.is_empty() {
+            return None;
+        }
+        let (_, after_alg) = Self::tlv(outer_body, 0x30)?;
+        let (bit_string, tail) = Self::tlv(after_alg, 0x03)?;
+        if !tail.is_empty() || bit_string.is_empty() || bit_string[0] != 0 {
+            return None;
+        }
+        Some(&bit_string[1..])
+    }
+
+    fn tlv(input: &'a [u8], expected_tag: u8) -> Option<(&'a [u8], &'a [u8])> {
+        if *input.first()? != expected_tag {
+            return None;
+        }
+        let first_len = *input.get(1)?;
+        let (len, header_len) = if first_len & 0x80 == 0 {
+            (first_len as usize, 2usize)
+        } else {
+            let count = (first_len & 0x7f) as usize;
+            if count == 0 || count > 4 || input.len() < 2 + count {
+                return None;
+            }
+            let mut len = 0usize;
+            for &byte in &input[2..2 + count] {
+                len = (len << 8) | (byte as usize);
+            }
+            (len, 2 + count)
+        };
+        let end = header_len.checked_add(len)?;
+        (end <= input.len()).then(|| (&input[header_len..end], &input[end..]))
     }
 }
 
@@ -192,6 +170,23 @@ impl ChromeExtensionId {
 
     pub fn into_string(self) -> String {
         self.0
+    }
+
+    pub fn decode_raw_id(id: &str) -> Option<[u8; 16]> {
+        let bytes = id.as_bytes();
+        if bytes.len() != 32 {
+            return None;
+        }
+        let mut out = [0u8; 16];
+        for i in 0..16 {
+            let hi = bytes[i * 2];
+            let lo = bytes[i * 2 + 1];
+            if !(b'a'..=b'p').contains(&hi) || !(b'a'..=b'p').contains(&lo) {
+                return None;
+            }
+            out[i] = ((hi - b'a') << 4) | (lo - b'a');
+        }
+        Some(out)
     }
 }
 

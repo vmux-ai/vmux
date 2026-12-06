@@ -180,16 +180,13 @@ impl ServiceHandle {
                 return false;
             }
         };
-        let pid: i32 = match pid_str.trim().parse() {
-            Ok(p) => p,
-            Err(_) => {
-                tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
-                ServiceRuntimeFiles::remove(&paths);
-                return false;
-            }
+        let Ok(pid) = pid_str.trim().parse::<i32>() else {
+            tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
+            ServiceRuntimeFiles::remove(&paths);
+            return false;
         };
-        if unsafe { libc::kill(pid, 0) } != 0 {
-            tracing::warn!(pid, "stale service — cleaning up");
+        if !RunningDaemon::new(pid).is_alive() {
+            tracing::warn!(pid, "stale or invalid service — cleaning up");
             ServiceRuntimeFiles::remove(&paths);
             return false;
         }

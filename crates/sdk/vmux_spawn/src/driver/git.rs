@@ -2,11 +2,14 @@ use std::process::Command;
 
 pub const GIT_ISOLATED_ENV_VARS: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_ASKPASS",
     "GIT_COMMON_DIR",
     "GIT_CONFIG",
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
     "GIT_DIR",
+    "GIT_EXEC_PATH",
+    "GIT_EXTERNAL_DIFF",
     "GIT_GRAFT_FILE",
     "GIT_IMPLICIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -15,7 +18,11 @@ pub const GIT_ISOLATED_ENV_VARS: &[&str] = &[
     "GIT_PREFIX",
     "GIT_REPLACE_REF_BASE",
     "GIT_SHALLOW_FILE",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_TEMPLATE_DIR",
     "GIT_WORK_TREE",
+    "SSH_ASKPASS",
 ];
 
 pub fn scrub_git_env(command: &mut Command) {
