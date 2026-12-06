@@ -10,7 +10,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType};
 use vmux_api::input::KeyModifiers;
 
 use crate::driver::window_input::WindowInputInbox;
-use crate::window_interaction::WindowResizeDrag;
+use crate::window_interaction::WindowResizeDragControl;
 
 pub(crate) struct InputMonitor {
     pub(crate) pointer: vmux_input::PointerInbox,
@@ -206,7 +206,7 @@ impl InputMonitor {
             } else {
                 Self::MOUSE_DRAG_WAKE_INTERVAL
             };
-            if WindowResizeDrag::motion_should_wake(
+            if WindowResizeDragControl::motion_should_wake(
                 event_type != NSEventType::MouseMoved,
                 sampled,
                 self.windows.was_windowed(source),
@@ -218,7 +218,7 @@ impl InputMonitor {
                 (self.wake)(interval);
             }
         } else if event_type == NSEventType::ScrollWheel {
-            if WindowResizeDrag::scroll_should_wake(
+            if WindowResizeDragControl::scroll_should_wake(
                 self.windows.layout_inside(source),
                 sampled,
                 native_webview,

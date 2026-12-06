@@ -45,14 +45,16 @@ struct WindowGlassState {
     active_confirmed: bool,
 }
 
-impl WindowGlassState {
+struct GlassStateView<'a>(&'a WindowGlassState);
+
+impl GlassStateView<'_> {
     const ACTIVATION_RETRY_BUDGET: Duration = Duration::from_secs(3);
 
     fn should_attempt_activation(&self) -> bool {
-        if !self.revealed || self.active_confirmed {
+        if !self.0.revealed || self.0.active_confirmed {
             return false;
         }
-        match self.revealed_at.map(|at| at.elapsed()) {
+        match self.0.revealed_at.map(|at| at.elapsed()) {
             Some(elapsed) => elapsed < Self::ACTIVATION_RETRY_BUDGET,
             None => true,
         }
@@ -153,7 +155,7 @@ fn activate_revealed_window(
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
 ) {
     for (entity, mut state) in &mut windows {
-        if !state.should_attempt_activation() {
+        if !GlassStateView(&state).should_attempt_activation() {
             continue;
         }
         if crate::macos::MacWindow::ensure_key(entity) {
@@ -226,7 +228,7 @@ fn sync_window_visibility(
         let visible = !fullscreen;
         if native.has_backdrop() {
             native.sync_backdrop_frame();
-            let shadowed = WindowGlassState::focus_shadow_visible(
+            let shadowed = GlassStateView::focus_shadow_visible(
                 focused_window.entity() == Some(entity),
                 window.visible,
                 fullscreen,
@@ -243,7 +245,7 @@ fn sync_window_visibility(
         state.visible = visible;
     }
 
-    let [r, g, b] = WindowGlassState::fullscreen_background(appearance.0);
+    let [r, g, b] = GlassStateView::fullscreen_background(appearance.0);
     let solid = focused_fullscreen || crate::driver::macos_window::BackgroundWindow::enabled();
     let want_clear = if solid {
         Color::srgb(r, g, b)
@@ -259,7 +261,7 @@ fn keep_surface_background(
     windows: Query<(Entity, &vmux_ecs::WindowFullscreen), With<Window>>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
-    let background = WindowGlassState::fullscreen_background(appearance.0);
+    let background = GlassStateView::fullscreen_background(appearance.0);
     let background_mode = crate::driver::macos_window::BackgroundWindow::enabled();
     for (entity, fullscreen) in &windows {
         NativeWindowGlass::apply_surface_background(
@@ -273,7 +275,9 @@ fn keep_surface_background(
 mod tests {
     use super::*;
 
-    impl WindowGlassState {
+    struct GlassFixture;
+
+    impl GlassFixture {
         fn reveal_test_app(reveal_ready: bool) -> App {
             let mut app = App::new();
             app.add_systems(Update, reveal_window);
@@ -295,7 +299,7 @@ mod tests {
 
     #[test]
     fn startup_window_stays_hidden_until_reveal_ready() {
-        let mut app = WindowGlassState::reveal_test_app(false);
+        let mut app = GlassFixture::reveal_test_app(false);
 
         app.update();
 
@@ -309,7 +313,7 @@ mod tests {
 
     #[test]
     fn startup_window_reveals_after_reveal_ready() {
-        let mut app = WindowGlassState::reveal_test_app(true);
+        let mut app = GlassFixture::reveal_test_app(true);
 
         app.update();
 
@@ -324,7 +328,7 @@ mod tests {
     #[test]
     fn no_activation_before_reveal() {
         let state = WindowGlassState::default();
-        assert!(!state.should_attempt_activation());
+        assert!(!GlassStateView(&state).should_attempt_activation());
     }
 
     #[test]
@@ -338,8 +342,8 @@ mod tests {
             revealed_at: Some(Instant::now()),
             ..default()
         };
-        assert!(immediate.should_attempt_activation());
-        assert!(fresh.should_attempt_activation());
+        assert!(GlassStateView(&immediate).should_attempt_activation());
+        assert!(GlassStateView(&fresh).should_attempt_activation());
     }
 
     #[test]
@@ -350,7 +354,7 @@ mod tests {
             active_confirmed: true,
             ..default()
         };
-        assert!(!state.should_attempt_activation());
+        assert!(!GlassStateView(&state).should_attempt_activation());
     }
 
     #[test]
@@ -360,7 +364,7 @@ mod tests {
             revealed_at: Some(
                 Instant::now()
                     .checked_sub(
-                        WindowGlassState::ACTIVATION_RETRY_BUDGET - Duration::from_millis(50),
+                        GlassStateView::ACTIVATION_RETRY_BUDGET - Duration::from_millis(50),
                     )
                     .unwrap(),
             ),
@@ -371,21 +375,21 @@ mod tests {
             revealed_at: Some(
                 Instant::now()
                     .checked_sub(
-                        WindowGlassState::ACTIVATION_RETRY_BUDGET + Duration::from_millis(10),
+                        GlassStateView::ACTIVATION_RETRY_BUDGET + Duration::from_millis(10),
                     )
                     .unwrap(),
             ),
             ..default()
         };
-        assert!(within.should_attempt_activation());
-        assert!(!expired.should_attempt_activation());
+        assert!(GlassStateView(&within).should_attempt_activation());
+        assert!(!GlassStateView(&expired).should_attempt_activation());
     }
 
     #[test]
     fn only_the_focused_visible_window_gets_the_emphasis_shadow() {
-        assert!(WindowGlassState::focus_shadow_visible(true, true, false));
-        assert!(!WindowGlassState::focus_shadow_visible(false, true, false));
-        assert!(!WindowGlassState::focus_shadow_visible(true, false, false));
-        assert!(!WindowGlassState::focus_shadow_visible(true, true, true));
+        assert!(GlassStateView::focus_shadow_visible(true, true, false));
+        assert!(!GlassStateView::focus_shadow_visible(false, true, false));
+        assert!(!GlassStateView::focus_shadow_visible(true, false, false));
+        assert!(!GlassStateView::focus_shadow_visible(true, true, true));
     }
 }

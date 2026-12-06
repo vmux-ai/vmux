@@ -40,8 +40,10 @@ fn show(
         commands.entity(owner).insert(Closed);
         return;
     }
-    let Some(panel) = NativeSplashPanel::show(vmux_profile::Product::name(), &boot.display(pages))
-    else {
+    let Some(panel) = NativeSplashPanel::show(
+        vmux_profile::Product::name(),
+        &crate::boot_status::SplashStatusView(boot).display(pages),
+    ) else {
         return;
     };
     state.panel = Some(panel);
@@ -107,6 +109,6 @@ fn update_text(state: NonSend<SplashPanelHandle>, owners: Query<(&SplashStatus, 
         return;
     };
     if let (Some(panel), Ok((status, pages))) = (&state.panel, owners.get(owner)) {
-        panel.update_status(&status.display(pages));
+        panel.update_status(&crate::boot_status::SplashStatusView(status).display(pages));
     }
 }

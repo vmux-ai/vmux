@@ -10,7 +10,7 @@ use vmux_input::{PointerCapture, PointerSet};
 
 use super::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
 use crate::driver::window_input::WindowInputInbox;
-use crate::window_interaction::{WindowFrame, WindowResizeDrag, WindowTitlebarGesture};
+use crate::window_interaction::{WindowFrame, WindowResizeDragControl, WindowTitlebarGesture};
 
 pub(super) struct WindowInputEffectsPlugin;
 
@@ -162,7 +162,7 @@ fn publish(
                 continue;
             }
             let frame = window.frame();
-            let grip = WindowResizeDrag::GRIP_PX;
+            let grip = WindowResizeDragControl::GRIP_PX;
             let x = frame.origin.x;
             let y = frame.origin.y;
             let width = frame.size.width;

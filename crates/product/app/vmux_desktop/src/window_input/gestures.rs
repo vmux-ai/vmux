@@ -6,7 +6,8 @@ use super::{
     WindowNativeDrag,
 };
 use crate::window_interaction::{
-    TitlebarClick, TitlebarClicks, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
+    TitlebarClick, TitlebarClicks, TitlebarClicksControl, WindowResizeDrag,
+    WindowResizeDragControl, WindowTitlebarGesture, WindowZoom, WindowZoomControl,
 };
 
 pub(super) struct WindowInputGesturesPlugin;
@@ -56,7 +57,7 @@ fn gestures(
             WindowInputKind::Cancel => {
                 resize.active = false;
                 native_drag.0 = None;
-                clicks.forget();
+                TitlebarClicksControl(&mut clicks).forget();
                 capture.clear();
                 gesture.live_resize = false;
             }
@@ -64,18 +65,23 @@ fn gestures(
             WindowInputKind::LiveResizeEnd => gesture.live_resize = false,
             WindowInputKind::Down => {
                 native_drag.0 = None;
-                if resize.begin(input.frame, input.cursor, input.minimum, input.fullscreen) {
+                if WindowResizeDragControl(&mut resize).begin(
+                    input.frame,
+                    input.cursor,
+                    input.minimum,
+                    input.fullscreen,
+                ) {
                     capture.claim(input.window, MouseButton::Left);
                     capture.consume(input.token);
                     gesture.live_resize = true;
-                    clicks.forget();
+                    TitlebarClicksControl(&mut clicks).forget();
                     continue;
                 }
                 if !regions.contains(input.window, input.position) {
-                    clicks.forget();
+                    TitlebarClicksControl(&mut clicks).forget();
                     continue;
                 }
-                let count = clicks.count(
+                let count = TitlebarClicksControl(&mut clicks).count(
                     TitlebarClick {
                         at: input.timestamp,
                         x: input.position.x,
@@ -86,7 +92,7 @@ fn gestures(
                 );
                 let kind = WindowTitlebarGesture::resolve(count, input.preference.as_deref());
                 let frame = (kind == WindowTitlebarGesture::Zoom)
-                    .then(|| zoom.toggled(input.frame, input.screen));
+                    .then(|| WindowZoomControl(&mut zoom).toggled(input.frame, input.screen));
                 capture.claim(input.window, MouseButton::Left);
                 capture.consume(input.token);
                 if kind == WindowTitlebarGesture::Drag {
@@ -106,7 +112,8 @@ fn gestures(
                 }
                 if resize.active {
                     capture.consume(input.token);
-                    let frame = resize.resized_frame(input.cursor.x as f64, input.cursor.y as f64);
+                    let frame = WindowResizeDragControl(&mut resize)
+                        .resized_frame(input.cursor.x as f64, input.cursor.y as f64);
                     effects.write(WindowEffect {
                         window: input.window,
                         token: input.token,
