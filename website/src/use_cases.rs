@@ -51,7 +51,7 @@ const USE_CASES: &[CaseItem] = &[
         prompt: "Fix the login button staying disabled after a valid email is entered. Reproduce the issue, make the change on a task branch, add a regression test, and run the project's checks. Show me the diff and the result before publishing it.",
         screenshot: "/screenshots/usecase-make-a-pr.png",
         screenshot_alt: "Vmux Desktop showing live web preview beside Rust Code Editor and Terminal running cargo test",
-        caption: "Live web preview + Rust Code editor + Terminal running git diff and cargo test in one 14-inch workspace.",
+        caption: "Live web preview, Rust Code editor, and Terminal running git diff and cargo test in one workspace.",
         steps: [
             (
                 "Reproduce live",

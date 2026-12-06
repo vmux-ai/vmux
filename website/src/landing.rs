@@ -456,16 +456,13 @@ fn StickyVisualStage(
     label: String,
     steps: Vec<PillarStepData>,
 ) -> Element {
+    let _ = (index, label);
     let mut selected = use_signal(|| 0usize);
     let active_idx = selected().min(steps.len().saturating_sub(1));
     let active_step = &steps[active_idx];
 
     rsx! {
         div { class: "animate-panel-reveal overflow-hidden rounded-xl border border-border bg-surface",
-            div { class: "flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
-                span { class: "text-text", "{index} — {label}" }
-                span { "step 0{active_idx + 1} / 0{steps.len()}" }
-            }
             img {
                 key: "{active_step.screenshot}",
                 src: "{active_step.screenshot}",
