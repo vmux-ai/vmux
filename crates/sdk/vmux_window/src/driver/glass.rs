@@ -4,17 +4,17 @@ use std::ptr::NonNull;
 use bevy_ecs::prelude::Entity;
 use bevy_winit::WINIT_WINDOWS;
 use objc2::{
-    ClassType, MainThreadMarker, MainThreadOnly,
+    AnyThread, ClassType, MainThreadMarker, MainThreadOnly,
     rc::Retained,
     runtime::{AnyClass, AnyObject},
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSPanel, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowDidMoveNotification, NSWindowDidResizeNotification, NSWindowOrderingMode,
-    NSWindowStyleMask,
+    NSGlassEffectViewStyle, NSImage, NSImageScaling, NSImageView, NSPanel, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidMoveNotification, NSWindowDidResizeNotification,
+    NSWindowOrderingMode, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tracing::{info, warn};
 
@@ -25,6 +25,7 @@ pub struct NativeWindowGlass {
     glass: Option<Retained<NSGlassEffectView>>,
     backdrop_window: Option<Retained<NSPanel>>,
     parent_window: Option<Retained<NSWindow>>,
+    wallpaper_view: Option<Retained<NSImageView>>,
     observers: Vec<Retained<AnyObject>>,
 }
 
@@ -40,6 +41,7 @@ impl NativeWindowGlass {
                 glass: None,
                 backdrop_window: None,
                 parent_window: Some(parent_window),
+                wallpaper_view: None,
                 observers: Vec::new(),
             });
         }
@@ -54,6 +56,7 @@ impl NativeWindowGlass {
             glass: Some(glass),
             backdrop_window: Some(backdrop_window),
             parent_window: Some(parent_window),
+            wallpaper_view: None,
             observers,
         };
         info!(
@@ -134,6 +137,55 @@ impl NativeWindowGlass {
         if let Some(window) = content.window() {
             window.setOpaque(opaque);
             window.setBackgroundColor(Some(&color));
+        }
+    }
+
+    pub fn sync_surface_wallpaper(&mut self, entity: Entity, path: Option<&str>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(ns_view) = Self::content_view_ptr(entity) else {
+            return;
+        };
+        let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
+        let Some(path) = path else {
+            if let Some(view) = self.wallpaper_view.take() {
+                view.removeFromSuperview();
+            }
+            return;
+        };
+        if self.wallpaper_view.is_none() {
+            let ns_path = NSString::from_str(path);
+            let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path) else {
+                return;
+            };
+            let image_view = NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
+            image_view.setImage(Some(&image));
+            image_view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+            image_view.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            content.addSubview_positioned_relativeTo(
+                &image_view,
+                NSWindowOrderingMode::Below,
+                None,
+            );
+            self.wallpaper_view = Some(image_view);
+        }
+        if let Some(view) = &self.wallpaper_view {
+            let bounds = content.bounds();
+            if view.frame() != bounds {
+                view.setFrame(bounds);
+            }
+            let subviews = content.subviews();
+            let view_ref: &NSView = view;
+            let already_bottom = subviews.firstObject().is_some_and(|first| {
+                std::ptr::eq(&*first as *const NSView, view_ref as *const NSView)
+            });
+            if !already_bottom {
+                content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Below, None);
+            }
         }
     }
 
