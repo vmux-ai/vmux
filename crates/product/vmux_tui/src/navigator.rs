@@ -95,4 +95,36 @@ mod tests {
         assert!(out.contains("Add Project"));
         assert!(out.contains("alpha/"));
     }
+
+    #[test]
+    fn navigator_handles_multibyte_chunks_and_consumes_csi_in_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("alpha")).unwrap();
+        fs::create_dir_all(dir.path().join("beta")).unwrap();
+
+        let mut nav = FileNavigator::open(dir.path().to_path_buf(), NavigatorMode::Explore);
+        assert_eq!(nav.selected, 0);
+        let (consumed, action) = nav.handle_key(b"jj");
+        assert_eq!((consumed, action), (1, None));
+        assert_eq!(nav.selected, 1);
+
+        let (consumed_csi, action_csi) = nav.handle_key(b"\x1b[5~");
+        assert_eq!((consumed_csi, action_csi), (4, None));
+
+        let (consumed_slash, _) = nav.handle_key(b"/a");
+        assert_eq!(consumed_slash, 1);
+        assert!(nav.filtering);
+        let (consumed_arrow, _) = nav.handle_key(b"\x1b[D");
+        assert_eq!(consumed_arrow, 3);
+        assert!(nav.filtering);
+        assert_eq!(nav.filter, "");
+        nav.handle_key(b"a");
+        assert_eq!(nav.filter, "a");
+        let (consumed_bs, _) = nav.handle_key(b"\x7f!");
+        assert_eq!(consumed_bs, 1);
+        assert_eq!(nav.filter, "");
+        let (consumed_enter, _) = nav.handle_key(b"\r!");
+        assert_eq!(consumed_enter, 1);
+        assert!(!nav.filtering);
+    }
 }

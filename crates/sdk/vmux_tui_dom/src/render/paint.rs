@@ -54,6 +54,33 @@ impl TuiPainter<'_, '_> {
         );
         dom.tree_mut().clear_dirty();
     }
+
+    fn child_clip(node: &TuiDomNode, bounds: (i32, i32, i32, i32), clip: CellRect) -> CellRect {
+        let inset = i32::from(node.spec.style.border.inset());
+        if matches!(node.spec.style.overflow, Overflow::Clip | Overflow::Scroll) || inset > 0 {
+            CellRect::from_signed_bounds(
+                bounds.0 + inset,
+                bounds.1 + inset,
+                bounds.2 - inset,
+                bounds.3 - inset,
+            )
+            .intersect(clip)
+        } else {
+            clip
+        }
+    }
+
+    fn next_scroll_offset(node: &TuiDomNode, current: (i32, i32)) -> (i32, i32) {
+        match node.spec.kind {
+            NodeKind::ScrollView {
+                scroll_x, scroll_y, ..
+            } => {
+                let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
+                (current.0 + i32::from(sx), current.1 + i32::from(sy))
+            }
+            _ => current,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -84,12 +111,12 @@ fn paint_subtree(
         return;
     };
     let raw = CellRect::from_computed(layout);
-    let rect = CellRect {
-        x: (i32::from(raw.x) - scroll_offset.0).max(0) as u16,
-        y: (i32::from(raw.y) - scroll_offset.1).max(0) as u16,
-        width: raw.width,
-        height: raw.height,
-    };
+    let left = i32::from(raw.x) - scroll_offset.0;
+    let top = i32::from(raw.y) - scroll_offset.1;
+    let right = left + i32::from(raw.width);
+    let bottom = top + i32::from(raw.height);
+    let bounds = (left, top, right, bottom);
+    let rect = CellRect::from_signed_bounds(left, top, right, bottom);
     let z_index = base_z.saturating_add(node.spec.style.z_index);
     let style = node.spec.style.cell.merge(inherited);
 
@@ -98,13 +125,13 @@ fn paint_subtree(
     }
 
     let visible = rect.intersect(clip);
-    if !visible.is_empty() {
+    if right > 0 && bottom > 0 && !visible.is_empty() {
         if style.bg != Color::Reset || matches!(node.spec.kind, NodeKind::Modal { .. }) {
             fill_rect(grid, rect, clip, style);
         }
         draw_border(
             grid,
-            rect,
+            bounds,
             clip,
             node.spec.style.border,
             node.spec.style.border_color,
@@ -117,36 +144,11 @@ fn paint_subtree(
             focusable: node.spec.focusable,
             scrollable: matches!(node.spec.kind, NodeKind::ScrollView { .. }),
         });
-        paint_leaf_content(focused, tick, node, rect, clip, style, grid);
+        paint_leaf_content(focused, tick, node, bounds, clip, style, grid);
     }
 
-    let child_clip = if matches!(node.spec.style.overflow, Overflow::Clip | Overflow::Scroll)
-        || node.spec.style.border.inset() > 0
-    {
-        let inset = node.spec.style.border.inset();
-        let inner = CellRect {
-            x: rect.x.saturating_add(inset),
-            y: rect.y.saturating_add(inset),
-            width: rect.width.saturating_sub(inset * 2),
-            height: rect.height.saturating_sub(inset * 2),
-        };
-        inner.intersect(clip)
-    } else {
-        clip
-    };
-
-    let next_scroll = match node.spec.kind {
-        NodeKind::ScrollView {
-            scroll_x, scroll_y, ..
-        } => {
-            let (sx, sy) = node.scroll_override.unwrap_or((scroll_x, scroll_y));
-            (
-                scroll_offset.0 + i32::from(sx),
-                scroll_offset.1 + i32::from(sy),
-            )
-        }
-        _ => scroll_offset,
-    };
+    let child_clip = TuiPainter::child_clip(node, bounds, clip);
+    let next_scroll = TuiPainter::next_scroll_offset(node, scroll_offset);
 
     let mut children = node.children.clone();
     children.sort_by_key(|child| {
@@ -176,6 +178,9 @@ fn dim_backdrop(grid: &mut CellGrid) {
     for row in 0..bounds.height {
         for col in 0..bounds.width {
             if let Some(cell) = grid.cell(col, row).cloned() {
+                if cell.continuation {
+                    continue;
+                }
                 let mut dimmed = cell.style;
                 dimmed.modifiers.dim = true;
                 grid.set_cell(col, row, &cell.symbol, cell.width, dimmed);
@@ -195,7 +200,7 @@ fn fill_rect(grid: &mut CellGrid, rect: CellRect, clip: CellRect, style: CellSty
 
 fn draw_border(
     grid: &mut CellGrid,
-    rect: CellRect,
+    bounds: (i32, i32, i32, i32),
     clip: CellRect,
     border: BorderStyle,
     border_color: Color,
@@ -204,7 +209,8 @@ fn draw_border(
     let Some((tl, tr, bl, br, h, v)) = border.glyphs() else {
         return;
     };
-    if rect.width < 2 || rect.height < 2 {
+    let (left, top, right, bottom) = bounds;
+    if right - left < 2 || bottom - top < 2 {
         return;
     }
     let style = CellStyle {
@@ -213,84 +219,112 @@ fn draw_border(
         ..CellStyle::default()
     };
     let clip = clip.intersect(grid.bounds());
-    let right = rect.right() - 1;
-    let bottom = rect.bottom() - 1;
+    if clip.is_empty() {
+        return;
+    }
+    let right_edge = right - 1;
+    let bottom_edge = bottom - 1;
     for (col, row, glyph) in [
-        (rect.x, rect.y, tl),
-        (right, rect.y, tr),
-        (rect.x, bottom, bl),
-        (right, bottom, br),
+        (left, top, tl),
+        (right_edge, top, tr),
+        (left, bottom_edge, bl),
+        (right_edge, bottom_edge, br),
     ] {
-        if clip.contains(col, row) {
-            grid.set_cell(col, row, glyph, 1, style);
+        if let (Ok(c), Ok(r)) = (u16::try_from(col), u16::try_from(row))
+            && clip.contains(c, r)
+        {
+            grid.set_cell(c, r, glyph, 1, style);
         }
     }
-    for col in (rect.x + 1)..right {
-        if clip.contains(col, rect.y) {
-            grid.set_cell(col, rect.y, h, 1, style);
+    let h_start = (left + 1).max(i32::from(clip.x));
+    let h_end = right_edge.min(i32::from(clip.right()));
+    for col in h_start..h_end {
+        let c = col as u16;
+        if let Ok(r) = u16::try_from(top)
+            && clip.contains(c, r)
+        {
+            grid.set_cell(c, r, h, 1, style);
         }
-        if clip.contains(col, bottom) {
-            grid.set_cell(col, bottom, h, 1, style);
+        if let Ok(r) = u16::try_from(bottom_edge)
+            && clip.contains(c, r)
+        {
+            grid.set_cell(c, r, h, 1, style);
         }
     }
-    for row in (rect.y + 1)..bottom {
-        if clip.contains(rect.x, row) {
-            grid.set_cell(rect.x, row, v, 1, style);
+    let v_start = (top + 1).max(i32::from(clip.y));
+    let v_end = bottom_edge.min(i32::from(clip.bottom()));
+    for row in v_start..v_end {
+        let r = row as u16;
+        if let Ok(c) = u16::try_from(left)
+            && clip.contains(c, r)
+        {
+            grid.set_cell(c, r, v, 1, style);
         }
-        if clip.contains(right, row) {
-            grid.set_cell(right, row, v, 1, style);
+        if let Ok(c) = u16::try_from(right_edge)
+            && clip.contains(c, r)
+        {
+            grid.set_cell(c, r, v, 1, style);
         }
     }
 }
 
 fn draw_text(
     grid: &mut CellGrid,
-    rect: CellRect,
+    bounds: (i32, i32, i32, i32),
     clip: CellRect,
     text: &str,
     style: CellStyle,
     wrap: TextWrap,
 ) {
-    let visible = rect.intersect(clip).intersect(grid.bounds());
+    let (left, top, right, bottom) = bounds;
+    let visible = CellRect::from_signed_bounds(left, top, right, bottom)
+        .intersect(clip)
+        .intersect(grid.bounds());
     if visible.is_empty() {
         return;
     }
-    let mut row = rect.y;
+    let mut row = top;
     for line in text.split('\n') {
-        if row >= rect.bottom() {
+        if row >= bottom {
             break;
         }
-        let mut col = rect.x;
+        let mut col = left;
         for grapheme in line.graphemes(true) {
             let width = grapheme_cells(grapheme);
             if width == 0 {
                 continue;
             }
-            if col.saturating_add(u16::from(width)) > rect.right() {
+            let width_i32 = i32::from(width);
+            if col + width_i32 > right {
                 match wrap {
                     TextWrap::Wrap => {
-                        row = row.saturating_add(1);
-                        if row >= rect.bottom() {
+                        row += 1;
+                        if row >= bottom {
                             return;
                         }
-                        col = rect.x;
+                        col = left;
                     }
                     TextWrap::Truncate => {
-                        if rect.width > 0 && visible.contains(rect.right() - 1, row) {
-                            grid.set_cell(rect.right() - 1, row, "…", 1, style);
+                        if right > left
+                            && let (Ok(c), Ok(r)) = (u16::try_from(right - 1), u16::try_from(row))
+                            && visible.contains(c, r)
+                        {
+                            grid.set_cell(c, r, "…", 1, style);
                         }
                         break;
                     }
                     TextWrap::None => break,
                 }
             }
-            if visible.contains(col, row) && col.saturating_add(u16::from(width)) <= visible.right()
+            if let (Ok(c), Ok(r)) = (u16::try_from(col), u16::try_from(row))
+                && visible.contains(c, r)
+                && c.saturating_add(u16::from(width)) <= visible.right()
             {
-                grid.set_cell(col, row, grapheme, width, style);
+                grid.set_cell(c, r, grapheme, width, style);
             }
-            col = col.saturating_add(u16::from(width));
+            col += width_i32;
         }
-        row = row.saturating_add(1);
+        row += 1;
     }
 }
 
@@ -298,21 +332,21 @@ fn paint_leaf_content(
     focused: Option<ElementId>,
     tick: u64,
     node: &TuiDomNode,
-    rect: CellRect,
+    bounds: (i32, i32, i32, i32),
     clip: CellRect,
     style: CellStyle,
     grid: &mut CellGrid,
 ) {
-    let inset = node.spec.style.border.inset();
-    let inner = CellRect {
-        x: rect.x.saturating_add(inset),
-        y: rect.y.saturating_add(inset),
-        width: rect.width.saturating_sub(inset * 2),
-        height: rect.height.saturating_sub(inset * 2),
-    };
+    let inset = i32::from(node.spec.style.border.inset());
+    let inner_bounds = (
+        bounds.0 + inset,
+        bounds.1 + inset,
+        bounds.2 - inset,
+        bounds.3 - inset,
+    );
     match &node.spec.kind {
         NodeKind::Text(text) => {
-            draw_text(grid, inner, clip, text, style, node.spec.style.wrap);
+            draw_text(grid, inner_bounds, clip, text, style, node.spec.style.wrap);
         }
         NodeKind::TextInput {
             value,
@@ -332,29 +366,43 @@ fn paint_leaf_content(
             } else {
                 (value.as_str(), style)
             };
-            draw_text(grid, inner, clip, display, text_style, TextWrap::Wrap);
-            if is_focused && !inner.is_empty() {
-                let byte = node.caret_override.unwrap_or(*caret).min(value.len());
+            draw_text(
+                grid,
+                inner_bounds,
+                clip,
+                display,
+                text_style,
+                TextWrap::Wrap,
+            );
+            if is_focused && inner_bounds.2 > inner_bounds.0 && inner_bounds.3 > inner_bounds.1 {
+                let mut byte = node.caret_override.unwrap_or(*caret).min(value.len());
+                while byte > 0 && !value.is_char_boundary(byte) {
+                    byte -= 1;
+                }
                 let prefix = value.get(..byte).unwrap_or(value.as_str());
-                let line_idx = prefix.matches('\n').count() as u16;
+                let line_idx = i32::try_from(prefix.matches('\n').count()).unwrap_or(i32::MAX);
                 let last_line = prefix.rsplit('\n').next().unwrap_or("");
-                let col_offset = UnicodeWidthStr::width(last_line) as u16;
-                let cx = inner
-                    .x
+                let col_offset =
+                    i32::try_from(UnicodeWidthStr::width(last_line)).unwrap_or(i32::MAX);
+                let cx = inner_bounds
+                    .0
                     .saturating_add(col_offset)
-                    .min(inner.right().saturating_sub(1));
-                let cy = inner
-                    .y
+                    .min(inner_bounds.2 - 1);
+                let cy = inner_bounds
+                    .1
                     .saturating_add(line_idx)
-                    .min(inner.bottom().saturating_sub(1));
-                if clip.contains(cx, cy) {
+                    .min(inner_bounds.3 - 1);
+                if let (Ok(cx), Ok(cy)) = (u16::try_from(cx), u16::try_from(cy))
+                    && clip.contains(cx, cy)
+                {
                     grid.set_cursor(Some((cx, cy)));
                 }
             }
         }
         NodeKind::Rule { vertical } => {
             let glyph = if *vertical { "│" } else { "─" };
-            let visible = rect.intersect(clip);
+            let visible = CellRect::from_signed_bounds(bounds.0, bounds.1, bounds.2, bounds.3)
+                .intersect(clip);
             for row in visible.y..visible.bottom() {
                 for col in visible.x..visible.right() {
                     grid.set_cell(col, row, glyph, 1, style);
@@ -362,6 +410,12 @@ fn paint_leaf_content(
             }
         }
         NodeKind::MatrixRain { tick: base_tick } => {
+            let inner = CellRect::from_signed_bounds(
+                inner_bounds.0,
+                inner_bounds.1,
+                inner_bounds.2,
+                inner_bounds.3,
+            );
             paint_matrix_rain(inner, clip, style, base_tick.wrapping_add(tick), grid);
         }
         NodeKind::Box | NodeKind::ScrollView { .. } | NodeKind::Modal { .. } => {}

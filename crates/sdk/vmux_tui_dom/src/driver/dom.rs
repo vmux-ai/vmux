@@ -137,6 +137,13 @@ impl TuiDom {
         let Some(input_id) = self.tree.active_text_input(self.focused) else {
             return false;
         };
+        if self
+            .tree
+            .topmost_modal()
+            .is_some_and(|modal| !self.tree.is_descendant(input_id, modal))
+        {
+            return false;
+        }
         let Some(node) = self.tree.node(input_id) else {
             return false;
         };
@@ -150,7 +157,10 @@ impl TuiDom {
             return false;
         };
         let mut next = value.clone();
-        let insert_at = node.caret_override.unwrap_or(*caret).min(next.len());
+        let mut insert_at = node.caret_override.unwrap_or(*caret).min(next.len());
+        while insert_at > 0 && !next.is_char_boundary(insert_at) {
+            insert_at -= 1;
+        }
         let cleaned = if *multiline {
             pasted.to_string()
         } else {
@@ -231,6 +241,9 @@ impl TuiDom {
         };
         let mut next = value.clone();
         let mut pos = node.caret_override.unwrap_or(*caret).min(next.len());
+        while pos > 0 && !next.is_char_boundary(pos) {
+            pos -= 1;
+        }
         let multiline = *multiline;
         let has_key_listener = node.listeners.contains(KEY_EVENT);
         match key.code {

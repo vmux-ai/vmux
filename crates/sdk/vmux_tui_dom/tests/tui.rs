@@ -8,7 +8,8 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiPageReady, UiPlugin, UiStateWrite, UiSurface};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{
-    CellGrid, InputParser, TuiAnimationActive, TuiSession, TuiTerminalInput, encode_frame_diff,
+    CellGrid, InputParser, TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
+    encode_frame_diff,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 
@@ -402,4 +403,359 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
 
     let unchanged = encode_frame_diff(&grid, ColorProfile::TrueColor);
     assert!(unchanged.is_empty());
+}
+
+#[component]
+fn CaretAndScrollOverridePage() -> Element {
+    let mut text = use_signal(|| String::from("abcdef"));
+    let mut caret = use_signal(|| 6usize);
+    let mut scroll_y = use_signal(|| 0u16);
+
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            on_key: move |key: TuiKeyEvent| match key.code {
+                TuiKeyCode::Up => {
+                    text.set(String::from("日本語"));
+                    caret.set("日本語".len());
+                }
+                TuiKeyCode::Down => {
+                    text.set(String::from("日本語"));
+                    caret.set(4);
+                }
+                TuiKeyCode::PageDown => {
+                    scroll_y.set(2);
+                }
+                _ => {}
+            },
+            TextInput {
+                id: Some("caret-input".to_string()),
+                value: text(),
+                caret: Some(caret()),
+                focused: true,
+                on_change: move |event: TextChangeEvent| {
+                    caret.set(event.caret);
+                    text.set(event.value);
+                },
+            }
+            Text { text: format!("val={} caret={}", text(), caret()) }
+            ScrollView {
+                id: Some("override-scroll".to_string()),
+                height: Val::Px(2.0),
+                scroll_y: scroll_y(),
+                Text { text: "S0".to_string() }
+                Text { text: "S1".to_string() }
+                Text { text: "S2".to_string() }
+                Text { text: "S3".to_string() }
+            }
+        }
+    }
+}
+
+#[test]
+fn text_input_clears_stale_caret_override_and_snaps_utf8_boundaries() {
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(40, 8));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://caret/", "Caret", &[]),
+        TuiPage::new(CaretAndScrollOverridePage),
+    ));
+    app.update();
+    app.update();
+
+    for _ in 0..2 {
+        app.world_mut()
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Left)));
+        app.update();
+    }
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Up)));
+    app.update();
+    app.update();
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            '!',
+        ))));
+    app.update();
+    app.update();
+    let after_recall = render_text(&mut app);
+    assert!(
+        after_recall.contains("val=日本語!"),
+        "expected cleared caret_override at end of recalled UTF-8 text:\n{after_recall}"
+    );
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Down)));
+    app.update();
+    app.update();
+    app.world_mut()
+        .write_message(TuiTerminalInput::Paste("X".into()));
+    app.update();
+    app.update();
+    let after_mid_paste = render_text(&mut app);
+    assert!(
+        after_mid_paste.contains("val=日X本語"),
+        "expected mid-char caret snapped to char boundary on paste:\n{after_mid_paste}"
+    );
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Mouse(TuiMouseEvent {
+            kind: TuiMouseKind::ScrollDown,
+            col: 1,
+            row: 3,
+            modifiers: TuiKeyModifiers::default(),
+        }));
+    app.update();
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(
+            TuiKeyCode::PageDown,
+        )));
+    app.update();
+    app.update();
+    let after_scroll_prop = render_text(&mut app);
+    assert!(
+        after_scroll_prop.contains("S2") && !after_scroll_prop.contains("S0"),
+        "expected scroll_override cleared when scroll_y prop updated:\n{after_scroll_prop}"
+    );
+}
+
+#[component]
+fn CjkModalPage() -> Element {
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            Text { text: "日本語テスト".to_string() }
+            Modal {
+                backdrop: true,
+                width: Val::Px(12.0),
+                Text { text: "OK".to_string() }
+            }
+        }
+    }
+}
+
+#[test]
+fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(30, 10));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://cjk-modal/", "CjkModal", &[]),
+        TuiPage::new(CjkModalPage),
+    ));
+    app.update();
+    app.update();
+
+    let world = app.world_mut();
+    let grid = world
+        .query_filtered::<&CellGrid, With<TuiSession>>()
+        .single(world)
+        .unwrap();
+    let text = grid.plain_text();
+    assert!(
+        text.contains("日本語テスト"),
+        "wide CJK text must survive dim_backdrop:\n{text}"
+    );
+    let lead = grid.cell(0, 0).unwrap();
+    let cont = grid.cell(1, 0).unwrap();
+    assert_eq!(lead.symbol, "日");
+    assert_eq!(lead.width, 2);
+    assert!(lead.style.modifiers.dim);
+    assert!(!lead.continuation);
+    assert!(cont.continuation);
+    let encoded = String::from_utf8(encode_frame_diff(grid, ColorProfile::TrueColor)).unwrap();
+    assert!(encoded.contains("日本語テスト"), "ansi diff:\n{encoded}");
+}
+
+#[component]
+fn ScrolledClipPage() -> Element {
+    let clicked = use_signal(|| String::from("none"));
+    let mut click_top = clicked;
+    let mut click_visible = clicked;
+
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ScrollView {
+                height: Val::Px(4.0),
+                scroll_y: 3,
+                View {
+                    height: Val::Px(1.0),
+                    focusable: true,
+                    on_mouse: move |_| click_top.set(String::from("row0")),
+                    Text { text: "ROW-0".to_string() }
+                }
+                View {
+                    height: Val::Px(1.0),
+                    focusable: true,
+                    on_mouse: move |_| click_top.set(String::from("row1")),
+                    Text { text: "ROW-1".to_string() }
+                }
+                View {
+                    height: Val::Px(4.0),
+                    border: BorderStyle::Single,
+                    focusable: true,
+                    on_mouse: move |_| click_visible.set(String::from("card")),
+                    Text { text: "LINE-A\nLINE-B".to_string() }
+                }
+                View {
+                    height: Val::Px(1.0),
+                    Text { text: "AFTER".to_string() }
+                }
+            }
+            Text { text: format!("clicked={}", clicked()) }
+        }
+    }
+}
+
+#[test]
+fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(24, 6));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://scroll-clip/", "ScrollClip", &[]),
+        TuiPage::new(ScrolledClipPage),
+    ));
+    app.update();
+    app.update();
+
+    let rendered = render_text(&mut app);
+    let lines: Vec<&str> = rendered.lines().collect();
+    assert!(
+        !rendered.contains("ROW-0"),
+        "ROW-0 must be clipped:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("ROW-1"),
+        "ROW-1 must be clipped:\n{rendered}"
+    );
+    assert!(
+        !lines[0].contains('┌'),
+        "top border of partially scrolled card must not appear at row 0:\n{rendered}"
+    );
+    assert!(
+        lines[0].contains("LINE-A"),
+        "expected LINE-A at row 0:\n{rendered}"
+    );
+    assert!(
+        lines[1].contains("LINE-B"),
+        "expected LINE-B at row 1:\n{rendered}"
+    );
+    assert!(
+        lines[2].contains('└'),
+        "expected bottom border at row 2:\n{rendered}"
+    );
+    assert!(
+        lines[3].contains("AFTER"),
+        "expected AFTER at row 3:\n{rendered}"
+    );
+
+    let world = app.world_mut();
+    let hits = world
+        .query_filtered::<&TuiHitMap, With<TuiSession>>()
+        .single(world)
+        .unwrap();
+    assert!(hits.hit_test(2, 0).is_some());
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Mouse(TuiMouseEvent {
+            kind: TuiMouseKind::Down(TuiMouseButton::Left),
+            col: 2,
+            row: 0,
+            modifiers: TuiKeyModifiers::default(),
+        }));
+    app.update();
+    app.update();
+    let after_click = render_text(&mut app);
+    assert!(
+        after_click.contains("clicked=card"),
+        "click at row 0 must hit visible card, not scrolled-off ROW-0:\n{after_click}"
+    );
+}
+
+#[test]
+fn input_parser_reassembles_split_sequences_and_modal_blocks_background_paste() {
+    let mut parser = InputParser::default();
+    assert!(parser.feed(b"\x1b[20").is_empty());
+    assert!(parser.feed(b"0~").is_empty());
+    assert!(parser.feed(&[0xe6, 0x97]).is_empty());
+    assert!(parser.feed(&[0xa5, 0x1b, b'[', b'2', b'0']).is_empty());
+    assert_eq!(
+        parser.feed(b"1~a"),
+        vec![
+            TuiTerminalInput::Paste("日".into()),
+            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('a'))),
+        ]
+    );
+
+    assert!(parser.feed(b"\x1b").is_empty());
+    assert!(parser.feed(b"[").is_empty());
+    assert!(parser.feed(b"1;5").is_empty());
+    assert_eq!(
+        parser.feed(b"A"),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+            TuiKeyCode::Up,
+            TuiKeyModifiers {
+                ctrl: true,
+                ..TuiKeyModifiers::default()
+            },
+        ))]
+    );
+
+    assert!(parser.feed(b"\x1bO").is_empty());
+    assert_eq!(
+        parser.feed(b"P"),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::new(
+            TuiKeyCode::Function(1)
+        ))]
+    );
+
+    assert!(parser.feed(&[0xe6]).is_empty());
+    assert_eq!(
+        parser.feed(&[0x97, 0xa5]),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            '日'
+        )))]
+    );
+
+    assert!(parser.feed(b"\x1b").is_empty());
+    assert_eq!(
+        parser.flush_pending(),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc))]
+    );
+
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(36, 12));
+    app.world_mut().spawn((
+        UiSurface::new("vmux://modal-paste/", "ModalPaste", &[]),
+        TuiPage::new(InteractiveWidgetsPage),
+    ));
+    app.update();
+    app.update();
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+    app.update();
+    app.update();
+    assert!(render_text(&mut app).contains("CONFIRM MODAL"));
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Paste("INJECTED".into()));
+    app.update();
+    app.update();
+
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+    app.update();
+    app.update();
+    let after_close = render_text(&mut app);
+    assert!(
+        !after_close.contains("INJECTED"),
+        "modal must block paste into background TextInput:\n{after_close}"
+    );
 }

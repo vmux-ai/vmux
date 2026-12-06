@@ -25,6 +25,20 @@ impl CellRect {
         }
     }
 
+    pub(crate) fn from_signed_bounds(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+        if right <= 0 || bottom <= 0 || left >= i32::from(u16::MAX) || top >= i32::from(u16::MAX) {
+            return Self::default();
+        }
+        let x = left.max(0);
+        let y = top.max(0);
+        Self {
+            x: x as u16,
+            y: y as u16,
+            width: (right - x).clamp(0, i32::from(u16::MAX)) as u16,
+            height: (bottom - y).clamp(0, i32::from(u16::MAX)) as u16,
+        }
+    }
+
     pub fn right(self) -> u16 {
         self.x.saturating_add(self.width)
     }

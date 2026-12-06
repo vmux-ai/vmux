@@ -353,4 +353,54 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn settings_modal_handles_multibyte_chunks_and_consumes_csi_in_edit_and_search() {
+        let state = sample_state();
+        let mut modal = SettingsModal::open();
+        let (consumed, close, _) = modal.close_requested_on_key(b"jj", &state);
+        assert_eq!((consumed, close), (1, false));
+        assert_eq!(modal.section_index, 1);
+
+        let (consumed_csi, close_csi, _) = modal.close_requested_on_key(b"\x1b[5~", &state);
+        assert_eq!((consumed_csi, close_csi), (4, false));
+
+        let (consumed_slash, _, _) = modal.close_requested_on_key(b"/ab", &state);
+        assert_eq!(consumed_slash, 1);
+        assert!(modal.searching);
+        let (consumed_arrow, _, _) = modal.close_requested_on_key(b"\x1b[D", &state);
+        assert_eq!(consumed_arrow, 3);
+        assert!(modal.searching);
+        assert_eq!(modal.search_query, "");
+        modal.close_requested_on_key(b"ab", &state);
+        let (consumed_bs, _, _) = modal.close_requested_on_key(b"\x7f!", &state);
+        assert_eq!(consumed_bs, 1);
+        assert_eq!(modal.search_query, "");
+        let (consumed_enter, _, _) = modal.close_requested_on_key(b"\r!", &state);
+        assert_eq!(consumed_enter, 1);
+        assert!(!modal.searching);
+
+        modal.editing = Some(("terminal.font".into(), "mono".into()));
+        let (consumed_edit_arrow, _, _) = modal.close_requested_on_key(b"\x1b[D", &state);
+        assert_eq!(consumed_edit_arrow, 3);
+        assert_eq!(
+            modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
+            Some("mono")
+        );
+        let (consumed_edit_bs, _, _) = modal.close_requested_on_key(b"\x7f\x7f", &state);
+        assert_eq!(consumed_edit_bs, 1);
+        assert_eq!(
+            modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
+            Some("mon")
+        );
+        let (consumed_edit_enter, _, edit) = modal.close_requested_on_key(b"\r\n", &state);
+        assert_eq!(consumed_edit_enter, 1);
+        assert_eq!(
+            edit,
+            Some(SettingsMutation::Edit {
+                path: "terminal.font".into(),
+                draft: "mon".into(),
+            })
+        );
+    }
 }

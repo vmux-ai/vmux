@@ -60,10 +60,10 @@ impl TuiKeyEvent {
                 event.alt = true;
                 Some((event, 2))
             }
-            [0x1b] => Some((Self::key(TuiKeyCode::Esc), 1)),
-            [0x7f] | [0x08] => Some((Self::key(TuiKeyCode::Backspace), 1)),
-            [b'\r'] | [b'\n'] => Some((Self::key(TuiKeyCode::Enter), 1)),
-            [b'\t'] => Some((Self::key(TuiKeyCode::Tab), 1)),
+            [0x1b, ..] => Some((Self::key(TuiKeyCode::Esc), 1)),
+            [0x7f, ..] | [0x08, ..] => Some((Self::key(TuiKeyCode::Backspace), 1)),
+            [b'\r', ..] | [b'\n', ..] => Some((Self::key(TuiKeyCode::Enter), 1)),
+            [b'\t', ..] => Some((Self::key(TuiKeyCode::Tab), 1)),
             [byte, ..] if *byte < 0x80 => Some((Self::from_ascii(*byte)?, 1)),
             _ => {
                 let text = std::str::from_utf8(bytes).ok()?;
@@ -153,6 +153,31 @@ mod tests {
         let (csi_c, csi_len) = TuiKeyEvent::parse_raw(b"\x1b[99;5u").unwrap();
         assert_eq!(csi_len, 7);
         assert!(csi_c.is_ctrl('c'));
+
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\r\r"),
+            Some((TuiKeyEvent::key(TuiKeyCode::Enter), 1))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\n!"),
+            Some((TuiKeyEvent::key(TuiKeyCode::Enter), 1))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\t!"),
+            Some((TuiKeyEvent::key(TuiKeyCode::Tab), 1))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\x7f!"),
+            Some((TuiKeyEvent::key(TuiKeyCode::Backspace), 1))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\x08!"),
+            Some((TuiKeyEvent::key(TuiKeyCode::Backspace), 1))
+        );
+        assert_eq!(
+            TuiKeyEvent::parse_raw(b"\x1b "),
+            Some((TuiKeyEvent::key(TuiKeyCode::Esc), 1))
+        );
     }
 
     #[cfg(feature = "runtime")]

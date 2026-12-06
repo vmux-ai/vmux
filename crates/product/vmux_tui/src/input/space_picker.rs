@@ -30,24 +30,39 @@ impl TuiModals<'_, '_> {
                 }
                 3
             }
-            [0x1b] | [b'q'] => {
+            [0x1b, b'[', rest @ ..] => {
+                let params = rest
+                    .iter()
+                    .take_while(|&&byte| (0x20..=0x3f).contains(&byte))
+                    .count();
+                if rest
+                    .get(params)
+                    .is_some_and(|byte| (0x40..=0x7e).contains(byte))
+                {
+                    params + 3
+                } else {
+                    params + 2
+                }
+            }
+            [0x1b, b'O', _, ..] => 3,
+            [0x1b, ..] | [b'q', ..] => {
                 self.commands.entity(picker_entity).despawn();
                 display.full_clear = true;
                 1
             }
-            [b'k'] | [0x10] => {
+            [b'k', ..] | [0x10, ..] => {
                 if len > 0 {
                     picker.selected = (picker.selected + len - 1) % len;
                 }
                 1
             }
-            [b'j'] | [0x0e] => {
+            [b'j', ..] | [0x0e, ..] => {
                 if len > 0 {
                     picker.selected = (picker.selected + 1) % len;
                 }
                 1
             }
-            [b'\r'] | [b'\n'] => {
+            [b'\r', ..] | [b'\n', ..] => {
                 if let Some(space) = spaces.get(picker.selected)
                     && let Some(webview) = projection.layout_entity()
                 {

@@ -223,7 +223,12 @@ fn read_stdin_loop(
             });
         }
         match stdin.read(&mut buffer) {
-            Ok(0) => continue,
+            Ok(0) => {
+                for event in parser.flush_pending() {
+                    let _ = tx.send(event);
+                }
+                continue;
+            }
             Ok(read) => {
                 let events = parser.feed(&buffer[..read]);
                 for event in events {
