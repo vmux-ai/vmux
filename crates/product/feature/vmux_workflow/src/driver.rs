@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::task::Waker;
 use std::thread;
 use std::time::Instant;
 
@@ -73,17 +74,26 @@ impl WorkflowIo {
         fs::read_to_string(path).map_err(|e| e.to_string())
     }
 
+    fn send_signal(tx: &mpsc::Sender<RunSignal>, waker: Option<&Waker>, signal: RunSignal) {
+        if tx.send(signal).is_ok()
+            && let Some(waker) = waker
+        {
+            waker.wake_by_ref();
+        }
+    }
+
     pub(crate) fn spawn_dag_run(
         &self,
         jobs: Vec<RunJobSpec>,
         cancel: Arc<AtomicBool>,
         tx: mpsc::Sender<RunSignal>,
+        waker: Option<Waker>,
     ) {
         let io = Self::new(self.root.clone());
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
             .spawn(async move {
-                let final_status = io.execute_stages(&jobs, &cancel, &tx);
-                let _ = tx.send(RunSignal::Finished(final_status));
+                let final_status = io.execute_stages(&jobs, &cancel, &tx, waker.as_ref());
+                Self::send_signal(&tx, waker.as_ref(), RunSignal::Finished(final_status));
             })
             .detach();
     }
@@ -93,6 +103,7 @@ impl WorkflowIo {
         jobs: &[RunJobSpec],
         cancel: &Arc<AtomicBool>,
         tx: &mpsc::Sender<RunSignal>,
+        waker: Option<&Waker>,
     ) -> WorkflowStatus {
         let mut by_stage: BTreeMap<u32, Vec<&RunJobSpec>> = BTreeMap::new();
         for job in jobs {
@@ -103,10 +114,11 @@ impl WorkflowIo {
         for (_, stage_jobs) in by_stage {
             if cancel.load(Ordering::Acquire) {
                 for job in stage_jobs {
-                    let _ = tx.send(RunSignal::JobStatus(
-                        job.0.clone(),
-                        WorkflowStatus::Canceled,
-                    ));
+                    Self::send_signal(
+                        tx,
+                        waker,
+                        RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Canceled),
+                    );
                 }
                 return WorkflowStatus::Canceled;
             }
@@ -118,7 +130,11 @@ impl WorkflowIo {
                     .any(|dep| results.get(dep) != Some(&WorkflowStatus::Succeeded));
                 if blocked {
                     results.insert(job.0.clone(), WorkflowStatus::Skipped);
-                    let _ = tx.send(RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Skipped));
+                    Self::send_signal(
+                        tx,
+                        waker,
+                        RunSignal::JobStatus(job.0.clone(), WorkflowStatus::Skipped),
+                    );
                 } else {
                     runnable.push(job);
                 }
@@ -130,8 +146,15 @@ impl WorkflowIo {
                     let steps = &job.3;
                     let cancel_ref = Arc::clone(cancel);
                     let tx_clone = tx.clone();
+                    let waker_clone = waker.cloned();
                     handles.push(scope.spawn(move || {
-                        let st = self.execute_job(&job_id, steps, &cancel_ref, &tx_clone);
+                        let st = self.execute_job(
+                            &job_id,
+                            steps,
+                            &cancel_ref,
+                            &tx_clone,
+                            waker_clone.as_ref(),
+                        );
                         (job_id, st)
                     }));
                 }
@@ -165,8 +188,10 @@ impl WorkflowIo {
         steps: &[RunStepSpec],
         cancel: &Arc<AtomicBool>,
         tx: &mpsc::Sender<RunSignal>,
+        waker: Option<&Waker>,
     ) -> WorkflowStatus {
-        let _ = tx.send(RunSignal::JobStatus(
+        let emit = |signal| Self::send_signal(tx, waker, signal);
+        emit(RunSignal::JobStatus(
             job_id.to_owned(),
             WorkflowStatus::Running,
         ));
@@ -174,37 +199,42 @@ impl WorkflowIo {
             steps.iter().enumerate()
         {
             if cancel.load(Ordering::Acquire) {
-                let _ = tx.send(RunSignal::JobStatus(
+                emit(RunSignal::JobStatus(
                     job_id.to_owned(),
                     WorkflowStatus::Canceled,
                 ));
                 return WorkflowStatus::Canceled;
             }
-            let _ = tx.send(RunSignal::StepStatus(
+            emit(RunSignal::StepStatus(
                 job_id.to_owned(),
                 idx,
                 WorkflowStatus::Running,
                 None,
             ));
-            let _ = tx.send(RunSignal::Log(format!("[{job_id}] ▸ {step_name}")));
+            emit(RunSignal::Log(format!("[{job_id}] ▸ {step_name}")));
             let started = Instant::now();
-            let outcome =
-                self.run_step_process(job_id, script, workdir.as_deref(), step_env, cancel, tx);
+            let outcome = self.run_step_process(
+                job_id,
+                script,
+                workdir.as_deref(),
+                step_env,
+                cancel,
+                tx,
+                waker,
+            );
             let elapsed_ms = started.elapsed().as_millis() as u64;
             match outcome {
-                Ok(()) => {
-                    let _ = tx.send(RunSignal::StepStatus(
-                        job_id.to_owned(),
-                        idx,
-                        WorkflowStatus::Succeeded,
-                        Some(elapsed_ms),
-                    ));
-                }
-                Err(msg) if *continue_on_error => {
-                    let _ = tx.send(RunSignal::Log(format!(
+                Ok(()) => emit(RunSignal::StepStatus(
+                    job_id.to_owned(),
+                    idx,
+                    WorkflowStatus::Succeeded,
+                    Some(elapsed_ms),
+                )),
+                Err(msg) if *continue_on_error && !cancel.load(Ordering::Acquire) => {
+                    emit(RunSignal::Log(format!(
                         "[{job_id}] ! {step_name} failed (continue-on-error): {msg}"
                     )));
-                    let _ = tx.send(RunSignal::StepStatus(
+                    emit(RunSignal::StepStatus(
                         job_id.to_owned(),
                         idx,
                         WorkflowStatus::Succeeded,
@@ -217,25 +247,26 @@ impl WorkflowIo {
                     } else {
                         WorkflowStatus::Failed
                     };
-                    let _ = tx.send(RunSignal::Log(format!("[{job_id}] ✗ {step_name}: {msg}")));
-                    let _ = tx.send(RunSignal::StepStatus(
+                    emit(RunSignal::Log(format!("[{job_id}] ✗ {step_name}: {msg}")));
+                    emit(RunSignal::StepStatus(
                         job_id.to_owned(),
                         idx,
                         status,
                         Some(elapsed_ms),
                     ));
-                    let _ = tx.send(RunSignal::JobStatus(job_id.to_owned(), status));
+                    emit(RunSignal::JobStatus(job_id.to_owned(), status));
                     return status;
                 }
             }
         }
-        let _ = tx.send(RunSignal::JobStatus(
+        emit(RunSignal::JobStatus(
             job_id.to_owned(),
             WorkflowStatus::Succeeded,
         ));
         WorkflowStatus::Succeeded
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_step_process(
         &self,
         job_id: &str,
@@ -244,6 +275,7 @@ impl WorkflowIo {
         step_env: &[(String, String)],
         cancel: &Arc<AtomicBool>,
         tx: &mpsc::Sender<RunSignal>,
+        waker: Option<&Waker>,
     ) -> Result<(), String> {
         let cwd = match workdir {
             Some(rel) if rel.is_absolute() => rel.to_path_buf(),
@@ -262,52 +294,170 @@ impl WorkflowIo {
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        let tx_out = tx.clone();
-        let tag_out = job_id.to_owned();
-        let pool = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
-        let out_handle = stdout.map(|stream| {
-            pool.spawn(async move {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    let _ = tx_out.send(RunSignal::Log(format!("[{tag_out}] {line}")));
+        thread::scope(|scope| {
+            let out_handle = stdout.map(|stream| {
+                let tx_out = tx.clone();
+                let waker_out = waker.cloned();
+                scope.spawn(move || {
+                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                        Self::send_signal(
+                            &tx_out,
+                            waker_out.as_ref(),
+                            RunSignal::Log(format!("[{job_id}] {line}")),
+                        );
+                    }
+                })
+            });
+            let err_handle = stderr.map(|stream| {
+                let tx_err = tx.clone();
+                let waker_err = waker.cloned();
+                scope.spawn(move || {
+                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                        Self::send_signal(
+                            &tx_err,
+                            waker_err.as_ref(),
+                            RunSignal::Log(format!("[{job_id}] {line}")),
+                        );
+                    }
+                })
+            });
+            let result = loop {
+                if cancel.load(Ordering::Acquire) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err("Canceled".into());
                 }
-            })
-        });
-        let tx_err = tx.clone();
-        let tag_err = job_id.to_owned();
-        let err_handle = stderr.map(|stream| {
-            pool.spawn(async move {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    let _ = tx_err.send(RunSignal::Log(format!("[{tag_err}] {line}")));
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        if status.success() {
+                            break Ok(());
+                        }
+                        break Err(format!("exited with {}", status.code().unwrap_or(1)));
+                    }
+                    Ok(None) => thread::sleep(std::time::Duration::from_millis(25)),
+                    Err(e) => break Err(e.to_string()),
                 }
-            })
-        });
-        loop {
-            if cancel.load(Ordering::Acquire) {
-                let _ = child.kill();
-                let _ = child.wait();
-                if let Some(h) = out_handle {
-                    bevy::tasks::block_on(h);
-                }
-                if let Some(h) = err_handle {
-                    bevy::tasks::block_on(h);
-                }
-                return Err("Canceled".into());
+            };
+            if let Some(h) = out_handle {
+                let _ = h.join();
             }
-            match child.try_wait().map_err(|e| e.to_string())? {
-                Some(status) => {
-                    if let Some(h) = out_handle {
-                        bevy::tasks::block_on(h);
-                    }
-                    if let Some(h) = err_handle {
-                        bevy::tasks::block_on(h);
-                    }
-                    if status.success() {
-                        return Ok(());
-                    }
-                    return Err(format!("exited with {}", status.code().unwrap_or(1)));
+            if let Some(h) = err_handle {
+                let _ = h.join();
+            }
+            result
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+    use std::task::Wake;
+    use std::time::Duration;
+
+    use super::*;
+
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    #[test]
+    fn spawn_dag_run_drains_pipes_and_wakes_on_signals() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = WorkflowIo::new(dir.path().to_path_buf());
+        let counter = Arc::new(CountWake(AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&counter));
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let jobs = vec![(
+            "build".to_string(),
+            Vec::new(),
+            0,
+            vec![(
+                "Emit".to_string(),
+                "echo out-line; echo err-line >&2".to_string(),
+                None,
+                Vec::new(),
+                false,
+            )],
+        )];
+
+        io.spawn_dag_run(jobs, cancel, tx, Some(waker));
+
+        let mut logs = Vec::new();
+        let mut finished = None;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(RunSignal::Log(line)) => logs.push(line),
+                Ok(RunSignal::Finished(status)) => {
+                    finished = Some(status);
+                    break;
                 }
-                None => thread::sleep(std::time::Duration::from_millis(25)),
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
+        assert_eq!(finished, Some(WorkflowStatus::Succeeded));
+        assert!(logs.iter().any(|line| line.contains("out-line")));
+        assert!(logs.iter().any(|line| line.contains("err-line")));
+        assert!(counter.0.load(Ordering::Acquire) > 0);
+    }
+
+    #[test]
+    fn canceled_continue_on_error_step_reports_canceled_not_succeeded() {
+        let dir = tempfile::tempdir().unwrap();
+        let io = WorkflowIo::new(dir.path().to_path_buf());
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = Arc::clone(&cancel);
+        let jobs = vec![(
+            "slow".to_string(),
+            Vec::new(),
+            0,
+            vec![(
+                "Sleep".to_string(),
+                "sleep 5".to_string(),
+                None,
+                Vec::new(),
+                true,
+            )],
+        )];
+
+        io.spawn_dag_run(jobs, cancel, tx, None);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut step_statuses = Vec::new();
+        let mut finished = None;
+        let mut cancel_sent = false;
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(RunSignal::StepStatus(_, _, status, _)) => {
+                    step_statuses.push(status);
+                    if status == WorkflowStatus::Running && !cancel_sent {
+                        cancel_bg.store(true, Ordering::Release);
+                        cancel_sent = true;
+                    }
+                }
+                Ok(RunSignal::Finished(status)) => {
+                    finished = Some(status);
+                    break;
+                }
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        assert_eq!(finished, Some(WorkflowStatus::Canceled));
+        assert!(step_statuses.contains(&WorkflowStatus::Canceled));
+        assert!(!step_statuses.contains(&WorkflowStatus::Succeeded));
     }
 }

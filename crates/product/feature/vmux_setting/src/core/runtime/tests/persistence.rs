@@ -491,3 +491,64 @@ fn sparse_omits_default_appearance_and_emits_changed() {
         "ja"
     );
 }
+
+#[test]
+fn sparse_save_preserves_editor_leader_and_mappings() {
+    let mut settings = AppSettings::test_embedded_defaults();
+    let default_ron = settings.test_sparse_ron().unwrap();
+    assert!(!default_ron.contains("leader"), "{default_ron}");
+    assert!(!default_ron.contains("mappings"), "{default_ron}");
+
+    settings.editor.leader = ",".to_string();
+    settings.editor.mappings.push(vmux_api::editor::KeyMapping {
+        mode: "n".to_string(),
+        lhs: "<leader>w".to_string(),
+        rhs: ":w<CR>".to_string(),
+    });
+    settings.browser.search_engine = "duckduckgo".to_string();
+
+    let ron = settings.test_sparse_ron().unwrap();
+    let reloaded = AppSettings::test_parse(&ron).unwrap();
+    assert_eq!(reloaded.editor.leader, ",");
+    assert_eq!(reloaded.editor.mappings, settings.editor.mappings);
+    assert_eq!(reloaded.browser.search_engine, "duckduckgo");
+}
+
+#[test]
+fn activate_and_forget_space_project_support_worktree_checkouts() {
+    let mut settings = base_settings();
+    settings.spaces.insert(
+        "work".to_string(),
+        SpaceOverrides {
+            projects: vec![
+                SpaceProject::checked_out("/repo/alpha", "/worktrees/alpha-wt"),
+                SpaceProject::checked_out("/repo/beta", "/worktrees/beta-wt"),
+            ],
+            active_project: Some("/worktrees/alpha-wt".to_string()),
+            ..Default::default()
+        },
+    );
+
+    assert!(settings.activate_space_project("work", "/worktrees/beta-wt"));
+    assert_eq!(
+        settings.spaces["work"].active_project.as_deref(),
+        Some("/worktrees/beta-wt")
+    );
+    assert!(!settings.activate_space_project("work", "/worktrees/beta-wt"));
+    assert!(settings.activate_space_project("work", "/repo/alpha"));
+    assert_eq!(
+        settings.spaces["work"].active_project.as_deref(),
+        Some("/worktrees/alpha-wt")
+    );
+
+    assert!(settings.forget_space_project("work", "/worktrees/alpha-wt"));
+    assert_eq!(settings.spaces["work"].projects.len(), 1);
+    assert_eq!(
+        settings.spaces["work"].active_project.as_deref(),
+        Some("/worktrees/beta-wt")
+    );
+
+    assert!(settings.forget_space_project("work", "/repo/beta"));
+    assert!(settings.spaces["work"].projects.is_empty());
+    assert_eq!(settings.spaces["work"].active_project, None);
+}

@@ -1,15 +1,16 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::task::Waker;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
-    Plugin, Query, Remove, Update,
+    Plugin, Query, Remove, Res, Update,
 };
 use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressOption, PageAddress};
-use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{JobWake, PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite};
 
 use crate::driver::{RunSignal, WorkflowIo};
 use crate::{
@@ -49,6 +50,7 @@ pub(crate) struct WorkflowSession {
     workflows: Vec<WorkflowSummaryRow>,
     selected_workflow: Option<String>,
     selected_job: Option<String>,
+    active_run_workflow: Option<String>,
     jobs: Vec<JobNodeView>,
     active_run_status: WorkflowStatus,
     logs: Vec<String>,
@@ -65,6 +67,7 @@ impl Default for WorkflowSession {
             workflows: Vec::new(),
             selected_workflow: None,
             selected_job: None,
+            active_run_workflow: None,
             jobs: Vec::new(),
             active_run_status: WorkflowStatus::Idle,
             logs: Vec::new(),
@@ -92,7 +95,13 @@ impl WorkflowSessions<'_, '_> {
             session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
             session.selected_job = None;
         }
-        Self::load_selected_dag(session);
+        if session.active_run_workflow != session.selected_workflow {
+            session.logs.clear();
+            session.active_run_status = WorkflowStatus::Idle;
+            Self::load_selected_dag(session);
+        } else if session.rx.is_none() {
+            Self::load_selected_dag(session);
+        }
         session.dirty = true;
     }
 
@@ -111,7 +120,12 @@ impl WorkflowSessions<'_, '_> {
         }
     }
 
-    fn start_run(session: &mut WorkflowSession, workflow_id: String, job_id: Option<String>) {
+    fn start_run(
+        session: &mut WorkflowSession,
+        workflow_id: String,
+        job_id: Option<String>,
+        waker: Option<Waker>,
+    ) {
         Self::stop_run(session);
         session.selected_workflow = Some(workflow_id.clone());
         session.selected_job = job_id.clone();
@@ -122,10 +136,11 @@ impl WorkflowSessions<'_, '_> {
                 let (tx, rx) = mpsc::channel();
                 let cancel = Arc::new(AtomicBool::new(false));
                 session.jobs = views;
+                session.active_run_workflow = Some(workflow_id);
                 session.active_run_status = WorkflowStatus::Running;
                 session.cancel_flag = Some(Arc::clone(&cancel));
                 session.rx = Some(Mutex::new(rx));
-                WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx);
+                WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx, waker);
             }
             Err(err) => {
                 session.status_error = Some(err);
@@ -140,6 +155,7 @@ impl WorkflowSessions<'_, '_> {
             flag.store(true, Ordering::Release);
         }
         session.rx = None;
+        session.active_run_workflow = None;
     }
 }
 
@@ -165,7 +181,13 @@ fn on_refresh(event: On<UiInput<WorkflowRefreshRequest>>, mut sessions: Workflow
         .as_deref()
         .filter(|s| !s.trim().is_empty())
     {
-        session.root = PathBuf::from(root.trim());
+        let next_root = PathBuf::from(root.trim());
+        if session.root != next_root {
+            WorkflowSessions::stop_run(&mut session);
+            session.logs.clear();
+            session.active_run_status = WorkflowStatus::Idle;
+            session.root = next_root;
+        }
     }
     WorkflowSessions::reload(&mut session);
 }
@@ -174,8 +196,18 @@ fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSe
     let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
+    if session.selected_workflow.as_deref() == Some(event.payload.workflow_id.as_str()) {
+        return;
+    }
     session.selected_workflow = Some(event.payload.workflow_id.clone());
     session.selected_job = None;
+    session.logs.clear();
+    session.active_run_status =
+        if session.rx.is_some() && session.active_run_workflow == session.selected_workflow {
+            WorkflowStatus::Running
+        } else {
+            WorkflowStatus::Idle
+        };
     WorkflowSessions::load_selected_dag(&mut session);
     session.dirty = true;
 }
@@ -191,7 +223,11 @@ fn on_select_job(
     session.dirty = true;
 }
 
-fn on_run(event: On<UiInput<WorkflowRunRequest>>, mut sessions: WorkflowSessions) {
+fn on_run(
+    event: On<UiInput<WorkflowRunRequest>>,
+    wake: Option<Res<JobWake>>,
+    mut sessions: WorkflowSessions,
+) {
     let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
@@ -199,6 +235,7 @@ fn on_run(event: On<UiInput<WorkflowRunRequest>>, mut sessions: WorkflowSessions
         &mut session,
         event.payload.workflow_id.clone(),
         event.payload.job_id.clone(),
+        JobWake::optional_waker(wake.as_deref()),
     );
 }
 
@@ -219,6 +256,15 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
             && session.selected_workflow.as_deref() != Some(id)
         {
             session.selected_workflow = Some(id.to_owned());
+            session.selected_job = None;
+            session.logs.clear();
+            session.active_run_status = if session.rx.is_some()
+                && session.active_run_workflow == session.selected_workflow
+            {
+                WorkflowStatus::Running
+            } else {
+                WorkflowStatus::Idle
+            };
             WorkflowSessions::load_selected_dag(&mut session);
             session.dirty = true;
         }
@@ -238,32 +284,46 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
         if drained.is_empty() {
             continue;
         }
+        let applies_to_selected = session.active_run_workflow.is_some()
+            && session.active_run_workflow == session.selected_workflow;
         let mut finished = false;
+        let mut changed = false;
         for signal in drained {
             match signal {
                 RunSignal::JobStatus(job_id, status) => {
-                    if let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id) {
+                    if applies_to_selected
+                        && let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
+                    {
                         job.status = status;
+                        changed = true;
                     }
                 }
                 RunSignal::StepStatus(job_id, idx, status, dur) => {
-                    if let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
+                    if applies_to_selected
+                        && let Some(job) = session.jobs.iter_mut().find(|j| j.id == job_id)
                         && let Some(step) = job.steps.get_mut(idx)
                     {
                         step.status = status;
                         if dur.is_some() {
                             step.duration_ms = dur;
                         }
+                        changed = true;
                     }
                 }
                 RunSignal::Log(line) => {
-                    if session.logs.len() >= MAX_LOG_LINES {
-                        session.logs.remove(0);
+                    if applies_to_selected {
+                        if session.logs.len() >= MAX_LOG_LINES {
+                            session.logs.remove(0);
+                        }
+                        session.logs.push(line);
+                        changed = true;
                     }
-                    session.logs.push(line);
                 }
                 RunSignal::Finished(status) => {
-                    session.active_run_status = status;
+                    if applies_to_selected {
+                        session.active_run_status = status;
+                        changed = true;
+                    }
                     finished = true;
                 }
             }
@@ -271,8 +331,11 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
         if finished {
             session.rx = None;
             session.cancel_flag = None;
+            session.active_run_workflow = None;
         }
-        session.dirty = true;
+        if changed {
+            session.dirty = true;
+        }
     }
 }
 
@@ -308,5 +371,161 @@ fn publish_state(
         commands.trigger(UiStateWrite::<WorkflowUiState>::from_event(
             entity, &snapshot,
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn write_two_workflows(root: &std::path::Path) {
+        let dir = root.join(".vmux/workflows");
+        fs::create_dir_all(&dir).unwrap();
+        for (file, name) in [("alpha.yml", "Alpha"), ("beta.yml", "Beta")] {
+            fs::write(
+                dir.join(file),
+                format!(
+                    "name: {name}\njobs:\n  build:\n    steps: [{{ name: Build, run: echo {name} }}]\n"
+                ),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn switching_workflows_mid_run_ignores_old_run_signals() {
+        let dir = tempfile::tempdir().unwrap();
+        write_two_workflows(dir.path());
+
+        let mut app = App::new();
+        app.add_plugins(SessionPlugin);
+        let entity = app
+            .world_mut()
+            .spawn(WorkflowSession {
+                root: dir.path().to_path_buf(),
+                ..Default::default()
+            })
+            .id();
+        app.update();
+
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut session = app.world_mut().get_mut::<WorkflowSession>(entity).unwrap();
+            session.selected_workflow = Some("alpha".to_string());
+            session.active_run_workflow = Some("alpha".to_string());
+            session.active_run_status = WorkflowStatus::Running;
+            session.logs = vec!["[build] alpha old".to_string()];
+            session.rx = Some(Mutex::new(rx));
+        }
+
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: WorkflowSelectRequest {
+                workflow_id: "beta".to_string(),
+            },
+        });
+        tx.send(RunSignal::JobStatus(
+            "build".to_string(),
+            WorkflowStatus::Failed,
+        ))
+        .unwrap();
+        tx.send(RunSignal::StepStatus(
+            "build".to_string(),
+            0,
+            WorkflowStatus::Failed,
+            Some(12),
+        ))
+        .unwrap();
+        tx.send(RunSignal::Log("[build] alpha late".to_string()))
+            .unwrap();
+        tx.send(RunSignal::Finished(WorkflowStatus::Failed))
+            .unwrap();
+        app.update();
+
+        let session = app.world().get::<WorkflowSession>(entity).unwrap();
+        assert_eq!(session.selected_workflow.as_deref(), Some("beta"));
+        assert_eq!(session.active_run_status, WorkflowStatus::Idle);
+        assert!(session.logs.is_empty());
+        assert_eq!(session.jobs[0].id, "build");
+        assert_eq!(session.jobs[0].status, WorkflowStatus::Pending);
+        assert_eq!(session.jobs[0].steps[0].status, WorkflowStatus::Pending);
+        assert!(session.rx.is_none());
+        assert!(session.active_run_workflow.is_none());
+    }
+
+    #[test]
+    fn url_switch_and_root_refresh_isolate_active_run_signals() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        write_two_workflows(first.path());
+        write_two_workflows(second.path());
+
+        let mut app = App::new();
+        app.add_plugins(SessionPlugin);
+        let entity = app
+            .world_mut()
+            .spawn((
+                PageMetadata {
+                    url: "vmux://workflows/alpha".to_string(),
+                    ..Default::default()
+                },
+                WorkflowSession {
+                    root: first.path().to_path_buf(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        app.update();
+
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut session = app.world_mut().get_mut::<WorkflowSession>(entity).unwrap();
+            session.active_run_workflow = Some("alpha".to_string());
+            session.active_run_status = WorkflowStatus::Running;
+            session.rx = Some(Mutex::new(rx));
+        }
+
+        app.world_mut().get_mut::<PageMetadata>(entity).unwrap().url =
+            "vmux://workflows/beta".to_string();
+        tx.send(RunSignal::JobStatus(
+            "build".to_string(),
+            WorkflowStatus::Succeeded,
+        ))
+        .unwrap();
+        app.update();
+
+        let session = app.world().get::<WorkflowSession>(entity).unwrap();
+        assert_eq!(session.selected_workflow.as_deref(), Some("beta"));
+        assert_eq!(session.jobs[0].status, WorkflowStatus::Pending);
+        assert_eq!(session.active_run_status, WorkflowStatus::Idle);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx2, rx2) = mpsc::channel();
+        {
+            let mut session = app.world_mut().get_mut::<WorkflowSession>(entity).unwrap();
+            session.active_run_workflow = Some("beta".to_string());
+            session.active_run_status = WorkflowStatus::Running;
+            session.cancel_flag = Some(Arc::clone(&cancel));
+            session.rx = Some(Mutex::new(rx2));
+        }
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: WorkflowRefreshRequest {
+                root: Some(second.path().display().to_string()),
+            },
+        });
+        let _ = tx2.send(RunSignal::JobStatus(
+            "build".to_string(),
+            WorkflowStatus::Failed,
+        ));
+        app.update();
+
+        let session = app.world().get::<WorkflowSession>(entity).unwrap();
+        assert!(cancel.load(Ordering::Acquire));
+        assert_eq!(session.root, second.path());
+        assert_eq!(session.active_run_status, WorkflowStatus::Idle);
+        assert_eq!(session.jobs[0].status, WorkflowStatus::Pending);
     }
 }

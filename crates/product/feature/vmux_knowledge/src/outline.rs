@@ -46,24 +46,18 @@ pub fn parse_outline(text: &str) -> Vec<HeadingSpan> {
 pub fn extract_tags_and_summary(text: &str) -> (Vec<String>, String) {
     let lines: Vec<&str> = text.lines().collect();
     let mut tags = Vec::new();
-    let body_start = skip_frontmatter(&lines);
-    if body_start > 0 {
-        for line in &lines[1..body_start.saturating_sub(1)] {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("tags:") {
-                for raw in rest
-                    .trim()
-                    .trim_matches(|ch| ch == '[' || ch == ']')
-                    .split(',')
-                {
-                    let tag = raw.trim().trim_matches(['"', '\'', '#']);
-                    if !tag.is_empty() && !tags.iter().any(|existing| existing == tag) {
-                        tags.push(tag.to_owned());
-                    }
-                }
+    for property in crate::MarkdownMetadata::parse(text).properties {
+        if property.kind != vmux_api::knowledge::KnowledgePropertyKind::Tags {
+            continue;
+        }
+        for raw in property.values {
+            let tag = raw.trim().trim_matches(['"', '\'', '#']);
+            if !tag.is_empty() && !tags.iter().any(|existing| existing == tag) {
+                tags.push(tag.to_owned());
             }
         }
     }
+    let body_start = skip_frontmatter(&lines);
     let mut summary = String::new();
     let mut in_fence = false;
     for line in &lines[body_start..] {
@@ -245,5 +239,13 @@ mod tests {
 
         let created = apply_patch(SAMPLE, Some("Keyboards"), "Split ergonomic.", true);
         assert!(created.contains("## Keyboards\n\nSplit ergonomic.\n"));
+    }
+
+    #[test]
+    fn extracts_multiline_yaml_tags_and_deduplicates() {
+        let note = "---\ntitle: \"Architecture\"\ntags:\n  - \"rust\"\n  - \"#bevy\"\n  - rust\n---\n\nDesign overview.\n";
+        let (tags, summary) = extract_tags_and_summary(note);
+        assert_eq!(tags, vec!["rust", "bevy"]);
+        assert_eq!(summary, "Design overview.");
     }
 }

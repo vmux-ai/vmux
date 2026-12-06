@@ -296,7 +296,16 @@ fn read(
                             }
                         } else {
                             let start = command.line.saturating_sub(1) as usize;
-                            if start >= lines.len() && !lines.is_empty() {
+                            if lines.is_empty() {
+                                if start == 0 {
+                                    Ok((0, 0))
+                                } else {
+                                    Err(format!(
+                                        "Knowledge line {} exceeds note length 0",
+                                        command.line
+                                    ))
+                                }
+                            } else if start >= lines.len() {
                                 Err(format!(
                                     "Knowledge line {} exceeds note length {}",
                                     command.line,
@@ -417,5 +426,82 @@ fn patch(
             Err(error) => AgentCommandResult::Error(error),
         };
         responses.write(request.reply.response(result));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        KnowledgeGraphPlugin, KnowledgeIndex, LiveKnowledge, MaterializeKnowledge, RawNote,
+        RawSnapshot,
+    };
+    use vmux_api::protocol::AgentRequestId;
+    use vmux_ecs::agent::{AgentReply, CommandOrigin};
+
+    #[test]
+    fn read_knowledge_handles_empty_note_without_panicking() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_path_buf();
+        let mut app = App::new();
+        app.add_plugins((KnowledgeGraphPlugin, KnowledgeAgentPlugin))
+            .add_message::<vmux_layout::OpenBesideRequest>();
+        let owner = app
+            .world_mut()
+            .spawn((KnowledgeIndex::default(), LiveKnowledge))
+            .id();
+        app.world_mut().flush();
+        app.world_mut().trigger(MaterializeKnowledge {
+            entity: owner,
+            snapshot: RawSnapshot {
+                root: root.clone(),
+                files: vec![RawNote {
+                    path: root.join("empty.md"),
+                    text: String::new(),
+                }],
+            },
+        });
+        app.world_mut().flush();
+
+        app.world_mut()
+            .write_message(AgentRequestMessage::<AgentReadKnowledge> {
+                reply: AgentReply::new(AgentRequestId([1; 16])),
+                origin: CommandOrigin::User,
+                payload: AgentReadKnowledge {
+                    anchor: None,
+                    path: "empty.md".to_string(),
+                    section: None,
+                    line: 2,
+                    limit: 10,
+                },
+            });
+        app.world_mut()
+            .write_message(AgentRequestMessage::<AgentReadKnowledge> {
+                reply: AgentReply::new(AgentRequestId([2; 16])),
+                origin: CommandOrigin::User,
+                payload: AgentReadKnowledge {
+                    anchor: None,
+                    path: "empty.md".to_string(),
+                    section: None,
+                    line: 1,
+                    limit: 10,
+                },
+            });
+        app.update();
+
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AgentCommandResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 2);
+        assert!(matches!(
+            &responses[0].result,
+            AgentCommandResult::Error(message) if message.contains("exceeds note length 0")
+        ));
+        assert!(matches!(
+            &responses[1].result,
+            AgentCommandResult::Text(body) if body.contains("Source: empty.md")
+        ));
     }
 }

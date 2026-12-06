@@ -335,3 +335,78 @@ fn preserves_nonempty_native_memory_directory() {
         "memory"
     );
 }
+
+#[test]
+fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
+    let temp = tempfile::tempdir().unwrap();
+    let vibe_config = temp.path().join("vibe/config.toml");
+    let codex_config = temp.path().join("codex/config.toml");
+    let skills = temp.path().join("knowledge/skills");
+    std::fs::create_dir_all(vibe_config.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(codex_config.parent().unwrap()).unwrap();
+    std::fs::write(
+        &vibe_config,
+        concat!(
+            "skill_paths-extra = [\"/keep-hyphen\"]\n",
+            "skill_paths = [\n",
+            "  # don't break on ] inside a comment\n",
+            "  \"/existing\",\n",
+            "]\n",
+            "active_model = \"model\"\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &codex_config,
+        "project_doc_max_bytes-extra = 10\nmodel = \"gpt\"\n",
+    )
+    .unwrap();
+
+    AgentConfigPaths::sync_vibe_config(&vibe_config, &skills).unwrap();
+    AgentConfigPaths::sync_vibe_config(&vibe_config, &skills).unwrap();
+    AgentConfigPaths::sync_codex_config(&codex_config, &[], 0).unwrap();
+
+    let vibe_text = std::fs::read_to_string(&vibe_config).unwrap();
+    let vibe = vibe_text.parse::<::toml::Value>().unwrap();
+    assert_eq!(
+        vibe.get("skill_paths-extra")
+            .and_then(::toml::Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(::toml::Value::as_str)
+            .collect::<Vec<_>>(),
+        vec!["/keep-hyphen"]
+    );
+    assert_eq!(
+        vibe.get("skill_paths")
+            .and_then(::toml::Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(::toml::Value::as_str)
+            .collect::<Vec<_>>(),
+        vec!["/existing", skills.to_string_lossy().as_ref()]
+    );
+    assert_eq!(
+        vibe.get("active_model").and_then(::toml::Value::as_str),
+        Some("model")
+    );
+
+    let codex_text = std::fs::read_to_string(&codex_config).unwrap();
+    let codex = codex_text.parse::<::toml::Value>().unwrap();
+    assert_eq!(
+        codex
+            .get("project_doc_max_bytes-extra")
+            .and_then(::toml::Value::as_integer),
+        Some(10)
+    );
+    assert!(
+        codex
+            .get("project_doc_max_bytes")
+            .and_then(::toml::Value::as_integer)
+            .is_some_and(|value| value >= AgentConfigPaths::MIN_CODEX_PROJECT_DOC_BYTES as i64)
+    );
+    assert!(
+        AgentConfigPaths::assignment_value_offset("skill_paths.extra = []", "skill_paths")
+            .is_none()
+    );
+}

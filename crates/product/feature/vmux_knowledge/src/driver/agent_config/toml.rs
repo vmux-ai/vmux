@@ -162,16 +162,13 @@ impl AgentConfigPaths {
         None
     }
 
-    fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
+    pub(super) fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
         let rest = line.strip_prefix(key)?;
-        if rest
-            .chars()
-            .next()
-            .is_some_and(|character| character.is_alphanumeric() || character == '_')
-        {
+        let trimmed = rest.trim_start();
+        if !trimmed.starts_with('=') {
             return None;
         }
-        let equals = rest.find('=')?;
+        let equals = rest.len() - trimmed.len();
         Some(key.len() + equals + 1)
     }
 
@@ -179,7 +176,14 @@ impl AgentConfigPaths {
         let mut depth = 0usize;
         let mut quoted = None;
         let mut escaped = false;
+        let mut in_comment = false;
         for (index, character) in text.char_indices() {
+            if in_comment {
+                if character == '\n' {
+                    in_comment = false;
+                }
+                continue;
+            }
             if let Some(quote) = quoted {
                 if escaped {
                     escaped = false;
@@ -191,6 +195,7 @@ impl AgentConfigPaths {
                 continue;
             }
             match character {
+                '#' => in_comment = true,
                 '"' | '\'' => quoted = Some(character),
                 '[' => depth += 1,
                 ']' => {
