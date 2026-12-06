@@ -140,10 +140,13 @@ impl ServiceHandle {
 
         let runtime = crate::driver::service::ServiceFsIo::single_worker_runtime();
 
-        let connection = match runtime.handle().block_on(tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            ServiceConnection::connect(),
-        )) {
+        let connection = match runtime.handle().block_on(async {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                ServiceConnection::connect(),
+            )
+            .await
+        }) {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => {
                 tracing::error!(%error, "service connect failed");

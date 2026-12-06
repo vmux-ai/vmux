@@ -244,7 +244,8 @@ fn sync_window_visibility(
     }
 
     let [r, g, b] = WindowGlassState::fullscreen_background(appearance.0);
-    let want_clear = if focused_fullscreen {
+    let solid = focused_fullscreen || crate::driver::macos_window::BackgroundWindow::enabled();
+    let want_clear = if solid {
         Color::srgb(r, g, b)
     } else {
         Color::NONE
@@ -259,8 +260,12 @@ fn keep_surface_background(
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
     let background = WindowGlassState::fullscreen_background(appearance.0);
+    let background_mode = crate::driver::macos_window::BackgroundWindow::enabled();
     for (entity, fullscreen) in &windows {
-        NativeWindowGlass::apply_surface_background(entity, fullscreen.0.then_some(background));
+        NativeWindowGlass::apply_surface_background(
+            entity,
+            (fullscreen.0 || background_mode).then_some(background),
+        );
     }
 }
 
