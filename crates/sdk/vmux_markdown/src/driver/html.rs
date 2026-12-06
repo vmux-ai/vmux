@@ -14,10 +14,9 @@ impl HtmlRenderer {
     }
 
     pub fn render_streaming(source: &str, previous: &str) -> String {
-        let prev_plain = Self::plain_text(previous);
-        let curr_plain = Self::plain_text(source);
-        let stable = Self::shared_visible_prefix(&prev_plain, &curr_plain)
-            .max(prev_plain.len().min(curr_plain.len()));
+        let stable = Self::plain_text(previous)
+            .len()
+            .min(Self::plain_text(source).len());
         let mut visible_offset = 0;
         let mut word_index = 0;
         let mut events = Vec::new();
@@ -61,17 +60,6 @@ impl HtmlRenderer {
             }
         }
         visible
-    }
-
-    fn shared_visible_prefix(previous: &str, current: &str) -> usize {
-        let mut shared = 0;
-        for (left, right) in previous.chars().zip(current.chars()) {
-            if left != right {
-                break;
-            }
-            shared += left.len_utf8();
-        }
-        shared
     }
 
     fn push_animated_words<'a>(events: &mut Vec<Event<'a>>, text: &str, word_index: &mut usize) {
