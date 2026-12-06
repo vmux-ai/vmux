@@ -349,9 +349,9 @@ mod tests {
             .add_systems(Startup, configure);
         app.update();
 
-        let config = app.world().resource::<TrayConfig>();
+        let config = app.world().resource::<TrayConfig>().clone();
         let mut items = app.world_mut().query::<&TrayItem>();
-        let items: Vec<&TrayItem> = items.iter(app.world()).collect();
+        let items: Vec<TrayItem> = items.iter(app.world()).cloned().collect();
         let build_info = items.iter().find(|item| item.id == ITEM_BUILD_INFO);
         let toggle = items.iter().find(|item| item.id == ITEM_TOGGLE).unwrap();
 
