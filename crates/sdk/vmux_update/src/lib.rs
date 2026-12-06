@@ -221,6 +221,14 @@ fn apply_progress(
     }
 }
 
+fn config_endpoint<'a>(config: &'a UpdateConfig, channel: &str) -> Option<&'a str> {
+    config
+        .endpoints
+        .get(channel)
+        .map(String::as_str)
+        .filter(|endpoint| !endpoint.is_empty())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn schedule_check(
     checker: Single<(
@@ -281,12 +289,7 @@ fn schedule_check(
     let target_channel = requested_channel
         .as_deref()
         .unwrap_or(policy.active_channel.as_str());
-    let Some(endpoint) = config
-        .endpoints
-        .get(target_channel)
-        .map(String::as_str)
-        .filter(|endpoint| !endpoint.is_empty())
-    else {
+    let Some(endpoint) = config_endpoint(&config, target_channel) else {
         if deadline.is_some() {
             commands
                 .entity(entity)

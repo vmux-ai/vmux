@@ -36,6 +36,7 @@ mod protocol;
 mod session;
 mod shared;
 mod terminal;
+pub(crate) mod workspace;
 
 async fn resolve_approval_details(
     request: &RequestPermissionRequest,
